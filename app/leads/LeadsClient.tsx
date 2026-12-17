@@ -276,7 +276,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
 
   return (
     <div className="flex flex-col gap-4">
-      <StatTiles memoryPrefix="leads" tiles={leadTickerTiles(stats, apptsWord)} />
+      <StatTiles tiles={leadTickerTiles(stats, apptsWord)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-ui-base text-ink-muted">{(total + dealRows.length).toLocaleString()} leads</p>
         {dealsNotShown > 0 ? <p className="text-ui-base text-ink">{dealsNotShown.toLocaleString()} {dealsNotShown === 1 ? 'deal' : 'deals'} not shown here (a filter or a later page is on). Clear the filters and go to page 1 to see {dealsNotShown === 1 ? 'it' : 'them'}.</p> : null}

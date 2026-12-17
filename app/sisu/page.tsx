@@ -8,8 +8,6 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import Nav from '@/components/Nav'
 import IncentivesClient from './IncentivesClient'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -226,7 +224,6 @@ export default async function IncentivesPage() {
         <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
       </nav>
       )}
-      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
         <IncentivesClient
           profile={profile}
           liveMetrics={liveMetrics}
@@ -237,7 +234,6 @@ export default async function IncentivesPage() {
           approvedBonuses={approvedBonuses}
           metricsAsOf={metricsAsOf}
         />
-      </MotionMemoryProvider>
     </div>
   )
 }

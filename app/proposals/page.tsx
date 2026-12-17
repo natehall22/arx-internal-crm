@@ -169,7 +169,7 @@ function ProposalsPageInner() {
       <main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6">
         <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<Button asChild><Link href="/proposals/builder">{`New ${word.toLowerCase()}`}</Link></Button>} />
         {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
-        <section aria-label={`${word}s at a glance`}><StatTiles memoryPrefix="proposals" tiles={tiles} /></section>
+        <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
         {showFinancials && !loading && !error ? <p className="text-ui-base text-ink-muted">{`Accepted value, all time: ${formatMoney(acceptedValue)}`}</p> : null}
         <DataTable
           key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}

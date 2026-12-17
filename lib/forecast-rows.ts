@@ -28,6 +28,7 @@ import { chunks } from '@/lib/id-chunks'
 import { CANCELLED_JOB_STATUS, SOLD_JOB_STATUSES } from '@/lib/job-status'
 import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { localInstant } from '@/lib/payroll-week-schedule'
+import { OPEN_DEAL_STATUSES, dealIsOpen } from '@/lib/pipeline-stage'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -163,7 +164,7 @@ export function buildForecastRows(inp: ForecastInputs): ForecastRows {
     if (d.hasJob) continue // already a sale (its job is counted above); never pipeline again
     const commercial = isCommercial(inp.commercialOn, d.category)
     const bucket: ForecastBucket = commercial ? 'commercial' : 'retail'
-    const open = d.status === 'open' || d.status === 'in_progress'
+    const open = dealIsOpen(d.status)
     if (d.job_source === 'insurance' && !commercial) {
       if ((open || d.status === 'won') && d.insurance_stage) row(insuranceRowKey(d.insurance_stage)).deals.push(d)
       continue
@@ -308,7 +309,7 @@ export async function loadForecastRows(
   const DEAL_COLS = 'id, customer_id, lead_id, status, job_source, insurance_stage, estimated_value, inspection_outcome'
   type RawDeal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; job_source: string | null; insurance_stage: string | null; estimated_value: number | null; inspection_outcome: string | null }
   const dealMap = new Map<string, RawDeal>()
-  for (const d of await pageAll<RawDeal>((a, b) => db.from('opportunities').select(DEAL_COLS).in('status', ['open', 'in_progress']).order('id').range(a, b))) dealMap.set(d.id, d)
+  for (const d of await pageAll<RawDeal>((a, b) => db.from('opportunities').select(DEAL_COLS).in('status', [...OPEN_DEAL_STATUSES]).order('id').range(a, b))) dealMap.set(d.id, d)
   for (const d of await pageAll<RawDeal>((a, b) => db.from('opportunities').select(DEAL_COLS).eq('job_source', 'insurance').eq('status', 'won').order('id').range(a, b))) dealMap.set(d.id, d)
   const missing = Array.from(scheduledDealIds).filter((id) => !dealMap.has(id))
   for (const d of await inChunks<RawDeal>(missing, (c) => db.from('opportunities').select(DEAL_COLS).in('id', c))) dealMap.set(d.id, d)

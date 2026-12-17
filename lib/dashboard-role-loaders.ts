@@ -12,6 +12,7 @@ import { getOrgMonthlyGoal } from '@/lib/goals-scorecard'
 import { boardColumnForStatus, boardColumnStatuses, jobStatusConfig } from '@/lib/job-status'
 import { crewLastDay } from '@/lib/job-trades'
 import { REP_LIKE_CUSTOMER_RECORD_ROLES, isRepLikeCustomerRecordRole } from '@/lib/permissions'
+import { dealIsOpen } from '@/lib/pipeline-stage'
 import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
 import { ReportAccessError } from '@/lib/reporting/run'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -38,6 +39,7 @@ import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ym
 import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { applyTodayProfile, loadOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
 import { loadClockState, loadWorkSecondsByJob, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
 import {
   listUnsignedProposals,
@@ -191,7 +193,7 @@ export async function loadRoleCard(ctx: RoleCtx, card: DashboardCard, goal: numb
     case 'goals': return monthGoal(ctx, card)
     case 'needsYou': return needsYou(ctx, card)
     case 'jobsBoard': return jobsBoard(ctx, card, goal, m)
-    case 'deals': return dealsByStage(ctx, card)
+    case 'deals': return m === 'pipeline' ? openPipeline(ctx, card, goal) : dealsByStage(ctx, card)
     case 'profit': return profitMonth(ctx, card)
     default: return null
   }
@@ -414,8 +416,9 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
   }
   if (measure === 'apptsToday') {
     // Today's own list (lib/today.ts loadCloserQueues: appointments still ahead today), the same rows and links.
-    const q = (await loadCloserQueues(ctx.admin, ctx.orgId, viewer.userId, ctx.now, { money: false })).find((x) => x.id === 'today-appointments')
-    return listCard(card, queueRows(q), q?.count ?? 0, q?.empty || 'No more appointments today.')
+    const q = (await asToday(ctx, await loadCloserQueues(ctx.admin, ctx.orgId, viewer.userId, ctx.now, { money: false }))).find((x) => x.id === 'today-appointments')
+    // The card is named like Today's list ("Today's estimate visits" for a service company).
+    return { ...listCard(card, queueRows(q), q?.count ?? 0, q?.empty || 'No more appointments today.'), ...(q?.title ? { label: q.title } : {}) }
   }
   if (measure === 'goal') {
     const [r, target] = await Promise.all([ctx.runWeek({ dataset: 'sales', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: '7d' }, filters: [], sortDesc: true }), resolveWeeklySalesGoal(ctx.admin, ctx.orgId, ctx.profile)])
@@ -587,6 +590,19 @@ export async function loadGoalCheck(admin: SupabaseClient, orgId: string, monthS
 }
 
 /** Today's lists, counted: the same loaders Today draws (owner exceptions / the ops queues), one row per list with something in it. */
+/** The company's industry profile, read once per page (the cards share the context). */
+const orgProfileRead = new WeakMap<RoleCtx, Promise<ResolvedOrgProfile>>()
+function orgProfileOf(ctx: RoleCtx): Promise<ResolvedOrgProfile> {
+  let p = orgProfileRead.get(ctx)
+  if (!p) { p = loadOrgProfile(ctx.admin, ctx.orgId); orgProfileRead.set(ctx, p) }
+  return p
+}
+/** Today's queues in the company's words and without the lists its profile hides: the SAME rule as the Today screen (applyTodayProfile). Roofing: unchanged. */
+async function asToday(ctx: RoleCtx, queues: Queue[]): Promise<Queue[]> {
+  const p = await orgProfileOf(ctx)
+  return applyTodayProfile(queues, p.today, p.terms)
+}
+
 async function needsYou(ctx: RoleCtx, card: DashboardCard): Promise<ListData> {
   const { admin, orgId, now, viewer } = ctx
   let queues: Queue[]
@@ -601,6 +617,7 @@ async function needsYou(ctx: RoleCtx, card: DashboardCard): Promise<ListData> {
     ])
     queues = [...ops, ...(carried ? [carried] : []), ...(unassigned ? [unassigned] : [])]
   }
+  queues = await asToday(ctx, queues)
   const failed = (q: Queue) => q.count === 0 && q.empty.includes('couldn’t load')
   const live = queues.filter((q) => q.count > 0 || failed(q))
   const rows = live.map((q) => ({ id: q.id, title: q.title, detail: failed(q) ? 'Couldn’t load this list' : '', href: '/today', ...(failed(q) ? {} : { value: q.count }), tone: 'warn' as const }))
@@ -645,7 +662,8 @@ async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<Leaderbo
   // ('self'), which only ever narrows (the team view is the scoreboard). An owner sees the company.
   const asViewer = isOwner(ctx.viewer) ? ctx.profile : { ...ctx.profile, role: 'sales_rep', is_super_admin: false }
   const deals = await loadViewerStageDeals(ctx.admin, asViewer as never)
-  const open = deals.filter((d) => String(d.status ?? '').toLowerCase() === 'open')
+  // Open = OPEN_DEAL_STATUSES (`open` and `in_progress`, moving to close): the one list the forecast reads too.
+  const open = deals.filter((d) => dealIsOpen(d.status))
   const sent = open.filter((d) => d.quoteSent).length
   return {
     kind: 'leaderboard', key: card.key, label: card.label, group: card.group, failed: false, bars: true, empty: 'No open deals.',
@@ -655,6 +673,24 @@ async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<Leaderbo
       { id: 'quote', name: 'Quote sent, not signed', values: [sent] },
     ],
   }
+}
+
+/**
+ * Open pipeline: the estimated value of every OPEN deal (OPEN_DEAL_STATUSES: `open` and `in_progress`), from the Opportunities
+ * report (own deals for a salesperson, through the runner's scope). A deal with no estimated value is blank, not $0: when no open
+ * deal has one, the card is a dash and says so, never "$0" over a full pipeline.
+ */
+async function openPipeline(ctx: RoleCtx, card: DashboardCard, goal: number | null): Promise<TileData> {
+  const spec = (filters: ReportSpec['filters']): ReportSpec => ({ dataset: 'opportunities', mode: 'summary', groupBy: 'status', metric: { kind: 'sum', column: 'estimated_value' }, date: { preset: 'all' }, filters, sortDesc: true })
+  const [all, valued] = await Promise.all([ctx.runSpec(spec([])), ctx.runSpec(spec([{ column: 'estimated_value', op: 'gt', value: 0 }]))])
+  const open = (r: ReportResult) => r.rows.filter((x) => dealIsOpen(String(x.group)))
+  const deals = open(all).reduce((t, x) => t + (Number(x.rows) || 0), 0)
+  const withValue = open(valued).reduce((t, x) => t + (Number(x.rows) || 0), 0)
+  const total = open(valued).reduce((t, x) => t + (Number(x.value) || 0), 0)
+  const plural = (n: number) => `${n} open deal${n === 1 ? '' : 's'}`
+  if (deals === 0) return tile(card, goal, 0, { sub: 'No open deals.' })
+  if (withValue === 0) return tile(card, goal, null, { sub: `${plural(deals)} · none has an estimated value yet` })
+  return tile(card, goal, Math.round(total * 100) / 100, { sub: withValue < deals ? `${plural(deals)} · ${withValue} with an estimated value` : plural(deals) })
 }
 
 /**

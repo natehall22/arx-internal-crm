@@ -8,19 +8,12 @@ import type { ClientOrgProfile } from '@/lib/org-profile'
 import Link from 'next/link'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
-import OperationsSnapshotCard, {
-  hasOperationsSnapshotData,
-} from '@/components/ops/OperationsSnapshotCard'
-import { OpsBoardJobCard } from '@/components/ops/OpsBoardJobCard'
-import { JOB_STATUS_CONFIG, boardColumnStatuses, CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
+import { CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
 import { toast } from '@/components/ui/toast'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { groupColumnByDevelopment } from '@/lib/development-board'
-import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { StageStrip } from '@/components/ops/StageStrip'
 import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
-import { jobStage } from '@/lib/ops-stages'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { WORK_BOARD_TARGET_DEFAULTS, groupWorkJobs, isRecentDone, isStuck, jobGroup, workClock, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
 import { orderedCategories, type Category } from '@/lib/categories'
@@ -31,12 +24,6 @@ function matchesCategoryFilter(job: OpsBoardJob, filter: string): boolean {
   if (filter === 'all') return true
   return filter === 'none' ? !job.effective_category : job.effective_category === filter
 }
-
-/** The old column board's columns (the Old board view). */
-type BoardColumnStatus = Exclude<JobStatus, 'collected' | 'on_hold' | 'cancelled'>
-
-/** list = the Work list, one list grouped by stage (the default) · board = the old column board, kept one tap away. */
-export type WorkView = 'list' | 'board'
 
 interface OpsClientProps {
   initialJobs: OpsBoardJob[]
@@ -50,7 +37,6 @@ interface OpsClientProps {
   orgProfile?: ClientOrgProfile | null
   /** The company's work categories, for the Category filter. */
   categories?: Category[]
-  initialView?: WorkView
   /** Who is looking (for "Mine"). */
   viewerId?: string | null
   /** Active office / production people + the company's default job owner (Settings → Job setup → Work board). */
@@ -75,25 +61,6 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
   )
 }
 
-function sortSoldColumn(jobs: OpsBoardJob[]): OpsBoardJob[] {
-  const priorityWeight: Record<string, number> = { urgent: 3, high: 2, normal: 1 }
-  return [...jobs].sort((a, b) => {
-    const aNeedsMaterials = a.materials_status === 'not_ordered' && a.needs_materials !== false ? 1 : 0
-    const bNeedsMaterials = b.materials_status === 'not_ordered' && b.needs_materials !== false ? 1 : 0
-    if (aNeedsMaterials !== bNeedsMaterials) return bNeedsMaterials - aNeedsMaterials
-
-    const aPriority = priorityWeight[a.priority] ?? 0
-    const bPriority = priorityWeight[b.priority] ?? 0
-    if (aPriority !== bPriority) return bPriority - aPriority
-
-    const aSaleDate = a.sale_date ? new Date(a.sale_date).getTime() : 0
-    const bSaleDate = b.sale_date ? new Date(b.sale_date).getTime() : 0
-    if (aSaleDate !== bSaleDate) return bSaleDate - aSaleDate
-
-    return a.job_number.localeCompare(b.job_number)
-  })
-}
-
 function formatJobTypeLabel(jobType: string): string {
   return jobType
     .split(/[_-]+/)
@@ -111,7 +78,6 @@ export default function OpsClient({
   catchUp,
   orgProfile,
   categories = [],
-  initialView = 'list',
   viewerId = null,
   jobOwners = { people: [], others: [], defaultOwnerId: null },
   canEditJobs = false,
@@ -121,7 +87,6 @@ export default function OpsClient({
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
   const orgFeatures = useOrgFeatures()
-  const squaresOn = orgFeatures.squaresPricing
   const catchUpOn = catchUp?.enabled === true
   // Same notice as the first render when a refresh couldn't build the lines.
   const [catchUpFailed, setCatchUpFailed] = useState(catchUp?.failed === true)
@@ -131,8 +96,6 @@ export default function OpsClient({
   // A company that is not roofing has the step per job (`needs_materials`, from what was sold): when no job on the board needs
   // one, there is no column either. Roofing / any job needing one: unchanged.
   const materialsOn = orgFeatures.materialOrdering && !(jobs.length > 0 && jobs.every((j) => j.needs_materials === false))
-  const [view, setView] = useState<WorkView>(initialView)
-  const [snapshotJob, setSnapshotJob] = useState<OpsBoardJob | null>(null)
   const [filterType, setFilterType] = useState<string>('all')
   const [filterCategory, setFilterCategory] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -248,7 +211,7 @@ export default function OpsClient({
     return orderedCategories(categories).filter((c) => c.active || used.has(c.slug)).map((c) => ({ value: c.slug, label: c.label }))
   }, [categories, jobs])
 
-  // Every job but cancelled ones, under the search / type / category filters. The groups, the strip, the chips and the old board all start here.
+  // Every job but cancelled ones, under the search / type / category filters. The groups, the strip and the chips all start here.
   const searched = useMemo(
     () =>
       jobs.filter((job) => {
@@ -302,20 +265,6 @@ export default function OpsClient({
       .reduce((sum, j) => sum + ((j.sale_amount || 0) - jobDirectCost(j.job_costs, j.dealer_fee_amount)), 0)
   }, [searched, canViewProfitability])
 
-  // The old column board: the same jobs, placed by the ONE stage rule (jobStage); On hold and Other statuses get a lane each.
-  const openChipped = useMemo(() => chipped.filter((j) => j.status !== 'collected'), [chipped])
-  const jobsByBoardStatus = useMemo(() => {
-    const base: Record<BoardColumnStatus, OpsBoardJob[]> = { sold: [], materials: [], scheduled: [], in_progress: [], complete: [] }
-    for (const job of openChipped) {
-      const stage = jobStage(job, materialsOn)
-      if (stage !== 'on_hold' && stage !== 'other') base[stage].push(job)
-    }
-    base.sold = sortSoldColumn(base.sold)
-    return base
-  }, [openChipped, materialsOn])
-  const onHoldJobs = useMemo(() => openChipped.filter((job) => jobStage(job, materialsOn) === 'on_hold'), [openChipped, materialsOn])
-  const otherStatusJobs = useMemo(() => openChipped.filter((job) => jobStage(job, materialsOn) === 'other'), [openChipped, materialsOn])
-
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
       router.push(`/ops/jobs/${job.id}#job-trades`)
@@ -352,47 +301,6 @@ export default function OpsClient({
 
     await loadData()
   }, [jobs, loadData])
-
-  // Board one-tap "Mark ordered" goes through the same server event as the job page
-  // (records the date, moves Sold → Material Ordering) instead of a raw browser-side
-  // status write that skipped both.
-  const markMaterialsOrdered = useCallback(
-    async (jobId: string) => {
-      const response = await fetch(`/api/ops/jobs/${jobId}/materials-ordered`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'board' }),
-      })
-      if (!response.ok) {
-        const err = await response.json().catch(() => null)
-        toast.error(err?.error || 'Could not save. Try again.')
-      }
-      await loadData()
-    },
-    [loadData]
-  )
-
-  const navigateToJob = useCallback(
-    (jobId: string) => {
-      router.push(`/ops/jobs/${jobId}`)
-    },
-    [router]
-  )
-
-  const onBoardStartMaterials = useCallback(
-    (jobId: string) => {
-      void updateJobStatus(jobId, 'materials')
-    },
-    [updateJobStatus]
-  )
-
-  const onBoardMarkOrdered = useCallback(
-    (jobId: string) => {
-      void markMaterialsOrdered(jobId)
-    },
-    [markMaterialsOrdered]
-  )
-
 
   const changeOwner = useCallback(
     async (jobId: string, userId: string | null) => {
@@ -431,8 +339,6 @@ export default function OpsClient({
   }, [])
 
   const chip = (on: boolean) => `min-h-[44px] rounded-lg border px-4 py-2 text-base font-medium ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`
-  // The old board keeps its columns (a finished job still waiting on money sits in Complete); only closed-out jobs go in the Done fold below it.
-  const doneOnlyGroups = groups.map((g) => (g.key === 'done' ? { ...g, jobs: g.jobs.filter((j) => j.status === 'collected') } : { ...g, jobs: [] }))
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -481,7 +387,7 @@ export default function OpsClient({
         <StageStrip tiles={strip} onJump={jump} />
 
         {(canViewCompanyTotals || (canViewProfitability && knownGrossProfit !== null)) && (
-          <StatTiles memoryPrefix="ops-board"
+          <StatTiles
             className="mb-4"
             tiles={[
               ...(canViewCompanyTotals ? [{ label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` }] : []),
@@ -548,103 +454,11 @@ export default function OpsClient({
                   <option value="none">Not set</option>
                 </select>
               )}
-              <button type="button" onClick={() => setView(view === 'list' ? 'board' : 'list')} className={chip(view === 'board')} aria-pressed={view === 'board'}>
-                Old board
-              </button>
             </div>
           </div>
         </div>
 
-        {view === 'list' && <WorkList groups={groups} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={doneOlder} />}
-
-        {view === 'board' && (
-          <>
-            {([
-              { key: 'on_hold', label: 'On Hold', jobs: onHoldJobs, color: JOB_STATUS_CONFIG.on_hold.color, panel: JOB_STATUS_CONFIG.on_hold.panelClass },
-              { key: 'other', label: 'Other status', jobs: otherStatusJobs, color: 'text-gray-900', panel: 'bg-gray-50 border-gray-300' },
-            ] as const)
-              .filter((lane) => lane.jobs.length > 0)
-              .map((lane) => (
-                <div key={lane.key} data-lane={lane.key} className={`mb-4 rounded-lg border ${lane.panel}`}>
-                  <div className="p-3 border-b border-orange-200 flex items-center justify-between">
-                    <h3 className={`font-semibold ${lane.color}`}>{lane.label}</h3>
-                    <span className={`text-sm font-medium ${lane.color}`}>{lane.jobs.length}</span>
-                  </div>
-                  <div className="p-3 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                    {lane.jobs.map((job) => (
-                      <OpsBoardJobCard
-                        key={job.id}
-                        job={job}
-                        onNavigateToJob={navigateToJob}
-                        onOpenSnapshot={setSnapshotJob}
-                        onSchedule={openJobCrews}
-                        onStartMaterials={onBoardStartMaterials}
-                        onMarkOrdered={onBoardMarkOrdered}
-                        onJobStatus={updateJobStatus}
-                        squaresOn={squaresOn}
-                        materialsOn={materialsOn && job.needs_materials !== false}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-            <div className={materialsOn ? 'grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4' : 'grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4'}>
-              {(boardColumnStatuses(materialsOn) as BoardColumnStatus[]).map((status) => {
-                const config = JOB_STATUS_CONFIG[status]
-                const statusJobs = jobsByBoardStatus[status]
-                return (
-                  <div key={status} data-column={status} className={`rounded-lg border ${config.panelClass}`}>
-                    <div className={`p-3 border-b ${config.panelClass}`}>
-                      <div className="flex items-center justify-between">
-                        <h3 className={`font-semibold ${config.color}`}>{config.label}</h3>
-                        <span data-testid="column-count" className={`text-sm font-medium ${config.color}`}>{statusJobs.length}</span>
-                      </div>
-                      {status === 'sold' && statusJobs.length > 1 && (
-                        <p className="mt-1 text-[11px] text-blue-700">
-                          Ordered by action needed, priority, and newest sale.
-                        </p>
-                      )}
-                    </div>
-                    {/* No inner scrolling: the column grows with its cards and the page scrolls. */}
-                    <div className="p-3 space-y-3">
-                      {statusJobs.length === 0 ? (
-                        <div className="text-center py-8 text-gray-600 text-sm">
-                          No jobs in this stage
-                        </div>
-                      ) : (
-                        groupColumnByDevelopment(statusJobs).map((entry) => {
-                          const renderJob = (job: OpsBoardJob) => (
-                            <OpsBoardJobCard
-                              key={job.id}
-                              job={job}
-                              onNavigateToJob={navigateToJob}
-                              onOpenSnapshot={setSnapshotJob}
-                              onSchedule={openJobCrews}
-                              onStartMaterials={onBoardStartMaterials}
-                              onMarkOrdered={onBoardMarkOrdered}
-                              onJobStatus={updateJobStatus}
-                              squaresOn={squaresOn}
-                              materialsOn={materialsOn && job.needs_materials !== false}
-                            />
-                          )
-                          return entry.kind === 'job' ? (
-                            renderJob(entry.job)
-                          ) : (
-                            <DevelopmentGroupCard key={entry.key} name={entry.name} builder={entry.builder} customerId={entry.customerId} jobs={entry.jobs} renderJob={renderJob} forceOpen={searching || mineOnly || holdOnly || stuckOnly} />
-                          )
-                        })
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-            <div className="mt-6">
-              <WorkList showEmpty={false} groups={doneOnlyGroups} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={searching ? 0 : chipped.filter((j) => j.status === 'collected' && !isRecentDone(j, clock)).length} />
-            </div>
-          </>
-        )}
+        <WorkList groups={groups} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={doneOlder} />
 
         {cancelledJobs.length > 0 && (
           <details className="mt-6 bg-white rounded-lg border p-4">
@@ -678,66 +492,6 @@ export default function OpsClient({
           </details>
         )}
       </div>
-
-      {snapshotJob && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50"
-          onClick={() => setSnapshotJob(null)}
-        >
-          <div
-            className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sticky top-0 bg-white border-b px-5 py-4 flex justify-between items-start gap-3 z-10">
-              <div>
-                <p className="font-mono text-sm text-gray-700">{snapshotJob.job_number}</p>
-                <p className="font-medium text-gray-900 mt-1">{snapshotJob.customer?.name || '—'}</p>
-                <p className="text-sm text-gray-600">{snapshotJob.address_text}</p>
-              </div>
-              <div className="flex flex-col items-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSnapshotJob(null)}
-                  className="text-gray-700 hover:text-gray-800 text-sm"
-                >
-                  Close
-                </button>
-                <Link
-                  href={`/ops/jobs/${snapshotJob.id}`}
-                  className="text-sm font-medium text-brand-700 hover:text-brand-900"
-                >
-                  Open job →
-                </Link>
-              </div>
-            </div>
-            <div className="p-5">
-              {hasOperationsSnapshotData(snapshotJob.project) ? (
-                <OperationsSnapshotCard
-                  project={snapshotJob.project}
-                  defaultExpanded
-                  headerAction={
-                    <Link
-                      href={`/projects/${snapshotJob.project_id}`}
-                      className="text-sm font-medium text-brand-700 hover:text-brand-900 shrink-0"
-                    >
-                      View project →
-                    </Link>
-                  }
-                />
-              ) : (
-                <p className="text-sm text-gray-700">
-                  No operations snapshot on the linked project yet. Add details or a project review on the{' '}
-                  <Link href={`/projects/${snapshotJob.project_id}`} className="text-brand-700 hover:underline">
-                    project page
-                  </Link>
-                  .
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   )
 }

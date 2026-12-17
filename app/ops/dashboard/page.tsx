@@ -14,8 +14,6 @@ import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadNeedsYouForViewer, type DataHealthReport } from '@/lib/data-health'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -197,7 +195,6 @@ export default async function OpsDashboardPage() {
   }
 
   return (
-    <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
     <OpsDashboardView
       scheduleBoardHref={(await isOrgFeatureOn(profile.org_id, 'servicePlans')) ? '/ops/schedule?view=board' : '/ops/schedule'}
       today={today}
@@ -217,6 +214,5 @@ export default async function OpsDashboardPage() {
       materialsNeeded={materialsRows}
       recentNotes={recentNotes}
     />
-    </MotionMemoryProvider>
   )
 }

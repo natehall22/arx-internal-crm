@@ -26,23 +26,20 @@ function EmptyStart() {
 }
 
 /** A number card as a ticker tile: the card's own value (never a false 0), its note, and green once a set goal is reached. */
-export function tickerTile(t: TileData, memoryPrefix?: string): StatTile {
+export function tickerTile(t: TileData): StatTile {
   const hint = t.unavailable && t.value === null ? t.unavailable : t.sub
   return {
     key: t.key,
     label: t.label,
     value: t.value === null ? null : formatCardValue(t.display, t.value),
-    // The number counts from the value this person last saw (the text above is what it ends on).
-    // A money tile is never remembered (cardShowsMoney): it counts from 0.
-    ...(memoryPrefix && t.value !== null ? { valueNode: <TileNumber t={t} memoryPrefix={cardShowsMoney(t) ? undefined : memoryPrefix} /> } : {}),
+    // The number counts up from 0 on every open (the text above is what it ends on); a money tile (cardShowsMoney) is drawn at once.
+    ...(t.value !== null ? { valueNode: <TileNumber t={t} money={cardShowsMoney(t)} /> } : {}),
     hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
     tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
   }
 }
 
-export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false, userId }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The viewer: numbers count from what THEY last saw. */ userId?: string }) {
-  // Counts remember per person through the motion cookie (MotionMemoryProvider on the page, tagged with the user); the key is the metric.
-  const memoryPrefix = userId ? 'dash' : undefined
+export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean }) {
   const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
@@ -65,8 +62,8 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
         </div>
       ) : (
         <>
-          {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles memoryPrefix="card-tickers" tiles={tickers.map((t) => tickerTile(t, memoryPrefix))} /></section> : null}
-          {rest.length > 0 ? <CardGrid cards={rest} memoryPrefix={memoryPrefix} /> : null}
+          {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
+          {rest.length > 0 ? <CardGrid cards={rest} /> : null}
         </>
       )}
     </div>

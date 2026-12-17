@@ -8,6 +8,7 @@ import { useState } from 'react'
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatMoney } from '@/lib/format'
+import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import { jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-status'
 import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
@@ -33,7 +34,7 @@ export type WorkListContext = {
   targets: WorkBoardTargets
   owners: WorkOwners
   onSchedule: (job: OpsBoardJob) => void
-  /** Put a paused job back where it was (the same status write the old board's Resume button uses). */
+  /** Put a paused job back where it was (the same status write the job page's Resume uses). */
   onResume: (job: OpsBoardJob) => void
   /** Where "Open schedule →" goes (the install Board for service-plan companies). */
   scheduleHref: string
@@ -142,6 +143,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
           ) : null}
           {gap ? <span className="font-semibold text-red-800">{gap}</span> : null}
         </p>
+        {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1" /> : null}
       </div>
       <div className="flex items-center justify-between gap-3 sm:justify-end">
         <OwnerChip job={job} owners={ctx.owners} />
@@ -211,7 +213,7 @@ export function WorkList({
   doneOpen: boolean
   onDoneToggle: (open: boolean) => void
   doneOlder: number
-  /** Say "No jobs match." when nothing is listed (off under the old board, which has its own columns). */
+  /** Say "No jobs match." when nothing is listed. */
   showEmpty?: boolean
 }) {
   const open = groups.filter((g) => g.key !== 'done' && g.jobs.length > 0)

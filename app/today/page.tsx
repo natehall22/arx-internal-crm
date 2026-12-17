@@ -27,8 +27,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { listWaiting } from '@/lib/threads/waiting'
 import CardGrid from '@/components/dashboard/CardGrid'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
@@ -120,11 +118,11 @@ export default async function TodayPage() {
           title={TITLE[kind]}
           actions={canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : undefined}
         />
-        {tiles.length > 0 ? <section aria-label="This week"><MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><StatTiles tiles={tiles} memoryPrefix="todaytile" /></MotionMemoryProvider></section> : null}
+        {tiles.length > 0 ? <section aria-label="This week"><StatTiles tiles={tiles} /></section> : null}
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
-        {myDay.length > 0 ? <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><CardGrid cards={myDay} memoryPrefix="today" /></MotionMemoryProvider> : null}
+        {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
         {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
         <NeedsDoingList

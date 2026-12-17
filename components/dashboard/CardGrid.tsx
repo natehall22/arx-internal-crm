@@ -15,21 +15,20 @@ import type { ClientOrgProfile } from '@/lib/org-profile'
  * The card dashboard (lib/dashboard-cards.ts): one tile per number card, one table per leaderboard, in the owner's order.
  * Presentational only — every number was read from an existing source on the server and arrives ready; a failed read is "—".
  * Text is dark on white (contrast rule); no hover-only actions; tables scroll inside their own box with the name pinned.
- * Every number counts from the value last seen (components/ui/count-to.tsx; `memoryPrefix` = the viewer, so the memory is per person)
- * and bars fill; the server still draws the final numbers, so the first paint is right.
+ * Every number counts up from 0 on every open and bars fill (components/ui/count-to.tsx); a card that shows dollars (`cardShowsMoney`)
+ * is drawn at its real value on open. The server HTML carries the real numbers.
  */
 const BAR = 'bg-green-500'
 
 /** The counting format for a tile's display (a percent tile shows whole percents, like formatCardValue). */
 const tileFormat = (d: TileData['display']): CountFormat => (d === 'money' ? 'money' : d === 'percent' ? 'percent' : 'count')
-const mem = (prefix: string | undefined, ...parts: string[]) => (prefix ? [prefix, ...parts].join(':') : undefined)
 
 /** A tile's number, counting (a percent is whole, the same text formatCardValue writes). */
-export function TileNumber({ t, memoryPrefix }: { t: TileData; memoryPrefix?: string }) {
-  return <CountTo value={t.value === null ? null : t.display === 'percent' ? Math.round(t.value) : t.value} format={tileFormat(t.display)} memoryKey={mem(memoryPrefix, t.key)} />
+export function TileNumber({ t, money }: { t: TileData; money?: boolean }) {
+  return <CountTo value={t.value === null ? null : t.display === 'percent' ? Math.round(t.value) : t.value} format={tileFormat(t.display)} money={money} />
 }
 
-function Tile({ t, memoryPrefix }: { t: TileData; memoryPrefix?: string }) {
+function Tile({ t, money }: { t: TileData; money: boolean }) {
   const max = Math.max(0, ...(t.parts ?? []).map((p) => p.value ?? 0))
   return (
     <div className={`bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
@@ -37,35 +36,35 @@ function Tile({ t, memoryPrefix }: { t: TileData; memoryPrefix?: string }) {
         <p className="text-sm font-medium text-gray-800">{t.label}</p>
         {t.ownersOnly ? <Badge tone="warning" className="shrink-0">Owners only</Badge> : null}
       </div>
-      <p className="text-2xl sm:text-3xl font-bold text-gray-900 mt-1 tabular-nums"><TileNumber t={t} memoryPrefix={memoryPrefix} /></p>
+      <p className="text-2xl sm:text-3xl font-bold text-gray-900 mt-1 tabular-nums"><TileNumber t={t} money={money} /></p>
       {t.unavailable && t.value === null ? <p className="text-sm text-gray-800 mt-1">{t.unavailable}</p> : null}
       {t.sub ? <p className="text-sm text-gray-800 mt-1">{t.sub}</p> : null}
       {t.parts ? (
         <div className="mt-3 space-y-2">
           {t.parts.map((p) => (
             <div key={p.key}>
-              <div className="flex justify-between text-sm text-gray-900"><span>{p.label}</span><span className="font-semibold tabular-nums"><CountTo value={p.value} format={tileFormat(p.display)} memoryKey={mem(memoryPrefix, t.key, p.key)} /></span></div>
-              <FillBar share={max > 0 && p.value !== null ? p.value / max : 0} memoryKey={mem(memoryPrefix, t.key, p.key, 'bar')} barClassName={p.key === 'cost' ? 'bg-amber-700' : 'bg-brand-700'} className="mt-1" />
+              <div className="flex justify-between text-sm text-gray-900"><span>{p.label}</span><span className="font-semibold tabular-nums"><CountTo value={p.value} format={tileFormat(p.display)} money={money} /></span></div>
+              <FillBar share={max > 0 && p.value !== null ? p.value / max : 0} money={money} barClassName={p.key === 'cost' ? 'bg-amber-700' : 'bg-brand-700'} className="mt-1" />
             </div>
           ))}
         </div>
       ) : null}
       {t.goal !== null && t.value !== null ? (
         <div className="mt-3">
-          <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} memoryKey={mem(memoryPrefix, t.key, 'goal')} />
+          <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} money={money} />
         </div>
       ) : null}
     </div>
   )
 }
 
-function ListCard({ list, memoryPrefix }: { list: ListData; memoryPrefix?: string }) {
+function ListCard({ list, money }: { list: ListData; money: boolean }) {
   if (list.key === 'my-day') return <MyDayList list={list} />
   return (
     <section className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden sm:col-span-2" data-card={list.key}>
       <h2 className="px-4 pt-4 pb-1 text-base sm:text-lg font-semibold text-gray-900">
         {list.label}
-        {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-gray-800">(<CountTo value={list.count} memoryKey={mem(memoryPrefix, list.key)} />)</span> : null}
+        {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-gray-800">(<CountTo value={list.count} money={money} />)</span> : null}
       </h2>
       {list.sub ? <p className="px-4 pb-2 text-sm text-gray-800">{list.sub}</p> : null}
       {list.failed ? (
@@ -85,7 +84,7 @@ function ListCard({ list, memoryPrefix }: { list: ListData; memoryPrefix?: strin
             const body = r.value === undefined ? text : (
               <span className="flex items-center justify-between gap-3">
                 <span className="min-w-0">{text}</span>
-                <span className={`shrink-0 text-lg font-bold tabular-nums ${r.tone === 'warn' ? 'text-red-800' : 'text-gray-900'}`}><CountTo value={r.value} memoryKey={mem(memoryPrefix, list.key, r.id)} /></span>
+                <span className={`shrink-0 text-lg font-bold tabular-nums ${r.tone === 'warn' ? 'text-red-800' : 'text-gray-900'}`}><CountTo value={r.value} money={money} /></span>
               </span>
             )
             return (
@@ -101,7 +100,7 @@ function ListCard({ list, memoryPrefix }: { list: ListData; memoryPrefix?: strin
 }
 
 /** A one-number table drawn as filling bars (jobs by stage, deals by stage): label, bar, number. */
-function BarList({ lb, memoryPrefix }: { lb: LeaderboardData; memoryPrefix?: string }) {
+function BarList({ lb, money }: { lb: LeaderboardData; money: boolean }) {
   const format = lb.columns[0]?.format === 'money' ? 'money' : 'count'
   const max = Math.max(0, ...lb.rows.map((r) => r.values[0] ?? 0))
   return (
@@ -116,8 +115,8 @@ function BarList({ lb, memoryPrefix }: { lb: LeaderboardData; memoryPrefix?: str
           {lb.rows.map((r) => (
             <li key={r.id} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3">
               <span className="text-sm font-medium text-gray-900 truncate">{r.name}</span>
-              <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} memoryKey={mem(memoryPrefix, lb.key, r.id, 'bar')} />
-              <span className="text-sm font-bold text-gray-900 tabular-nums text-right min-w-[2.5rem]"><CountTo value={r.values[0] ?? null} format={format} memoryKey={mem(memoryPrefix, lb.key, r.id)} /></span>
+              <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} money={money} />
+              <span className="text-sm font-bold text-gray-900 tabular-nums text-right min-w-[2.5rem]"><CountTo value={r.values[0] ?? null} format={format} money={money} /></span>
             </li>
           ))}
         </ul>
@@ -128,8 +127,8 @@ function BarList({ lb, memoryPrefix }: { lb: LeaderboardData; memoryPrefix?: str
 
 const cellFormat = (f: LeaderboardData['columns'][number]['format']): CountFormat => f
 
-function Leaderboard({ lb, memoryPrefix }: { lb: LeaderboardData; memoryPrefix?: string }) {
-  if (lb.bars) return <BarList lb={lb} memoryPrefix={memoryPrefix} />
+function Leaderboard({ lb, money }: { lb: LeaderboardData; money: boolean }) {
+  if (lb.bars) return <BarList lb={lb} money={money} />
   return (
     <section className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden sm:col-span-2 lg:col-span-4" data-card={lb.key}>
       <h2 className="px-4 pt-4 pb-2 text-base sm:text-lg font-semibold text-gray-900">{lb.label}</h2>
@@ -153,7 +152,7 @@ function Leaderboard({ lb, memoryPrefix }: { lb: LeaderboardData; memoryPrefix?:
                 <tr key={r.id}>
                   <th scope="row" className="sticky left-0 bg-white px-4 py-3 text-left font-medium text-gray-900">{r.name}</th>
                   {r.values.map((v, i) => (
-                    <td key={lb.columns[i]?.key ?? i} className="px-3 py-3 text-right font-semibold text-gray-900 whitespace-nowrap"><CountTo value={v} format={cellFormat(lb.columns[i]?.format ?? 'count')} memoryKey={mem(memoryPrefix, lb.key, r.id, lb.columns[i]?.key ?? String(i))} /></td>
+                    <td key={lb.columns[i]?.key ?? i} className="px-3 py-3 text-right font-semibold text-gray-900 whitespace-nowrap"><CountTo value={v} format={cellFormat(lb.columns[i]?.format ?? 'count')} money={money} /></td>
                   ))}
                 </tr>
               ))}
@@ -176,25 +175,25 @@ const GROUP_HEADINGS: Partial<Record<CardGroup, string>> = {
 /** What the scoreboard card needs to draw the classic scoreboard (role dashboards only; without it the card is left out). */
 export type ScoreboardContext = { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string }
 
-export default function CardGrid({ cards, memoryPrefix: prefix, scoreboard }: { cards: CardData[]; memoryPrefix?: string; scoreboard?: ScoreboardContext }) {
+export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; scoreboard?: ScoreboardContext }) {
   let lastGroup: CardGroup | undefined
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {cards.map((c) => {
         const heading = c.group && c.group !== lastGroup && HEADED_GROUPS.includes(c.group) ? GROUP_HEADINGS[c.group] : null
         lastGroup = c.group
-        // Money is never remembered on this device: a card that shows dollars (or is owners-only) counts from 0 every time.
-        const memoryPrefix = cardShowsMoney(c) ? undefined : prefix
+        // A card that shows dollars (or is owners-only) is never counted on open: the real value from the first paint.
+        const money = cardShowsMoney(c)
         return (
           <div key={c.key} className="contents">
             {heading ? <h2 className="col-span-full text-lg font-bold text-gray-900 mt-2" data-group-heading>{heading}</h2> : null}
-            {c.kind === 'leaderboard' ? <Leaderboard lb={c} memoryPrefix={memoryPrefix} />
-              : c.kind === 'list' ? <ListCard list={c} memoryPrefix={memoryPrefix} />
-              : c.kind === 'goal' ? <GoalCard g={c} memoryPrefix={memoryPrefix} />
+            {c.kind === 'leaderboard' ? <Leaderboard lb={c} money={money} />
+              : c.kind === 'list' ? <ListCard list={c} money={money} />
+              : c.kind === 'goal' ? <GoalCard g={c} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
               : c.kind === 'widget' || c.kind === 'classic' ? null
-              : <Tile t={c} memoryPrefix={memoryPrefix} />}
+              : <Tile t={c} money={money} />}
           </div>
         )
       })}

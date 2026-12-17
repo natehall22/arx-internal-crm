@@ -1,12 +1,14 @@
 'use client'
 
-import { decimalsOf, useCountTo } from '@/components/ui/count-to'
+import { useRef } from 'react'
+
+import { countPre, decimalsOf, useCountMotion } from '@/components/ui/count-to'
 
 /**
  * The dashboard's goal progress bar — ONE component for the classic "Progress vs goals" and every card goal
  * (app/dashboard/DashboardClient.tsx and CardDashboard both draw it). Markup is unchanged from the classic bar;
- * `format` only changes how the two numbers are written (money, percent). The current number counts and the bar fills from what
- * this person last saw (`memoryKey`; never pass one for money: the cards guard that with cardShowsMoney). The goal itself is drawn as is.
+ * `format` only changes how the two numbers are written (money, percent). The current number counts and the bar fills from 0 on every
+ * open (`money` = dollars: drawn at the real value on open, counted only on a live change). The goal itself is drawn as is.
  */
 export default function GoalBar({
   label,
@@ -14,26 +16,27 @@ export default function GoalBar({
   goal,
   color,
   format,
-  memoryKey,
+  money,
 }: {
   label: string
   current: number
   goal: number
   color: string
   format?: (n: number) => string
-  memoryKey?: string
+  money?: boolean
 }) {
+  const elRef = useRef<HTMLDivElement>(null)
   const percentage = Math.min((current / goal) * 100, 100)
   const isComplete = current >= goal
   const show = format ?? ((n: number) => n)
   const p = 10 ** decimalsOf(current)
-  const countingCurrent = useCountTo(current, { memoryKey: memoryKey ? `${memoryKey}:n` : undefined })
+  const { shown: countingCurrent, ready } = useCountMotion(current, { money, elRef })
   const shownCurrent = countingCurrent === null ? current : Math.round(countingCurrent * p) / p
-  const shownShare = useCountTo(percentage / 100, { memoryKey: memoryKey ? `${memoryKey}:bar` : undefined }) ?? percentage / 100
+  const shownShare = useCountMotion(percentage / 100, { money, elRef }).shown ?? percentage / 100
   const shownPercentage = Math.max(0, Math.min(100, shownShare * 100))
 
   return (
-    <div className="mb-4">
+    <div ref={elRef} className={`mb-4 ${countPre(ready, money) ?? ''}`.trim()}>
       <div className="flex justify-between items-center mb-1">
         <span className="text-sm font-medium text-gray-700">{label}</span>
         <span className={`text-sm font-bold tabular-nums ${isComplete ? 'text-green-600' : 'text-gray-600'}`}>

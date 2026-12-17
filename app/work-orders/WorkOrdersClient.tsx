@@ -159,7 +159,7 @@ export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = fal
           subtitle="Go-backs, repairs and service calls"
           actions={<Button asChild><Link href="/work-orders/new">New work order</Link></Button>}
         />
-        <section aria-label="Work orders at a glance"><StatTiles memoryPrefix="work-orders" tiles={tiles} /></section>
+        <section aria-label="Work orders at a glance"><StatTiles tiles={tiles} /></section>
         <DataTable
           key={view ?? ''}
           columns={columns}

@@ -2,7 +2,7 @@ import type { Ref } from 'react'
 
 import { CountTo } from '@/components/ui/count-to'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
-import { roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
+import { inspectionsSetLabel, roofingOr, sitsLabel, t, type ClientOrgProfile } from '@/lib/org-profile'
 
 /** Which stacks a viewer's scoreboard shows (managers see both; a setter the setter stack; everyone else the closer stack). */
 export function scoreboardFlags(role: string | null | undefined): { isManager: boolean; showSetterStack: boolean; showCloserStack: boolean } {
@@ -46,8 +46,8 @@ export type TeamScoreboardViewProps = {
 }
 
 /**
- * One scoreboard number: counts only when it changes while the page is open. Never remembered: a cell per person per column would
- * fill the 2 KB motion cookie and evict every headline number (the rank slide already shows who moved).
+ * One scoreboard number: counts up from 0 when the page opens and from the old number when it changes while the page is open
+ * (the rank slide shows who moved).
  */
 function Cell({ v }: { v: number }) {
   return <CountTo value={v} />
@@ -92,7 +92,7 @@ export default function TeamScoreboardView({
                 className="block sm:inline sm:ml-2 text-gray-600 text-[11px] sm:text-xs mt-0.5 sm:mt-0"
                 title={rw('Setter and closer tables can both credit the same job, so unique totals are shown separately.', 'Field and sales tables can both credit the same job, so unique totals are shown separately.')}
               >
-                Unique: {distinctDealCounts.sitOpportunitiesInPeriod} sits ·{' '}
+                Unique: {distinctDealCounts.sitOpportunitiesInPeriod} {sitsLabel(orgProfile).toLowerCase()} ·{' '}
                 {distinctDealCounts.saleOpportunitiesInPeriod} sales
               </span>
             )}
@@ -167,7 +167,7 @@ export default function TeamScoreboardView({
                         <p className={`text-base font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
                           <Cell v={member.inspectionsSet} />
                         </p>
-                        <p className="text-xs text-gray-700">Insp. set</p>
+                        <p className="text-xs text-gray-700">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</p>
                       </div>
                       <div>
                         <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
@@ -203,7 +203,7 @@ export default function TeamScoreboardView({
                           ({periodLabel})
                         </span>
                       </th>
-                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
                     </tr>
@@ -307,6 +307,8 @@ export default function TeamScoreboardView({
                       </div>
                     </div>
                     <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 text-center">
+                      {/* Doors, contacts and appointments set / received exist only where the company knocks doors. */}
+                      {canvassing && (<>
                       <div>
                         <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
                           <Cell v={member.doorsKnocked} />
@@ -337,6 +339,7 @@ export default function TeamScoreboardView({
                         </p>
                         <p className="text-xs text-gray-700">Recv.</p>
                       </div>
+                      </>)}
                       <div>
                         <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
                           <Cell v={member.sits ?? 0} />
@@ -377,6 +380,7 @@ export default function TeamScoreboardView({
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
+                      {canvassing && (<>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
                         Doors
                         <span className="block font-normal normal-case text-gray-600">
@@ -389,11 +393,12 @@ export default function TeamScoreboardView({
                           ({periodLabel})
                         </span>
                       </th>
-                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                        Insp. recv.
+                        {rw('Insp. recv.', `${t(orgProfile, 'inspection')}s recv.`)}
                         <span className="block font-normal normal-case text-gray-600">({rw('assigned closer', 'assigned salesperson')})</span>
                       </th>
+                      </>)}
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
@@ -446,6 +451,7 @@ export default function TeamScoreboardView({
                             </div>
                           </div>
                         </td>
+                        {canvassing && (<>
                         <td className="px-4 py-3 text-center">
                           <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
                             <Cell v={member.doorsKnocked} />
@@ -466,6 +472,7 @@ export default function TeamScoreboardView({
                             <Cell v={member.inspectionsReceived ?? 0} />
                           </span>
                         </td>
+                        </>)}
                         <td className="px-4 py-3 text-center">
                           <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
                             <Cell v={member.sits ?? 0} />

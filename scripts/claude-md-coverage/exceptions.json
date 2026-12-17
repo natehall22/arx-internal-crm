@@ -139,5 +139,13 @@
   {
     "old": "- **Builder PO # is required to invoice a lot** (`production_jobs.customer_po`, the column invoices already copy).",
     "reason": "Replaced by owner decision 2026-12-15 (B3, 2026-12-16): the PO is required only when the builder's \"Requires a PO to invoice\" setting is on (default off); see docs/rules/jobs-and-production.md, Development agreements, lot PO and lot work."
+  },
+  {
+    "old": "- **Known Redundancy (2-week fallback):** the column \"Old board\" (`OpsClient` board view, `OpsBoardJobCard`, `jobStage`/`stageOf` in `lib/ops-stages.ts`) exists only as a fallback beside the list.",
+    "reason": "Owner decision 2026-12-16 (Nathan): the Old board and its switch are deleted now, not after the 2-week fallback; the rule is replaced by the deletion note in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "Delete it on <ship date + 14 days> (set the date at release) unless Nathan says keep it.",
+    "reason": "Second sentence of the replaced Old board fallback rule; the deletion happened 2026-12-16 (owner decision), so there is no date to set."
   }
 ]

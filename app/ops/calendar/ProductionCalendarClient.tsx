@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { tradeColor, NO_TRADE_COLOR } from '@/lib/schedule-filters'
+import { CountTo } from '@/components/ui/count-to'
 
 export interface ProductionCalendarJob {
   id: string
@@ -382,22 +383,22 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
 
         <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-gray-900">{jobs.length}</div>
+            <div className="text-2xl font-bold text-gray-900"><CountTo value={jobs.length} /></div>
             <div className="text-sm text-gray-700">Scheduled Jobs</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
             <div className="text-2xl font-bold text-brand-700">
-              {jobs.filter((j) => j.status === 'in_progress').length}
+              <CountTo value={jobs.filter((j) => j.status === 'in_progress').length} />
             </div>
             <div className="text-sm text-gray-700">In Progress</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-purple-600">{getJobsForDate(new Date()).length}</div>
+            <div className="text-2xl font-bold text-purple-600"><CountTo value={getJobsForDate(new Date()).length} /></div>
             <div className="text-sm text-gray-700">Today</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
             <div className="text-2xl font-bold text-green-600">
-              {weekDates.reduce((sum, date) => sum + getJobsForDate(date).length, 0)}
+              <CountTo value={weekDates.reduce((sum, date) => sum + getJobsForDate(date).length, 0)} />
             </div>
             <div className="text-sm text-gray-700">This Week</div>
           </div>

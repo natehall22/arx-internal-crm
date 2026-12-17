@@ -11,6 +11,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { formatPhone } from '@/lib/format'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { insideSalesFeatureTabs } from '@/lib/inside-sales-follow-up'
+import { CountTo } from '@/components/ui/count-to'
 
 type ActivityRow = {
   id: string
@@ -787,19 +788,19 @@ export default function InsideSalesPage() {
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-red-200 bg-red-50 p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-red-800">Due / overdue</p>
-            <p className="mt-1 text-2xl font-bold text-red-950">{counts?.dueNow ?? 0}</p>
+            <p className="mt-1 text-2xl font-bold text-red-950"><CountTo value={counts ? counts.dueNow : null} /></p>
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Never called</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-950">{counts?.neverAttempted ?? 0}</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-950"><CountTo value={counts ? counts.neverAttempted : null} /></p>
           </div>
           <div className="rounded-xl border border-gray-200 bg-white p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-700">Ready now</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{counts?.readyToCall ?? 0}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={counts ? counts.readyToCall : null} /></p>
           </div>
           <div className="rounded-xl border border-brand-200 bg-brand-50 p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-brand-900">Logged today</p>
-            <p className="mt-1 text-2xl font-bold text-brand-900">{loggedToday}</p>
+            <p className="mt-1 text-2xl font-bold text-brand-900"><CountTo value={counts ? loggedToday : null} /></p>
           </div>
         </div>
 

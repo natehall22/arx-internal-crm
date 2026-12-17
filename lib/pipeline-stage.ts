@@ -15,6 +15,17 @@
 export const PIPELINE_STAGES = ['lead', 'opportunity'] as const
 export type PipelineStage = (typeof PIPELINE_STAGES)[number]
 
+/**
+ * A deal is still OPEN while its status is `open` or `in_progress` (the inspection ran and the deal is moving to close:
+ * app/api/inspections/status, contingency signing). Won and lost are closed. The one list: the forecast, the dashboard's Open
+ * pipeline and Deals by stage all read it.
+ */
+export const OPEN_DEAL_STATUSES = ['open', 'in_progress'] as const
+
+export function dealIsOpen(status: string | null | undefined): boolean {
+  return (OPEN_DEAL_STATUSES as readonly string[]).includes(String(status ?? '').toLowerCase())
+}
+
 /** A quote is "sent" once its proposal left draft (sent / viewed / accepted / declined / expired): the rule Today's "waiting for a signature" already uses. */
 export const QUOTE_SENT_PROPOSAL_STATUSES = ['sent', 'viewed', 'accepted', 'declined', 'expired'] as const
 

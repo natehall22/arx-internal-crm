@@ -1,7 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
 import { getPartnerAccess } from '@/lib/referral-partners'
@@ -25,7 +23,7 @@ export default async function ReferralPartnersPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><ReferralPartnersClient types={types ?? []} canManage={access.canManage} /></MotionMemoryProvider>
+      <ReferralPartnersClient types={types ?? []} canManage={access.canManage} />
     </div>
   )
 }

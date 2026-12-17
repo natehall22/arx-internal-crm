@@ -118,7 +118,7 @@ function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
     if (v === null) return { ...base, value: null }
     return k.money ? { ...base, money: true, value: usd(v) } : { ...base, value: v }
   })
-  return <StatTiles memoryPrefix="reports" tiles={tiles} className="mb-4" />
+  return <StatTiles tiles={tiles} className="mb-4" />
 }
 
 // useSearchParams needs a Suspense boundary above it for the build.

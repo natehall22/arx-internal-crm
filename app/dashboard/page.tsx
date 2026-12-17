@@ -23,8 +23,6 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import CardDashboard from '@/components/dashboard/CardDashboard'
 import RoleDashboard from '@/components/dashboard/RoleDashboard'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import type { ReactNode } from 'react'
 import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashboard-roles'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
@@ -67,7 +65,6 @@ export default async function DashboardPage() {
       const render = (classicNode: ReactNode) => (
         <div className="min-h-screen bg-gray-50">
           <Nav />
-          <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
             <RoleDashboard
               firstName={profile.full_name?.split(' ')[0] || ''}
               role={role.role}
@@ -81,7 +78,6 @@ export default async function DashboardPage() {
               ops={ops}
               frame={frame}
             />
-          </MotionMemoryProvider>
         </div>
       )
       // A card company has no classic dashboard to keep, and a person who keeps no classic section needs none of its data: draw now.
@@ -103,9 +99,7 @@ export default async function DashboardPage() {
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Operations Dashboard</h1>
             <p className="text-gray-600 mt-1">Overview of jobs, materials, and work orders</p>
           </div>
-          <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
             <OpsDashboard profile={profile} canJobBoard={canJobBoard} />
-          </MotionMemoryProvider>
         </div>
       </div>
     )
@@ -134,9 +128,7 @@ export default async function DashboardPage() {
     return (
       <div className="min-h-screen bg-gray-50">
         <Nav />
-        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
-          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} userId={profile.id} />
-        </MotionMemoryProvider>
+          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} />
       </div>
     )
   }
@@ -441,7 +433,6 @@ export default async function DashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
         <DashboardClient
           orgFeatures={orgFeatures}
           orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
@@ -458,7 +449,6 @@ export default async function DashboardPage() {
           sections={classicSections}
           tickers={tickers}
         />
-      </MotionMemoryProvider>
     </div>
   )
 }
