@@ -4,7 +4,6 @@
  */
 import { render } from '@testing-library/react'
 import { LeaderboardSection } from '@/app/sisu/IncentivesClient'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
 import { MOTION_LOCAL_PREFIX } from '@/lib/count-motion'
 
 type Row = { user_id: string; full_name: string; role: string; primary_metric: number; doors_knocked: number; rank: number; badge_count: number; previous_rank?: number | null; rank_change?: number | null }
@@ -22,9 +21,7 @@ beforeEach(() => {
 
 function board(setters: Row[]) {
   return render(
-    <MotionMemoryProvider userId="me" initial={{}}>
       <LeaderboardSection leaderboard={{ setters, closers: [], asOf: '2026-12-16T12:00:00.000Z' }} loading={false} error={false} activeRoleTab="setters" setActiveRoleTab={() => {}} currentUserId="u1" leaderboardAsOf={new Date('2026-12-16T12:00:00.000Z')} />
-    </MotionMemoryProvider>
   )
 }
 const slides = () => animate.mock.calls.map((c) => (c[0] as Array<{ transform: string }>)[0].transform)

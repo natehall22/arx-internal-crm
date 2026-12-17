@@ -1,7 +1,7 @@
 import { JOB_STATUSES } from '@/lib/job-status'
 import { jobStage, stageOf } from '@/lib/ops-stages'
 
-describe('the one stage rule (old column board)', () => {
+describe('the one stage rule', () => {
   it.each([true, false])('every open job is in exactly one stage (materials step %s)', (materialsOn) => {
     const all = [...JOB_STATUSES, 'legacy_thing', 'sold', 'sold', 'materials'].map((status) => ({ status }))
     for (const j of all) {

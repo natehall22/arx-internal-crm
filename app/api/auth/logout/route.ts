@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { MOTION_COOKIE } from '@/lib/count-motion'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
 import { clearSessionCookies, revokeSupabaseSession } from '@/lib/supabase/session-refresh'
 
@@ -15,8 +14,6 @@ function cleared(request: NextRequest, res: NextResponse): NextResponse {
     request.cookies.getAll().map((c) => c.name),
     request.nextUrl.protocol === 'https:'
   )
-  // The dashboard's remembered counts (lib/count-motion.ts) belong to the person signing out.
-  if (request.cookies.has(MOTION_COOKIE)) res.cookies.set(MOTION_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'lax' })
   res.headers.set('Cache-Control', 'no-store')
   return res
 }

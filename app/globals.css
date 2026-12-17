@@ -303,3 +303,10 @@ select.bg-slate-950:-webkit-autofill {
 @media print {
   body.has-app-shell { padding: 0; }
 }
+
+/* Counting numbers (components/ui/count-to.tsx): held at opacity 0 (layout kept) from the server HTML until the number has mounted, so
+   the page never shows the real value, then 0, then counting. The real text is always in the HTML. Shown at once for reduced motion,
+   with scripts off (<noscript> rule in app/layout.tsx) and, as a safety, after 3 s if hydration never runs. */
+.count-pre { opacity: 0; animation: count-pre-reveal 0s linear 3s forwards; }
+@keyframes count-pre-reveal { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .count-pre { opacity: 1; animation: none; } }

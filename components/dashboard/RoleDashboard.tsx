@@ -75,7 +75,6 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
-  const memoryPrefix = 'dash'
   const label = new Map(offered.map((o) => [o.key, o.label]))
   const { tickers, rest } = splitTickers(cards)
 
@@ -164,9 +163,9 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         <Card className="p-6 text-gray-800">Every card is hidden. Tap Customize to add some back.</Card>
       ) : (
         <>
-          {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles memoryPrefix="role-tickers" tiles={tickers.map((t) => tickerTile(t, memoryPrefix))} /></section> : null}
+          {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {segmentCards(rest).map((seg, i) =>
-            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} memoryPrefix={memoryPrefix} scoreboard={{ ...scoreboard, userId }} /></div>
+            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} /></div>
             : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
             : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
           )}

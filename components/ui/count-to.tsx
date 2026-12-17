@@ -1,56 +1,36 @@
 'use client'
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { COUNT_DURATION_MS, motionKey, prefersReducedMotion, tweenValue, withRemembered, writeMotionCookie } from '@/lib/count-motion'
+import { cn } from '@/lib/cn'
+import { COUNT_DURATION_MS, prefersReducedMotion, tweenValue } from '@/lib/count-motion'
 
-/**
- * Where counts are remembered for this person: the server reads the motion cookie (lib/count-motion.ts) and hands the values
- * down, so the server and the browser draw the SAME starting value; the browser writes new values back, batched into ONE cookie
- * write per tick. Without a provider nothing is remembered.
- */
-type MotionStore = { start: (key: string) => number | undefined; remember: (key: string, value: number) => void }
-const MotionContext = createContext<MotionStore | null>(null)
-
-export function MotionMemoryProvider({ userId, initial, children }: { userId: string; initial: Record<string, number>; children: ReactNode }) {
-  const mem = useRef<Record<string, number>>(initial)
-  const pending = useRef<Record<string, number> | null>(null)
-  const [store] = useState<MotionStore>(() => ({
-    // What this person last saw: the server's start, then anything this page has remembered since (a count that reloads).
-    start: (key) => { const k = motionKey(key); return pending.current?.[k] ?? mem.current[k] },
-    remember: (key, value) => {
-      const first = pending.current === null
-      pending.current = { ...(pending.current ?? {}), [motionKey(key)]: value }
-      if (!first) return
-      setTimeout(() => {
-        mem.current = withRemembered(mem.current, pending.current ?? {}, userId)
-        pending.current = null
-        writeMotionCookie(userId, mem.current)
-      }, 0)
-    },
-  }))
-  return <MotionContext.Provider value={store}>{children}</MotionContext.Provider>
-}
+type CountOpts = { duration?: number; instant?: boolean; /** Dollars: drawn at the real value on open, and counted only when they change while the page is open. */ money?: boolean }
 
 /**
- * A number that moves (lib/count-motion.ts). It counts ONLY from a value this person has already seen: with `memoryKey` and a
- * remembered value it starts there (the server draws that same start: no flash) and counts up or down to `value`. Anything else
- * — money, no key, nothing remembered yet — is drawn at its real value from the first paint (never a false 0), and counts only
- * when the value changes while the page is open. `instant` = always snap (a Dollars / Sales toggle). Reduced motion = no count.
+ * The ONE counter (lib/count-motion.ts rules). Returns the number to draw now and whether the page is ready for the motion.
+ *
+ *   - Server HTML and the first browser render draw the REAL value (so scripts off, screen readers and the server's markup are never a false 0).
+ *   - On mount, a non-money number counts from 0 to its value; a number that arrives after the page (a fetch: a dash until then) counts the same way.
+ *   - Money, `instant`, reduced motion and "no animation frames" draw the real value at once.
+ *   - A later change counts from what is on screen to the new value, money included.
  */
-export function useCountTo(value: number | null, opts: { memoryKey?: string; duration?: number; instant?: boolean } = {}): number | null {
-  const { memoryKey, duration = COUNT_DURATION_MS, instant = false } = opts
-  const store = useContext(MotionContext)
-  const remembered = !instant && memoryKey && store ? store.start(memoryKey) : undefined
-  const start = value === null ? null : remembered !== undefined && Number.isFinite(remembered) ? remembered : value
-  const [shown, setShown] = useState<number | null>(start)
-  const shownRef = useRef<number | null>(start)
+export function useCountMotion(value: number | null, opts: CountOpts = {}): { shown: number | null; ready: boolean } {
+  const { duration = COUNT_DURATION_MS, instant = false, money = false } = opts
+  const [shown, setShown] = useState<number | null>(value)
+  const [ready, setReady] = useState(false)
+  const shownRef = useRef<number | null>(value)
+  const seen = useRef(false)
   useEffect(() => {
+    setReady(true)
     if (value === null) { shownRef.current = null; setShown(null); return }
-    // A number that arrives after the page (a fetch: it was a dash until now) counts from what this person last saw, if anything.
-    const from = shownRef.current ?? (remembered !== undefined && Number.isFinite(remembered) ? remembered : value)
-    if (memoryKey && store) store.remember(memoryKey, value)
-    if (instant || from === value || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    const first = !seen.current
+    seen.current = true
+    const still = instant || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function'
+    const from = first ? (money || still ? value : 0) : shownRef.current ?? value
+    shownRef.current = from
+    setShown(from)
+    if (still || from === value) {
       shownRef.current = value
       setShown(value)
       return
@@ -66,11 +46,19 @@ export function useCountTo(value: number | null, opts: { memoryKey?: string; dur
     }
     raf = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(raf)
-    // `store` is stable for the page; the count restarts only when the value (or the metric) changes.
+    // The count restarts only when the value changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, memoryKey, duration])
-  return shown
+  }, [value, duration])
+  return { shown, ready }
 }
+
+/** For bars, rings and any number drawn by hand: the value to draw now (null stays null). Same rules as CountTo; hand-drawn users also hold themselves with `countPre(ready)` until mounted. */
+export function useCountTo(value: number | null, opts: CountOpts = {}): number | null {
+  return useCountMotion(value, opts).shown
+}
+
+/** The class that holds a counting thing at opacity 0 (layout kept) until it has mounted: the other half of "no false 0, no flash". */
+export const countPre = (ready: boolean, off = false): string | undefined => (ready || off ? undefined : 'count-pre')
 
 export type CountFormat = 'count' | 'money' | 'percent' | 'hours'
 
@@ -95,13 +83,34 @@ export function formatCount(format: CountFormat, n: number, target: number = n):
   return v.toLocaleString('en-US')
 }
 
+/** Width of the finished text in `ch`, so the number does not push its neighbours while it counts (digits are tabular; punctuation is narrower, % and the h suffix wider). */
+function widthCh(text: string): number {
+  let w = 0
+  for (const ch of text) w += /\d/.test(ch) ? 1 : ch === ',' || ch === '.' ? 0.5 : ch === ' ' ? 0.4 : ch === '%' ? 1.5 : 1
+  return Math.ceil(w * 10) / 10
+}
+
 /**
- * A counting number as plain text (no wrapper element), formatted. null = "—" (could not load; never a false 0).
- * A money number is never remembered, whatever key is passed: it is drawn at its real value (and counts only on a live change).
+ * A counting number (formatted). null = "—" (could not load; never a false 0).
+ * No false 0, no flash: the server HTML and the first render carry the REAL text. A non-money number is wrapped in `.count-pre`,
+ * which app/globals.css holds at opacity 0 only until this component has mounted (so the page never shows "real, then 0, then
+ * counting"); with scripts off (a <noscript> rule in the root layout), with reduced motion (a media rule) and after 3 s (a safety
+ * animation, should hydration never run) it shows the real value. While counting, the moving text is hidden from screen readers
+ * and the real value is read instead. Money and `instant` numbers are plain text: never held, never counted on open.
  */
-export function CountTo({ value, format = 'count', memoryKey, duration, instant }: { value: number | null; format?: CountFormat; memoryKey?: string; duration?: number; instant?: boolean }) {
-  const shown = useCountTo(value, { memoryKey: format === 'money' ? undefined : memoryKey, duration, instant })
-  return <>{shown === null || value === null ? '—' : formatCount(format, shown, value)}</>
+export function CountTo({ value, format = 'count', duration, instant, money }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean; money?: boolean }) {
+  const isMoney = money === true || format === 'money'
+  const { shown, ready } = useCountMotion(value, { duration, instant, money: isMoney })
+  if (shown === null || value === null) return <>—</>
+  const final = formatCount(format, value)
+  if (isMoney || instant) return <>{formatCount(format, shown, value)}</>
+  const counting = ready && shown !== value
+  return (
+    <>
+      <span className={cn('inline-block tabular-nums', !ready && 'count-pre')} style={{ minWidth: `${widthCh(final)}ch` }} aria-hidden={counting || undefined}>{formatCount(format, shown, value)}</span>
+      {counting ? <span className="sr-only">{final}</span> : null}
+    </>
+  )
 }
 
 export default CountTo

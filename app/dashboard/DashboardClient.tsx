@@ -554,8 +554,6 @@ export default function DashboardClient({
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   const prompts = useInspectionPrompts(pendingPrompts)
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('week')
-  // Where a number is remembered (MotionMemoryProvider on the page; the key is per period, and a custom range is never remembered).
-  const mk = (k: string) => (k.startsWith('acct:') ? `classic:${k}` : timeFrame === 'custom' ? undefined : `classic:${timeFrame}:${k}`)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [filteredSetterStats, setFilteredSetterStats] = useState<TeamMemberStat[]>(setterTeamStats)
@@ -863,7 +861,7 @@ export default function DashboardClient({
         </div>
         )}
 
-        {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles memoryPrefix="classic-tickers" tiles={tickers} /></section> : null}
+        {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles tiles={tickers} /></section> : null}
 
         {show('quick-stats') && (
           <>
@@ -885,7 +883,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} memoryKey={mk('stat:doors')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -900,7 +898,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Contacts</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.contacts} memoryKey={mk('stat:contacts')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.contacts} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -914,7 +912,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} memoryKey={mk('stat:insp')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -928,7 +926,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} memoryKey={mk('stat:sits')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-cyan-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -942,7 +940,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Sales</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} memoryKey={mk('stat:sales')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -960,7 +958,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} memoryKey={mk('stat:doors')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -975,7 +973,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} memoryKey={mk('stat:insp')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -989,7 +987,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} memoryKey={mk('stat:sits')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-cyan-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1003,7 +1001,7 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Sales</p>
-                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} memoryKey={mk('stat:sales')} /></p>
+                  <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1021,7 +1019,7 @@ export default function DashboardClient({
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Close Rate</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-brand-700">
-                  {personalStats.closeRate != null && Number.isFinite(Number(personalStats.closeRate)) ? <CountTo value={Number(personalStats.closeRate)} format="percent" memoryKey={mk('stat:close')} /> : personalStats.closeRate != null ? `${personalStats.closeRate}%` : '—'}
+                  {personalStats.closeRate != null && Number.isFinite(Number(personalStats.closeRate)) ? <CountTo value={Number(personalStats.closeRate)} format="percent" /> : personalStats.closeRate != null ? `${personalStats.closeRate}%` : '—'}
                 </p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -1040,7 +1038,7 @@ export default function DashboardClient({
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Efficiency</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-purple-600">
-                  {personalStats.efficiency != null && Number.isFinite(Number(personalStats.efficiency)) ? <CountTo value={Number(personalStats.efficiency)} format="percent" memoryKey={mk('stat:eff')} /> : personalStats.efficiency != null ? `${personalStats.efficiency}%` : '—'}
+                  {personalStats.efficiency != null && Number.isFinite(Number(personalStats.efficiency)) ? <CountTo value={Number(personalStats.efficiency)} format="percent" /> : personalStats.efficiency != null ? `${personalStats.efficiency}%` : '—'}
                 </p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -1144,14 +1142,14 @@ export default function DashboardClient({
               <GoalBar
                 label={rw('Doors Knocked', 'Properties Visited')}
                 current={progressForTimeFrame.doors_knocked.current}
-                memoryKey={mk('goal:doors')}
+
                 goal={progressForTimeFrame.doors_knocked.goal}
                 color="bg-blue-500"
               />
               <GoalBar
                 label="Contacts Made"
                 current={progressForTimeFrame.contacts.current}
-                memoryKey={mk('goal:contacts')}
+
                 goal={progressForTimeFrame.contacts.goal}
                 color="bg-purple-500"
               />
@@ -1160,14 +1158,14 @@ export default function DashboardClient({
               <GoalBar
                 label={inspectionsSetLabel(orgProfile)}
                 current={progressForTimeFrame.inspections.current}
-                memoryKey={mk('goal:insp')}
+
                 goal={progressForTimeFrame.inspections.goal}
                 color="bg-amber-500"
               />
               <GoalBar
                 label="Sales Closed"
                 current={progressForTimeFrame.sales.current}
-                memoryKey={mk('goal:sales')}
+
                 goal={progressForTimeFrame.sales.goal}
                 color="bg-green-500"
               />
@@ -1192,22 +1190,22 @@ export default function DashboardClient({
                 }`}
               >
                 <Link href="/leads" className="p-2 sm:p-4 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors text-center sm:text-left">
-                  <p className="text-xl sm:text-3xl font-bold tabular-nums text-blue-600"><CountTo value={stats.totalLeads} memoryKey={mk('acct:leads')} /></p>
+                  <p className="text-xl sm:text-3xl font-bold tabular-nums text-blue-600"><CountTo value={stats.totalLeads} /></p>
                   <p className="text-xs sm:text-sm text-gray-600">Total Leads</p>
-                  <p className="text-xs text-blue-600 mt-1 hidden sm:block"><CountTo value={stats.newLeads} memoryKey={mk('acct:newleads')} /> new</p>
+                  <p className="text-xs text-blue-600 mt-1 hidden sm:block"><CountTo value={stats.newLeads} /> new</p>
                 </Link>
                 {profile.role !== 'canvasser' && (
                   <>
                     <Link href="/opportunities" className="p-2 sm:p-4 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors text-center sm:text-left">
-                      <p className="text-xl sm:text-3xl font-bold tabular-nums text-amber-600"><CountTo value={stats.totalOpportunities} memoryKey={mk('acct:opps')} /></p>
+                      <p className="text-xl sm:text-3xl font-bold tabular-nums text-amber-600"><CountTo value={stats.totalOpportunities} /></p>
                       <p className="text-xs sm:text-sm text-gray-600">Opps</p>
-                      <p className="text-xs text-amber-600 mt-1 hidden sm:block"><CountTo value={stats.openOpportunities} memoryKey={mk('acct:openopps')} /> open</p>
+                      <p className="text-xs text-amber-600 mt-1 hidden sm:block"><CountTo value={stats.openOpportunities} /> open</p>
                     </Link>
                     {!isBarredFromProjectsUi(profile.role) && (
                       <Link href="/projects" className="p-2 sm:p-4 bg-green-50 rounded-lg hover:bg-green-100 transition-colors text-center sm:text-left">
-                        <p className="text-xl sm:text-3xl font-bold tabular-nums text-green-600"><CountTo value={stats.totalProjects} memoryKey={mk('acct:projects')} /></p>
+                        <p className="text-xl sm:text-3xl font-bold tabular-nums text-green-600"><CountTo value={stats.totalProjects} /></p>
                         <p className="text-xs sm:text-sm text-gray-600">Projects</p>
-                        <p className="text-xs text-green-600 mt-1 hidden sm:block"><CountTo value={stats.activeProjects} memoryKey={mk('acct:activeprojects')} /> active</p>
+                        <p className="text-xs text-green-600 mt-1 hidden sm:block"><CountTo value={stats.activeProjects} /> active</p>
                       </Link>
                     )}
                   </>

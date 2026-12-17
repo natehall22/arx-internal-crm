@@ -27,12 +27,10 @@ const when = (iso: string, tz: string) => formatInTimeZone(new Date(iso), tz, 'E
 
 /**
  * The live contest board (phone first, light): names, ranks and counts only (no money on a board). Shared motion
- * (components/ui/count-to.tsx, use-rank-slide.ts): every count moves when a poll brings a new value; only YOUR own count is
- * remembered (`<memoryPrefix>:<contest>:me`, needs the page's MotionMemoryProvider), so it counts from what you last saw — a
- * key per row would fill the 2 KB motion cookie (the dashboard scoreboard rule). Rows slide from the order you last saw
- * (localStorage `<memoryPrefix>:<contest>:order`). Polls every 30 s while the contest is live.
+ * (components/ui/count-to.tsx, use-rank-slide.ts): every count counts up from 0 on every open and from the old value when a poll brings a new one. Rows slide from the order you last saw
+ * (localStorage `sisu-contest:<contest>:order`, the only thing remembered). Polls every 30 s while the contest is live.
  */
-export default function ContestBoardClient({ contestId, initial, memoryPrefix = 'sisu-contest' }: { contestId: string; initial?: { available: boolean; message?: string; board?: ContestBoard }; memoryPrefix?: string }) {
+export default function ContestBoardClient({ contestId, initial }: { contestId: string; initial?: { available: boolean; message?: string; board?: ContestBoard } }) {
   const [data, setData] = useState(initial ?? null)
   const [error, setError] = useState<string | null>(null)
   const listRef = useRef<HTMLOListElement>(null)
@@ -60,7 +58,7 @@ export default function ContestBoardClient({ contestId, initial, memoryPrefix = 
     return () => clearInterval(t)
   }, [board?.phase, load])
 
-  useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `${memoryPrefix}:${contestId}:order`)
+  useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `sisu-contest:${contestId}:order`)
 
   const cancel = async () => {
     if (!(await confirmDialog({ title: 'Cancel this contest? Nobody wins: no places, points, prizes or cash.' }))) return
@@ -132,7 +130,7 @@ export default function ContestBoardClient({ contestId, initial, memoryPrefix = 
                   {r.team && <span className="block text-sm text-ink-muted">{r.team}</span>}
                 </span>
                 {r.place && <Badge tone="warning">#{r.place}</Badge>}
-                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={r.value} memoryKey={r.isMe ? `${memoryPrefix}:${board.id}:me` : undefined} /></span>
+                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={r.value} /></span>
               </li>
             ))}
           </ol>

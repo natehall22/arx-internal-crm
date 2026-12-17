@@ -46,10 +46,6 @@ describe('/api/auth/logout', () => {
     expect(header).toMatch(/HttpOnly/i)
     expect(header).not.toMatch(/unrelated/)
   })
-  it('also expires the dashboard\'s remembered counts (capitol_motion) when the browser has them', async () => {
-    const res = await POST(req('POST', [NAME, 'capitol_motion']))
-    expect(expired(res)).toEqual(['capitol_motion', NAME].sort())
-  })
   it('GET redirects RELATIVELY to /login, so it never leaves the host it was opened on', async () => {
     const res = await GET(req('GET', [NAME]))
     expect(res.status).toBe(303)

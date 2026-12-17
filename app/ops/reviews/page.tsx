@@ -9,6 +9,7 @@ import { redirect, notFound } from 'next/navigation'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessOpsDashboardFromPermissionNames } from '@/lib/permissions'
 import OpsReviewBackstopList, { type OpsReviewRow } from '@/components/reviews/OpsReviewBackstopList'
+import { CountTo } from '@/components/ui/count-to'
 
 function firstOrSelf<T>(v: T | T[] | null | undefined): T | null {
   if (Array.isArray(v)) return v[0] ?? null
@@ -94,19 +95,19 @@ export default async function OpsReviewsPage() {
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-lg border border-gray-200 bg-white p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-700">Awaiting request</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{rows.length}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={rows.length} /></p>
           </div>
           <div className="rounded-lg border border-gray-200 bg-white p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-700">Sent</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{sentCount}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={sentCount} /></p>
           </div>
           <div className="rounded-lg border border-gray-200 bg-white p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-700">Clicked</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{clickedCount}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={clickedCount} /></p>
           </div>
           <div className="rounded-lg border border-gray-200 bg-white p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-700">Click rate</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{ctr}%</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={ctr} />%</p>
           </div>
         </div>
 

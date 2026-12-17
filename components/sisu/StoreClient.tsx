@@ -25,7 +25,7 @@ const STATUS: Record<string, string> = { requested: 'Waiting for the owner', app
 const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 
 /** The prize store (phone first): points to spend, prizes, my requests; the owner approves and hands out here too. */
-export default function StoreClient({ initial, memoryPrefix = 'sisu-store' }: { initial?: StorePayload; memoryPrefix?: string }) {
+export default function StoreClient({ initial }: { initial?: StorePayload }) {
   const [data, setData] = useState<StorePayload | null>(initial ?? null)
   const busy = useRef(false)
   const load = useCallback(async () => {
@@ -60,7 +60,7 @@ export default function StoreClient({ initial, memoryPrefix = 'sisu-store' }: { 
       <PageHeader className="pb-0" title="Prize store" subtitle="Points come from placing in contests." />
       <Card className="p-4">
         <p className="text-base text-ink">
-          <span className="text-3xl font-black tabular-nums text-ink"><CountTo value={data.points.available} memoryKey={`${memoryPrefix}:points`} /></span> points to spend
+          <span className="text-3xl font-black tabular-nums text-ink"><CountTo value={data.points.available} /></span> points to spend
         </p>
         {data.points.held > 0 && <p className="text-sm text-ink-muted">{data.points.held} on requests waiting · {data.points.balance} total</p>}
       </Card>

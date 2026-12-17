@@ -1,7 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { Suspense } from 'react'
 
 import Nav from '@/components/Nav'
@@ -27,7 +25,7 @@ export default async function PayrollPage() {
       <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
         <SettingsBackLink />
         <Suspense fallback={null}>
-          <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><PayWeekClient /></MotionMemoryProvider>
+          <PayWeekClient />
         </Suspense>
       </main>
     </div>
