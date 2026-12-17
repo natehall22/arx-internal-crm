@@ -8,6 +8,7 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { dbCrewType } from '@/lib/org-trades'
+import { CountTo } from '@/components/ui/count-to'
 
 interface Crew {
   id: string
@@ -287,24 +288,24 @@ export default function CrewsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-gray-900">{crews.length}</div>
+            <div className="text-2xl font-bold text-gray-900"><CountTo value={crews.length} /></div>
             <div className="text-sm text-gray-700">Total Crews</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-green-600">
-              {crews.filter(c => c.active).length}
+              <CountTo value={crews.filter(c => c.active).length} />
             </div>
             <div className="text-sm text-gray-700">Active</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-blue-600">
-              {crews.reduce((sum, c) => sum + c.daily_capacity, 0)}
+              <CountTo value={crews.reduce((sum, c) => sum + c.daily_capacity, 0)} />
             </div>
             <div className="text-sm text-gray-700">Daily Capacity</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-brand-700">
-              {crews.reduce((sum, c) => sum + (c.members?.length || 0), 0)}
+              <CountTo value={crews.reduce((sum, c) => sum + (c.members?.length || 0), 0)} />
             </div>
             <div className="text-sm text-gray-700">Total Members</div>
           </div>

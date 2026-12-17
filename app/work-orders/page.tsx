@@ -1,7 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { notFound } from 'next/navigation'
 import { categoryScopeOf } from '@/lib/category-scope'
 import type { ComponentProps } from 'react'
@@ -43,5 +41,5 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams?: 
   const rolls = rollsEnabled ? await loadWorkOrderRollCounts(createServiceClient(), profile.org_id, list.map((w) => w.id)) : new Map<string, number>()
   // The company's week, so "this week" is never the phone's clock; a tile opens the list on its view (?view=).
   const windows = tickerWindows(await loadOrgTimeZone(createServiceClient(), profile.org_id))
-  return <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><WorkOrdersClient windows={windows} view={workOrderViewFromParam(searchParams?.view)} rollsEnabled={rollsEnabled} initialWorkOrders={list.map((w) => ({ ...w, roll_count: rolls.get(w.id) ?? 0 })) as unknown as ComponentProps<typeof WorkOrdersClient>['initialWorkOrders']} /></MotionMemoryProvider>
+  return <WorkOrdersClient windows={windows} view={workOrderViewFromParam(searchParams?.view)} rollsEnabled={rollsEnabled} initialWorkOrders={list.map((w) => ({ ...w, roll_count: rolls.get(w.id) ?? 0 })) as unknown as ComponentProps<typeof WorkOrdersClient>['initialWorkOrders']} />
 }

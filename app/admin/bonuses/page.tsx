@@ -1,6 +1,4 @@
 import Link from 'next/link'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
@@ -43,7 +41,7 @@ export default async function BonusesPage({ searchParams }: { searchParams?: { s
             ← Payroll
           </Link>
         )}
-        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><BonusApprovalClient key={searchParams?.show ?? ''} isFullAdmin={isPayrollAdmin} features={features} windows={windows} show={bonusShowFromParam(searchParams?.show)} /></MotionMemoryProvider>
+        <BonusApprovalClient key={searchParams?.show ?? ''} isFullAdmin={isPayrollAdmin} features={features} windows={windows} show={bonusShowFromParam(searchParams?.show)} />
       </main>
     </div>
   )

@@ -88,7 +88,7 @@ export default function ReferralPartnersClient({
         </div>
       </div>
 
-      <section aria-label="Referral partners at a glance" className="mb-3"><StatTiles memoryPrefix="referral-partners" tiles={tiles} /></section>
+      <section aria-label="Referral partners at a glance" className="mb-3"><StatTiles tiles={tiles} /></section>
 
       <input
         type="search"

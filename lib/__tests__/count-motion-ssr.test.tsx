@@ -1,22 +1,30 @@
 /** @jest-environment node */
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { CountTo, MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionKey } from '@/lib/count-motion'
+import { CountTo, countPre } from '@/components/ui/count-to'
+import { FillBar } from '@/components/ui/fill-bar'
 
-describe('server HTML: the starting value the browser counts from, never a false 0', () => {
-  it('a remembered non-money value starts at the remembered value (no flash)', () => {
-    expect(renderToStaticMarkup(<MotionMemoryProvider userId="u1" initial={{ [motionKey('k')]: 10 }}><CountTo value={70} memoryKey="k" /></MotionMemoryProvider>)).toBe('10')
+describe('server HTML: the real value is always in the page (never a false 0)', () => {
+  it('a count carries its real text, held invisible until the page runs (no real-then-0 flash)', () => {
+    const html = renderToStaticMarkup(<CountTo value={70} />)
+    expect(html).toContain('>70<')
+    expect(html).toContain('count-pre')
+    expect(html).not.toContain('aria-hidden')
   })
-  it('nothing remembered: the REAL value', () => {
-    expect(renderToStaticMarkup(<CountTo value={70} />)).toBe('70')
-    expect(renderToStaticMarkup(<MotionMemoryProvider userId="u1" initial={{}}><CountTo value={70} memoryKey="k" /></MotionMemoryProvider>)).toBe('70')
+  it('a percent keeps its real text', () => {
+    expect(renderToStaticMarkup(<CountTo value={12} format="percent" />)).toContain('>12%<')
   })
-  it('money renders its real value in the HTML, even with a key and a stray stored value', () => {
-    expect(renderToStaticMarkup(<MotionMemoryProvider userId="u1" initial={{ [motionKey('m')]: 4000 }}><CountTo value={5000} format="money" memoryKey="m" /></MotionMemoryProvider>)).toBe('$5,000')
+  it('money is plain real text: nothing holds it back', () => {
     expect(renderToStaticMarkup(<CountTo value={5000} format="money" />)).toBe('$5,000')
+    expect(renderToStaticMarkup(<CountTo value={5} money />)).toBe('5')
   })
   it('a number that could not load is a dash', () => {
     expect(renderToStaticMarkup(<CountTo value={null} />)).toBe('—')
+  })
+  it('a bar is drawn at its real share in the HTML, held until mounted; money bars are not held', () => {
+    expect(renderToStaticMarkup(<FillBar share={0.4} />)).toContain('width:40%')
+    expect(renderToStaticMarkup(<FillBar share={0.4} />)).toContain('count-pre')
+    expect(renderToStaticMarkup(<FillBar share={0.4} money />)).not.toContain('count-pre')
+    expect(countPre(true)).toBeUndefined()
   })
 })

@@ -17,6 +17,7 @@ import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
 import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { CountTo } from '@/components/ui/count-to'
 
 interface SubContractor {
   id: string
@@ -379,18 +380,18 @@ export default function SubContractorsPage() {
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-gray-900">{subs.length}</div>
+            <div className="text-2xl font-bold text-gray-900"><CountTo value={subs.length} /></div>
             <div className="text-sm text-gray-700">{isBase ? 'Total Subs' : 'Total'}</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-green-600">
-              {subs.filter(s => s.active).length}
+              <CountTo value={subs.filter(s => s.active).length} />
             </div>
             <div className="text-sm text-gray-700">Active</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-gray-600">
-              {subs.filter(s => !s.active).length}
+              <CountTo value={subs.filter(s => !s.active).length} />
             </div>
             <div className="text-sm text-gray-700">Inactive</div>
           </div>

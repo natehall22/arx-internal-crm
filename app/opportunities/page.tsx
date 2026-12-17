@@ -1,6 +1,4 @@
 import { redirect } from 'next/navigation'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { requireAuth } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -23,7 +21,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
   const tabs = { ...pipelineTabs(effective, profile.role), deals: true }
   return (
     <PipelineFrame active="deals" tabs={tabs}>
-      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><DealsView /></MotionMemoryProvider>
+      <DealsView />
     </PipelineFrame>
   )
 }

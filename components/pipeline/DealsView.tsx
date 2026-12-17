@@ -474,7 +474,7 @@ export default function DealsView() {
   return (
     <>
       <div>
-        <StatTiles memoryPrefix="deals" tiles={dealTiles} className="mb-4" />
+        <StatTiles tiles={dealTiles} className="mb-4" />
         <div className="flex justify-between items-center mb-4">
           <div>
             <p className="text-gray-700 text-sm">

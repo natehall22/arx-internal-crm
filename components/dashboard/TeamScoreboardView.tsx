@@ -46,8 +46,8 @@ export type TeamScoreboardViewProps = {
 }
 
 /**
- * One scoreboard number: counts only when it changes while the page is open. Never remembered: a cell per person per column would
- * fill the 2 KB motion cookie and evict every headline number (the rank slide already shows who moved).
+ * One scoreboard number: counts up from 0 when the page opens and from the old number when it changes while the page is open
+ * (the rank slide shows who moved).
  */
 function Cell({ v }: { v: number }) {
   return <CountTo value={v} />

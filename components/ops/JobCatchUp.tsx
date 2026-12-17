@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Job catch-up on screen: the one-line summary (board card + list) and the "Where this stands" box (job page).
+ * Job catch-up on screen: the one-line summary (Work list rows) and the "Where this stands" box (job page).
  * Everything shown is derived in lib/job-catch-up.ts — this file only renders it. No dollar amounts, ever.
  */
 import Link from 'next/link'

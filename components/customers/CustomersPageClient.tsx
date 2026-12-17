@@ -163,7 +163,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
           </span>
         </p>
       ) : null}
-      {tiles.length > 0 ? <section aria-label="Customers at a glance" className="mb-4"><StatTiles memoryPrefix="customers" tiles={tiles} /></section> : null}
+      {tiles.length > 0 ? <section aria-label="Customers at a glance" className="mb-4"><StatTiles tiles={tiles} /></section> : null}
 
       {backfillResult && (
         <div className={`mb-4 p-3 rounded-md text-sm ${backfillResult.startsWith('Error') ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
