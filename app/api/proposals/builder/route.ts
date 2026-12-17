@@ -12,6 +12,7 @@ import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
+import { loadBuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines, planStartDefaults } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
@@ -335,6 +336,8 @@ export async function GET(request: NextRequest) {
       .order('lender_name')
 
     const planTemplateOptions = await builderPlanTemplates(adminClient, profile.org_id)
+    // Margin panel (people who may see costs only), sod waste default and trip rule (lib/quote-margin.ts). Nothing stored = all null.
+    const margin = await loadBuilderQuoteMargin(adminClient, profile.org_id, org?.settings, { costsOk, opportunity })
     return NextResponse.json({
       pricebookItems,
       // Price lists: shown as a dropdown only when the company keeps more than one.
@@ -362,6 +365,8 @@ export async function GET(request: NextRequest) {
       // Sales tax (lib/sales-tax.ts): null = not set up (one typed rate per quote).
       salesTax: readSalesTaxSettings(org?.settings),
       customerTaxExempt: customerTaxExemptFromOpportunity(opportunity),
+      quoteMargin: margin.quoteMargin,
+      quoteExtras: margin.quoteExtras,
     })
   } catch (error) {
     console.error('Proposal builder data API error:', error)

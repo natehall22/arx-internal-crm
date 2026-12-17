@@ -314,13 +314,17 @@ export function cleanKitComponents(raw: unknown): { ok: true; value: KitComponen
 
 /**
  * Whole units needed to cover an area: sod at 475 sq ft a pallet, 4,200 sq ft → 9 pallets (rounded up, never 0 for a real area).
- * Null when there is no coverage rule or no area.
+ * `wastePercent` (company default, editable per line; lib/quote-margin.ts) is added to the area BEFORE rounding up:
+ * 4,200 sq ft + 10% = 4,620 → 10 pallets. Null when there is no coverage rule or no area.
  */
-export function unitsForArea(sqft: unknown, coverageSqft: unknown): number | null {
+export function unitsForArea(sqft: unknown, coverageSqft: unknown, wastePercent: unknown = 0): number | null {
   const area = Number(sqft)
   const per = Number(coverageSqft)
   if (!Number.isFinite(area) || area <= 0 || !Number.isFinite(per) || per <= 0) return null
-  return Math.max(1, Math.ceil(Number((area / per).toFixed(6))))
+  const w = Number(wastePercent)
+  const waste = Number.isFinite(w) && w > 0 ? w : 0
+  const adjusted = waste > 0 ? (area * (100 + waste)) / 100 : area
+  return Math.max(1, Math.ceil(Number((adjusted / per).toFixed(6))))
 }
 
 /** A per-quote edit of a small-order charge: the amount this quote charges instead of the price book's, and why (the price lock asks for it). */
