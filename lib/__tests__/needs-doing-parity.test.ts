@@ -16,7 +16,12 @@ jest.mock('@/lib/today', () => ({
   loadDoorCollectionsQueue: async () => q('door'),
   loadOpsQueues: async () => [q('ops-a')],
   loadOwnerExceptions: async () => [q('owner-a'), q('owner-b')],
-  loadServiceVisitQueues: async () => [q('todays-visits')],
+  loadServiceVisitQueues: async () => {
+    const g = global as { __emptyVisits?: boolean; __visitsFail?: boolean }
+    if (g.__visitsFail) throw new Error('visits down')
+    return [q('todays-visits', g.__emptyVisits ? 0 : 1)]
+  },
+  visibleVisitQueues: (qs: { count: number; items: unknown[] }[]) => qs.filter((x) => x.count > 0 || x.items.length > 0),
   loadFailedQueue: (id: string) => ({ id, title: id, count: 0, items: [], empty: 'x couldn’t load. Try again.' }),
   loadCarriedOverVisitsQueue: async () => { if ((global as { __fail?: boolean }).__fail) throw new Error('boom'); return q('carried-over-visits') },
   loadUnassignedVisitsQueue: async () => q('unassigned-visits', 0),
@@ -73,6 +78,21 @@ describe('Today queues per kind (roofing / ARX)', () => {
     expect(owner.queues.map((x) => x.id)).not.toContain('texts-waiting') // owners get texts inside the owner list
     expect((await go('closer')).queues.map((x) => x.id)).not.toContain('carried-over-visits')
     ;(global as { __texts?: number }).__texts = 0
+  })
+  it('empty visits day: no empty Today card, but the tile still has its queue (0); a failed visits load has none (—)', async () => {
+    const withPlans = { features: { ...features, servicePlans: true }, today: {}, terms: {} } as never
+    const go = () => loadTodayQueues({} as never, profile, { kind: 'owner', perms: { fullAccess: false, permissionNames: new Set<string>() } as never, orgProfile: withPlans })
+    const g = global as { __emptyVisits?: boolean; __visitsFail?: boolean }
+    g.__emptyVisits = true
+    const empty = await go()
+    g.__emptyVisits = false
+    expect(empty.queues.map((x) => x.id)).not.toContain('todays-visits')
+    expect(empty.visitQueues.find((x) => x.id === 'todays-visits')?.count).toBe(0)
+    g.__visitsFail = true
+    const failed = await go()
+    g.__visitsFail = false
+    expect(failed.visitQueues.find((x) => x.id === 'todays-visits')).toBeUndefined()
+    expect((await go()).queues.map((x) => x.id)).toContain('todays-visits') // a day with visits unchanged
   })
   it('a failed office list stays on Today as a "couldn’t load" row', async () => {
     ;(global as { __fail?: boolean }).__fail = true

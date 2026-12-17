@@ -51,6 +51,7 @@ jest.mock('@/lib/today', () => ({
     }
   },
   loadServiceVisitQueues: () => slow('visits', [q('todays-visits')])(),
+  visibleVisitQueues: (qs: unknown[]) => qs,
   loadFailedQueue: (id: string) => ({ id, title: id, count: 0, items: [], empty: 'x couldn’t load. Try again.' }),
   loadCarriedOverVisitsQueue: () => slow('carried', q('carried-over-visits'))(),
   loadUnassignedVisitsQueue: () => slow('unassigned', q('unassigned-visits'))(),
