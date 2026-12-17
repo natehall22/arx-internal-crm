@@ -63,9 +63,11 @@ export async function GET(request: NextRequest) {
     }
 
     // The office sees everything; anyone else gets no typed reasons unless the company turned show math on (same rule as the pay sheet).
-    if (PAYROLL_ADMIN_ROLE_SET.has(String(profile.role || '').toLowerCase())) return NextResponse.json(statement)
+    // The company's own pay-sheet words ride along so the screen says what the PDF and email say (payWord).
     const { data: org } = await supabase.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-    return NextResponse.json(redactStatementReasons(statement, readPaySheetSettings(org?.settings).showMath))
+    const sheet = readPaySheetSettings(org?.settings)
+    const out = PAYROLL_ADMIN_ROLE_SET.has(String(profile.role || '').toLowerCase()) ? statement : redactStatementReasons(statement, sheet.showMath)
+    return NextResponse.json({ ...out, payLabels: sheet.labels })
   } catch (e) {
     console.error('commissions/statement', e)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

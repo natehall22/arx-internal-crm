@@ -1,6 +1,8 @@
 /**
  * (Updated on purpose 2026-12-03: the email says "Correction" where it said "Fixes" for a no-job take-back, and "$0.00" where it said "-$0.00",
  * so it matches the pay statement PDF. Nothing else moved.)
+ * (Updated on purpose 2026-12-17: the email HTML lists where each amount comes from — the PDF's own rows, `buildSummaryRows` — and says
+ * "Commission advance" / "Commission adjustments" (Nathan, legal). The payload and subject did not move.)
  * Byte-for-byte: with PAYROLL_PAY_WEEK_ENABLED off, a LEGACY week's statement (no units_frozen_at) — the payload, the email subject
  * and HTML — is exactly what the code produced before payroll phase 1 (golden generated on integration/multi-company @e9bbe45 by
  * running this same file with GOLDEN_WRITE=1). Covers commission, hours, per-unit, bonus, fixes and the legacy per-unit window.

@@ -2,10 +2,11 @@ import type { OrgBrand } from '@/lib/org-brand'
 import { PRODUCT_NAME } from '@/lib/product'
 import { getAppUrl, type AppUrlOrg } from '@/lib/app-url'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
-import { adjustmentsLabel, formatPayrollMoney } from '@/lib/payroll-format'
+import { formatPayrollMoney } from '@/lib/payroll-format'
+import { payWord } from '@/lib/payroll-pay-sheet'
 import {
   buildPayrollStatementPdfBuffer,
-  formatNegativePayrollMoney,
+  buildSummaryRows,
   payrollStatementPdfFilename,
   type StatementLook,
 } from '@/lib/pdf/payroll-statement'
@@ -35,42 +36,36 @@ export function buildPayrollStatementEmailHtml(input: {
   pdfAttached: boolean
   /** The company's own pay-type words (pay sheet labels), so the summary says what the PDF says. */
   labels?: Record<string, string>
+  /** The company's pay-sheet "show math" switch: the reason money was taken back and the weekly-minimum math print only with it (as in the PDF). */
+  showMath?: boolean
 }): string {
   const { recipientName, statement, statementUrl, pdfAttached } = input
   const { period, totals } = statement
 
-  const rows: Array<{ label: string; value: string }> = [
+  const head: Array<{ label: string; value: string }> = [
     { label: 'Pay period', value: period.label },
     { label: 'Pay date', value: period.payDate },
     { label: 'Net payout', value: formatPayrollMoney(totals.netPayout) },
-    { label: 'Commission', value: formatPayrollMoney(totals.grossCommission) },
-    { label: 'Hourly', value: formatPayrollMoney(totals.hourlyEarnings) },
   ]
-  if (totals.periodUnitEarnings > 0) {
-    rows.push({ label: 'Sit / sale pay', value: formatPayrollMoney(totals.periodUnitEarnings) })
-  }
-  if (totals.bonusEarnings > 0) {
-    rows.push({ label: 'Bonuses', value: formatPayrollMoney(totals.bonusEarnings) })
-  }
-  if ((totals.adjustments ?? 0) !== 0) {
-    rows.push({ label: adjustmentsLabel(statement.adjustments, input.labels), value: formatPayrollMoney(totals.adjustments) })
-  }
-  rows.push({ label: 'Chargebacks', value: formatNegativePayrollMoney(totals.chargebacksApplied) })
-  rows.push({ label: 'Period status', value: period.status })
-
-  const rowsHtml = rows
-    .map(
-      (r) =>
-        `<tr><td style="padding: 8px 0; color: #6B7280; width: 180px;">${escapeHtml(r.label)}</td><td style="padding: 8px 0; color: #111827;">${escapeHtml(r.value)}</td></tr>`
-    )
-    .join('')
+  const cell = 'padding: 8px 0; vertical-align: top;'
+  const rowHtml = (label: string, value: string, detail?: string) =>
+    `<tr><td style="${cell} color: #374151; width: 180px;">${escapeHtml(label)}</td><td style="${cell} color: #111827;">${escapeHtml(value)}${
+      detail ? `<div style="color: #374151; font-size: 13px; margin-top: 4px;">${detail.split('\n').map(escapeHtml).join('<br>')}</div>` : ''
+    }</td></tr>`
+  // The earnings rows and where each comes from are the PDF's own rows (buildSummaryRows): one source for both.
+  const earnings = buildSummaryRows(statement, { labels: input.labels ?? {}, showMath: input.showMath ?? false })
+  const rowsHtml = [
+    ...head.map((r) => rowHtml(r.label, r.value)),
+    ...earnings.map((r) => rowHtml(r.label, r.amount, r.detail)),
+    rowHtml('Period status', period.status),
+  ].join('')
 
   const deficitHtml = totals.hasDeficit
-    ? '<p style="color: #B91C1C; font-weight: 600;">Note: chargebacks exceed earnings this period.</p>'
+    ? `<p style="color: #B91C1C; font-weight: 600;">Note: ${escapeHtml(payWord('commission_adjustments', input.labels).toLowerCase())} exceed earnings this period.</p>`
     : ''
 
   const attachmentNote = pdfAttached
-    ? 'A one-page PDF summary is attached. Use the button below for customer-level detail in the CRM.'
+    ? 'A PDF summary is attached. Use the button below for the full statement in the CRM.'
     : 'Use the link below to view the full breakdown in the CRM.'
 
   return `
@@ -141,6 +136,7 @@ export async function sendPayrollStatementEmail(input: {
     statementUrl,
     pdfAttached,
     labels: input.look?.labels,
+    showMath: input.look?.showMath,
   })
 
   await getMailTransport(input.orgId).sendMail({

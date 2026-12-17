@@ -113,6 +113,8 @@ export type PayrollStatementPayload = {
   chargebacks: PayrollStatementChargebackRow[]
   bonuses: PayrollStatementBonusLine[]
   adjustments: PayrollStatementAdjustment[]
+  /** The company's pay-sheet words (`orgs.settings.paySheet.labels`), added by the statement API for the screen's `payWord` calls. */
+  payLabels?: Record<string, string>
 }
 
 /** The one "what is this person paid" formula: statements, the Pay-this-week preview and the CSV all use it. */

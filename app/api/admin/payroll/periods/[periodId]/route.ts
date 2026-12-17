@@ -158,7 +158,7 @@ export async function PATCH(
           case 'period_has_chargeback_applications':
             return NextResponse.json(
               {
-                error: `Cannot ${body.action}: ${result.application_count} chargeback application(s) are recorded against this period.`,
+                error: `Cannot ${body.action}: ${result.application_count} commission adjustment(s) are recorded against this period.`,
                 code: result.code,
               },
               { status: 409 }
