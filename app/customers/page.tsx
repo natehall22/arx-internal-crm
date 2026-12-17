@@ -40,6 +40,27 @@ export default async function CustomersPage({
   const query = String(searchParams?.q ?? '').trim()
   const rep = isRepLikeCustomerRecordRole(profile.role)
 
+  // Reads that do not depend on which customers are listed start now, alongside the list (the page used to wait for each in turn).
+  // Same loaders, same gates and catches as before; each is awaited where its value is used below.
+  const adminForCategories = createServiceClient()
+  const orgCategoriesPromise = loadOrgCategories(adminForCategories, profile.org_id)
+  // Service plans on: anyone with a plan (any status) has bought — a "New customer + plan" has no project or won deal.
+  // Recurring / One-time (active plan or not) only for viewers who may see plans.
+  const plansPromise = (async () => {
+    const plansAccess = rep ? null : await resolveServicePlanAccess(adminForCategories, authUser.id, profile).catch(() => null)
+    const planIds = plansAccess?.feature ? await loadPlanCustomerIds(adminForCategories, profile.org_id).catch(() => null) : null
+    return { plansAccess, planIds }
+  })()
+  const orgProfilePromise = loadOrgProfile(adminForCategories, profile.org_id)
+  const timeZonePromise = loadOrgTimeZone(adminForCategories, profile.org_id)
+  // How many customers owe on a sent invoice — only for someone who may see invoice amounts (intersected with the rows further down).
+  const unpaidPromise = (async () => {
+    if (rep || !(await canSeeInvoiceMoney(adminForCategories, profile, customerPermissions).catch(() => false))) return undefined
+    return loadUnpaidInvoices(adminForCategories, profile.org_id).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
+  })()
+  // Settle the early reads even if the list read below throws first (no unobserved rejection); each is awaited for real further down.
+  for (const p of [orgCategoriesPromise, orgProfilePromise, timeZonePromise] as Promise<unknown>[]) p.catch(() => undefined)
+
   let customers: any[] = []
   let wonWindow: 'won_week' | 'won_prev' | null = null
   if (rep) {
@@ -86,29 +107,45 @@ export default async function CustomersPage({
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
     const buyers = new Set<string>()
-    for (let i = 0; i < ids.length; i += 400) {
-      const chunk = ids.slice(i, i + 400)
+    const chunks: string[][] = []
+    for (let i = 0; i < ids.length; i += 400) chunks.push(ids.slice(i, i + 400))
+    // Every chunk at once (the same two reads per chunk as before; a set does not care which answers first).
+    await Promise.all(chunks.map(async (chunk) => {
       const [proj, won] = await Promise.all([
         supabase.from('projects').select('customer_id').eq('org_id', profile.org_id).in('customer_id', chunk),
         supabase.from('opportunities').select('customer_id').eq('org_id', profile.org_id).eq('status', 'won').in('customer_id', chunk),
       ])
       for (const r of [...(proj.data ?? []), ...(won.data ?? [])]) if (r.customer_id) buyers.add(r.customer_id as string)
-    }
+    }))
     customers = (data ?? []).map((c) => ({ ...c, bought: buyers.has(c.id as string) }))
   }
 
   // Work category on each row (its own read: a missing column can never blank the list) and the company's list for the filter.
-  const adminForCategories = createServiceClient()
-  const [categoryById, categories] = await Promise.all([
-    loadCustomerCategories(adminForCategories, profile.org_id, customers.map((c) => c.id as string)),
-    loadOrgCategories(adminForCategories, profile.org_id),
+  // Rows open the Customer File where it is the company's customer page; the roof-linking tools (Link / Create from a
+  // project or job, Backfill) belong to companies that price from a roof, and Backfill shows only when something is unlinked.
+  const orgProfile = await orgProfilePromise
+  const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
+  const linkTools = orgProfile.features.squaresPricing
+  // Service and builder companies: when each customer was last called / texted / emailed / visited, from the contact log
+  // (a builder is a customer). A company with neither switch on sees its list unchanged.
+  const showLastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools
+  const listedIds = customers.map((c) => c.id as string)
+  const [categoryById, categories, { plansAccess, planIds }, unlinked, last, timeZone, unpaid] = await Promise.all([
+    loadCustomerCategories(adminForCategories, profile.org_id, listedIds),
+    orgCategoriesPromise,
+    plansPromise,
+    profile.role === 'admin' && linkTools
+      ? Promise.all([
+          adminForCategories.from('projects').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).is('customer_id', null),
+          adminForCategories.from('production_jobs').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).is('customer_id', null),
+        ]).then(([p, j]) => (p.count ?? 0) + (j.count ?? 0))
+      : Promise.resolve(0),
+    showLastContact ? loadLastContacts(adminForCategories, profile.org_id, profile.id, listedIds) : Promise.resolve(null),
+    timeZonePromise,
+    unpaidPromise,
   ])
   customers = customers.map((c) => ({ ...c, category: categoryById.get(c.id as string) ?? null }))
 
-  // Service plans on: anyone with a plan (any status) has bought — a "New customer + plan" has no project or won deal.
-  // Recurring / One-time (active plan or not) only for viewers who may see plans.
-  const plansAccess = rep ? null : await resolveServicePlanAccess(adminForCategories, authUser.id, profile).catch(() => null)
-  const planIds = plansAccess?.feature ? await loadPlanCustomerIds(adminForCategories, profile.org_id).catch(() => null) : null
   const showRecurring = !!planIds && plansAccess?.view === true
   if (planIds) {
     customers = customers.map((c) => ({
@@ -118,37 +155,16 @@ export default async function CustomersPage({
     }))
   }
 
-  // Rows open the Customer File where it is the company's customer page; the roof-linking tools (Link / Create from a
-  // project or job, Backfill) belong to companies that price from a roof, and Backfill shows only when something is unlinked.
-  const orgProfile = await loadOrgProfile(adminForCategories, profile.org_id)
-  const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
-  const linkTools = orgProfile.features.squaresPricing
-  let unlinked = 0
-  if (profile.role === 'admin' && linkTools) {
-    const [p, j] = await Promise.all([
-      adminForCategories.from('projects').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).is('customer_id', null),
-      adminForCategories.from('production_jobs').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).is('customer_id', null),
-    ])
-    unlinked = (p.count ?? 0) + (j.count ?? 0)
-  }
-
-  // Service and builder companies: when each customer was last called / texted / emailed / visited, from the contact log
-  // (a builder is a customer). A company with neither switch on sees its list unchanged.
-  const showLastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools
-  if (showLastContact) {
-    const last = await loadLastContacts(adminForCategories, profile.org_id, profile.id, customers.map((c) => c.id as string))
-    customers = customers.map((c) => ({ ...c, last_contact: last.get(c.id as string) ?? null }))
-  }
+  if (last) customers = customers.map((c) => ({ ...c, last_contact: last.get(c.id as string) ?? null }))
 
   // Number tiles: counts of the rows above (so they agree with the list), plus how many of THESE customers owe on a sent invoice —
   // only for someone who may see invoice amounts. Same loader as Today's unpaid-invoices card, intersected with the rows on screen,
   // so a rep or a category-limited viewer never counts anyone outside their own list.
   const CUSTOMER_ROW_CAP = 3000
-  const monthStartIso = getDateRangeForTimeFrame('month', await loadOrgTimeZone(adminForCategories, profile.org_id)).start.toISOString()
+  const monthStartIso = getDateRangeForTimeFrame('month', timeZone).start.toISOString()
   let owing: number | null | undefined
   let owingCapped = false
-  if (!rep && (await canSeeInvoiceMoney(adminForCategories, profile, customerPermissions).catch(() => false))) {
-    const unpaid = await loadUnpaidInvoices(adminForCategories, profile.org_id).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
+  if (unpaid !== undefined) {
     const onScreen = new Set(customers.map((c) => c.id as string))
     owingCapped = !!unpaid?.capped
     owing = unpaid ? new Set(unpaid.rows.filter((r) => onScreen.has(r.customerId)).map((r) => r.customerId)).size : null
