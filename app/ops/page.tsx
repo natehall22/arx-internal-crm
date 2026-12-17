@@ -38,6 +38,17 @@ export default async function OpsPage() {
 
   const supabase = createClient()
 
+  // Company-level reads that do not depend on the jobs start now, alongside the jobs read (one wait at the end, not one each).
+  const categoriesPromise = loadOrgCategories(admin, profile.org_id)
+  const boardSettingsPromise = Promise.all([
+    loadWorkBoardSettings(admin, profile.org_id),
+    loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
+    loadOrgTimeZone(admin, profile.org_id),
+  ])
+  const orgProfilePromise = loadOrgProfile(admin, profile.org_id)
+  // Settle the early reads even if the jobs read below throws first (no unobserved rejection); they are awaited for real further down.
+  for (const p of [categoriesPromise, boardSettingsPromise, orgProfilePromise] as Promise<unknown>[]) p.catch(() => undefined)
+
   const jobsRes = await supabase
     .from('production_jobs')
     .select(opsBoardJobsSelectEmbedded())
@@ -46,52 +57,57 @@ export default async function OpsPage() {
 
   // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
   const rawJobs = await filterJobsToScope(admin, profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
-  await enrichOpsJobsWithPayrollSentAt(supabase, profile.org_id, rawJobs)
-  await enrichOpsJobsWithSoldSquares(supabase, profile.org_id, rawJobs)
-  await enrichOpsJobsWithMeasureSoldSquaresFallback(supabase, profile.org_id, rawJobs)
-  // Work category (job override, else customer's) for the board's filter; its own read, never fails the board.
-  await enrichJobsWithCategory(admin, profile.org_id, rawJobs)
-  // A builder's lots: one card per development on the board (no-op when no job is on a lot — every roofing job today).
-  await enrichJobsWithDevelopment(admin, profile.org_id, rawJobs)
-  // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
-  await enrichJobsWithMaterialsNeed(admin, profile.org_id, rawJobs)
-  const categories = await loadOrgCategories(admin, profile.org_id)
-  if (ops.canViewJobFinancials) await enrichJobsWithCostLedger(admin, profile.org_id, rawJobs)
-  // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
-  const catchUp = await attachBoardCatchUps(admin, profile.org_id, profile, rawJobs)
   const jobIds = rawJobs.map((j) => j.id)
   const collectedByJob: Record<string, number> = {}
   const lastPaymentByJob: Record<string, string> = {}
-  // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
-  const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(admin, jobIds) : new Map<string, JobInvoiceFacts>()
-  if (jobIds.length > 0) {
-    const { data: paymentRows } = await supabase
-      .from('job_payments')
-      .select('job_id, amount_cents, funding_status, paid_at')
-      .in('job_id', jobIds)
-    // One rule for "collected" (pending payments are not money in hand): lib/job-collection.ts
-    for (const row of paymentRows || []) {
-      collectedByJob[row.job_id] = (collectedByJob[row.job_id] || 0) + sumCollectedCents([row])
-      if (sumCollectedCents([row]) > 0 && row.paid_at && (!lastPaymentByJob[row.job_id] || row.paid_at > lastPaymentByJob[row.job_id])) lastPaymentByJob[row.job_id] = row.paid_at
-    }
-  }
-
-  const boardFinancials = hasFinancials(ops.permissions)
-
   // Job owner (production_jobs.owner_user_id): its own tolerant read — undefined when the column isn't applied yet (the board then
   // falls back to the company's default owner). Never fails the board.
   const ownerById = new Map<string, string | null | undefined>()
-  try {
-    const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
-    for (const r of rows) ownerById.set(r.id, r.owner_user_id)
-  } catch (error) {
-    console.warn('[ops board] could not read job owners; using the company default', error)
-  }
-  const [workBoard, ownerPeople, timeZone] = await Promise.all([
-    loadWorkBoardSettings(admin, profile.org_id),
-    loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
-    loadOrgTimeZone(admin, profile.org_id),
+
+  // Each enricher writes its own fields on the jobs and reads only fields the jobs query loaded (ids, project, proposal links,
+  // status, property, materials status), so they run side by side. The one exception, the measured-squares fallback, reads the
+  // sold squares the first enricher writes, so those two stay in order inside one chain.
+  const [catchUp, invoiceTaxByJob] = await Promise.all([
+    // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
+    attachBoardCatchUps(admin, profile.org_id, profile, rawJobs),
+    // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
+    jobIds.length > 0 ? loadJobInvoiceFacts(admin, jobIds) : Promise.resolve(new Map<string, JobInvoiceFacts>()),
+    enrichOpsJobsWithPayrollSentAt(supabase, profile.org_id, rawJobs),
+    enrichOpsJobsWithSoldSquares(supabase, profile.org_id, rawJobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(supabase, profile.org_id, rawJobs)),
+    // Work category (job override, else customer's) for the board's filter; its own read, never fails the board.
+    enrichJobsWithCategory(admin, profile.org_id, rawJobs),
+    // A builder's lots: one card per development on the board (no-op when no job is on a lot — every roofing job today).
+    enrichJobsWithDevelopment(admin, profile.org_id, rawJobs),
+    // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
+    enrichJobsWithMaterialsNeed(admin, profile.org_id, rawJobs),
+    ops.canViewJobFinancials ? enrichJobsWithCostLedger(admin, profile.org_id, rawJobs) : Promise.resolve(),
+    jobIds.length > 0
+      ? supabase
+          .from('job_payments')
+          .select('job_id, amount_cents, funding_status, paid_at')
+          .in('job_id', jobIds)
+          .then(({ data: paymentRows }) => {
+            // One rule for "collected" (pending payments are not money in hand): lib/job-collection.ts
+            for (const row of paymentRows || []) {
+              collectedByJob[row.job_id] = (collectedByJob[row.job_id] || 0) + sumCollectedCents([row])
+              if (sumCollectedCents([row]) > 0 && row.paid_at && (!lastPaymentByJob[row.job_id] || row.paid_at > lastPaymentByJob[row.job_id])) lastPaymentByJob[row.job_id] = row.paid_at
+            }
+          })
+      : Promise.resolve(),
+    (async () => {
+      try {
+        const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
+        for (const r of rows) ownerById.set(r.id, r.owner_user_id)
+      } catch (error) {
+        console.warn('[ops board] could not read job owners; using the company default', error)
+      }
+    })(),
   ])
+  const categories = await categoriesPromise
+
+  const boardFinancials = hasFinancials(ops.permissions)
+
+  const [workBoard, ownerPeople, timeZone] = await boardSettingsPromise
 
   // Transform data to handle Supabase's array returns for joins
   const transformedJobs = rawJobs.map((job: any) => {
@@ -151,7 +167,7 @@ export default async function OpsPage() {
       canViewProfitability={ops.canViewJobFinancials}
       canViewCompanyTotals={boardFinancials}
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
-      orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}
+      orgProfile={clientOrgProfile(await orgProfilePromise)}
       categories={categories}
       viewerId={profile.id}
       jobOwners={{ people: ownerPeople, others: ownerOthers, defaultOwnerId: workBoard.defaultOwnerId }}

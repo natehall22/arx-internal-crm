@@ -27,6 +27,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { listReminders, reminderHref } from '@/lib/reminders'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
+import { runTasksCapped } from '@/lib/capped-tasks'
 
 /** `crew` = a Field Tech (crew member): no sales, ops or owner queues; their own day is built separately. */
 export type TodayKind = 'setter' | 'ops' | 'owner' | 'closer' | 'crew'
@@ -457,30 +458,35 @@ export async function loadStormHitsQueue(admin: SupabaseClient, orgId: string, n
   }
 }
 
+/** At most this many owner-list reads in flight (the list is one of Today's capped reads, so the two caps multiply only here). */
+export const OWNER_LIST_CONCURRENCY = 4
+
 /** Owner: the same queues counted across the whole org; a queue with nothing in it is not shown ("exceptions only"). */
 export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, now = new Date(), opts: { money?: boolean } = { money: true }): Promise<Queue[]> {
   const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: NY }).format(now)
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000)
   // Same 14-day window as Needs you (older ones are owner clean-up, see lib/data-health.ts).
   const since = new Date(now.getTime() - 14 * 86_400_000).toISOString()
-  const [noOutcome, stale, overdue, unscheduled] = await Promise.all([
-    admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
-    loadUnsignedProposals(admin, orgId, { olderThan: weekAgo }),
-    admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(LIST_CAP),
-    admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
-  ])
+  // All seven reads side by side, at most OWNER_LIST_CONCURRENCY at a time (this list runs inside Today's own capped block); a failed
+  // read still fails or degrades exactly as before. Results come back in list order whatever answers first.
+  const [noOutcome, stale, overdue, unscheduled, texts, leadsWaiting, sisu] = await runTasksCapped([
+    () => admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
+    () => loadUnsignedProposals(admin, orgId, { olderThan: weekAgo }),
+    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(LIST_CAP),
+    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
+    () => loadSmsInboxQueue(admin, orgId),
+    // Inbound leads nobody has contacted (only for companies that turned the reminder on).
+    () => loadLeadsWaitingQueue(admin, orgId, now).catch((e): Queue => {
+      console.error('today: leads waiting failed', e)
+      return leadsWaitingFailedQueue()
+    }),
+    // Sisu: wins whose sale was later cancelled (KR-97), contest cash waiting for a pay week, prizes to hand out, prize requests (quiet until contests exist).
+    () => loadSisuOwnerQueue(admin, orgId).catch((e): Queue | null => {
+      console.error('today: sisu review failed', e)
+      return null
+    }),
+  ] as const, OWNER_LIST_CONCURRENCY)
   ;[noOutcome, overdue, unscheduled].forEach(ok)
-  const texts = await loadSmsInboxQueue(admin, orgId)
-  // Inbound leads nobody has contacted (only for companies that turned the reminder on).
-  const leadsWaiting = await loadLeadsWaitingQueue(admin, orgId, now).catch((e): Queue => {
-    console.error('today: leads waiting failed', e)
-    return leadsWaitingFailedQueue()
-  })
-  // Sisu: wins whose sale was later cancelled (KR-97), contest cash waiting for a pay week, prizes to hand out, prize requests (quiet until contests exist).
-  const sisu = await loadSisuOwnerQueue(admin, orgId).catch((e): Queue | null => {
-    console.error('today: sisu review failed', e)
-    return null
-  })
   const queues = [
     apptQueue('no-outcome', 'Appointments with no outcome logged', (noOutcome.data ?? []) as ApptRow[], noOutcome.count ?? 0, '', true),
     { ...proposalQueue(stale.rows, stale.count, opts.money), title: 'Proposals waiting over a week, still unsigned' },

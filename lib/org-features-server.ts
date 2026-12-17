@@ -4,7 +4,7 @@
  * - API routes: `orgFeatureOffResponse(orgId, feature)` → a 403 NextResponse when off, else null.
  * - Crons that loop over many orgs: `orgFeatureChecker(feature)` → a memoized `(orgId) => Promise<boolean>`.
  */
-import * as React from 'react'
+import { perRequest } from '@/lib/per-request'
 import { notFound } from 'next/navigation'
 import { NextResponse } from 'next/server'
 
@@ -12,9 +12,6 @@ import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, resolveOrgFeatures, type O
 import { DEMO_LOCKED_FEATURES, isDemoOrg } from '@/lib/demo-org'
 import { createServiceClient } from '@/lib/supabase/service'
 
-/** React's per-request memo where it exists (the Next server runtime); a plain call elsewhere (jest). */
-const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
-  typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn
 
 /** One read per org per server render (layout + page share it): the features and the stored profile id (null = unreadable). */
 export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null }> => {
