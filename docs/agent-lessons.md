@@ -216,3 +216,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-17 · Own crews live in `sub_contractors` (`tracks_time` = our own crew): any list built from it must label own crews as crews, never "Subcontractor".
 - 2026-12-17 · Hiding table columns at a breakpoint "because the cards have them" fails when the cards are hidden at that same breakpoint, or never had those fields. For every hidden column, name where its value is visible at each width from lg to 2xl.
 - 2026-12-17 · Nested limiters are safe only when each has its own pool and no capped task waits on a read that needs a slot in the same cap. Start any read others wait on outside the cap, and count peak in-flight reads as outer cap minus nested slots, plus each nested cap.
+- 2026-12-17 · When a ratchet says "baseline allows more than origin/main", rebase (or merge-tree) onto main and run it again before calling it stale. The stale-baseline message hides real new violations.
+- 2026-12-17 · A toggle chip is a kit Button with aria-pressed. Never hand-roll rounded-full + bg-*-100 (the UI ratchet "pill" rule).

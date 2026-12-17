@@ -28,7 +28,7 @@ import {
   type GroupSummary,
   type LotCell,
 } from '@/lib/development-board'
-import type { Landing, LandingItem } from '@/lib/development-landing'
+import { isLandingChipId, landingChips, type LandingChip, type LandingChipId } from '@/lib/development-landing'
 import { builderLineOf } from '@/lib/builder-customer'
 import { LOT_STAGE_LABELS, progressText, type DevelopmentProgress, type LotStage } from '@/lib/lot-stage'
 import { developmentKey, lotLabel } from '@/lib/properties'
@@ -98,70 +98,32 @@ function StageChip({ stage }: { stage: LotStage }) {
   return <Chip tone={STAGE_CHIP[stage]} testId="lot-stage">{LOT_STAGE_LABELS[stage]}</Chip>
 }
 
-const LANDING_SHOWN = 5
-
-/** One landing list: a heading with its count, the first few lots, "Show all" for the rest. Each lot is a 44px tap to its job or the lot. */
-function LandingList({ id, title, empty, items }: { id: string; title: string; empty: string; items: LandingItem[] }) {
-  const [all, setAll] = React.useState(false)
-  const shown = all ? items : items.slice(0, LANDING_SHOWN)
+/**
+ * The board's one slim row of chips ("4 ready to schedule · 4 stuck · 0 today · 0 to invoice"). A chip is a filter over the
+ * board below, never a list: tapping it keeps the developments (and, in one, the lots) it counts; tapping it again clears it.
+ * A chip at 0 shows but does nothing. Always dark text, 44px targets, wraps on a phone.
+ */
+function ChipRow({ chips, active, onPick }: { chips: LandingChip[]; active: LandingChipId | ''; onPick: (id: LandingChipId | '') => void }) {
   return (
-    <section className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid={`landing-${id}`} aria-label={title}>
-      <h3 className="flex items-baseline justify-between gap-2 text-ui-base font-bold text-ink">
-        <span>{title}</span>
-        <span className="text-ui-base font-semibold" data-testid="landing-count">{items.length}</span>
-      </h3>
-      {items.length === 0 ? <p className="text-ui-sm text-ink">{empty}</p> : null}
-      <ul className="flex flex-col">
-        {shown.map((it, i) => (
-          <li key={`${it.propertyId}-${i}`} className="border-t border-surface-line first:border-t-0">
-            <Link href={it.href} className="flex min-h-tap min-w-0 flex-col justify-center py-1" data-testid="landing-item">
-              <span className="break-words text-ui-base font-semibold text-ink">{it.label} <span className="font-normal">· {it.builder}</span></span>
-              <span className="break-words text-ui-sm text-ink">{it.detail}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {items.length > LANDING_SHOWN ? (
-        <button type="button" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 underline" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${items.length}`}
-        </button>
-      ) : null}
-    </section>
-  )
-}
-
-/** The board's first view: the four things ops looks at each morning. */
-function LandingView({ landing }: { landing: Landing }) {
-  const todayCount = landing.today.reduce((t, c) => t + c.items.length, 0)
-  return (
-    <div className="flex flex-col gap-3" data-testid="landing">
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <LandingList id="ready" title="Ready, not scheduled" empty="Every lot with work has a day." items={landing.ready} />
-        <section className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="landing-today" aria-label="Today by crew">
-          <h3 className="flex items-baseline justify-between gap-2 text-ui-base font-bold text-ink">
-            <span>Today by crew</span>
-            <span className="text-ui-base font-semibold" data-testid="landing-count">{todayCount}</span>
-          </h3>
-          {landing.today.length === 0 ? <p className="text-ui-sm text-ink">No lot work booked today.</p> : null}
-          {landing.today.map((c) => (
-            <div key={c.crewId ?? 'none'} className="flex flex-col" data-testid="landing-crew">
-              <p className="pt-1 text-ui-sm font-bold text-ink">{c.crewName}</p>
-              <ul>
-                {c.items.map((it, i) => (
-                  <li key={`${it.propertyId}-${i}`} className="border-t border-surface-line first:border-t-0">
-                    <Link href={it.href} className="flex min-h-tap min-w-0 flex-col justify-center py-1" data-testid="landing-item">
-                      <span className="break-words text-ui-base font-semibold text-ink">{it.label} <span className="font-normal">· {it.builder}</span></span>
-                      <span className="break-words text-ui-sm text-ink">{it.detail}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>
-        <LandingList id="stuck" title="Behind or stuck" empty="Nothing behind." items={landing.stuck} />
-        <LandingList id="done" title="Done, not invoiced" empty="Nothing waiting to be invoiced." items={landing.doneNotInvoiced} />
-      </div>
+    <div className="flex flex-wrap gap-2" data-testid="landing" role="group" aria-label="Filter the board">
+      {chips.map((c) => {
+        const on = active === c.id
+        const off = c.count === 0 && !on
+        return (
+          <Button
+            key={c.id}
+            type="button"
+            variant={on ? 'primary' : 'secondary'}
+            aria-pressed={on}
+            aria-disabled={off || undefined}
+            onClick={() => { if (!off) onPick(on ? '' : c.id) }}
+            className="min-h-tap"
+            data-testid={`chip-${c.id}`}
+          >
+            {c.label}
+          </Button>
+        )
+      })}
     </div>
   )
 }
@@ -195,14 +157,15 @@ function Cell({ cell, onSchedule }: { cell: LotCell; onSchedule?: (cell: LotCell
  * Same loader for both (lib/development-board-db.ts); the agreement is the existing send-for-signature flow and the PO writer is
  * `POST /api/ops/developments/po`.
  */
-export default function DevelopmentBoard({ board, customerId = '', development = '' }: { board: BoardData; customerId?: string; development?: string }) {
+export default function DevelopmentBoard({ board, customerId = '', development = '', show = '' }: { board: BoardData; customerId?: string; development?: string; show?: string }) {
   const [q, setQ] = React.useState('')
   const [f, setF] = React.useState(NO_FILTERS)
+  const [chip, setChip] = React.useState<LandingChipId | ''>('')
   const all = React.useMemo(() => groupByBuilderAndDevelopment(board.lots, board.trades).map((g) => summarizeGroup(g, board.trades)), [board.lots, board.trades])
 
   // Detail = the URL's development (and builder) picks exactly one group of the unfiltered data.
   const pick = pickDetailGroup(all, customerId, development)
-  if (pick.kind === 'detail') return <Detail board={board} group={pick.group} />
+  if (pick.kind === 'detail') return <Detail board={board} group={pick.group} show={isLandingChipId(show) ? show : ''} />
   if (pick.kind === 'empty') {
     return (
       <div className="flex flex-col gap-3">
@@ -211,7 +174,7 @@ export default function DevelopmentBoard({ board, customerId = '', development =
       </div>
     )
   }
-  return <ListView board={board} all={all} customerId={customerId} development={development} q={q} setQ={setQ} f={f} setF={setF} />
+  return <ListView board={board} all={all} customerId={customerId} development={development} q={q} setQ={setQ} f={f} setF={setF} chip={chip} setChip={setChip} />
 }
 
 function BackToList() {
@@ -240,8 +203,10 @@ function SearchAndNeeds({ q, setQ, needsNext, setNeeds, trades }: { q: string; s
   )
 }
 
-function ListView({ board, all, customerId, development, q, setQ, f, setF }: { board: BoardData; all: GroupSummary[]; customerId: string; development: string; q: string; setQ: (v: string) => void; f: typeof NO_FILTERS; setF: (v: typeof NO_FILTERS) => void }) {
-  const shown = React.useMemo(() => filterGroups(all, { q, needsNext: f.needsNext }), [all, q, f.needsNext])
+function ListView({ board, all, customerId, development, q, setQ, f, setF, chip, setChip }: { board: BoardData; all: GroupSummary[]; customerId: string; development: string; q: string; setQ: (v: string) => void; f: typeof NO_FILTERS; setF: (v: typeof NO_FILTERS) => void; chip: LandingChipId | ''; setChip: (v: LandingChipId | '') => void }) {
+  const chips = React.useMemo(() => landingChips(board.landing), [board.landing])
+  const only = React.useMemo(() => chips.find((c) => c.id === chip)?.propertyIds ?? null, [chips, chip])
+  const shown = React.useMemo(() => filterGroups(all, { q, needsNext: f.needsNext, only }), [all, q, f.needsNext, only])
   const sections = React.useMemo(() => groupByBuilder(shown), [shown])
   const used = React.useMemo(() => tradesUsed(board.lots, board.trades), [board.lots, board.trades])
 
@@ -280,9 +245,9 @@ function ListView({ board, all, customerId, development, q, setQ, f, setF }: { b
           </Link>
         </p>
       ) : null}
-      <p className="text-ui-base font-semibold text-ink" data-testid="active-lots">{board.truncated ? `Showing ${board.lots.length} of ${board.total} lots: ` : ''}{builderLineOf(board.lots, false)}</p>
-      {!q && !f.needsNext && !development ? <LandingView landing={board.landing} /> : null}
       <SearchAndNeeds q={q} setQ={setQ} needsNext={f.needsNext} setNeeds={(v) => setF({ ...f, needsNext: v })} trades={used} />
+      <p className="text-ui-base font-semibold text-ink" data-testid="active-lots">{board.truncated ? `Showing ${board.lots.length} of ${board.total} lots: ` : ''}{builderLineOf(board.lots, false)}</p>
+      <ChipRow chips={chips} active={chip} onPick={setChip} />
       {sections.length === 0 ? <p className="text-ui-base text-ink">No developments match.</p> : null}
       {sections.map((s) => (
         <section key={s.customerId} className="flex flex-col gap-2" data-testid="builder-section">
@@ -301,7 +266,7 @@ function ListView({ board, all, customerId, development, q, setQ, f, setF }: { b
           <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {s.groups.map((g) => (
               <li key={g.key}>
-                <DevelopmentCard group={g} board={board} />
+                <DevelopmentCard group={g} board={board} chip={chip} only={only} />
               </li>
             ))}
           </ul>
@@ -316,12 +281,13 @@ function agreementOf(board: BoardData, g: GroupSummary): AgreementStatus {
   return board.agreements[agreementKey(g.customerId, g.development)] ?? AGREEMENT_NEEDED
 }
 
-function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: BoardData }) {
+function DevelopmentCard({ group: g, board, chip, only }: { group: GroupSummary; board: BoardData; chip: LandingChipId | ''; only: ReadonlySet<string> | null }) {
+  const hit = only ? g.lots.filter((l) => only.has(l.propertyId)) : []
   const agreement = agreementOf(board, g)
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
   const partial = !!board.partialKey && developmentKey(g.development) === board.partialKey
   return (
-    <Link href={developmentBoardHref(g.customerId, g.development)} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
+    <Link href={`${developmentBoardHref(g.customerId, g.development)}${chip ? `&show=${chip}` : ''}`} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 break-words text-ui-base font-bold text-ink">{g.development}</span>
         <span className="text-ui-base font-semibold text-ink" data-testid="lots-done">
@@ -332,6 +298,11 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
       <span className="text-ui-base text-ink" data-testid="next-needed">
         {nextNeededText(g)}
       </span>
+      {hit.length > 0 ? (
+        <span className="break-words text-ui-base font-semibold text-ink" data-testid="chip-lots">
+          {hit.length} of {g.lots.length} lots: {hit.slice(0, 6).map((l) => lotLabel({ lot: l.lot }) ?? l.address).join(', ')}{hit.length > 6 ? ` +${hit.length - 6} more` : ''}
+        </span>
+      ) : null}
       <span className="flex flex-wrap items-center gap-2">
         {showMoney ? <Chip tone={CHIP_GREEN} testId="to-bill">{money(g.workCents as number)} to bill</Chip> : null}
         {board.withMoney && g.invoicedCents ? <Chip tone={CHIP_GREEN} testId="invoiced-total">{money(g.invoicedCents)} invoiced</Chip> : null}
@@ -342,10 +313,11 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
   )
 }
 
-function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) {
+function Detail({ board, group: g, show }: { board: BoardData; group: GroupSummary; show: LandingChipId | '' }) {
   const router = useRouter()
   const [q, setQ] = React.useState('')
   const [f, setF] = React.useState(NO_FILTERS)
+  const [chip, setChip] = React.useState<LandingChipId | ''>(show)
   const [poOpen, setPoOpen] = React.useState(false)
   const [makeOpen, setMakeOpen] = React.useState(false)
   const [scheduling, setScheduling] = React.useState<ScheduleTarget | null>(null)
@@ -357,7 +329,9 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
     const c = l.nextTrade ? l.cells[l.nextTrade] : null
     return c && c.workOrderId && c.jobId && (c.state === 'not_scheduled' || c.state === 'scheduled') ? c : null
   }
-  const rows = React.useMemo(() => filterLots(g.lots.filter((l) => lotMatchesSearch(l, q)), f), [g.lots, q, f])
+  const chips = React.useMemo(() => landingChips(board.landing), [board.landing])
+  const only = React.useMemo(() => chips.find((c) => c.id === chip)?.propertyIds ?? null, [chips, chip])
+  const rows = React.useMemo(() => filterLots(g.lots.filter((l) => lotMatchesSearch(l, q)), f, only), [g.lots, q, f, only])
   const agreement = agreementOf(board, g)
   const sendHref = board.canSendAgreement ? developmentAgreementHref(g.customerId, g.development) : null
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
@@ -432,6 +406,8 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
           )}
         </Field>
       </div>
+
+      <ChipRow chips={chips} active={chip} onPick={setChip} />
 
       {board.truncated ? (
         <p className="rounded-ui border border-amber-600 bg-amber-50 p-3 text-ui-base text-ink" data-testid="board-truncated">

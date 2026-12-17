@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildLanding, stuckReason, type LandingContext, type LandingLot } from '@/lib/development-landing'
+import { buildLanding, landingChips, isLandingChipId, stuckReason, type LandingContext, type LandingLot } from '@/lib/development-landing'
 import { developmentProgress, lotLineOf, lotStage, lotStepIndex, lotWorkStage, LOT_STAGE_LABELS, progressText, type LotFacts, type LotJobFact } from '@/lib/lot-stage'
 import type { BoardCrew } from '@/lib/development-board'
 
@@ -151,5 +151,30 @@ describe('the four landing lists', () => {
   it('a lot with no job taps through to the lot on the board', () => {
     const only = buildLanding([L('p9', facts({ crews: [crew('x', 'sod', { job_id: null, scheduled_date: '2026-12-02' })] }))], ctx)
     expect(only.stuck[0].href).toBe('/ops/developments?customer=c1&development=Oak%20Ridge')
+  })
+})
+
+describe('the chip row (replaces the four lists on the board)', () => {
+  const lots = [
+    L('p2', facts({ jobs: [job('j2', { created_at: '2026-12-15T12:00:00Z' })] })),
+    L('p3', facts({ jobs: [job('j3', { created_at: '2026-12-15T12:00:00Z' })], crews: [crew('a', 'sod', { job_id: 'j3', scheduled_date: '2026-12-16', assigned_sub_id: 's1' }), crew('b', 'grade', { job_id: 'j3' }), crew('c', 'grade', { job_id: 'j3', scheduled_date: '2026-12-16', assigned_sub_id: 's1' })] })),
+    L('p4', facts({ jobs: [job('j4', { status: 'complete' })] })),
+    L('p6', facts({ jobs: [job('j6', { created_at: '2026-11-20T12:00:00Z' })], crews: [crew('c', 'sod', { job_id: 'j6', scheduled_date: '2026-12-02' })] })),
+  ]
+  const chips = landingChips(buildLanding(lots, ctx))
+  it('counts lots, in the morning order, in plain words', () => {
+    expect(chips.map((c) => c.label)).toEqual(['2 ready to schedule', '1 stuck', '1 today', '1 to invoice'])
+  })
+  it('a lot on two crews today counts once', () => expect(Array.from(chips[2].propertyIds)).toEqual(['p3']))
+  it('each chip carries the lots it counts', () => {
+    expect(Array.from(chips[0].propertyIds).sort()).toEqual(['p2', 'p3'])
+    expect(Array.from(chips[1].propertyIds)).toEqual(['p6'])
+    expect(Array.from(chips[3].propertyIds)).toEqual(['p4'])
+  })
+  it('an empty board gives four zero chips', () => expect(landingChips(buildLanding([], ctx)).map((c) => c.label)).toEqual(['0 ready to schedule', '0 stuck', '0 today', '0 to invoice']))
+  it('only the four chip ids are accepted from the URL', () => {
+    expect(isLandingChipId('stuck')).toBe(true)
+    expect(isLandingChipId('x')).toBe(false)
+    expect(isLandingChipId(undefined)).toBe(false)
   })
 })
