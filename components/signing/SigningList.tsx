@@ -20,14 +20,14 @@ const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() :
 const SHOW_LABEL: Record<SigningShow, string> = { waiting: 'Waiting for a signature', sent_week: 'Sent this week', signed_week: 'Signed this week', stuck: 'Declined or expired' }
 
 /** `show`: a ticker tile opened the list on this subset (?show=). */
-export default function SigningList({ show: initialShow = null }: { show?: SigningShow | null } = {}) {
+export default function SigningList({ show: initialShow = null, openId = null }: { show?: SigningShow | null; /** Today's queue opened this one request (?open=): start with it expanded. */ openId?: string | null } = {}) {
   const [show, setShow] = useState<SigningShow | null>(initialShow)
   const [windows, setWindows] = useState<TickerWindows | null>(null)
   const [pageSize, setPageSize] = useState<number | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
   const [templates, setTemplates] = useState<Template[]>([])
   const [canManage, setCanManage] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(openId)
   const [bulk, setBulk] = useState<Template | null>(null)
 
   const load = useCallback(async () => {

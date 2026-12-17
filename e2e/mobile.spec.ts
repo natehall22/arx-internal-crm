@@ -1314,6 +1314,14 @@ const SCREENS: Screen[] = [
       const hrefs = await p.locator('section[aria-label="Forms at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/signing?show='))) throw new Error(`forms tiles should open a subset: ${hrefs.join(' ')}`)
     } }] },
+  { name: 'waiting-for-signature', path: '/dev-harness/waiting-for-signature', ready: 'text=Photo release >> visible=true',
+    states: [{ name: 'today-queue', run: async (p) => {
+      // Today's queue: each row opens that form's status; a count badge and a See all link; rows are at least 44px tall.
+      const hrefs = await p.locator('[aria-label="Waiting for a signature"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (!hrefs.includes('/signing?open=r1') || !hrefs.includes('/signing')) throw new Error(`queue links wrong: ${hrefs.join(' ')}`)
+      const h = await p.locator('[aria-label="Waiting for a signature"] a', { hasText: 'Pat Lee' }).evaluate((e) => e.getBoundingClientRect().height)
+      if (h < 44) throw new Error(`queue row is ${h}px tall, under 44`)
+    } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
     states: [{ name: 'ticker', run: async (p) => {
       // Four tiles that open a view; the Open / done dropdown no longer duplicates the view picker.

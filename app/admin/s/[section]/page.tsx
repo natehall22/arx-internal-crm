@@ -23,7 +23,7 @@ export default async function SettingsSectionPage({ params }: { params: { sectio
 
   const admin = createServiceClient()
   const orgProfile = await loadOrgProfile(admin, profile.org_id)
-  const flags = settingsFlagsFor(profile, orgProfile)
+  const flags = await settingsFlagsFor(admin, profile, orgProfile)
   const shown = page.cards.filter((c) => visibleSettingsItem(`${SETTINGS_SECTION_PREFIX}${params.section}#${c.anchor}`, flags))
   const pageItem = visibleSettingsItem(`${SETTINGS_SECTION_PREFIX}${params.section}`, flags)
   if (shown.length === 0 || !pageItem) notFound()
