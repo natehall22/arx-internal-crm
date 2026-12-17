@@ -12,7 +12,7 @@ import {
 } from '@/lib/job-trades'
 import { tradeLabel, type OrgTradeOption, type Trade } from '@/lib/org-trades'
 import { formatPhone } from '@/lib/format'
-import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { RollChips } from '@/components/schedule/RollButton'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
@@ -341,6 +341,7 @@ interface PendingAssignConfirm {
 
 export default function InstallScheduleClient({ embedded = false }: { /** Inside Jobs → Schedule: no Nav (the page provides it). */ embedded?: boolean } = {}) {
   const w = useSubWords()
+  const orgTerms = useOrgProfile().terms
   const rw = useRoofingWord()
   const brandNames = useOrgBrandNames()
   const [windowStart, setWindowStart] = useState<string>(() => startOfWeekISO(todayISO()))
@@ -768,7 +769,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
       <div className="mx-auto max-w-[1800px] px-4 py-6">
         <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-[#2c2c2a]">Install Schedule</h1>
+            <h1 className="text-2xl font-bold text-[#2c2c2a]">{orgTerms.install === 'Install' ? 'Install Schedule' : `${orgTerms.install} Schedule`}</h1>
             <p className="text-sm text-[#57574f]">
               {rw('Each crew on a job — roofing, gutters, siding — is its own card.', 'Each crew on a job is its own card.')} Put it on a sub&apos;s day.
             </p>
