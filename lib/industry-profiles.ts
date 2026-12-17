@@ -454,7 +454,7 @@ const exteriorCleaning: IndustryProfile = {
     { label: 'Window cleaning', matchKeywords: ['\\bwindows?\\b'] },
     { label: 'Gutter cleaning', matchKeywords: ['gutter'] },
   ],
-  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Crew' },
+  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subs: 'Crews & subcontractors', sub: 'Crew or sub', subLabel: 'Crew' },
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).

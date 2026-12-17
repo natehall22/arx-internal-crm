@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
+import { Select } from '@/components/ui/field'
 import Link from 'next/link'
 import { tradeColor, NO_TRADE_COLOR } from '@/lib/schedule-filters'
 import { CountTo } from '@/components/ui/count-to'
@@ -22,11 +23,26 @@ export interface ProductionCalendarJob {
   customer?: { name: string } | null
 }
 
+/** Crew filter: roofing jobs carry the legacy crew (assigned_crew), every other company's jobs carry a crew from sub_contractors (assigned_sub); ids never collide. */
+export function jobMatchesCrew(job: Pick<ProductionCalendarJob, 'assigned_crew' | 'assigned_sub'>, filterCrew: string): boolean {
+  return filterCrew === 'all' || job.assigned_crew?.id === filterCrew || job.assigned_sub?.id === filterCrew
+}
+
+/** Own crews and subcontractors listed together, grouped only when both kinds exist (roofing's legacy list has no kind: one flat list). */
+export function crewOptionGroups(crews: ProductionCalendarCrew[]): Array<{ label: string | null; crews: ProductionCalendarCrew[] }> {
+  const own = crews.filter((c) => c.crew_type === 'our own crew')
+  const subs = crews.filter((c) => c.crew_type === 'sub')
+  const other = crews.filter((c) => c.crew_type !== 'our own crew' && c.crew_type !== 'sub')
+  if (own.length && subs.length) return [{ label: 'Our crews', crews: own }, { label: 'Subcontractors', crews: subs }, ...(other.length ? [{ label: null, crews: other }] : [])]
+  return [{ label: null, crews }]
+}
+
 export interface ProductionCalendarCrew {
+  crew_type?: string
   id: string
   name: string
   color: string
-  daily_capacity: number
+  daily_capacity?: number
 }
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -107,7 +123,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
     const dateStr = date.toISOString().split('T')[0]
     return jobs.filter((job) => {
       if (job.scheduled_date?.split('T')[0] !== dateStr) return false
-      if (filterCrew !== 'all' && job.assigned_crew?.id !== filterCrew) return false
+      if (!jobMatchesCrew(job, filterCrew)) return false
       return true
     })
   }
@@ -231,18 +247,21 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
             </div>
 
             <div className="flex items-center gap-3">
-              <select
+              <Select
+                aria-label="Crew"
                 value={filterCrew}
                 onChange={(e) => setFilterCrew(e.target.value)}
-                className="min-h-[44px] px-3 border border-gray-300 rounded-lg text-sm"
+                className="min-h-tap w-auto text-base"
               >
                 <option value="all">All Crews</option>
-                {crews.map((crew) => (
-                  <option key={crew.id} value={crew.id}>
-                    {crew.name}
-                  </option>
-                ))}
-              </select>
+                {crewOptionGroups(crews).map((g) =>
+                  g.label ? (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </optgroup>
+                  ) : g.crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>),
+                )}
+              </Select>
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   type="button"

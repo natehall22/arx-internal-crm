@@ -15,8 +15,8 @@ import { loadNeedsYouForViewer, type DataHealthReport } from '@/lib/data-health'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import { isOwnerProfile } from '@/lib/super-admin'
-import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
-import { orgDb } from '@/lib/supabase/org-db'
+import { loadOrgProfile } from '@/lib/org-profile'
+import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
 
 export default async function OpsDashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -185,14 +185,7 @@ export default async function OpsDashboardPage() {
   // The legacy `crews` table is roofing-only (Known Redundancy 29a / 36). Every other profile's crews are its subcontractors,
   // "Our own crew" (time-tracked) first.
   let crewList: any[] | null = crews
-  if (!profileHasRoofMaterials(await loadOrgProfile(admin, profile.org_id))) {
-    const db = orgDb(admin, profile.org_id)
-    let res = await db.from('sub_contractors').select('id, company_name, tracks_time').eq('active', true).order('company_name')
-    if (res.error) res = await db.from('sub_contractors').select('id, company_name').eq('active', true).order('company_name')
-    const rows = ((res.data ?? []) as Array<{ id: string; company_name: string | null; tracks_time?: boolean | null }>)
-    rows.sort((a, b) => Number(!!b.tracks_time) - Number(!!a.tracks_time))
-    crewList = rows.map((r) => ({ id: r.id, name: r.company_name ?? 'Crew', color: '#374151', crew_type: r.tracks_time ? 'our own crew' : 'sub' }))
-  }
+  if (crewsLiveInSubs(await loadOrgProfile(admin, profile.org_id))) crewList = await loadSubCrews(admin, profile.org_id)
 
   return (
     <OpsDashboardView
