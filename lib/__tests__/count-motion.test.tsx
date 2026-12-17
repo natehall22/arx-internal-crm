@@ -58,8 +58,7 @@ describe('<CountTo>', () => {
 
   it('animates from 0 on mount and ends exactly on the value', () => {
     const { container } = render(<CountTo value={100} />)
-    expect(container.textContent).toContain('0')
-    expect(container.textContent).not.toContain('100') // the visible number starts at 0 (the real value waits in the screen-reader text)
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('0') // the visible number starts at 0 (the real value waits in the screen-reader text)
     step(300)
     const mid = Number(container.querySelector('[aria-hidden="true"]')?.textContent)
     expect(mid).toBeGreaterThan(0)
@@ -85,7 +84,7 @@ describe('<CountTo>', () => {
   })
   it('a percent and hours count from 0 too', () => {
     const { container } = render(<><CountTo value={42} format="percent" /><CountTo value={3.5} format="hours" /></>)
-    expect(container.textContent).toContain('0%')
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('0%')
     step(1000)
     expect(container.textContent).toBe('42%3.5 h')
   })

@@ -95,7 +95,7 @@ describe('Ops dashboard', () => {
 describe('Sisu', () => {
   const props = HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>
   it('hero number, chips and goal progress show real values', () => {
-    expect(renderToStaticMarkup(<IncentivesClient {...props} />)).toContain('whitespace-nowrap tabular-nums">212<')
+    expect(renderToStaticMarkup(<IncentivesClient {...props} />)).toContain('count-pre" style="min-width:3ch">212<')
   })
   it('dollars won in heats is real money', () => {
     const won = { ...props, activeSpiffs: [{ ...(props.activeSpiffs[0] as object), qualified: true, payout_amount: 250 }] } as unknown as typeof props
