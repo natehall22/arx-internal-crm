@@ -10,7 +10,6 @@ jest.mock('next/navigation', () => ({
 }))
 
 import IncentivesClient, { RepProfileModal, SisuProfileContext, badgeCriteriaHint, sisuWords } from '@/app/sisu/IncentivesClient'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 import { HARNESS_INCENTIVES } from '@/e2e/fixtures'
 
@@ -19,7 +18,7 @@ const lawn = clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape
 // Heat names are company data, not screen words: leave them out so only the screen's own words are checked.
 const props = { ...HARNESS_INCENTIVES, activeSpiffs: [], approvedBonuses: [] } as unknown as React.ComponentProps<typeof IncentivesClient>
 const draw = (extra: Partial<React.ComponentProps<typeof IncentivesClient>>) =>
-  renderToStaticMarkup(<MotionMemoryProvider userId="u1" initial={{}}><IncentivesClient {...props} {...extra} /></MotionMemoryProvider>).replace(/<[^>]+>/g, ' ')
+  renderToStaticMarkup(<IncentivesClient {...props} {...extra} />).replace(/<[^>]+>/g, ' ')
 
 describe('Sisu words', () => {
   it('lane names, rank chip and appointment words follow the profile', () => {
@@ -46,7 +45,7 @@ describe('Sisu words', () => {
   it('rep profile sheet and first-badge hint use the profile word (review lows, 2026-12-17)', () => {
     const entry = { user_id: 'u9', full_name: 'Jordan Rivera', role: 'canvasser', primary_metric: 4, doors_knocked: 120, rank: 1, badge_count: 0 }
     const sheet = (p: typeof lawn | null) =>
-      renderToStaticMarkup(<MotionMemoryProvider userId="u1" initial={{}}><SisuProfileContext.Provider value={p}><RepProfileModal entry={entry as never} onClose={() => undefined} /></SisuProfileContext.Provider></MotionMemoryProvider>).replace(/<[^>]+>/g, ' ')
+      renderToStaticMarkup(<SisuProfileContext.Provider value={p}><RepProfileModal entry={entry as never} onClose={() => undefined} /></SisuProfileContext.Provider>).replace(/<[^>]+>/g, ' ')
     expect(sheet(lawn)).toContain('Estimate visits')
     expect(sheet(lawn)).not.toMatch(/inspection/i)
     expect(sheet(roof)).toContain('Inspections')
