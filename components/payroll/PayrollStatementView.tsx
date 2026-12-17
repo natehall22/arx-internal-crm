@@ -11,9 +11,6 @@ import {
 import { getEasternDateIso } from '@/lib/eastern-datetime'
 import { payWord } from '@/lib/payroll-pay-sheet'
 
-/** Rep-facing words (Nathan 2026-12-17, legal): never "chargeback" on screen; the code names stay. */
-const ADJ_WORD = payWord('commission_adjustments')
-const COMMISSION_WORD = payWord('statement_commission')
 
 type OverrideDraft = Record<string, string>
 
@@ -75,6 +72,10 @@ export default function PayrollStatementView({
   }
 
   const { period, rep, deals, hourly, periodUnits, totals, chargebacks, bonuses } = statement
+  // Rep-facing words (Nathan 2026-12-17, legal): never "chargeback" on screen; the company's own pay-sheet words win, as in the PDF and email.
+  const labels = statement.payLabels ?? {}
+  const ADJ_WORD = payWord('commission_adjustments', labels)
+  const COMMISSION_WORD = payWord('statement_commission', labels)
   const hasNonCommissionEarnings =
     (periodUnits?.total ?? 0) > 0 || (hourly?.total ?? 0) > 0
 
@@ -321,7 +322,7 @@ export default function PayrollStatementView({
           <ul className="text-sm space-y-2 border rounded-lg divide-y">
             {chargebacks.map((c) => (
               <li key={c.chargebackId} className="px-4 py-2 flex justify-between gap-4">
-                <span className="min-w-0 break-words text-gray-700">{`${payWord('advance_recovered')}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
+                <span className="min-w-0 break-words text-gray-700">{`${payWord('advance_recovered', labels)}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
                 <span className="tabular-nums font-medium text-red-700">
                   −{formatPayrollMoney(c.appliedAmount)}
                 </span>

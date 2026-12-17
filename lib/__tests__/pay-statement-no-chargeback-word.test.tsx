@@ -12,7 +12,7 @@ import { buildPayrollStatementPdfBuffer, buildSummaryRows } from '@/lib/pdf/payr
 import { buildPayrollStatementEmailHtml, buildPayrollStatementEmailSubject } from '@/lib/payroll-statement-email'
 import { resolveOrgBrand } from '@/lib/org-brand'
 import { DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
-import { emptyWeek, fullWeek, manyWeek } from '@/lib/__tests__/fixtures/pay-statement-detail'
+import { emptyWeek, fullWeek, manyWeek } from '@/lib/test-helpers/pay-statement-detail'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 
 const BRAND = resolveOrgBrand({ name: 'Summit Roofing & Siding', phone: '555-010-0199', email: 'office@summit.example', address: '9 Pine Rd' })

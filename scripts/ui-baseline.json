@@ -368,7 +368,7 @@
     "back": 2,
     "card": 8,
     "h1": 1,
-    "radius": 16
+    "radius": 15
   },
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
     "card": 14,

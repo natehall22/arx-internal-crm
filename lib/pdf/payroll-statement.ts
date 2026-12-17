@@ -114,11 +114,21 @@ export function buildSummaryRows(statement: PayrollStatementPayload, look: Pick<
 
   const h = statement.hourly
   const hourlyLines: string[] = []
+  const hrs = (n: number, word: string) => `${n} ${word} ${n === 1 ? 'hr' : 'hrs'}`
   if (h && h.total > 0) {
-    if (h.regularHours > 0) hourlyLines.push(`${h.regularHours} regular ${h.regularHours === 1 ? 'hr' : 'hrs'} × ${formatPayrollMoney(h.hourlyRate)}/hr = ${formatPayrollMoney(h.regularEarnings)}`)
-    if (h.overtimeHours > 0) hourlyLines.push(`${h.overtimeHours} overtime ${h.overtimeHours === 1 ? 'hr' : 'hrs'} × ${formatPayrollMoney(h.overtimeEarnings / h.overtimeHours)}/hr = ${formatPayrollMoney(h.overtimeEarnings)}`)
+    // The row's amount is the stored hourly pay. The hours × rate lines are shown only when they add up to it to the cent; otherwise
+    // (stored pay differs from the computed split) one line gives the hours and the row's own amount, so the detail never disagrees.
+    const splitCents = Math.round(h.regularEarnings * 100) + Math.round(h.overtimeEarnings * 100)
+    if (splitCents === Math.round(h.total * 100)) {
+      if (h.regularHours > 0) hourlyLines.push(`${hrs(h.regularHours, 'regular')} × ${formatPayrollMoney(h.hourlyRate)}/hr = ${formatPayrollMoney(h.regularEarnings)}`)
+      if (h.overtimeHours > 0) hourlyLines.push(`${hrs(h.overtimeHours, 'overtime')} × ${formatPayrollMoney(h.overtimeEarnings / h.overtimeHours)}/hr = ${formatPayrollMoney(h.overtimeEarnings)}`)
+    }
+    if (hourlyLines.length === 0) {
+      const parts = [h.regularHours > 0 ? hrs(h.regularHours, 'regular') : '', h.overtimeHours > 0 ? hrs(h.overtimeHours, 'overtime') : ''].filter(Boolean)
+      hourlyLines.push(`${parts.length > 0 ? parts.join(' + ') : 'Hourly pay'} · ${formatPayrollMoney(h.total)}`)
+    }
   }
-  rows.push({ label: 'Hourly', amount: formatPayrollMoney(statement.totals.hourlyEarnings), detail: hourlyLines.length > 0 ? hourlyLines.join('\n') : statement.totals.hourlyEarnings !== 0 ? undefined : 'No hours this week' })
+  rows.push({ label: 'Hourly', amount: formatPayrollMoney(statement.totals.hourlyEarnings), detail: hourlyLines.length > 0 ? hourlyLines.join('\n') : 'No hours this week' })
 
   if (statement.totals.periodUnitEarnings > 0 && statement.periodUnits) {
     // A week approved before per-unit detail was stored has no components: the row then shows its amount only.

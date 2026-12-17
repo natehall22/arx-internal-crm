@@ -274,7 +274,7 @@ describe('logo download', () => {
 })
 
 describe('pay statement summary PDF: Detail column says where the pay comes from (2026-12-17)', () => {
-  const { fullWeek, emptyWeek, manyWeek } = jest.requireActual('@/lib/__tests__/fixtures/pay-statement-detail') as typeof import('@/lib/__tests__/fixtures/pay-statement-detail')
+  const { fullWeek, emptyWeek, manyWeek } = jest.requireActual('@/lib/test-helpers/pay-statement-detail') as typeof import('@/lib/test-helpers/pay-statement-detail')
   const DETAIL_X = 36 + 190 + 8
   /** The PDF's table, read back from what was drawn: [category, detail lines, amount] per drawn row part, in page order. */
   const table = (s: PayrollStatementPayload, look: StatementLook = LOOK) => {
@@ -345,6 +345,38 @@ describe('pay statement summary PDF: Detail column says where the pay comes from
       ['Commission adjustments', ['None'], '$0.00'],
     ])
     expect(r.texts.flatMap((t) => t.lines as string[]).join(' ')).not.toContain('Period activity')
+  })
+
+  it('hourly detail always adds up to the stored hourly pay on the row', () => {
+    const s = fullWeek()
+    const hourlyDetail = (st: PayrollStatementPayload) => buildSummaryRows(st, DEFAULT_PAY_SHEET).find((r) => r.label === 'Hourly')!
+    // split matches the stored total: hours × rate lines, adding up to the row
+    const ok = hourlyDetail(s)
+    const sum = ok.detail!.split('\n').reduce((a, l) => a + money(l.slice(l.lastIndexOf('= ') + 2)), 0)
+    expect(sum).toBe(money(ok.amount))
+    // stored pay differs from the computed split (e.g. clock hours re-synced): one line with the row's own amount, no rate math
+    s.hourly = { ...s.hourly!, total: 275 }
+    s.totals.hourlyEarnings = 275
+    expect(hourlyDetail(s)).toMatchObject({ amount: '$275.00', detail: '10 regular hrs + 2 overtime hrs · $275.00' })
+    // stored pay with no hours split at all
+    s.hourly = { ...s.hourly!, regularHours: 0, overtimeHours: 0, regularEarnings: 0, overtimeEarnings: 0, total: 90 }
+    s.totals.hourlyEarnings = 90
+    expect(hourlyDetail(s).detail).toBe('Hourly pay · $90.00')
+    // one hour reads "hr"
+    s.hourly = { regularHours: 1, overtimeHours: 0, hourlyRate: 20, regularEarnings: 20, overtimeEarnings: 0, total: 20, notes: null }
+    s.totals.hourlyEarnings = 20
+    expect(hourlyDetail(s).detail).toBe('1 regular hr × $20.00/hr = $20.00')
+  })
+
+  it('the screen uses the company words sent with the statement', () => {
+    const { renderToStaticMarkup } = jest.requireActual('react-dom/server')
+    const { createElement } = jest.requireActual('react')
+    const View = jest.requireActual('@/components/payroll/PayrollStatementView').default
+    const html: string = renderToStaticMarkup(createElement(View, { statement: { ...fullWeek(), payLabels: { statement_commission: 'Advance on commission', commission_adjustments: 'Recoveries', advance_recovered: 'Recovered' } } }))
+    expect(html).toContain('Advance on commission')
+    expect(html).toContain('Recoveries')
+    expect(html).toContain('Recovered: 26-0031')
+    expect(html).not.toContain('Commission advance')
   })
 
   it("a company's own words win (pay sheet labels)", () => {
