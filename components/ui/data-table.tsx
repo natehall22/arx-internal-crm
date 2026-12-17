@@ -151,6 +151,15 @@ type Props<T> = {
   keepFilterKeys?: string[]
 }
 
+/**
+ * Whole-row link (stretched link): the first cell holds a real <Link> whose ::after covers the row (the <tr> is the positioning box),
+ * so click, Enter, cmd/ctrl-click and middle-click all behave like a normal link. Anything interactive inside the other cells is lifted
+ * above the overlay (z-10) so chips, selects, tel: links and buttons keep working and never trigger the row.
+ */
+export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-surface-subtle focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ink'
+export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
+export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
+
 export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
@@ -351,17 +360,17 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id} className="border-t border-surface-line hover:bg-surface-subtle">
+                  <tr key={row.id} className={cn('border-t border-surface-line hover:bg-surface-subtle', getRowHref && ROW_LINK_TR)}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
-                        <td key={cell.id} className={cn('px-3 py-2 align-middle', m.align === 'right' && 'text-right tabular-nums')}>
-                          {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} className="font-semibold underline-offset-2 hover:underline">{content}</Link> : content}
+                        <td key={cell.id} className={cn('px-3 py-2 align-middle', m.align === 'right' && 'text-right tabular-nums', getRowHref && ROW_LINK_TD)}>
+                          {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
                         </td>
                       )
                     })}
-                    {rowActions ? <td className="whitespace-nowrap px-3 py-2 text-right align-middle">{rowActions(row.original)}</td> : null}
+                    {rowActions ? <td className={cn('whitespace-nowrap px-3 py-2 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
                   </tr>
                 ))}
               </tbody>
@@ -391,7 +400,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               )
               return (
                 <li key={row.id}>
-                  {getRowHref ? <Link href={getRowHref(row.original)} className="block">{body}</Link> : body}
+                  {getRowHref ? <Link href={getRowHref(row.original)} data-row-link className="block min-h-tap text-ink">{body}</Link> : body}
                   {rowActions ? <div className="mt-1 flex justify-end">{rowActions(row.original)}</div> : null}
                 </li>
               )
