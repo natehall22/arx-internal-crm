@@ -49,6 +49,26 @@ const PB = {
 const TPL_BRONZE = '169b592a-12c9-4e03-8984-7dd27e70cf5c'
 const TPL_GOLD = 'dc33c1a7-e7f8-4487-8e2a-cf4c60b96b28'
 
+// REAL company setup (owner decision 2026-12-17): NOT sample data, NOT in the manifest, never removed by undo.
+// Made by release_backups.precision_real_setup() on apply (insert-if-missing by these fixed ids).
+const realId = (key: string) => {
+  const x = createHash('md5').update(`precision-real-2026-12-17:${key}`).digest('hex')
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`
+}
+const TPL_SILVER = realId('tpl:silver')
+const SILVER_PRICE = 249 // placeholder between Bronze $169 and Gold $329 - Evan to confirm
+type RealItem = { id: string; name: string; unit: string; trade: string; labor: boolean; desc: string }
+const REAL_ITEMS: Record<string, RealItem> = {
+  moveOut: { id: realId('item:move_out_cleaning'), name: 'Move-out interior cleaning', unit: 'sqft', trade: 'Construction cleaning', labor: false, desc: 'Kitchen, baths, floors, baseboards, inside cabinets and appliances. Set your price per sq ft.' },
+  sprinklerRepair: { id: realId('item:sprinkler_repair'), name: 'Sprinkler repair (per zone)', unit: 'each', trade: 'Landscaping', labor: false, desc: 'Repair broken heads and lines in one irrigation zone. Set your price.' },
+  sprinklerHead: { id: realId('item:sprinkler_head'), name: 'Sprinkler head replacement', unit: 'each', trade: 'Landscaping', labor: false, desc: 'Rotor / spray head, installed and adjusted. Set your price.' },
+  irrigationInspect: { id: realId('item:irrigation_inspection'), name: 'Irrigation system inspection', unit: 'visit', trade: 'Landscaping', labor: false, desc: 'Run every zone, check coverage, controller schedule and rain sensor. Set your price.' },
+  backflow: { id: realId('item:backflow_test'), name: 'Backflow test (annual)', unit: 'each', trade: 'Landscaping', labor: false, desc: 'Backflow preventer test with report. Set your price.' },
+  mulch: { id: realId('item:mulch'), name: 'Mulch install', unit: 'yard', trade: 'Landscaping', labor: false, desc: 'Mulch per cubic yard, beds edged first. Set your price.' },
+  palm: { id: realId('item:palm_trimming'), name: 'Palm trimming', unit: 'each', trade: 'Landscaping', labor: false, desc: 'Per palm: dead fronds and seed pods removed. Set your price.' },
+  hedge: { id: realId('item:hedge_trimming'), name: 'Hedge trimming', unit: 'hour', trade: 'Landscaping', labor: true, desc: 'Shape hedges and shrubs, haul clippings. Set your hourly price.' },
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------------------------------
@@ -236,6 +256,16 @@ const GOLD_SERVICES: IncludedService[] = [
   { key: 'bed_maintenance', name: 'Bed maintenance', months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], item_id: null, per_year: 12 },
   { key: 'mulch_pine_straw_refresh', name: 'Mulch / pine straw refresh', months: [3, 9], item_id: null, per_year: 2 },
 ]
+const SILVER_SERVICES: IncludedService[] = [
+  { key: 'mowing_edging_trimming_blowing', name: 'Mowing, edging, trimming & blowing', months: [3, 4, 5, 6, 7, 8, 9, 10, 11], item_id: null, per_year: 34 },
+  { key: 'leaf_removal', name: 'Leaf removal', months: [1, 2, 11, 12], item_id: null, per_year: 5 },
+  { key: 'winter_property_cleanup', name: 'Winter property cleanup', months: [1, 2, 12], item_id: null, per_year: 2 },
+  { key: 'gutter_cleaning', name: 'Gutter cleaning', months: [1, 2, 11, 12], item_id: null, per_year: 2 },
+  { key: 'extended_pressure_washing', name: 'Extended pressure washing', months: [1, 2], item_id: null, per_year: 1 },
+  { key: 'light_shrub_trimming', name: 'Light shrub trimming', months: [3, 4, 5, 9, 10, 11], item_id: null, per_year: 5 },
+  { key: 'bed_maintenance', name: 'Bed maintenance', months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], item_id: null, per_year: 12 },
+  { key: 'mulch_pine_straw_refresh', name: 'Mulch / pine straw refresh', months: [3], item_id: null, per_year: 1 },
+]
 const BRONZE_SERVICES: IncludedService[] = [
   { key: 'mowing_edging_trimming_blowing', name: 'Mowing, edging, trimming & blowing', months: [3, 4, 5, 6, 7, 8, 9, 10, 11], item_id: null, per_year: 32 },
   { key: 'leaf_removal', name: 'Leaf removal', months: [1, 2, 11, 12], item_id: null, per_year: 4 },
@@ -300,14 +330,15 @@ const yard = (sprinkler: boolean, zones: number | null, gate: string | null, dog
 // ---------------------------------------------------------------------------------------------------------------------
 type Line = { name: string; desc?: string; unit: string; qty: number; price: number; item?: { id: string }; optKey?: string; optName?: string; sqft?: number; tpl?: string; planStart?: string; planWeekday?: number }
 const L = {
-  sprinklerRepair: (zones: number): Line => ({ name: 'Sprinkler repair', desc: `Repair broken heads and lines, ${zones} zone${zones === 1 ? '' : 's'}`, unit: 'zone', qty: zones, price: 85 }),
-  sprinklerHeads: (n: number): Line => ({ name: 'Sprinkler head replacement', desc: 'Rain Bird 5004 rotor / spray head, installed and adjusted', unit: 'each', qty: n, price: 28 }),
-  irrigationInspect: (): Line => ({ name: 'Irrigation system inspection', desc: 'Run every zone, check coverage, controller schedule and rain sensor', unit: 'visit', qty: 1, price: 95 }),
-  backflow: (): Line => ({ name: 'Backflow test (annual)', desc: 'Certified backflow preventer test with report', unit: 'each', qty: 1, price: 75 }),
-  mulch: (yd: number): Line => ({ name: 'Mulch install', desc: 'Brown hardwood mulch, beds edged first', unit: 'yard', qty: yd, price: 68 }),
+  // Sample quote prices on lines tied to the real items (the items themselves carry no price until Evan sets one)
+  sprinklerRepair: (zones: number): Line => ({ name: REAL_ITEMS.sprinklerRepair.name, desc: `Repair broken heads and lines, ${zones} zone${zones === 1 ? '' : 's'}`, unit: 'each', qty: zones, price: 85, item: REAL_ITEMS.sprinklerRepair }),
+  sprinklerHeads: (n: number): Line => ({ name: REAL_ITEMS.sprinklerHead.name, desc: 'Rain Bird 5004 rotor / spray head, installed and adjusted', unit: 'each', qty: n, price: 28, item: REAL_ITEMS.sprinklerHead }),
+  irrigationInspect: (): Line => ({ name: REAL_ITEMS.irrigationInspect.name, desc: 'Run every zone, check coverage, controller schedule and rain sensor', unit: 'visit', qty: 1, price: 95, item: REAL_ITEMS.irrigationInspect }),
+  backflow: (): Line => ({ name: REAL_ITEMS.backflow.name, desc: 'Certified backflow preventer test with report', unit: 'each', qty: 1, price: 75, item: REAL_ITEMS.backflow }),
+  mulch: (yd: number): Line => ({ name: REAL_ITEMS.mulch.name, desc: 'Brown hardwood mulch, beds edged first', unit: 'yard', qty: yd, price: 68, item: REAL_ITEMS.mulch }),
   pineStraw: (b: number): Line => ({ name: 'Pine straw install', unit: 'bale', qty: b, price: 7.5 }),
-  hedge: (h: number): Line => ({ name: 'Hedge trimming', desc: 'Shape hedges and shrubs, haul clippings', unit: 'hour', qty: h, price: 65 }),
-  palm: (n: number): Line => ({ name: 'Palm trimming', desc: 'Remove dead fronds and seed pods', unit: 'tree', qty: n, price: 45 }),
+  hedge: (h: number): Line => ({ name: REAL_ITEMS.hedge.name, desc: 'Shape hedges and shrubs, haul clippings', unit: 'hour', qty: h, price: 65, item: REAL_ITEMS.hedge }),
+  palm: (n: number): Line => ({ name: REAL_ITEMS.palm.name, desc: 'Remove dead fronds and seed pods', unit: 'each', qty: n, price: 45, item: REAL_ITEMS.palm }),
   aeration: (): Line => ({ name: 'Core aeration', desc: 'Core aeration, full lawn', unit: 'visit', qty: 1, price: 145 }),
   overseed: (): Line => ({ name: 'Overseed (rye) after aeration', unit: 'visit', qty: 1, price: 120 }),
   leafCleanup: (h: number): Line => ({ name: 'Leaf cleanup', desc: 'Blow and haul leaves from lawn and beds', unit: 'hour', qty: h, price: 60 }),
@@ -326,7 +357,7 @@ const L = {
   smallPlants: (n = 1): Line => ({ name: PB.smallPlants.name, unit: 'package', qty: n, price: PB.smallPlants.price, item: PB.smallPlants }),
   pavers: (sqft: number): Line => ({ name: 'Paver patio install', desc: `${sqft} sq ft, compacted base, polymeric sand`, unit: 'sqft', qty: sqft, price: 18.5 }),
   retainingWall: (ft: number): Line => ({ name: 'Retaining wall (block)', unit: 'lin ft', qty: ft, price: 42 }),
-  moveOut: (sqft: number): Line => ({ name: 'Move-out interior cleaning', desc: `Kitchen, baths, floors, baseboards, inside cabinets and appliances - ${sqft.toLocaleString('en-US')} sq ft`, unit: 'sqft', qty: sqft, price: 0.22 }),
+  moveOut: (sqft: number): Line => ({ name: REAL_ITEMS.moveOut.name, desc: `Kitchen, baths, floors, baseboards, inside cabinets and appliances - ${sqft.toLocaleString('en-US')} sq ft`, unit: 'sqft', qty: sqft, price: 0.22, item: REAL_ITEMS.moveOut }),
   windowsInterior: (): Line => ({ name: 'Interior window and track cleaning', unit: 'job', qty: 1, price: 120 }),
   constructionClean: (kind: 'Rough clean' | 'Final clean' | 'Touch-up clean', sqft: number): Line => ({ name: `Construction cleaning - ${kind}`, desc: `${sqft.toLocaleString('en-US')} sq ft`, unit: 'sqft', qty: sqft, price: kind === 'Rough clean' ? 0.18 : kind === 'Final clean' ? 0.3 : 0.08 }),
 }
@@ -570,6 +601,7 @@ const plans: PlanSpec[] = [
   { key: 'r9', name: 'Tom Lassiter', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 55, basis: 'per_visit', weekday: 3, start: '2026-04-01', fields: yard(true, 7, '5150', false, 'Garage, Hunter X-Core', null) },
   { key: 'r10', name: 'Brenda Hollis', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 60, basis: 'per_visit', weekday: 5, start: '2026-08-07', fields: yard(true, 3, null, true, 'Front flower bed box', null) },
   { key: 'p1', name: 'Whitney Harmon', tpl: TPL_GOLD, seasons: [{ from: '01-01', to: '12-31', frequency: 'none' }], price: 329, basis: 'per_month', weekday: 3, start: '2026-03-04', included: GOLD_SERVICES, planName: 'Gold package', fields: yard(true, 6, '7733', false, 'Garage', null) },
+  { key: 'p3', name: 'Denise Langston', tpl: TPL_SILVER, seasons: [{ from: '01-01', to: '12-31', frequency: 'none' }], price: SILVER_PRICE, basis: 'per_month', weekday: 2, start: '2026-06-02', included: SILVER_SERVICES, planName: 'Silver package', fields: yard(true, 5, null, false, 'Garage', null) },
   { key: 'p2', name: 'Albert Nguyen', tpl: TPL_BRONZE, seasons: [{ from: '01-01', to: '12-31', frequency: 'none' }], price: 169, basis: 'per_month', weekday: 4, start: '2026-05-07', included: BRONZE_SERVICES, planName: 'Bronze package', fields: yard(false, null, null, true, null, null) },
 ]
 
@@ -824,7 +856,7 @@ const tom = custs.get('r9')!
   deal({ key: 'o1', cust: c, rep: P.jordan, source: 'web', leadAt: at('2026-12-14', '10:00'), service: 'Weekly mowing and a cleanup', lines: [{ name: 'Weekly mowing', unit: 'visit', qty: 1, price: 55, tpl: TPL_WEEKLY, planStart: '2027-01-04', planWeekday: 1 }, L.leafCleanup(4), L.hedge(3), L.haul(1)], quote: 'draft', notes: 'Wants mowing to start after New Year. Cleanup first.' })
   // Sent: Gold package
   const c2 = customer('o2', 'Patricia Moore', 'residential', { created: at('2026-12-08', '10:00'), fields: yard(true, 7, '1122', false, 'Garage', null) })
-  deal({ key: 'o2', cust: c2, rep: P.marcus, source: 'referral', leadAt: at('2026-12-08', '10:00'), service: 'Full-service yard care package', lines: [{ name: 'Gold package', desc: 'Mowing, leaf removal, gutters, pressure washing, shrubs, beds and mulch - one flat monthly price', unit: 'month', qty: 1, price: 329, tpl: TPL_GOLD, planStart: '2027-01-06', planWeekday: 3 }], quote: 'sent', sentAt: at('2026-12-12', '15:00') })
+  deal({ key: 'o2', cust: c2, rep: P.marcus, source: 'referral', leadAt: at('2026-12-08', '10:00'), service: 'Full-service yard care package', lines: [{ name: 'Silver package', desc: 'Mowing, leaf removal, gutters, pressure washing, shrubs, beds and a spring mulch refresh - one flat monthly price', unit: 'month', qty: 1, price: SILVER_PRICE, tpl: TPL_SILVER, planStart: '2027-01-06', planWeekday: 3 }], quote: 'sent', sentAt: at('2026-12-12', '15:00') })
   // Viewed: exterior soft wash, Evan's 4-visit method ($/sq ft x weighting)
   const c3 = customer('o3', 'Brian Castillo', 'residential', { created: at('2026-12-09', '10:00'), fields: yard(false, null, null, true, null, null) })
   const sqft = 3200
@@ -1024,7 +1056,12 @@ for (const [t, rows] of all) for (const r of rows) {
   ids.add(`${t}:${key}`)
 }
 
-const recipe = { lines: LD, calls, expect: Object.fromEntries(ORDER.filter((t) => tables.has(t)).map((t) => [t, tables.get(t)!.length])) }
+const real = {
+  silver: { id: TPL_SILVER, name: 'Sample – Silver', price: SILVER_PRICE, services: SILVER_SERVICES,
+    description: `Sample package — edit or delete. Monthly price $${SILVER_PRICE} is a placeholder between Bronze and Gold: confirm or change it.` },
+  items: Object.values(REAL_ITEMS),
+}
+const recipe = { lines: LD, calls, real, expect: Object.fromEntries(ORDER.filter((t) => tables.has(t)).map((t) => [t, tables.get(t)!.length])) }
 const json = JSON.stringify(recipe)
 if (json.includes('$DATA$')) throw new Error('recipe contains the dollar-quote tag')
 const dataset = ORDER.filter((t) => tables.has(t)).map((t) => ({ t, rows: tables.get(t)! }))
@@ -1083,7 +1120,7 @@ if (process.env.SMOKE) {
     return [k, a] as [string, Row]
   })
   void custIds
-  const smokeRecipe = { lines: LD, calls: sc, expect: { note: 'smoke slice' } }
+  const smokeRecipe = { lines: LD, calls: sc, real, expect: { note: 'smoke slice' } }
   const fns = readFileSync(join(__dirname, 'functions.sql'), 'utf8').replace('/*__EXPANDERS__*/', () => readFileSync(join(__dirname, 'expand.sql'), 'utf8')).replace('/*__COUNTS__*/', 'smoke').replace('/*__RECIPE__*/', () => `$DATA$${JSON.stringify(smokeRecipe)}$DATA$`)
   const run = `
 DO $smoke$

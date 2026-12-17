@@ -21,6 +21,9 @@
 --        sample row, undo refuses and lists it - except: a sample user / crew / custom field / plan template that real
 --        records use is KEPT and switched off (users and crews inactive, field and template inactive) and reported.
 --
+-- REAL SETUP (kept by undo): apply first inserts, only if missing, a "Sample – Silver" package template ($249/month placeholder,
+--   Evan to confirm) and 8 price-book items at $0 "set your price". Preview lists them under 'real setup (NOT removed by undo)'.
+--
 -- SAFETY (see the report on branch data/precision-samples for the full trigger list):
 --   * contact data is reserved / non-deliverable: emails @example.com, phones (850) 555-01xx; sample users have NO email
 --     on public.users, no password, an unconfirmed email and banned_until 2999 on auth.users (cannot sign in).
@@ -58,6 +61,40 @@ CREATE OR REPLACE FUNCTION release_backups.precision_sample_org() RETURNS uuid L
 
 /*__EXPANDERS__*/
 
+-- REAL company setup the samples use (owner decision 2026-12-17): a "Silver" package template and price-book items for
+-- interior / move-out cleaning, sprinkler repair, sprinkler heads, irrigation inspection, backflow test, mulch, palm and hedge
+-- trimming. These are the company's own product line: NOT in the manifest, never removed by undo, inserted only if missing
+-- (fixed ids), and priced $0 with "Set your price" until Evan sets prices (Silver carries a placeholder $249/month).
+CREATE OR REPLACE FUNCTION release_backups.precision_real_setup(p_write boolean)
+RETURNS TABLE (item text, state text) LANGUAGE plpgsql AS $$
+DECLARE
+  v_org uuid := release_backups.precision_sample_org();
+  R jsonb := release_backups.precision_sample_recipe()->'real';
+  S jsonb := R->'silver'; i jsonb; v_n int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.service_plan_templates t WHERE t.id = (S->>'id')::uuid) THEN
+    item := 'template: ' || (S->>'name'); state := 'already there (kept)'; RETURN NEXT;
+  ELSE
+    IF p_write THEN
+      INSERT INTO public.service_plan_templates (id, org_id, name, trade, description, seasons, billing_basis, taxable, pricing, steps, active, version, service_lines, included_services, term_months)
+      SELECT (S->>'id')::uuid, v_org, S->>'name', 'lawn_care', S->>'description', '[{"from":"01-01","to":"12-31","frequency":"none"}]'::jsonb, 'per_month', false,
+             jsonb_build_object('tiers', jsonb_build_array(jsonb_build_object('key', 'monthly', 'label', 'Monthly', 'price', (S->>'price')::numeric, 'conditions', '[]'::jsonb, 'billingBasis', 'per_month')), 'fields', '[]'::jsonb, 'allowCustom', true),
+             '[]'::jsonb, true, 1, '[]'::jsonb, S->'services', 12;
+    END IF;
+    item := 'template: ' || (S->>'name'); state := CASE WHEN p_write THEN 'created (real, kept by undo)' ELSE 'will be created (real, kept by undo)' END; RETURN NEXT;
+  END IF;
+  FOR i IN SELECT * FROM jsonb_array_elements(R->'items') LOOP
+    IF EXISTS (SELECT 1 FROM public.pricebook_items p WHERE p.id = (i->>'id')::uuid) THEN
+      item := 'price item: ' || (i->>'name'); state := 'already there (kept)'; RETURN NEXT; CONTINUE;
+    END IF;
+    IF p_write THEN
+      INSERT INTO public.pricebook_items (id, org_id, pricebook_id, category, item_type, name, unit, unit_price, price_type, is_labor, is_taxable, is_commissionable, active, is_adder, adder_category, visibility, show_to_customer, description)
+      VALUES ((i->>'id')::uuid, v_org, '82fc5f59-019d-42c1-b268-b5e4a6861232', 'addons', 'addon', i->>'name', (i->>'unit')::public.unit, 0, 'fixed', (i->>'labor')::boolean, true, false, true, true, i->>'trade', 'all', false, i->>'desc');
+    END IF;
+    item := 'price item: ' || (i->>'name'); state := CASE WHEN p_write THEN 'created at $0 - set your price (real, kept by undo)' ELSE 'will be created at $0 - set your price (real, kept by undo)' END; RETURN NEXT;
+  END LOOP;
+END $$;
+
 -- Every check apply needs to pass. Empty = safe. Read-only.
 CREATE OR REPLACE FUNCTION release_backups.precision_sample_guard()
 RETURNS TABLE (problem text) LANGUAGE plpgsql STABLE AS $$
@@ -75,6 +112,7 @@ BEGIN
     problem := 'a sample run is already live (undo it first)'; RETURN NEXT;
   END IF;
   -- Real rows the dataset points at must exist in THIS company
+  IF NOT EXISTS (SELECT 1 FROM public.pricebooks b WHERE b.id = '82fc5f59-019d-42c1-b268-b5e4a6861232' AND b.org_id = v_org AND b.retired_at IS NULL) THEN problem := 'Default price book missing / retired'; RETURN NEXT; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = 'f2fb1f64-655f-4d7e-8e9e-838c0b6c9027' AND u.org_id = v_org AND u.active) THEN problem := 'Evan''s user is missing / inactive'; RETURN NEXT; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.customers c WHERE c.id = '861521ef-2005-46fc-89c0-5e41c6fafe56' AND c.org_id = v_org) THEN problem := 'D.R. Horton customer is missing'; RETURN NEXT; END IF;
   SELECT count(*) INTO v_n FROM public.properties p WHERE p.org_id = v_org AND p.customer_id = '861521ef-2005-46fc-89c0-5e41c6fafe56' AND p.community = 'Wesley Park'
@@ -123,6 +161,9 @@ BEGIN
   END LOOP;
   IF p_mode = 'preview' THEN
     section := 'guard'; item := CASE WHEN v_problems IS NULL THEN 'all checks pass' ELSE 'apply is refused until these are fixed' END; n := coalesce(array_length(v_problems, 1), 0); detail := NULL; RETURN NEXT;
+    FOR rec IN SELECT * FROM release_backups.precision_real_setup(false) LOOP
+      section := 'real setup (NOT removed by undo)'; item := rec.item; n := NULL; detail := rec.state; RETURN NEXT;
+    END LOOP;
     FOR rec IN SELECT e.key AS t, e.value::bigint AS c FROM jsonb_each_text(release_backups.precision_sample_recipe()->'expect') e LOOP
       section := 'would insert'; item := rec.t; n := rec.c; detail := NULL; RETURN NEXT;
     END LOOP;
@@ -131,6 +172,7 @@ BEGIN
   IF v_problems IS NOT NULL THEN RAISE EXCEPTION 'refused: % guard problem(s): %', array_length(v_problems, 1), array_to_string(v_problems, ' | '); END IF;
   IF p_mode = 'dry_run' THEN
     BEGIN
+      PERFORM * FROM release_backups.precision_real_setup(true);
       SELECT jsonb_agg(jsonb_build_object('t', i.tbl, 'n', i.n)) INTO v_made FROM release_backups.precision_sample_insert(v_run) i;
       v_made := jsonb_build_object('made', v_made,
         'job_numbers', (SELECT jsonb_build_object('min', min(j.job_number), 'max', max(j.job_number), 'count', count(*)) FROM public.production_jobs j JOIN release_backups.precision_sample_rows m ON m.run_id = v_run AND m.tbl = 'production_jobs' AND m.row_id = j.id),
@@ -148,7 +190,10 @@ BEGIN
     section := 'dry run numbers (rolled back)'; item := 'invoices'; n := NULL; detail := (v_made->'invoice_numbers')::text; RETURN NEXT;
     RETURN;
   END IF;
-  -- apply
+  -- apply: real setup first (kept by undo), then the sample rows (manifest)
+  FOR rec IN SELECT * FROM release_backups.precision_real_setup(true) LOOP
+    section := 'real setup (NOT removed by undo)'; item := rec.item; n := NULL; detail := rec.state; RETURN NEXT;
+  END LOOP;
   FOR rec IN SELECT i.tbl, i.n FROM release_backups.precision_sample_insert(v_run) i LOOP
     section := 'inserted'; item := rec.tbl; n := rec.n; detail := v_run::text; RETURN NEXT;
   END LOOP;
@@ -212,6 +257,7 @@ BEGIN
   SELECT m.run_id INTO v_run FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL LIMIT 1;
   IF v_run IS NULL THEN section := 'nothing to undo'; item := 'no live sample run'; n := 0; detail := NULL; RETURN NEXT; RETURN; END IF;
 
+  section := 'note'; item := 'Silver template and the new price-book items are real company setup: undo never removes them'; n := NULL; detail := NULL; RETURN NEXT;
   -- What is in the manifest
   FOR rec IN SELECT m.tbl, count(*) AS c FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL GROUP BY m.tbl ORDER BY m.tbl LOOP
     section := 'manifest'; item := rec.tbl; n := rec.c; detail := v_run::text; RETURN NEXT;
