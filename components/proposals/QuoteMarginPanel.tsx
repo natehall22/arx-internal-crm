@@ -16,7 +16,7 @@ import { computeQuoteMargin, formatMarginBp, linesCostCents, type CostedItem, ty
  *
  * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin and the state. Tap it to open the full
  * panel: break-even, "charge $X to reach your goal", and this quote's overhead. Numbers count to their new value when lines change
- * (the shared motion kit: no memory key, so money is drawn at its real value first and nothing is remembered on the device; reduced
+ * (the shared motion kit: no memory key, so the numbers count from 0 on open, from the shown value on a change, and nothing is remembered on the device; reduced
  * motion = no count).
  *
  * Cost = price-book cost x quantity for every counted line (kits: the sum of their parts) + overhead. Overhead starts at the company
@@ -118,7 +118,7 @@ export default function QuoteMarginPanel({
           </span>
           <span className="flex w-full items-center gap-2">
             <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</Badge>
-            <FillBar share={fill / 100} money className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
+            <FillBar share={fill / 100} className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
             <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
           </span>
         </button>

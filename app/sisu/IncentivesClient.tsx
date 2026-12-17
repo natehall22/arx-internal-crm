@@ -373,14 +373,12 @@ function ProgressBar({
   pct,
   colorClass,
   height = 'h-2.5',
-  money,
 }: {
   pct: number
   colorClass: string
   height?: string
-  money?: boolean
 }) {
-  return <FillBar share={clamp100(pct) / 100} money={money} className={`w-full ${height}`} barClassName={colorClass} />
+  return <FillBar share={clamp100(pct) / 100} className={`w-full ${height}`} barClassName={colorClass} />
 }
 
 // ─── Stat chip ────────────────────────────────────────────────────────────────
@@ -846,8 +844,6 @@ function SpiffCard({
     spiff.threshold > 0 ? (spiff.currentValue / Number(spiff.threshold)) * 100 : 0
   const barColor = progressBarColor(pct)
   const reward = formatReward(spiff)
-  // A dollars heat (closed revenue) is money: drawn at its real value on open (it counts and fills only on a live change).
-  const heatMoney = spiff.trigger_metric === 'closed_revenue'
 
   const [countdownLabel, setCountdownLabel] = useState(() => timeRemainingLabel(spiff.ends_at))
 
@@ -922,12 +918,12 @@ function SpiffCard({
       <div>
         <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-600 tabular-nums">
           <span>
-            <CountTo value={spiff.currentValue} money={heatMoney} /> / {Number(spiff.threshold).toLocaleString()}
+            <CountTo value={spiff.currentValue} /> / {Number(spiff.threshold).toLocaleString()}
           </span>
-          <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}><CountTo value={Math.round(pct)} format="percent" money={heatMoney} /></span>
+          <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}><CountTo value={Math.round(pct)} format="percent" /></span>
         </div>
         <div className="relative">
-          <ProgressBar pct={pct} colorClass={barColor} money={heatMoney} />
+          <ProgressBar pct={pct} colorClass={barColor} />
           {isSyncing && (
             <span className="absolute right-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-emerald-600 animate-pulse shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
           )}

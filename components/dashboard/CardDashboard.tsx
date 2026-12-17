@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { cardShowsMoney, formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
+import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -32,8 +32,8 @@ export function tickerTile(t: TileData): StatTile {
     key: t.key,
     label: t.label,
     value: t.value === null ? null : formatCardValue(t.display, t.value),
-    // The number counts up from 0 on every open (the text above is what it ends on); a money tile (cardShowsMoney) is drawn at once.
-    ...(t.value !== null ? { valueNode: <TileNumber t={t} money={cardShowsMoney(t)} /> } : {}),
+    // The number counts up from 0 on every open (the text above is what it ends on).
+    ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
     hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
     tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
   }

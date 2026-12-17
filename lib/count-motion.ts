@@ -2,8 +2,8 @@
  * The dashboard's motion rules, pure (components/ui/count-to.tsx, fill-bar.tsx, goal-ring.tsx and use-rank-slide.ts draw them).
  * Shared on purpose: the dashboards and Sisu use the same counting numbers, filling bars and sliding ranks.
  *
- *   - Every number counts up from 0 to its value EVERY time a page opens (600-800 ms); money is never counted on open (it is drawn at
- *     its real value). A change while the page is open counts from the old value to the new one, money included.
+ *   - Every number counts up from 0 to its value EVERY time a page opens (600-800 ms); money counts up on open too (Nathan 2026-12-17).
+ *     A change while the page is open counts from the old value to the new one.
  *   - The server HTML and the first render carry the real value (never a false 0 without scripts or for a screen reader).
  *   - Anyone who asked their device for less motion (`prefers-reduced-motion: reduce`) gets the final value at once.
  *   - Only the rank slide remembers anything (the order last seen, in localStorage).

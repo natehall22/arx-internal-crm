@@ -75,12 +75,11 @@ describe('classic dashboard', () => {
 })
 
 describe('GoalBar', () => {
-  it('real value and a bar at the real share, held until mounted; money is not held', () => {
+  it('real value and a bar at the real share, held until mounted', () => {
     const html = renderToStaticMarkup(<GoalBar label="Doors" current={40} goal={100} color="bg-blue-500" />)
     expect(html).toContain('40 / 100')
     expect(html).toContain('width:40%')
     expect(html).toContain('count-pre')
-    expect(renderToStaticMarkup(<GoalBar label="Sold" current={40} goal={100} color="bg-blue-500" money />)).not.toContain('count-pre')
   })
 })
 
@@ -101,7 +100,7 @@ describe('Sisu', () => {
     const won = { ...props, activeSpiffs: [{ ...(props.activeSpiffs[0] as object), qualified: true, payout_amount: 250 }] } as unknown as typeof props
     expect(renderToStaticMarkup(<IncentivesClient {...won} />)).toContain('$250')
   })
-  it('a dollars heat (closed revenue) is drawn at its real value, never held', () => {
+  it('a dollars heat (closed revenue) carries its real value in the HTML and is held until mounted', () => {
     const revenue = { ...props, activeSpiffs: [{ ...(props.activeSpiffs[0] as object), trigger_metric: 'closed_revenue', threshold: 20000, currentValue: 5000 }] } as unknown as typeof props
     expect(renderToStaticMarkup(<IncentivesClient {...revenue} />)).toContain('5,000')
   })

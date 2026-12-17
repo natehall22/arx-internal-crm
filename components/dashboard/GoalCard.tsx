@@ -11,7 +11,7 @@ import type { GoalData } from '@/lib/dashboard-cards'
 
 /**
  * The month's goal ring (role dashboards). Dollars / Sales toggle when the owner chose "both" for this role; the ring and the
- * numbers count from 0 on every open (dollars are drawn at once). Owners also see the reps' goals checked against the company goal. Every
+ * numbers count from 0 on every open. Owners also see the reps' goals checked against the company goal. Every
  * number arrives from the server (the Sales report, Settings → Goals, Sisu goals); nothing is worked out here but the share.
  */
 export default function GoalCard({ g }: { g: GoalData }) {
@@ -44,7 +44,7 @@ export default function GoalCard({ g }: { g: GoalData }) {
         ) : null}
       </div>
       <div className="mt-3 flex items-center gap-4">
-        <GoalRing key={`ring-${mode}`} instant={toggled} share={share} money={mode === 'dollars'} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
+        <GoalRing key={`ring-${mode}`} instant={toggled} share={share} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium text-gray-800">Sold so far</p>
           <p className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">

@@ -3,7 +3,6 @@ import path from 'path'
 import { act, render } from '@testing-library/react'
 
 import { CountTo, decimalsOf, formatCount } from '@/components/ui/count-to'
-import { cardShowsMoney } from '@/lib/dashboard-cards'
 import { clearMotionMemory, easeOutCubic, previousRankOrder, rankMoves, readMotionMemory, tweenValue, writeMotionMemory } from '@/lib/count-motion'
 
 describe('count motion rules (pure)', () => {
@@ -90,18 +89,25 @@ describe('<CountTo>', () => {
     step(1000)
     expect(container.textContent).toBe('42%3.5 h')
   })
-  it('money is drawn at its real value at once on open: no animation, no held class', () => {
-    const { container } = render(<><CountTo value={5000} format="money" /><CountTo value={7} money /></>)
-    expect(container.textContent).toBe('$5,0007')
-    expect(frames).toHaveLength(0)
-    expect(container.querySelector('.count-pre')).toBeNull()
+  it('money counts up from $0 on open like any number, in whole dollars, and ends on the real value', () => {
+    const { container } = render(<CountTo value={5000.4} format="money" />)
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('$0')
+    step(300)
+    const mid = Number((container.querySelector('[aria-hidden="true"]')?.textContent ?? '').replace(/[$,]/g, ''))
+    expect(mid).toBeGreaterThan(0)
+    expect(mid).toBeLessThan(5000)
+    step(1000)
+    expect(container.textContent).toBe('$5,000')
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
   })
   it('a live change counts from the old value to the new one (money too)', () => {
     const { container, rerender } = render(<CountTo value={5000} format="money" />)
+    step(1000)
     rerender(<CountTo value={6000} format="money" />)
-    expect(container.textContent).toBe('$5,000')
+    const moving = () => container.querySelector('[aria-hidden="true"]')?.textContent ?? ''
+    expect(moving()).toBe('$5,000')
     step(300)
-    const mid = Number(container.textContent?.replace(/[$,]/g, ''))
+    const mid = Number(moving().replace(/[$,]/g, ''))
     expect(mid).toBeGreaterThan(5000)
     expect(mid).toBeLessThan(6000)
     step(1000)
@@ -191,19 +197,5 @@ describe('what is remembered', () => {
     clearMotionMemory()
     expect(localStorage.getItem('capitol.motion.v1:u1:team-scoreboard:order')).toBeNull()
     expect(localStorage.getItem('other-app')).toBe('keep')
-  })
-})
-
-describe('which cards are money (never counted on open)', () => {
-  it('any card showing dollars, or owners-only / financial, is', () => {
-    expect(cardShowsMoney({ kind: 'tile', key: 'x', label: 'X', display: 'money', value: 1, goal: null })).toBe(true)
-    expect(cardShowsMoney({ kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 40, goal: null })).toBe(false)
-    expect(cardShowsMoney({ kind: 'tile', key: 'jobs-today', label: 'J', display: 'count', value: 3, goal: null })).toBe(false)
-    expect(cardShowsMoney({ kind: 'tile', key: 'y', label: 'Y', display: 'count', value: 3, goal: null, ownersOnly: true })).toBe(true)
-    expect(cardShowsMoney({ kind: 'leaderboard', key: 'z', label: 'Z', columns: [{ key: 'o', label: 'Owed', format: 'money' }], rows: [], empty: '', failed: false })).toBe(true)
-    expect(cardShowsMoney({ kind: 'goal', key: 'monthly-goal', label: 'G', goalType: 'both', whose: 'mine', dollars: { value: 1, goal: 2 }, sales: { value: 1, goal: 2 } })).toBe(true)
-    expect(cardShowsMoney({ kind: 'goal', key: 'monthly-goal', label: 'G', goalType: 'sales', whose: 'mine', dollars: null, sales: { value: 1, goal: 2 } })).toBe(false)
-    // a catalog card with any money rule (my quotes out, unpaid by age) is money even when drawn as a list
-    expect(cardShowsMoney({ kind: 'list', key: 'my-quotes-out', label: 'Q', count: 2, rows: [], empty: '', failed: false })).toBe(true)
   })
 })
