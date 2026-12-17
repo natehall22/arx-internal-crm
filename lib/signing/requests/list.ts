@@ -9,10 +9,11 @@ export type ListedRequest = { id: string; title: string; status: string; custome
  */
 export async function listSigningRequests(
   admin: SupabaseClient,
-  opts: { orgId: string; userId: string; seeAll: boolean; customerId?: string | null; limit?: number }
+  opts: { orgId: string; userId: string; seeAll: boolean; customerId?: string | null; limit?: number; /** Only forms still waiting (pending, link not expired), filtered BEFORE the page cap so old waiting forms are never pushed out by newer signed ones. */ waitingOnly?: boolean; now?: number }
 ): Promise<{ ok: true; limit: number; requests: ListedRequest[] } | { ok: false }> {
   const limit = Math.min(200, Math.max(1, opts.limit || 100))
   let q = admin.from('signature_requests').select('id, title, status, signing_order, page_count, customer_id, batch_id, expires_at, completed_at, created_by, created_at').eq('org_id', opts.orgId).order('created_at', { ascending: false }).limit(limit)
+  if (opts.waitingOnly) q = q.eq('status', 'pending').or(`expires_at.is.null,expires_at.gte.${new Date(opts.now ?? Date.now()).toISOString()}`)
   if (opts.customerId) q = q.eq('customer_id', opts.customerId)
   if (!opts.seeAll) q = q.eq('created_by', opts.userId)
   const { data, error } = await q

@@ -30,7 +30,11 @@ describe('/signing page gate', () => {
     as(false, ['customers:view'])
     expect(await to()).toBe('/today')
   })
-  it.each([['contracts:view'], ['contracts:send'], ['teams:manage']])('%s opens it', async (p) => {
+  it('teams:manage alone does not open it (Settings -> Forms is only offered with contracts:send too)', async () => {
+    as(false, ['teams:manage'])
+    expect(await to()).toBe('/today')
+  })
+  it.each([['contracts:view'], ['contracts:send']])('%s opens it', async (p) => {
     as(false, [p])
     expect(await to()).toBeNull()
   })

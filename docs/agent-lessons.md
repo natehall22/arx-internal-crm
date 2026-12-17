@@ -199,3 +199,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A hold-until-mounted number (opacity 0 + a 3 s CSS reveal) still flashes "real, then 0" when scripts start AFTER the reveal. On the first mount, skip the count if the element is already visible (computed opacity), and test it.
 - 2026-12-16 · Deleting a screen deleted the only place a feature rendered (the per-job catch-up line lived only on the old board card), leaving a notice that talked about lines that no longer existed. Before deleting a view, grep each component it renders for features that exist nowhere else and move them first.
 - 2026-12-16 · Removing a stored value (the motion cookie) without a one-line expiry leaves orphan cookies on every browser for a year. Keep an expiry in logout for one release, then remove it.
+- 2026-12-16 · A page-size cap applied before a filter hides the oldest matching rows (100 newest forms, signed ones crowded out waiting ones). Filter inside the query, then cap.
+- 2026-12-16 · A Settings entry shown to a permission the target page does not accept is a dead end. The entry's gate must be at least as strict as the page's gate.
+- 2026-12-16 · Taking a page out of the menu leaves people who still need it with no way in. Decide the replacement route (a link on Today) for every role that had it before.
+- 2026-12-16 · A deep link (?open=id) that expands a row must also scroll it into view and be tapped in a phone test; "starts expanded" alone is not "opened".

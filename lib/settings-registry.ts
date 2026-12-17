@@ -138,7 +138,7 @@ export function canOpenSettingsHub(role: string): boolean {
   return LEADERSHIP.includes(role)
 }
 
-export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; /** Plan templates and packages: admins and owners (lib/service-plans-access.ts canManageTemplates, the same predicate the routes use). */ canPlanTemplates?: boolean; /** Saved forms (signing templates): whoever `canManageTemplates` in lib/signing/access.ts says (`teams:manage`), resolved by settingsFlagsFor. */ canFormTemplates?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
+export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; /** Plan templates and packages: admins and owners (lib/service-plans-access.ts canManageTemplates, the same predicate the routes use). */ canPlanTemplates?: boolean; /** Saved forms (signing templates): `mayManageSavedForms` in lib/signing/access.ts (`teams:manage` + `contracts:send`, not barred), resolved by settingsFlagsFor. */ canFormTemplates?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
 
 const findItem = (href: string) => [...SETTINGS_GROUPS.flatMap((g) => g.items), ...SETTINGS_CARDS].find((i) => i.href === href)
 

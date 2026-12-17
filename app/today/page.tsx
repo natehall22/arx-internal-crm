@@ -58,6 +58,8 @@ export default async function TodayPage() {
   const orgProfile = await loadOrgProfile(admin, profile.org_id)
   // My day reads run alongside the rest of the page's reads (it bails with no reads for a company with neither service plans nor the time clock).
   const myDayPromise = loadMyDayCards(admin, profile, orgProfile.features).catch((e) => { console.error('today: my day failed', e); return [] as CardData[] })
+  // Waiting for a signature: started now, so it runs alongside the rest of Today's reads (it never rejects; a failed read is an empty queue).
+  const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
   const canvassOn = kind === 'setter' && orgProfile.features.canvassing
   if (canvassOn && /iPhone|Android|Mobile/i.test(headers().get('user-agent') ?? '')) redirect('/canvass')
@@ -110,8 +112,10 @@ export default async function TodayPage() {
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(await myDayPromise, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
-  const signatures = await loadWaitingForSignature(admin, profile)
-  const waiting = await resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
+  const [signatures, waiting] = await Promise.all([
+    signaturesPromise,
+    resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => []),
+  ])
 
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -127,7 +131,7 @@ export default async function TodayPage() {
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
-        <WaitingForSignatureCard items={signatures.items} total={signatures.total} />
+        <WaitingForSignatureCard items={signatures.items} total={signatures.total} mayOpenForms={signatures.mayOpenForms} />
         {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
         <NeedsDoingList
           needs={queuesToNeeds(queues)}

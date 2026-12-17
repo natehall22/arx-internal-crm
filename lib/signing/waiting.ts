@@ -1,10 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import type { EffectivePermissionsResult } from '@/lib/effective-permissions'
+import { signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
-import { signingMatches } from '@/lib/signing-tiles'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type WaitingForSignature = { id: string; customer: string; form: string; sentOn: string; href: string }
@@ -21,18 +20,19 @@ export const WAITING_SHOWN = 8
 export async function loadWaitingForSignature(
   admin: SupabaseClient,
   profile: { id: string; org_id: string; role: string; custom_role_id?: string | null },
+  perms?: EffectivePermissionsResult,
   now = Date.now()
-): Promise<{ items: WaitingForSignature[]; total: number }> {
-  const none = { items: [] as WaitingForSignature[], total: 0 }
+): Promise<{ items: WaitingForSignature[]; total: number; mayOpenForms: boolean }> {
+  const none = { items: [] as WaitingForSignature[], total: 0, mayOpenForms: false }
   try {
-    if (await resolveSalesDocAccessBarred(admin, profile.id, profile)) return none
-    const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
-    const seeAll = effectiveHasPermission(perms, 'contracts:view')
-    if (!seeAll && !effectiveHasPermission(perms, 'contracts:send')) return none
-    const listed = await listSigningRequests(admin, { orgId: profile.org_id, userId: profile.id, seeAll })
+    const scope = await signingReadScope(admin, profile, perms)
+    if (!scope) return none
+    // Waiting is filtered inside the ONE loader, before its page cap, so a busy company's old unsigned forms are not pushed out.
+    const listed = await listSigningRequests(admin, { orgId: profile.org_id, userId: profile.id, seeAll: scope === 'all', waitingOnly: true, now })
     if (!listed.ok) return none
-    const waiting = listed.requests.filter((r) => signingMatches(r, 'waiting', null, now))
-    if (waiting.length === 0) return none
+    const waiting = listed.requests
+    // Nothing waiting: Today shows a slim "Forms" link instead (the page is not in the menu), for exactly these people.
+    if (waiting.length === 0) return { ...none, mayOpenForms: true }
     const shown = waiting.slice(0, WAITING_SHOWN)
     const ids = Array.from(new Set(shown.map((r) => r.customer_id).filter((v): v is string => !!v)))
     const [zone, customers] = await Promise.all([
@@ -47,7 +47,7 @@ export async function loadWaitingForSignature(
       sentOn: new Date(r.created_at).toLocaleDateString('en-US', { timeZone: zone, month: 'short', day: 'numeric' }),
       href: `/signing?open=${r.id}`,
     }))
-    return { items, total: waiting.length }
+    return { items, total: waiting.length, mayOpenForms: true }
   } catch {
     return none
   }

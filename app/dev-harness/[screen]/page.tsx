@@ -1007,6 +1007,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <WaitingForSignatureCard total={11} items={[{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }, { id: 'r2', customer: 'Maple Ridge Builders with a long company name that must wrap cleanly', form: 'Development agreement: Maple Ridge Phase 2', sentOn: 'Dec 12', href: '/signing?open=r2' }]} />
         </div>
       )
+    case 'signing-list-open':
+      return <div className="px-3 py-4"><SigningList openId="sr3" /></div>
     case 'signing-list':
       return <div className="px-3 py-4"><SigningList /></div>
     case 'work-orders':

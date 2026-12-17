@@ -23,6 +23,7 @@ jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ selec
 
 import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { mayManageSavedForms } from '@/lib/signing/access'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 
@@ -65,37 +66,69 @@ describe("Today's Waiting for a signature queue", () => {
     ;(resolveSalesDocAccessBarred as jest.Mock).mockResolvedValue(false)
     ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: true, limit: 100, requests: rows })
   })
-  it('lists only forms still waiting, with customer, form and sent date, opening the form status', async () => {
+  it('lists forms still waiting (filtered inside the one loader, before its cap), with customer, form and sent date, opening the form status', async () => {
     perms(['contracts:view'])
-    const r = await loadWaitingForSignature({} as never, profile, NOW)
-    expect(r).toEqual({ total: 1, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] })
-    expect(listSigningRequests).toHaveBeenCalledWith(expect.anything(), { orgId: 'o1', userId: 'u1', seeAll: true })
+    ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: true, limit: 100, requests: [rows[0]] })
+    const r = await loadWaitingForSignature({} as never, profile, undefined, NOW)
+    expect(r).toEqual({ total: 1, mayOpenForms: true, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] })
+    expect(listSigningRequests).toHaveBeenCalledWith(expect.anything(), { orgId: 'o1', userId: 'u1', seeAll: true, waitingOnly: true, now: NOW })
   })
   it('a sender without contracts:view reads only their own', async () => {
     perms(['contracts:send'])
-    await loadWaitingForSignature({} as never, profile, NOW)
+    await loadWaitingForSignature({} as never, profile, undefined, NOW)
     expect(listSigningRequests).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ seeAll: false }))
   })
   it('nothing for a field role, nor without a contracts permission, and nothing is even read', async () => {
     ;(resolveSalesDocAccessBarred as jest.Mock).mockResolvedValue(true)
     perms(['contracts:view', 'contracts:send'], true)
-    expect((await loadWaitingForSignature({} as never, { ...profile, role: 'setter' }, NOW)).items).toEqual([])
+    expect((await loadWaitingForSignature({} as never, { ...profile, role: 'setter' }, undefined, NOW)).items).toEqual([])
     ;(resolveSalesDocAccessBarred as jest.Mock).mockResolvedValue(false)
     perms(['customers:view'])
-    expect((await loadWaitingForSignature({} as never, profile, NOW)).items).toEqual([])
+    expect((await loadWaitingForSignature({} as never, profile, undefined, NOW)).items).toEqual([])
     expect(listSigningRequests).not.toHaveBeenCalled()
+  })
+  it('nothing waiting: no rows, but people who may open Forms are told so (slim link); nobody else', async () => {
+    perms(['contracts:send'])
+    ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: true, limit: 100, requests: [] })
+    expect(await loadWaitingForSignature({} as never, profile, undefined, NOW)).toEqual({ items: [], total: 0, mayOpenForms: true })
+    perms(['customers:view'])
+    expect((await loadWaitingForSignature({} as never, profile, undefined, NOW)).mayOpenForms).toBe(false)
   })
   it('a failed read shows nothing', async () => {
     perms(['contracts:view'])
     ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: false })
-    expect((await loadWaitingForSignature({} as never, profile, NOW)).total).toBe(0)
+    expect((await loadWaitingForSignature({} as never, profile, undefined, NOW)).total).toBe(0)
   })
   it('the card is hidden when empty and shows rows when not', () => {
     const { container, rerender } = render(<WaitingForSignatureCard items={[]} total={0} />)
     expect(container).toBeEmptyDOMElement()
+    rerender(<WaitingForSignatureCard items={[]} total={0} mayOpenForms />)
+    expect(screen.getByRole('link', { name: 'Forms' }).getAttribute('href')).toBe('/signing')
+    rerender(<WaitingForSignatureCard items={[]} total={0} />)
     rerender(<WaitingForSignatureCard items={[{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }]} total={1} />)
     expect(screen.getByText('Pat Lee')).toBeTruthy()
     expect(screen.getByRole('link', { name: /Pat Lee/ }).getAttribute('href')).toBe('/signing?open=r1')
+    expect(screen.getByRole('link', { name: 'See all forms' }).getAttribute('href')).toBe('/signing')
+    rerender(<WaitingForSignatureCard items={[{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }]} total={5} />)
+    expect(screen.getByRole('link', { name: 'See all 5' }).getAttribute('href')).toBe('/signing?show=waiting')
+  })
+})
+
+describe('mayManageSavedForms (Settings -> Forms is never a dead end)', () => {
+  const u = { id: 'u1', role: 'admin', custom_role_id: null }
+  const as = (names: string[], barred = false) => {
+    ;(resolveSalesDocAccessBarred as jest.Mock).mockResolvedValue(barred)
+    ;(resolveEffectivePermissionNames as jest.Mock).mockResolvedValue({ fullAccess: false, permissionNames: new Set(names) })
+  }
+  it('needs teams:manage AND contracts:send, and not barred', async () => {
+    as(['teams:manage', 'contracts:send'])
+    expect(await mayManageSavedForms({} as never, u)).toBe(true)
+    as(['teams:manage'])
+    expect(await mayManageSavedForms({} as never, u)).toBe(false)
+    as(['contracts:send'])
+    expect(await mayManageSavedForms({} as never, u)).toBe(false)
+    as(['teams:manage', 'contracts:send'], true)
+    expect(await mayManageSavedForms({} as never, u)).toBe(false)
   })
 })
 

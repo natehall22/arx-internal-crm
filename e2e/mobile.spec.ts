@@ -1318,9 +1318,24 @@ const SCREENS: Screen[] = [
     states: [{ name: 'today-queue', run: async (p) => {
       // Today's queue: each row opens that form's status; a count badge and a See all link; rows are at least 44px tall.
       const hrefs = await p.locator('[aria-label="Waiting for a signature"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
-      if (!hrefs.includes('/signing?open=r1') || !hrefs.includes('/signing')) throw new Error(`queue links wrong: ${hrefs.join(' ')}`)
+      if (!hrefs.includes('/signing?open=r1') || !hrefs.includes('/signing?show=waiting')) throw new Error(`queue links wrong: ${hrefs.join(' ')}`)
       const h = await p.locator('[aria-label="Waiting for a signature"] a', { hasText: 'Pat Lee' }).evaluate((e) => e.getBoundingClientRect().height)
       if (h < 44) throw new Error(`queue row is ${h}px tall, under 44`)
+    } }] },
+  { name: 'signing-list-open', path: '/dev-harness/signing-list-open', ready: 'text=Access form - Bill Cox >> visible=true',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill(json({ ready: true, canManage: false, templates: [] })))
+      await p.route('**/api/signing/requests', (route) => route.fulfill(json(HARNESS_SIGNING_REQUESTS)))
+      await p.route('**/api/signing/requests/sr*', (route) => route.fulfill(json({ id: 'sr3', title: 'Access form - Bill Cox', status: 'declined', statusLabel: 'Declined', signers: [{ id: 's1', role: 'Customer', name: 'Bill Cox', email: 'bill@example.com', status: 'declined', signedAt: null }], events: [], hasSigned: false, hasCertificate: false, pdfSha256: null, voidReason: null, declineReason: 'Wrong address' })))
+    },
+    states: [{ name: 'opened-from-today', run: async (p) => {
+      // Today's queue opens one request: it starts expanded and is on screen; tapping another row opens it too.
+      await p.waitForSelector('text=Reason given: Wrong address')
+      const row = p.locator('li', { hasText: 'Access form - Bill Cox' }).first()
+      const top = await row.evaluate((e) => e.getBoundingClientRect().top)
+      if (top < 0 || top > 400) throw new Error(`opened row is not brought into view (top ${top})`)
+      await p.getByRole('button', { name: /Photo release - Pat Lee/ }).click()
+      await expect(p.getByRole('button', { name: /Photo release - Pat Lee/ })).toHaveAttribute('aria-expanded', 'true')
     } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
     states: [{ name: 'ticker', run: async (p) => {
