@@ -110,18 +110,18 @@ function ChipRow({ chips, active, onPick }: { chips: LandingChip[]; active: Land
         const on = active === c.id
         const off = c.count === 0 && !on
         return (
-          <button
+          <Button
             key={c.id}
             type="button"
+            variant={on ? 'primary' : 'secondary'}
             aria-pressed={on}
             aria-disabled={off || undefined}
-            disabled={off}
-            onClick={() => onPick(on ? '' : c.id)}
-            className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-base font-semibold text-ink ${on ? 'border-brand-800 bg-brand-100 ring-2 ring-brand-800' : off ? 'border-surface-line bg-surface' : 'border-gray-400 bg-surface active:bg-surface-subtle'}`}
+            onClick={() => { if (!off) onPick(on ? '' : c.id) }}
+            className="min-h-tap"
             data-testid={`chip-${c.id}`}
           >
             {c.label}
-          </button>
+          </Button>
         )
       })}
     </div>
