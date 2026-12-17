@@ -54,6 +54,7 @@ import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningFor
 import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
 import SigningStatus from '@/components/signing/SigningStatus'
 import SigningList from '@/components/signing/SigningList'
+import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
 import SignerFlow from '@/components/signing/SignerFlow'
 import { esignDisclosure } from '@/lib/signing/consent'
 import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
@@ -989,6 +990,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <FileHeader ctx={HARNESS_FILE_CTX_LAWN as never} canSendForSignature canEditCustomer />
           <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} open={['sales']} />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
+        </div>
+      )
+    case 'waiting-for-signature':
+      return (
+        <div className="mx-auto flex max-w-5xl flex-col gap-4 bg-surface-subtle px-4 py-4">
+          <WaitingForSignatureCard total={11} items={[{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }, { id: 'r2', customer: 'Maple Ridge Builders with a long company name that must wrap cleanly', form: 'Development agreement: Maple Ridge Phase 2', sentOn: 'Dec 12', href: '/signing?open=r2' }]} />
         </div>
       )
     case 'signing-list':

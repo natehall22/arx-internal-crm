@@ -7,6 +7,8 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
+import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
+import { loadWaitingForSignature } from '@/lib/signing/waiting'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import { NeedsDoingList } from '@/components/today/NeedsDoingList'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
@@ -110,6 +112,7 @@ export default async function TodayPage() {
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(await myDayPromise, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
+  const signatures = await loadWaitingForSignature(admin, profile)
   const waiting = await resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
 
   return (
@@ -126,6 +129,7 @@ export default async function TodayPage() {
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><CardGrid cards={myDay} memoryPrefix="today" /></MotionMemoryProvider> : null}
         <WaitingOnYou items={waiting} />
+        <WaitingForSignatureCard items={signatures.items} total={signatures.total} />
         {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
         <NeedsDoingList
           needs={queuesToNeeds(queues)}

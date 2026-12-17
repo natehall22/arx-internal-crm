@@ -4,6 +4,7 @@ import { checkAgreementSend, linkDevelopmentAgreement } from '@/lib/development-
 import { voidRequest } from '@/lib/signing/requests/sign'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { canSendDocuments, canViewDocuments } from '@/lib/signing/access'
+import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { firstWave } from '@/lib/signing/requests/types'
@@ -26,22 +27,12 @@ export async function GET(request: NextRequest) {
   const seeAll = await canViewDocuments(g.admin, g.profile)
   if (!seeAll && !(await canSendDocuments(g.admin, g.profile))) return json({ error: 'Forbidden' }, 403)
   const url = new URL(request.url)
-  const customerId = url.searchParams.get('customerId')
-  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 100))
-  let q = g.admin.from('signature_requests').select('id, title, status, signing_order, page_count, customer_id, batch_id, expires_at, completed_at, created_by, created_at').eq('org_id', g.profile.org_id).order('created_at', { ascending: false }).limit(limit)
-  if (customerId) q = q.eq('customer_id', customerId)
-  if (!seeAll) q = q.eq('created_by', g.userId)
-  const { data, error } = await q
-  if (error) return json({ ready: false, requests: [] })
-  const ids = (data ?? []).map((r: { id: string }) => r.id)
-  const { data: signers } = ids.length
-    ? await g.admin.from('signature_request_signers').select('request_id, role_label, name, status, order_index').eq('org_id', g.profile.org_id).in('request_id', ids)
-    : { data: [] as Array<Record<string, unknown>> }
-  const by = new Map<string, Array<Record<string, unknown>>>()
-  for (const s of signers ?? []) { const k = String(s.request_id); by.set(k, [...(by.get(k) ?? []), s]) }
+  const listed = await listSigningRequests(g.admin, { orgId: g.profile.org_id as string, userId: g.userId, seeAll, customerId: url.searchParams.get('customerId'), limit: Number(url.searchParams.get('limit')) || 100 })
+  if (!listed.ok) return json({ ready: false, requests: [] })
+  const { limit } = listed
   // The company's week for the Forms ticker (never the phone's clock), and the page size so the screen can say "+" when the page was full.
   const windows = tickerWindows(await loadOrgTimeZone(g.admin, g.profile.org_id as string))
-  return json({ ready: true, windows, limit, requests: (data ?? []).map((r: { id: string }) => ({ ...r, signers: (by.get(r.id) ?? []).sort((a, b) => Number(a.order_index) - Number(b.order_index)) })) })
+  return json({ ready: true, windows, limit, requests: listed.requests })
 }
 
 /**
