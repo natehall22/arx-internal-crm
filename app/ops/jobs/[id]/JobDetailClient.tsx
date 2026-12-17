@@ -2147,6 +2147,9 @@ export default function JobDetailClient({
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
                 onTradesChange={handleTradesChange}
+                canAddCost={canViewJobBilling}
+                canSeeAmounts={canViewProfitability}
+                onCostAdded={bumpLedgerVersion}
               />
             </div>{/* end overview tab wrapper */}
 

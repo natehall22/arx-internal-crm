@@ -71,7 +71,7 @@ async function openJobSection(p: Page, title: string) {
 }
 
 /** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
-async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>) {
+async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>, opts: { addCost?: boolean } = {}) {
   await p.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json({ ...HARNESS_TRADES_0037, canEdit: true, orgTrades: [...HARNESS_TRADES_0037.orgTrades, { slug: 'long', label: 'Soft wash, pressure washing and exterior cleaning', active: true }] })))
   await p.reload()
   await afterReload?.()
@@ -85,6 +85,12 @@ async function expectTradesCardContained(p: Page, afterReload?: () => Promise<vo
     }).map((el) => `${el.tagName.toLowerCase()} ${(el.textContent || (el as HTMLElement).id).trim().slice(0, 20)}`)
   })
   expect(bad, `controls past the Schedule & Crews card edge:\n${bad.join('\n')}`).toEqual([])
+  if (opts.addCost) {
+    // The crew row's "Add cost" (billing viewers only) is there and a 44px tap target.
+    const btn = p.locator('#job-trades').getByRole('button', { name: 'Add cost' }).first()
+    await expect(btn).toBeVisible()
+    expect((await btn.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5)
+  }
 }
 
 /** Answers for a job shaped like 26-0037. Registered after mockApi, so these win. */
@@ -544,7 +550,7 @@ const SCREENS: Screen[] = [
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
       // One scroll: every section is on the page; a section that needs nobody is closed until its header is tapped.
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }) } },
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }, { addCost: true }) } },
       ...([['materials', 'What’s needed'], ['money', 'Money'], ['files', 'Files']] as const).map(([name, title]) => ({
         name: `section-${name}`,
         run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },

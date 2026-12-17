@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import AddCostSheet from '@/components/ops/AddCostSheet'
 import ScheduleJobModal, { fetchScheduleSubs, type ScheduleTrade, type SubContractor } from '@/components/ops/ScheduleJobModal'
 import { finalPhotoTagLabel } from '@/lib/final-photo-tags'
 import { beforeYouText, type BeforeYouLine } from '@/lib/before-you'
@@ -45,6 +46,12 @@ interface Props {
   readOnly?: boolean
   /** Called after any change, and with the loaded list, so the page can refresh job status. */
   onTradesChange?: (trades: JobTradeView[], changed: boolean) => void
+  /** Shows "Add cost" on each crew row. Same rule as the cost-lines route: job board + billing access (the page's `canViewJobBilling`). */
+  canAddCost?: boolean
+  /** Whether this viewer may see cost amounts (the page's `canViewProfitability`); without it the cost is saved with no amount, as everywhere else. */
+  canSeeAmounts?: boolean
+  /** After a cost is saved from a crew row: the page refreshes the job's cost totals and profit. */
+  onCostAdded?: () => void
 }
 
 function formatTradeDate(iso: string): string {
@@ -63,7 +70,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -75,6 +82,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   const [addTrade, setAddTrade] = useState<Trade | ''>('')
   /** The company's trades, from the same response (the server reads org_trades). */
   const [orgTrades, setOrgTrades] = useState<OrgTradeOption[]>([])
+  /** The crew row whose "Add cost" sheet is open. */
+  const [costFor, setCostFor] = useState<JobTradeView | null>(null)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
 
   const load = useCallback(
@@ -371,6 +380,26 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {busy ? 'Removing…' : 'Remove'}
                       </button>
                     )}
+                    {canAddCost && (
+                      <button
+                        type="button"
+                        onClick={() => setCostFor(t)}
+                        className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                      >
+                        Add cost
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!editable && canAddCost && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCostFor(t)}
+                      className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                    >
+                      Add cost
+                    </button>
                   </div>
                 )}
               </li>
@@ -434,6 +463,18 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
           onSave={() => {
             setScheduling(null)
             void load(true)
+          }}
+        />
+      )}
+      {costFor && (
+        <AddCostSheet
+          jobId={jobId}
+          canSeeAmounts={canSeeAmounts}
+          prefill={{ description: costFor.label, supplier: costFor.sub?.company_name ?? '', cost_type: costFor.sub ? 'subcontractor' : 'labor' }}
+          onClose={() => setCostFor(null)}
+          onSaved={() => {
+            setCostFor(null)
+            onCostAdded?.()
           }}
         />
       )}
