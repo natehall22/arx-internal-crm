@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -38,6 +40,25 @@ type ApprovedBonus = {
   source_id: string | null
   status: string
   scheduled_pay_date: string | null
+}
+
+/**
+ * The company's words on this screen (industry profile): roofing keeps "Setters", "Closers" and "Inspections Set" exactly; a
+ * service company reads "Field reps", "Salespeople" and its own appointment word (the same helpers as the dashboard scoreboard).
+ * No provider (harness, tests) = roofing.
+ */
+const SisuProfileContext = createContext<ClientOrgProfile | null>(null)
+type SisuWords = { lane: (tab: string) => string; inspectionsSet: string; inspections: string }
+export function sisuWords(p: ClientOrgProfile | null): SisuWords {
+  const rw = (roofing: string, other: string) => roofingOr(p, roofing, other)
+  return {
+    lane: (tab) => (tab === 'setters' ? rw('Setters', 'Field reps') : rw('Closers', 'Salespeople')),
+    inspectionsSet: inspectionsSetLabel(p),
+    inspections: rw('inspections', `${t(p, 'inspection').toLowerCase()}s`),
+  }
+}
+function useSisuWords(): SisuWords {
+  return sisuWords(useContext(SisuProfileContext))
 }
 
 function formatBonusChipLabel(bonus: ApprovedBonus): string {
@@ -132,12 +153,12 @@ function formatRoleLabel(role: string) {
   return role.replace(/_/g, ' ')
 }
 
-function badgeCriteriaHint(badge: BadgeWithEarned): string | null {
+function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string | null {
   if (badge.criteria_value != null && badge.criteria_value > 0) {
     switch (badge.criteria_type) {
       case 'inspections_set_milestone':
       case 'streak_weekly_inspections':
-        return `${badge.criteria_value} inspections`
+        return `${badge.criteria_value} ${words.inspections}`
       case 'doors_knocked_milestone':
         return `${badge.criteria_value} doors this week`
       case 'closed_sales_milestone':
@@ -418,6 +439,7 @@ function ThisWeekHero({
   metricsAsOf,
   leaderboardAsOf,
 }: HeroProps) {
+  const words = useSisuWords()
   // Choose primary metric based on role
   let primaryValue: number
   let primaryLabel: string
@@ -425,7 +447,7 @@ function ThisWeekHero({
 
   if (isSetterLike) {
     primaryValue = metrics.inspectionsSet
-    primaryLabel = 'Inspections Set'
+    primaryLabel = words.inspectionsSet
     primaryGoal = goal?.weekly_inspections_target ?? null
   } else {
     primaryValue = metrics.closedSales
@@ -482,7 +504,7 @@ function ThisWeekHero({
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-ink">
-                #<CountTo value={myRankEntry.rank} memoryKey={`sisu:hero:rank:${roleTab}`} /> {roleTab === 'setters' ? 'Setters' : 'Closers'}
+                #<CountTo value={myRankEntry.rank} memoryKey={`sisu:hero:rank:${roleTab}`} /> {words.lane(roleTab)}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
                   <span className="text-brand-700 font-medium">
                     {' '}
@@ -548,7 +570,7 @@ function ThisWeekHero({
         <div className="mt-3 flex flex-wrap gap-2">
           {isSetterLike ? (
             <>
-              <OnPaceChip onPace={pace.inspections} label="inspections" />
+              <OnPaceChip onPace={pace.inspections} label={words.inspections} />
               {goal?.weekly_doors_target != null && (
                 <OnPaceChip onPace={pace.doors} label="doors" />
               )}
@@ -574,7 +596,7 @@ function ThisWeekHero({
             </>
           ) : (
             <>
-              <StatChip label="Inspections Set" value={metrics.inspectionsSet} updatedAt={metricsAsOf} memoryKey="sisu:hero:insp" />
+              <StatChip label={words.inspectionsSet} value={metrics.inspectionsSet} updatedAt={metricsAsOf} memoryKey="sisu:hero:insp" />
               <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} memoryKey="sisu:hero:doors2" />
               {goal?.weekly_revenue_target != null && (
                 <StatChip label="Rev Goal" value={`$${goal.weekly_revenue_target.toLocaleString()}`} accent />
@@ -1025,7 +1047,8 @@ function BadgeIcon({
 }
 
 function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
-  const criteriaHint = badgeCriteriaHint(badge)
+  const words = useSisuWords()
+  const criteriaHint = badgeCriteriaHint(badge, words)
 
   return (
     <div className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
@@ -1340,6 +1363,7 @@ export function LeaderboardSection({
   currentUserId: string
   leaderboardAsOf: Date | null
 }) {
+  const words = useSisuWords()
   const [viewTab, setViewTab] = useState<LeaderboardViewTab>('rankings')
   const [showFullList, setShowFullList] = useState(false)
   const [profileEntry, setProfileEntry] = useState<LeaderboardEntry | null>(null)
@@ -1482,7 +1506,7 @@ export function LeaderboardSection({
                   : 'text-gray-600 hover:text-ink'
               }`}
             >
-              {tab === 'setters' ? 'Setters' : 'Closers'}
+              {words.lane(tab)}
             </button>
           ))}
         </div>
@@ -1627,6 +1651,7 @@ function StatusBar({
   metrics: LiveMetrics
   goal: UserIncentiveGoal | null
 }) {
+  const words = useSisuWords()
   const pace = computeOnPaceStatus(metrics, goal)
   const earnedFromHeats = cashWonFromHeats(activeSpiffs)
 
@@ -1649,7 +1674,7 @@ function StatusBar({
 
   if (myRankEntry) {
     chips.push({
-      label: roleTab === 'setters' ? 'Setters rank' : 'Closers rank',
+      label: `${words.lane(roleTab)} rank`,
       value: `#${myRankEntry.rank}`,
       onClick: onOpenLeaderboard,
     })
@@ -1731,6 +1756,8 @@ interface IncentivesClientProps {
   isSetterLike: boolean
   approvedBonuses: ApprovedBonus[]
   metricsAsOf: string
+  /** The company's industry profile, resolved on the server (first paint in its own words). Left out = roofing until loaded. */
+  orgProfile?: ClientOrgProfile | null
 }
 
 export default function IncentivesClient({
@@ -1742,7 +1769,9 @@ export default function IncentivesClient({
   isSetterLike,
   approvedBonuses,
   metricsAsOf,
+  orgProfile,
 }: IncentivesClientProps) {
+  const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
   const [syncingHeats, setSyncingHeats] = useState(false)
   const [spiffsSyncedAt, setSpiffsSyncedAt] = useState<Date | null>(null)
@@ -1871,6 +1900,7 @@ export default function IncentivesClient({
   }, [])
 
   return (
+    <SisuProfileContext.Provider value={companyProfile}>
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
@@ -1996,5 +2026,6 @@ export default function IncentivesClient({
 
       {toastHeat && <QualificationToast heat={toastHeat} onDismiss={() => setToastHeat(null)} />}
     </main>
+    </SisuProfileContext.Provider>
   )
 }
