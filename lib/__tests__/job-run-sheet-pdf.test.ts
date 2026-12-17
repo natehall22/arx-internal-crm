@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { RUN_SHEET_FOOT } from '@/lib/industry-profiles'
 import { RUN_SHEET_FIELD_KEYS, RUN_SHEET_FIELD_LABELS, type JobRunSheetData, type RunSheetField, type RunSheetFieldKey } from '@/lib/job-run-sheet'
 import { generateJobRunSheetPDF } from '@/lib/pdf/job-run-sheet'
 
@@ -122,5 +123,21 @@ describe('job run sheet PDF page flow', () => {
   it('a note over 6 lines that fits on page 1 is no longer cut', () => {
     const pdf = generateJobRunSheetPDF(sheet({ headsUp: [{ label: null, body: lines('Seven', 9) }] }))
     expect(text(pdf)).toContain('(Seven line 9)')
+  })
+})
+
+describe('job run sheet PDF foot follows the company profile', () => {
+  const roofWords = ['tear-off', 'Decking', 'Underlayment', 'pipe boots', 'Ridge', 'Magnet', 'Squares installed']
+  it('roofing / no profile fields keep today\'s checklist and sign-off', () => {
+    const t = text(generateJobRunSheetPDF(sheet({}, {})))
+    for (const w of ['Decking after tear-off', 'Underlayment + I&W', 'Magnet sweep done', 'Squares installed']) expect(t).toContain(w)
+    const explicit = text(generateJobRunSheetPDF(sheet({ photoChecklist: RUN_SHEET_FOOT.roofing.photoChecklist, signoffLabel: RUN_SHEET_FOOT.roofing.signoffLabel }, {})))
+    const noId = (x: string) => x.replace(/\/ID \[[^\]]*\]/g, '').replace(/\/CreationDate \([^)]*\)/g, '')
+    expect(noId(explicit)).toBe(noId(t))
+  })
+  it('a non-roofing company gets the generic checklist and Hours on site', () => {
+    const t = text(generateJobRunSheetPDF(sheet({ photoChecklist: RUN_SHEET_FOOT.other.photoChecklist, signoffLabel: RUN_SHEET_FOOT.other.signoffLabel }, {})))
+    for (const w of ['Before photos', 'After photos', 'Work area cleaned up', 'Customer walkthrough done', 'Hours on site']) expect(t).toContain(w)
+    for (const w of roofWords) expect(t).not.toContain(w)
   })
 })

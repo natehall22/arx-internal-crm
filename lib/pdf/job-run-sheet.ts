@@ -9,21 +9,12 @@
  */
 import { jsPDF } from 'jspdf'
 
+import { RUN_SHEET_FOOT } from '@/lib/industry-profiles'
 import type { JobRunSheetData } from '@/lib/job-run-sheet'
 
 import { ACCENT, ACCENT_TINT, CONTENT_W, Column, INK, MARGIN, MUTED, PAGE_H, PAGE_W, RULE, setDraw, setFill, setText, wrap } from '@/lib/pdf/sheet-kit'
 
 
-const PHOTO_CHECKLIST = [
-  'Before / all elevations',
-  'Decking after tear-off',
-  'Underlayment + I&W',
-  'Flashings + pipe boots',
-  'Ridge / hip cap',
-  'After / all elevations',
-  'Yard + gutters cleaned',
-  'Magnet sweep done',
-]
 
 function titleCase(value: string): string {
   return value
@@ -289,12 +280,13 @@ function drawFooter(doc: jsPDF, data: JobRunSheetData, top: number): void {
   doc.text('PHOTO CHECKLIST — REQUIRED BEFORE JOB IS PAID', MARGIN, y)
   y += 12
 
+  const checklist = data.photoChecklist ?? RUN_SHEET_FOOT.roofing.photoChecklist
   const cols = 4
   const colW = CONTENT_W / cols
   setText(doc, INK)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
-  PHOTO_CHECKLIST.forEach((item, i) => {
+  checklist.forEach((item, i) => {
     const col = i % cols
     const row = Math.floor(i / cols)
     const x = MARGIN + col * colW
@@ -304,7 +296,7 @@ function drawFooter(doc: jsPDF, data: JobRunSheetData, top: number): void {
     doc.rect(x, itemY - 7, 8, 8)
     doc.text(item, x + 12, itemY)
   })
-  y += Math.ceil(PHOTO_CHECKLIST.length / cols) * 14 + 8
+  y += Math.ceil(checklist.length / cols) * 14 + 8
 
   setDraw(doc, INK)
   doc.setLineWidth(0.7)
@@ -316,7 +308,7 @@ function drawFooter(doc: jsPDF, data: JobRunSheetData, top: number): void {
   doc.line(MARGIN + 48, y + 10, MARGIN + 230, y + 10)
   doc.text('Date', MARGIN + 250, y + 9)
   doc.line(MARGIN + 275, y + 10, MARGIN + 380, y + 10)
-  doc.text('Squares installed', MARGIN + 396, y + 9)
+  doc.text(data.signoffLabel ?? RUN_SHEET_FOOT.roofing.signoffLabel, MARGIN + 396, y + 9)
   doc.line(MARGIN + 470, y + 10, PAGE_W - MARGIN, y + 10)
 
   setText(doc, MUTED)

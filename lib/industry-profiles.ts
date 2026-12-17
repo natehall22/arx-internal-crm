@@ -95,6 +95,32 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   customerLabel: 'Homeowner',
 })
 
+/**
+ * Job run sheet PDF foot: the photo checklist and the third sign-off field. Roofing (and no profile) keeps today's text
+ * exactly; every other profile gets this short generic list. Keyed by "roofing" vs "other" (read with roofingOr).
+ */
+export const RUN_SHEET_FOOT: Readonly<Record<'roofing' | 'other', { photoChecklist: readonly string[]; signoffLabel: string; prepLabel: string }>> = Object.freeze({
+  roofing: Object.freeze({
+    photoChecklist: Object.freeze([
+      'Before / all elevations',
+      'Decking after tear-off',
+      'Underlayment + I&W',
+      'Flashings + pipe boots',
+      'Ridge / hip cap',
+      'After / all elevations',
+      'Yard + gutters cleaned',
+      'Magnet sweep done',
+    ]),
+    signoffLabel: 'Squares installed',
+    prepLabel: 'Tear-off, layers & decking',
+  }),
+  other: Object.freeze({
+    photoChecklist: Object.freeze(['Before photos', 'After photos', 'Work area cleaned up', 'Customer walkthrough done']),
+    signoffLabel: 'Hours on site',
+    prepLabel: 'Site prep & conditions',
+  }),
+})
+
 /** Header words that follow the profile: the default (roofing) profile keeps "Install Schedule" / "Manage Subs" exactly. Pure. */
 export function scheduleTitle(terms: Pick<Terms, 'install'>): string {
   return `${terms.install} Schedule`
