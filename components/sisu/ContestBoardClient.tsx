@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
-import { CountTo, useRankSlide } from '@/components/sisu/contest-motion'
+import { CountTo } from '@/components/ui/count-to'
+import { useRankSlide } from '@/components/ui/use-rank-slide'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
@@ -25,10 +26,13 @@ const PHASE_WORDS: Record<ContestBoard['phase'], string> = {
 const when = (iso: string, tz: string) => formatInTimeZone(new Date(iso), tz, 'EEE MMM d, h:mm a')
 
 /**
- * The live contest board (phone first, light): names, ranks and counts only. Numbers count from the last value seen and
- * rows slide when ranks change (shared motion; see contest-motion.tsx). Polls every 30 s while the contest is live.
+ * The live contest board (phone first, light): names, ranks and counts only (no money on a board). Shared motion
+ * (components/ui/count-to.tsx, use-rank-slide.ts): every count moves when a poll brings a new value; only YOUR own count is
+ * remembered (`<memoryPrefix>:<contest>:me`, needs the page's MotionMemoryProvider), so it counts from what you last saw — a
+ * key per row would fill the 2 KB motion cookie (the dashboard scoreboard rule). Rows slide from the order you last saw
+ * (localStorage `<memoryPrefix>:<contest>:order`). Polls every 30 s while the contest is live.
  */
-export default function ContestBoardClient({ contestId, initial }: { contestId: string; initial?: { available: boolean; message?: string; board?: ContestBoard } }) {
+export default function ContestBoardClient({ contestId, initial, memoryPrefix = 'sisu-contest' }: { contestId: string; initial?: { available: boolean; message?: string; board?: ContestBoard }; memoryPrefix?: string }) {
   const [data, setData] = useState(initial ?? null)
   const [error, setError] = useState<string | null>(null)
   const listRef = useRef<HTMLOListElement>(null)
@@ -56,7 +60,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
     return () => clearInterval(t)
   }, [board?.phase, load])
 
-  useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `contest:${contestId}`)
+  useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `${memoryPrefix}:${contestId}:order`)
 
   const cancel = async () => {
     if (!(await confirmDialog({ title: 'Cancel this contest? Nobody wins: no places, points, prizes or cash.' }))) return
@@ -104,7 +108,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
               <li key={t.teamManagerId} className="flex min-h-[44px] items-center gap-3 py-2">
                 <span className="w-8 text-lg font-black text-ink">{t.rank}</span>
                 <span className="min-w-0 flex-1 break-words text-base text-ink">{t.name}</span>
-                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={t.value} memoryKey={`contest:${board.id}:team:${t.teamManagerId}`} /></span>
+                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={t.value} /></span>
               </li>
             ))}
           </ol>
@@ -128,7 +132,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
                   {r.team && <span className="block text-sm text-ink-muted">{r.team}</span>}
                 </span>
                 {r.place && <Badge tone="warning">#{r.place}</Badge>}
-                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={r.value} memoryKey={`contest:${board.id}:${r.userId}`} /></span>
+                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={r.value} memoryKey={r.isMe ? `${memoryPrefix}:${board.id}:me` : undefined} /></span>
               </li>
             ))}
           </ol>

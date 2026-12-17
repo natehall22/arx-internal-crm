@@ -6,7 +6,9 @@ import Nav from '@/components/Nav'
 import StoreClient from '@/components/sisu/StoreClient'
 import { redirect } from 'next/navigation'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
 import { requireAuth } from '@/lib/auth'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -22,7 +24,9 @@ export default async function StorePage() {
       <Nav />
       <main className="mx-auto max-w-2xl px-4 py-4">
         <BackLink href="/sisu/contests" label="Contests" className="mb-3" />
-        <StoreClient />
+        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+          <StoreClient memoryPrefix="sisu-store" />
+        </MotionMemoryProvider>
       </main>
     </div>
   )
