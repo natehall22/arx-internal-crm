@@ -13,7 +13,7 @@
 --     12/12 (day clock only: no visits were scheduled those days, so nothing is tied to a job).
 --   * crew lead taps for the crew (source / end_source 'lead_tap', tapped_via 'crew_link', tapped_by = the lead): a person
 --     on two crews works with the crew they LEAD on days it has visits (Tyler: Wash crew), else with the other crew.
---   * today: only completed / in-progress visits; anything after the moment apply runs is left out and the entry running at
+--   * today: only the in-progress visit (the crew is on it); anything after the moment apply runs is left out and the entry running at
 --     that moment is left OPEN (crew shows "on the clock"). The app's forgot-to-clock-out rule (autoCloseHours 12) will
 --     close and flag it if nobody ends it.
 --
@@ -57,13 +57,13 @@ CREATE OR REPLACE FUNCTION release_backups.psh_id(p_key text) RETURNS uuid LANGU
 CREATE OR REPLACE FUNCTION release_backups.psh_jit(p_key text, p_n int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT (('x' || substr(md5(p_key), 1, 6))::bit(24)::int % p_n) $$;
 CREATE OR REPLACE FUNCTION release_backups.psh_week_ending(p_day date) RETURNS date LANGUAGE sql IMMUTABLE AS $$ SELECT p_day + ((3 - extract(isodow FROM p_day)::int + 7) % 7) $$;
 
--- Sample visits a sample crew had on a day, in route order. Today: only completed / in progress.
+-- Sample visits a sample crew had on a day, in route order. Today: only the visit in progress (the crew is on it now).
 CREATE OR REPLACE FUNCTION release_backups.psh_stops(p_crew uuid, p_day date, p_today date) RETURNS uuid[] LANGUAGE sql STABLE AS $$
   SELECT coalesce(array_agg(w.id ORDER BY w.stop_order NULLS LAST, w.work_order_number, w.id), ARRAY[]::uuid[])
     FROM public.work_orders w
    WHERE w.org_id = release_backups.psh_org() AND w.assigned_sub_id = p_crew AND w.scheduled_date = p_day
      AND w.status::text <> 'skipped' AND w.skipped_at IS NULL
-     AND (p_day < p_today OR w.status::text IN ('completed', 'in_progress'))
+     AND (p_day < p_today OR w.status::text = 'in_progress')
      AND EXISTS (SELECT 1 FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL AND m.tbl = 'work_orders' AND m.row_id = w.id)
 $$;
 
@@ -87,6 +87,7 @@ DECLARE
   v_lunch timestamptz;
   v_lunch_len interval;
   i int;
+  k int;
   s timestamptz;
   e timestamptz;
   r public.time_entries;
@@ -98,7 +99,7 @@ BEGIN
   SELECT s2.id INTO v_shop_crew FROM public.sub_contractors s2
    WHERE s2.org_id = v_org AND s2.tracks_time AND s2.active
      AND EXISTS (SELECT 1 FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL AND m.tbl = 'sub_contractors' AND m.row_id = s2.id)
-   ORDER BY (SELECT count(*) FROM public.crew_members cm JOIN public.users u ON u.id = cm.user_id AND u.active WHERE cm.sub_id = s2.id) DESC, s2.id LIMIT 1;
+   ORDER BY (SELECT count(*) FROM public.crew_members cm JOIN public.users u ON u.id = cm.user_id AND u.active AND u.org_id = v_org WHERE cm.sub_id = s2.id) DESC, s2.id LIMIT 1;
 
   FOR d IN SELECT g::date FROM generate_series(DATE '2026-11-26', v_last, interval '1 day') g LOOP
     CONTINUE WHEN extract(isodow FROM d) = 7;
@@ -164,6 +165,14 @@ BEGIN
           ELSE
             CONTINUE WHEN v_lunch IS NULL;
             r.kind := 'break'; s := v_lunch; e := v_lunch + v_lunch_len;
+            -- like the app's break_start: the break carries the stop open at that moment (none in a drive gap)
+            FOR k IN 1 .. cardinality(v_stops) LOOP
+              IF v_lunch >= v_start + interval '15 minutes' + (k - 1) * (v_dur + interval '20 minutes')
+                 AND v_lunch < v_start + interval '15 minutes' + (k - 1) * (v_dur + interval '20 minutes') + v_dur THEN
+                r.work_order_id := v_stops[k];
+                SELECT w.job_id INTO r.production_job_id FROM public.work_orders w WHERE w.id = v_stops[k];
+              END IF;
+            END LOOP;
             r.id := release_backups.psh_id(p.user_id::text || ':' || d::text || ':break');
           END IF;
           r.started_at := date_trunc('minute', s);
@@ -200,7 +209,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.sub_contractors s
    WHERE s.id IN (SELECT m.row_id FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL AND m.tbl = 'sub_contractors')
      AND s.org_id = v_org AND s.tracks_time AND s.active
-     AND NOT EXISTS (SELECT 1 FROM public.crew_members cm JOIN public.users u ON u.id = cm.user_id AND u.active WHERE cm.sub_id = s.id AND cm.is_lead);
+     AND NOT EXISTS (SELECT 1 FROM public.crew_members cm JOIN public.users u ON u.id = cm.user_id AND u.active AND u.org_id = v_org WHERE cm.sub_id = s.id AND cm.is_lead);
   IF v_n > 0 THEN problem := format('%s sample crew(s) have no active lead (crew-lead-only clock)', v_n); RETURN NEXT; END IF;
   IF EXISTS (SELECT 1 FROM release_backups.precision_sample_hours_rows h WHERE h.undone_at IS NULL) THEN
     problem := 'a sample-hours run is already live (undo it first)'; RETURN NEXT;
