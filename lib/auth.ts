@@ -171,7 +171,9 @@ async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Prom
         },
       })
     : null
-  const readProfile = (id: string) => adminClient!.from('users').select('*').eq('id', id)
+  const readProfile = (id: string) =>
+    // org-scope-ok: the sign-in identity read itself (by the verified user's own id); the company fence is applied to the row below.
+    adminClient!.from('users').select('*').eq('id', id)
 
   // Start the profile read for the id the token claims while Supabase checks the token (one round trip instead of two in a row).
   // The early answer is used ONLY when the verified user id is that same id; otherwise it is thrown away and read again below.
