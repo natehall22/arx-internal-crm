@@ -135,7 +135,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const won = dealRow.status === 'won'
   let activePlan = false
   if (won && !job) {
-    const { count } = await admin.from('service_plans').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('org_id', viewer.orgId).eq('status', 'active')
+    const { count } = await admin.from('service_plans').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('org_id', viewer.orgId).eq('status', 'active').is('one_off_key', null).or('one_off.is.null,one_off.eq.false')
     activePlan = (count ?? 0) > 0
   }
   const stages = buildStages({

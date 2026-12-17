@@ -24,12 +24,13 @@ export type StageStep = { key: string; label: string; tab: FileTab; state: 'done
 
 export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): StageStep[] {
   const j = i.job
+  const sold = !!i.recurring && !j // only ever won + no job + active plan
   const done = [
     true,
-    i.inspectionSet || !!i.recurring,
-    i.hasProposal || !!i.recurring,
-    i.signed || !!i.recurring,
-    (!!j && j.scheduled && !j.cancelled) || (!!i.recurring && !j),
+    i.inspectionSet || sold,
+    i.hasProposal || sold,
+    i.signed || sold,
+    (!!j && j.scheduled && !j.cancelled) || sold,
     !!j && j.completed,
     !!j && j.paid,
   ]
@@ -44,7 +45,7 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   ]
   // The current step is the first one not done.
   // A recurring plan has no install to finish or collect on this deal: no step is "current".
-  const firstOpen = i.recurring && !j ? -1 : done.findIndex((d) => !d)
+  const firstOpen = sold ? -1 : done.findIndex((d) => !d)
   return defs.map(([key, label, tab], idx) => ({
     key,
     label,

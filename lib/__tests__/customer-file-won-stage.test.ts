@@ -26,4 +26,14 @@ describe('a won deal never shows a pre-sale stage', () => {
     const b = buildStages({ inspectionSet: true, hasProposal: true, signed: true, recurring: false, job })
     expect(b).toEqual(a)
   })
+  it('recurring flag is ignored when a job exists (output identical)', () => {
+    const job = { status: 'scheduled', scheduled: true, completed: false, paid: false, cancelled: false }
+    expect(buildStages({ ...base, recurring: true, job })).toEqual(buildStages({ ...base, job }))
+  })
+  it('won + job, no quote, not signed: unchanged', () => {
+    const job = { status: 'scheduled', scheduled: true, completed: false, paid: false, cancelled: false }
+    const a = buildStages({ inspectionSet: false, hasProposal: false, signed: false, job })
+    expect(a.find((x) => x.key === 'proposal')?.state).not.toBe('done')
+    expect(a.find((x) => x.key === 'signed')?.state).not.toBe('done')
+  })
 })
