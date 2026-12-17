@@ -42,7 +42,7 @@ function sectionOf(item: CalcItem, label: (raw: string) => string): string {
 
 function Tile({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 text-[#2c2c2a]" data-testid={testId}>
+    <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 text-[#2c2c2a] sm:p-4" data-testid={testId}>
       <p className="text-sm font-semibold uppercase tracking-wider">{title}</p>
       {children}
     </div>
@@ -51,7 +51,7 @@ function Tile({ title, children, testId }: { title: string; children: React.Reac
 
 function CountMoney({ cents, testId }: { cents: number; testId: string }) {
   const shown = useCountTo(cents)
-  return <p className="mt-1 whitespace-nowrap text-2xl font-bold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</p>
+  return <p className="mt-1 whitespace-nowrap text-base font-bold tabular-nums sm:text-2xl" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</p>
 }
 
 export default function QuickPricing({
@@ -126,14 +126,14 @@ export default function QuickPricing({
       </div>
 
       {/* Summary tiles */}
-      <div className={`grid grid-cols-1 gap-3 ${m ? 'sm:grid-cols-3' : ''}`}>
+      <div className={`grid gap-2 sm:gap-3 ${m ? 'grid-cols-3' : 'grid-cols-1'}`}>
         <Tile title="Quote" testId="calc-tile-quote"><CountMoney cents={saleCents} testId="calc-quote" /></Tile>
         {m && (
           <>
             <Tile title="Cost" testId="calc-tile-cost">
               <CountMoney cents={m.costCents} testId="calc-cost" />
               <span className="mt-2 block h-2 overflow-hidden rounded-full bg-gray-200" aria-hidden="true"><span className="block h-full rounded-full bg-brand-700 motion-safe:transition-[width] motion-safe:duration-500" style={{ width: `${costShare}%` }} /></span>
-              <p className="mt-1 text-sm">{m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet'}</p>
+              <p className="mt-1 hidden text-sm sm:block">{m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet'}</p>
             </Tile>
             <Tile title="Profit" testId="calc-tile-profit">
               <div className="flex items-center justify-between gap-2">
@@ -141,7 +141,7 @@ export default function QuickPricing({
                   <CountMoney cents={m.profitCents} testId="calc-profit" />
                   <p className="text-sm" data-testid="calc-margin">{formatMarginBp(m.marginBp)} margin</p>
                 </div>
-                <GoalRing share={m.marginBp === null ? null : Math.max(0, m.marginBp / 10000)} label={`${formatMarginBp(m.marginBp)} margin`} size={84} />
+                <span className="hidden sm:block"><GoalRing share={m.marginBp === null ? null : Math.max(0, m.marginBp / 10000)} label={`${formatMarginBp(m.marginBp)} margin`} size={84} /></span>
               </div>
             </Tile>
           </>

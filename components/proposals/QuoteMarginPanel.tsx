@@ -77,7 +77,7 @@ export default function QuoteMarginPanel({
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {m.targetPriceCents > 0 && (
-              <p className="mt-1 text-base" data-testid="margin-target-price">Charge {formatCents(m.targetPriceCents)} to reach your {targetPercent}% goal.</p>
+              <p className="mt-1 text-base" data-testid="margin-target-price">{m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.` : `Lowest price for your ${targetPercent}% goal: ${formatCents(m.targetPriceCents)}.`}</p>
             )}
             <p className="mt-1 text-sm">Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
             <label className="mt-2 block text-sm">
