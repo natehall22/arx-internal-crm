@@ -17,6 +17,14 @@ const columns = [
 const mount = (href = true) => render(<DataTable<Row> columns={columns as never} data={rows} tableKey="t" getRowId={(r) => r.id} getRowHref={href ? (r) => `/leads/${r.id}` : undefined} />)
 
 describe('whole-row link', () => {
+  it('row action buttons are lifted above the overlay', () => {
+    const onDel = jest.fn()
+    render(<DataTable<Row> columns={columns as never} data={rows} tableKey="t" getRowId={(r) => r.id} getRowHref={(r) => `/p/${r.id}`} rowActions={() => <button type="button" onClick={onDel}>Delete</button>} />)
+    const td = screen.getAllByText('Delete')[0].closest('td') as HTMLElement
+    expect(td.className).toContain('[&_button]:z-10')
+    fireEvent.click(screen.getAllByText('Delete')[0])
+    expect(onDel).toHaveBeenCalledTimes(1)
+  })
   it('first cell is a real link to the row destination, stretched over the row', () => {
     mount()
     const link = document.querySelector('tbody a[data-row-link]') as HTMLAnchorElement

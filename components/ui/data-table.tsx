@@ -370,7 +370,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                         </td>
                       )
                     })}
-                    {rowActions ? <td className="whitespace-nowrap px-3 py-2 text-right align-middle">{rowActions(row.original)}</td> : null}
+                    {rowActions ? <td className={cn('whitespace-nowrap px-3 py-2 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
                   </tr>
                 ))}
               </tbody>
