@@ -14,9 +14,12 @@ export async function GET(request: NextRequest) {
   const periodId = request.nextUrl.searchParams.get('period')
   if (periodId && !isUuid(periodId)) return NextResponse.json({ error: 'Bad period' }, { status: 400 })
   try {
-    const week = await loadPayWeek(a.admin, a.profile.org_id, new Date(), periodId)
     // Office staff prepare the week; only an owner (super admin) sees the Approve button and can change the pay week.
-    const { data: org } = await a.admin.from('orgs').select('settings').eq('id', a.profile.org_id).maybeSingle()
+    // The company settings (export provider) are read beside the week, not after it.
+    const [week, { data: org }] = await Promise.all([
+      loadPayWeek(a.admin, a.profile.org_id, new Date(), periodId),
+      a.admin.from('orgs').select('settings').eq('id', a.profile.org_id).maybeSingle(),
+    ])
     return NextResponse.json({ ...week, viewer: { canApprove: isSuperAdmin(a.profile), canEditSchedule: isSuperAdmin(a.profile), exportProvider: readExportProvider((org as { settings?: unknown } | null)?.settings) } })
   } catch (e) {
     console.error('GET pay-week', e)

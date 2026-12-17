@@ -1,0 +1,4510 @@
+{
+ "asks": {
+  "draft": {
+   "week": {
+    "period": {
+     "id": "gen-1",
+     "label": "Week ending 2026-10-21",
+     "cutoffAt": "2026-10-22T03:59:59.999Z",
+     "payDate": "2026-10-23",
+     "status": "open",
+     "unitsFrozen": false,
+     "weekStart": "2026-10-15",
+     "weekEnding": "2026-10-21",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-15T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "draft",
+    "totals": {
+     "amount": 3497,
+     "people": 5
+    },
+    "canApprove": false,
+    "blockedBy": {
+     "code": "minimum_unanswered",
+     "text": "Answer the weekly minimum for 3 people first.",
+     "count": 3
+    },
+    "needs": [
+     {
+      "kind": "hours",
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "rate": 25
+     },
+     {
+      "kind": "minimum",
+      "userId": "n1",
+      "name": "Nia Late",
+      "minimum": 1500,
+      "commission": 0,
+      "topUp": 1500
+     },
+     {
+      "kind": "minimum",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "minimum": 1500,
+      "commission": 1000,
+      "topUp": 500
+     },
+     {
+      "kind": "minimum",
+      "userId": "x1",
+      "name": "Xavier Left",
+      "minimum": 1500,
+      "commission": 0,
+      "topUp": 1500
+     },
+     {
+      "kind": "bonus",
+      "id": "b1",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 150,
+      "what": "Ramp week 2"
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
+     }
+    ],
+    "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Jordan Vale is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Riley Moss is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Hank Hours is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Dana Default is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
+      "code": "backlog",
+      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
+     }
+    ],
+    "backlog": {
+     "jobs": 2,
+     "amount": 2760,
+     "since": "2026-10-15"
+    },
+    "people": [
+     {
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "roleLabel": "Closer",
+      "total": 1175,
+      "raw": 1175,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 7% closer = $1,400",
+        "amount": 1400,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "sales_rep",
+        "address": "26-0141 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Bonus",
+        "what": "spiff",
+        "math": "Approved bonus",
+        "amount": 75
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Advance repaid",
+        "math": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)",
+        "amount": -300,
+        "adjustmentKind": "advance_recovery"
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1000,
+      "raw": 1000,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 5% setter = $1,000",
+        "amount": 1000,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "setter",
+        "address": "26-0141 Main St",
+        "roleKey": "setter"
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 902,
+      "raw": 902,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Hourly",
+        "what": "Hourly",
+        "math": "38 hrs × $22 + 2 overtime hrs",
+        "amount": 902
+       }
+      ],
+      "hours": {
+       "regular": 38,
+       "overtime": 2
+      }
+     },
+     {
+      "userId": "d1",
+      "name": "Dana Default",
+      "roleLabel": "Closer",
+      "total": 320,
+      "raw": 320,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0170 · 26-0170 Main St",
+        "math": "$9,000 × 4% closer = $360",
+        "amount": 360,
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "participantRole": "sales_rep",
+        "address": "26-0170 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Fix",
+        "math": "Fuel card",
+        "amount": -40,
+        "adjustmentId": "f1",
+        "adjustmentKind": "fix",
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "roleLabel": "field_tech",
+      "total": 0,
+      "raw": 0,
+      "hoursMissing": true,
+      "lines": []
+     }
+    ],
+    "jobs": [
+     {
+      "jobId": "j1",
+      "jobNumber": "26-0141",
+      "address": "26-0141 Main St",
+      "commissionBase": 20000,
+      "total": 2400,
+      "paid": [
+       {
+        "userId": "c1",
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "amount": 1400,
+        "math": "$20,000 × 7% closer = $1,400"
+       },
+       {
+        "userId": "s1",
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "amount": 1000,
+        "math": "$20,000 × 5% setter = $1,000"
+       }
+      ]
+     },
+     {
+      "jobId": "j4",
+      "jobNumber": "26-0170",
+      "address": "26-0170 Main St",
+      "commissionBase": 9000,
+      "total": 320,
+      "paid": [
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "closer",
+        "amount": 360,
+        "math": "$9,000 × 4% closer = $360"
+       },
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "Withholding",
+        "amount": -40,
+        "math": "Fuel card"
+       }
+      ]
+     }
+    ],
+    "waiting": [
+     {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
+      "jobId": "j2",
+      "jobNumber": "26-0150",
+      "address": "26-0150 Main St",
+      "reason": "Customer still owes $4,200 of $21,000",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1470
+       },
+       {
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "estimate": 1050
+       }
+      ]
+     },
+     {
+      "jobId": "j3",
+      "jobNumber": "26-0160",
+      "address": "26-0160 Main St",
+      "reason": "Install not marked complete",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1400
+       },
+       {
+        "name": "Xavier Left",
+        "roleLabel": "setter",
+        "estimate": 1000
+       }
+      ]
+     }
+    ],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": null,
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 500,
+      "rule": "$300 a week",
+      "thisWeek": 300,
+      "belowMinimumOk": false,
+      "limited": false
+     }
+    ]
+   },
+   "plan": {
+    "period": {
+     "id": "gen-1",
+     "org_id": "org1",
+     "cutoff_at": "2026-10-22T03:59:59.999Z",
+     "lock_at": "2026-10-22T03:59:59.999Z",
+     "scheduled_pay_date": "2026-10-23",
+     "status": "open",
+     "period_label": "Week ending 2026-10-21"
+    },
+    "jobs": [
+     {
+      "job": {
+       "id": "j1",
+       "org_id": "org1",
+       "job_number": "26-0141",
+       "status": "complete",
+       "address_text": "26-0141 Main St",
+       "sale_date": "2026-10-05",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr1",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-12T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-12T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": true
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 20000,
+      "poolCap": 3600,
+      "grossTotal": 2400,
+      "netTotal": 2400,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j1",
+       "contract_total": 20000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 20000,
+       "comp_plan_version": {
+        "c1": {
+         "id": "plan-closer",
+         "name": "plan-closer",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 7
+        },
+        "s1": {
+         "id": "plan-setter",
+         "name": "plan-setter",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 5,
+         "weekly_minimum": {
+          "amount": 1500,
+          "needsCheck": true
+         }
+        }
+       },
+       "participants": [
+        {
+         "user_id": "c1",
+         "role": "sales_rep"
+        },
+        {
+         "user_id": "s1",
+         "role": "setter"
+        }
+       ],
+       "gross_payout_total": 2400,
+       "net_payout_total": 2400,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-12T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 3600,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j1",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-12T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-12T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     },
+     {
+      "job": {
+       "id": "j4",
+       "org_id": "org1",
+       "job_number": "26-0170",
+       "status": "complete",
+       "address_text": "26-0170 Main St",
+       "sale_date": "2026-10-07",
+       "sale_amount": 9000,
+       "commission_comp_base": 9000,
+       "commission_pre_tax_subtotal": 9000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "d1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr4",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-14T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-14T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j4",
+        "user_id": "d1",
+        "participant_role": "sales_rep",
+        "gross_amount": 360,
+        "net_amount": 360,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-default",
+          "name": "plan-default",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 4
+         },
+         "calculation": {
+          "compPlanId": "plan-default",
+          "baseRate": 4,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 4,
+          "commissionAmount": 360,
+          "totalAmount": 360,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 9000,
+      "poolCap": 1620,
+      "grossTotal": 360,
+      "netTotal": 360,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j4",
+       "contract_total": 9000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 9000,
+       "comp_plan_version": {
+        "d1": {
+         "id": "plan-default",
+         "name": "plan-default",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 4
+        }
+       },
+       "participants": [
+        {
+         "user_id": "d1",
+         "role": "sales_rep"
+        }
+       ],
+       "gross_payout_total": 360,
+       "net_payout_total": 360,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-14T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 1620,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j4",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-14T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-14T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     }
+    ],
+    "waiting": [
+     {
+      "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
+       "id": "j2",
+       "org_id": "org1",
+       "job_number": "26-0150",
+       "status": "complete",
+       "address_text": "26-0150 Main St",
+       "sale_date": "2026-10-06",
+       "sale_amount": 21000,
+       "commission_comp_base": 21000,
+       "commission_pre_tax_subtotal": 21000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr2",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_funded",
+      "reasonText": "Customer still owes $4,200 of $21,000",
+      "collectedCents": 1680000,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1470,
+        "net_amount": 1470,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1470,
+          "totalAmount": 1470,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1050,
+        "net_amount": 1050,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": true
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1050,
+          "totalAmount": 1050,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     },
+     {
+      "job": {
+       "id": "j3",
+       "org_id": "org1",
+       "job_number": "26-0160",
+       "status": "scheduled",
+       "address_text": "26-0160 Main St",
+       "sale_date": "2026-10-08",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr3",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_installed",
+      "reasonText": "Install not marked complete",
+      "collectedCents": 0,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "x1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": true
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     }
+    ],
+    "eligibleJobs": 2,
+    "skippedJobs": [
+     {
+      "jobId": "j2",
+      "reason": "not_funded"
+     }
+    ],
+    "selfGenSetterConflictJobIds": []
+   },
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
+   "minimums": [],
+   "recoveries": [
+    {
+     "advanceId": "adv1",
+     "userId": "c1",
+     "amount": 300,
+     "reason": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)"
+    }
+   ]
+  }
+ },
+ "pays": {
+  "draft": {
+   "week": {
+    "period": {
+     "id": "gen-1",
+     "label": "Week ending 2026-10-21",
+     "cutoffAt": "2026-10-22T03:59:59.999Z",
+     "payDate": "2026-10-23",
+     "status": "open",
+     "unitsFrozen": false,
+     "weekStart": "2026-10-15",
+     "weekEnding": "2026-10-21",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-15T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "draft",
+    "totals": {
+     "amount": 5497,
+     "people": 6
+    },
+    "canApprove": false,
+    "blockedBy": {
+     "code": "minimum_unanswered",
+     "text": "Answer the weekly minimum for 1 person first.",
+     "count": 1
+    },
+    "needs": [
+     {
+      "kind": "hours",
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "rate": 25
+     },
+     {
+      "kind": "minimum",
+      "userId": "x1",
+      "name": "Xavier Left",
+      "minimum": 1500,
+      "commission": 0,
+      "topUp": 1500
+     },
+     {
+      "kind": "bonus",
+      "id": "b1",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 150,
+      "what": "Ramp week 2"
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
+     }
+    ],
+    "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Riley Moss is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Jordan Vale is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Hank Hours is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Dana Default is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
+      "code": "backlog",
+      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
+     }
+    ],
+    "backlog": {
+     "jobs": 2,
+     "amount": 2760,
+     "since": "2026-10-15"
+    },
+    "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 5% setter = $1,000",
+        "amount": 1000,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "setter",
+        "address": "26-0141 Main St",
+        "roleKey": "setter"
+       },
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $1,000 earned = $500",
+        "amount": 500
+       }
+      ]
+     },
+     {
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "roleLabel": "Closer",
+      "total": 1175,
+      "raw": 1175,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 7% closer = $1,400",
+        "amount": 1400,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "sales_rep",
+        "address": "26-0141 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Bonus",
+        "what": "spiff",
+        "math": "Approved bonus",
+        "amount": 75
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Advance repaid",
+        "math": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)",
+        "amount": -300,
+        "adjustmentKind": "advance_recovery"
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 902,
+      "raw": 902,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Hourly",
+        "what": "Hourly",
+        "math": "38 hrs × $22 + 2 overtime hrs",
+        "amount": 902
+       }
+      ],
+      "hours": {
+       "regular": 38,
+       "overtime": 2
+      }
+     },
+     {
+      "userId": "d1",
+      "name": "Dana Default",
+      "roleLabel": "Closer",
+      "total": 320,
+      "raw": 320,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0170 · 26-0170 Main St",
+        "math": "$9,000 × 4% closer = $360",
+        "amount": 360,
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "participantRole": "sales_rep",
+        "address": "26-0170 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Fix",
+        "math": "Fuel card",
+        "amount": -40,
+        "adjustmentId": "f1",
+        "adjustmentKind": "fix",
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "roleLabel": "field_tech",
+      "total": 0,
+      "raw": 0,
+      "hoursMissing": true,
+      "lines": []
+     }
+    ],
+    "jobs": [
+     {
+      "jobId": "j1",
+      "jobNumber": "26-0141",
+      "address": "26-0141 Main St",
+      "commissionBase": 20000,
+      "total": 2400,
+      "paid": [
+       {
+        "userId": "c1",
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "amount": 1400,
+        "math": "$20,000 × 7% closer = $1,400"
+       },
+       {
+        "userId": "s1",
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "amount": 1000,
+        "math": "$20,000 × 5% setter = $1,000"
+       }
+      ]
+     },
+     {
+      "jobId": "j4",
+      "jobNumber": "26-0170",
+      "address": "26-0170 Main St",
+      "commissionBase": 9000,
+      "total": 320,
+      "paid": [
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "closer",
+        "amount": 360,
+        "math": "$9,000 × 4% closer = $360"
+       },
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "Withholding",
+        "amount": -40,
+        "math": "Fuel card"
+       }
+      ]
+     }
+    ],
+    "waiting": [
+     {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
+      "jobId": "j2",
+      "jobNumber": "26-0150",
+      "address": "26-0150 Main St",
+      "reason": "Customer still owes $4,200 of $21,000",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1470
+       },
+       {
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "estimate": 1050
+       }
+      ]
+     },
+     {
+      "jobId": "j3",
+      "jobNumber": "26-0160",
+      "address": "26-0160 Main St",
+      "reason": "Install not marked complete",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1400
+       },
+       {
+        "name": "Xavier Left",
+        "roleLabel": "setter",
+        "estimate": 1000
+       }
+      ]
+     }
+    ],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": null,
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 500,
+      "rule": "$300 a week",
+      "thisWeek": 300,
+      "belowMinimumOk": false,
+      "limited": false
+     }
+    ]
+   },
+   "plan": {
+    "period": {
+     "id": "gen-1",
+     "org_id": "org1",
+     "cutoff_at": "2026-10-22T03:59:59.999Z",
+     "lock_at": "2026-10-22T03:59:59.999Z",
+     "scheduled_pay_date": "2026-10-23",
+     "status": "open",
+     "period_label": "Week ending 2026-10-21"
+    },
+    "jobs": [
+     {
+      "job": {
+       "id": "j1",
+       "org_id": "org1",
+       "job_number": "26-0141",
+       "status": "complete",
+       "address_text": "26-0141 Main St",
+       "sale_date": "2026-10-05",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr1",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-12T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-12T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 20000,
+      "poolCap": 3600,
+      "grossTotal": 2400,
+      "netTotal": 2400,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j1",
+       "contract_total": 20000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 20000,
+       "comp_plan_version": {
+        "c1": {
+         "id": "plan-closer",
+         "name": "plan-closer",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 7
+        },
+        "s1": {
+         "id": "plan-setter",
+         "name": "plan-setter",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 5,
+         "weekly_minimum": {
+          "amount": 1500,
+          "needsCheck": false
+         }
+        }
+       },
+       "participants": [
+        {
+         "user_id": "c1",
+         "role": "sales_rep"
+        },
+        {
+         "user_id": "s1",
+         "role": "setter"
+        }
+       ],
+       "gross_payout_total": 2400,
+       "net_payout_total": 2400,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-12T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 3600,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j1",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-12T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-12T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     },
+     {
+      "job": {
+       "id": "j4",
+       "org_id": "org1",
+       "job_number": "26-0170",
+       "status": "complete",
+       "address_text": "26-0170 Main St",
+       "sale_date": "2026-10-07",
+       "sale_amount": 9000,
+       "commission_comp_base": 9000,
+       "commission_pre_tax_subtotal": 9000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "d1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr4",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-14T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-14T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j4",
+        "user_id": "d1",
+        "participant_role": "sales_rep",
+        "gross_amount": 360,
+        "net_amount": 360,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-default",
+          "name": "plan-default",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 4
+         },
+         "calculation": {
+          "compPlanId": "plan-default",
+          "baseRate": 4,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 4,
+          "commissionAmount": 360,
+          "totalAmount": 360,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 9000,
+      "poolCap": 1620,
+      "grossTotal": 360,
+      "netTotal": 360,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j4",
+       "contract_total": 9000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 9000,
+       "comp_plan_version": {
+        "d1": {
+         "id": "plan-default",
+         "name": "plan-default",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 4
+        }
+       },
+       "participants": [
+        {
+         "user_id": "d1",
+         "role": "sales_rep"
+        }
+       ],
+       "gross_payout_total": 360,
+       "net_payout_total": 360,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-14T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 1620,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j4",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-14T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-14T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     }
+    ],
+    "waiting": [
+     {
+      "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
+       "id": "j2",
+       "org_id": "org1",
+       "job_number": "26-0150",
+       "status": "complete",
+       "address_text": "26-0150 Main St",
+       "sale_date": "2026-10-06",
+       "sale_amount": 21000,
+       "commission_comp_base": 21000,
+       "commission_pre_tax_subtotal": 21000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr2",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_funded",
+      "reasonText": "Customer still owes $4,200 of $21,000",
+      "collectedCents": 1680000,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1470,
+        "net_amount": 1470,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1470,
+          "totalAmount": 1470,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1050,
+        "net_amount": 1050,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1050,
+          "totalAmount": 1050,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     },
+     {
+      "job": {
+       "id": "j3",
+       "org_id": "org1",
+       "job_number": "26-0160",
+       "status": "scheduled",
+       "address_text": "26-0160 Main St",
+       "sale_date": "2026-10-08",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr3",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_installed",
+      "reasonText": "Install not marked complete",
+      "collectedCents": 0,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "x1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     }
+    ],
+    "eligibleJobs": 2,
+    "skippedJobs": [
+     {
+      "jobId": "j2",
+      "reason": "not_funded"
+     }
+    ],
+    "selfGenSetterConflictJobIds": []
+   },
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
+   "minimums": [
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "s1",
+     "amount": 500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 1000,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    }
+   ],
+   "recoveries": [
+    {
+     "advanceId": "adv1",
+     "userId": "c1",
+     "amount": 300,
+     "reason": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)"
+    }
+   ]
+  },
+  "answered": {
+   "week": {
+    "period": {
+     "id": "gen-1",
+     "label": "Week ending 2026-10-21",
+     "cutoffAt": "2026-10-22T03:59:59.999Z",
+     "payDate": "2026-10-23",
+     "status": "open",
+     "unitsFrozen": false,
+     "weekStart": "2026-10-15",
+     "weekEnding": "2026-10-21",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-15T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "draft",
+    "totals": {
+     "amount": 6997,
+     "people": 7
+    },
+    "canApprove": true,
+    "blockedBy": null,
+    "needs": [
+     {
+      "kind": "hours",
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "rate": 25
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
+     }
+    ],
+    "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Riley Moss is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Xavier Left is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Jordan Vale is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Hank Hours is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Dana Default is being paid for the first time."
+     },
+     {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
+      "code": "backlog",
+      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
+     }
+    ],
+    "backlog": {
+     "jobs": 2,
+     "amount": 2760,
+     "since": "2026-10-15"
+    },
+    "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 5% setter = $1,000",
+        "amount": 1000,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "setter",
+        "address": "26-0141 Main St",
+        "roleKey": "setter"
+       },
+       {
+        "kind": "Bonus",
+        "what": "Ramp week 2",
+        "math": "Approved bonus",
+        "amount": 150
+       },
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $1,150 earned = $350",
+        "amount": 350
+       }
+      ]
+     },
+     {
+      "userId": "x1",
+      "name": "Xavier Left",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "roleLabel": "Closer",
+      "total": 1175,
+      "raw": 1175,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 7% closer = $1,400",
+        "amount": 1400,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "sales_rep",
+        "address": "26-0141 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Bonus",
+        "what": "spiff",
+        "math": "Approved bonus",
+        "amount": 75
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Advance repaid",
+        "math": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)",
+        "amount": -300,
+        "adjustmentKind": "advance_recovery"
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 902,
+      "raw": 902,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Hourly",
+        "what": "Hourly",
+        "math": "38 hrs × $22 + 2 overtime hrs",
+        "amount": 902
+       }
+      ],
+      "hours": {
+       "regular": 38,
+       "overtime": 2
+      }
+     },
+     {
+      "userId": "d1",
+      "name": "Dana Default",
+      "roleLabel": "Closer",
+      "total": 320,
+      "raw": 320,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0170 · 26-0170 Main St",
+        "math": "$9,000 × 4% closer = $360",
+        "amount": 360,
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "participantRole": "sales_rep",
+        "address": "26-0170 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Fix",
+        "math": "Fuel card",
+        "amount": -40,
+        "adjustmentId": "f1",
+        "adjustmentKind": "fix",
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "roleLabel": "field_tech",
+      "total": 0,
+      "raw": 0,
+      "hoursMissing": true,
+      "lines": []
+     }
+    ],
+    "jobs": [
+     {
+      "jobId": "j1",
+      "jobNumber": "26-0141",
+      "address": "26-0141 Main St",
+      "commissionBase": 20000,
+      "total": 2400,
+      "paid": [
+       {
+        "userId": "c1",
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "amount": 1400,
+        "math": "$20,000 × 7% closer = $1,400"
+       },
+       {
+        "userId": "s1",
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "amount": 1000,
+        "math": "$20,000 × 5% setter = $1,000"
+       }
+      ]
+     },
+     {
+      "jobId": "j4",
+      "jobNumber": "26-0170",
+      "address": "26-0170 Main St",
+      "commissionBase": 9000,
+      "total": 320,
+      "paid": [
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "closer",
+        "amount": 360,
+        "math": "$9,000 × 4% closer = $360"
+       },
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "Withholding",
+        "amount": -40,
+        "math": "Fuel card"
+       }
+      ]
+     }
+    ],
+    "waiting": [
+     {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
+      "jobId": "j2",
+      "jobNumber": "26-0150",
+      "address": "26-0150 Main St",
+      "reason": "Customer still owes $4,200 of $21,000",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1470
+       },
+       {
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "estimate": 1050
+       }
+      ]
+     },
+     {
+      "jobId": "j3",
+      "jobNumber": "26-0160",
+      "address": "26-0160 Main St",
+      "reason": "Install not marked complete",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1400
+       },
+       {
+        "name": "Xavier Left",
+        "roleLabel": "setter",
+        "estimate": 1000
+       }
+      ]
+     }
+    ],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": null,
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 500,
+      "rule": "$300 a week",
+      "thisWeek": 300,
+      "belowMinimumOk": false,
+      "limited": false
+     }
+    ]
+   },
+   "plan": {
+    "period": {
+     "id": "gen-1",
+     "org_id": "org1",
+     "cutoff_at": "2026-10-22T03:59:59.999Z",
+     "lock_at": "2026-10-22T03:59:59.999Z",
+     "scheduled_pay_date": "2026-10-23",
+     "status": "open",
+     "period_label": "Week ending 2026-10-21"
+    },
+    "jobs": [
+     {
+      "job": {
+       "id": "j1",
+       "org_id": "org1",
+       "job_number": "26-0141",
+       "status": "complete",
+       "address_text": "26-0141 Main St",
+       "sale_date": "2026-10-05",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr1",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-12T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-12T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j1",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 20000,
+      "poolCap": 3600,
+      "grossTotal": 2400,
+      "netTotal": 2400,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j1",
+       "contract_total": 20000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 20000,
+       "comp_plan_version": {
+        "c1": {
+         "id": "plan-closer",
+         "name": "plan-closer",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 7
+        },
+        "s1": {
+         "id": "plan-setter",
+         "name": "plan-setter",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 5,
+         "weekly_minimum": {
+          "amount": 1500,
+          "needsCheck": false
+         }
+        }
+       },
+       "participants": [
+        {
+         "user_id": "c1",
+         "role": "sales_rep"
+        },
+        {
+         "user_id": "s1",
+         "role": "setter"
+        }
+       ],
+       "gross_payout_total": 2400,
+       "net_payout_total": 2400,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-12T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 3600,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j1",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-12T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-12T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     },
+     {
+      "job": {
+       "id": "j4",
+       "org_id": "org1",
+       "job_number": "26-0170",
+       "status": "complete",
+       "address_text": "26-0170 Main St",
+       "sale_date": "2026-10-07",
+       "sale_amount": 9000,
+       "commission_comp_base": 9000,
+       "commission_pre_tax_subtotal": 9000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "d1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr4",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "eligibleAt": "2026-10-14T12:00:00Z",
+      "eligibility": {
+       "installAt": "2026-10-10T15:00:00Z",
+       "fundedAt": "2026-10-14T12:00:00Z",
+       "costsAt": "2026-10-10T15:00:00Z"
+      },
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j4",
+        "user_id": "d1",
+        "participant_role": "sales_rep",
+        "gross_amount": 360,
+        "net_amount": 360,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-default",
+          "name": "plan-default",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 4
+         },
+         "calculation": {
+          "compPlanId": "plan-default",
+          "baseRate": 4,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 4,
+          "commissionAmount": 360,
+          "totalAmount": 360,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ],
+      "commissionBase": 9000,
+      "poolCap": 1620,
+      "grossTotal": 360,
+      "netTotal": 360,
+      "snapshotRow": {
+       "org_id": "org1",
+       "payroll_period_id": "gen-1",
+       "job_id": "j4",
+       "contract_total": 9000,
+       "signed_change_orders_total": 0,
+       "commissionable_change_orders_total": 0,
+       "dealer_fee": 0,
+       "deductible_costs_total": 0,
+       "commission_base": 9000,
+       "comp_plan_version": {
+        "d1": {
+         "id": "plan-default",
+         "name": "plan-default",
+         "is_active": true,
+         "org_id": "org1",
+         "plan_type": "percentage",
+         "base_percentage": 4
+        }
+       },
+       "participants": [
+        {
+         "user_id": "d1",
+         "role": "sales_rep"
+        }
+       ],
+       "gross_payout_total": 360,
+       "net_payout_total": 360,
+       "pay_date": "2026-10-23",
+       "payload": {
+        "eligible_at": "2026-10-14T12:00:00Z",
+        "commission_source": "stored",
+        "pool_cap": 1620,
+        "derived_commission_rates": null,
+        "self_gen_setter_conflict": false
+       }
+      },
+      "stateRow": {
+       "job_id": "j4",
+       "org_id": "org1",
+       "install_completed_at": "2026-10-10T15:00:00Z",
+       "fully_funded_at": "2026-10-14T12:00:00Z",
+       "costs_ready_at": "2026-10-10T15:00:00Z",
+       "payroll_eligible_at": "2026-10-14T12:00:00Z",
+       "payroll_cutoff_at": "2026-10-22T03:59:59.999Z",
+       "scheduled_pay_date": "2026-10-23",
+       "current_payroll_period_id": "gen-1"
+      }
+     }
+    ],
+    "waiting": [
+     {
+      "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
+       "id": "j2",
+       "org_id": "org1",
+       "job_number": "26-0150",
+       "status": "complete",
+       "address_text": "26-0150 Main St",
+       "sale_date": "2026-10-06",
+       "sale_amount": 21000,
+       "commission_comp_base": 21000,
+       "commission_pre_tax_subtotal": 21000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr2",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_funded",
+      "reasonText": "Customer still owes $4,200 of $21,000",
+      "collectedCents": 1680000,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1470,
+        "net_amount": 1470,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1470,
+          "totalAmount": 1470,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j2",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1050,
+        "net_amount": 1050,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1050,
+          "totalAmount": 1050,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     },
+     {
+      "job": {
+       "id": "j3",
+       "org_id": "org1",
+       "job_number": "26-0160",
+       "status": "scheduled",
+       "address_text": "26-0160 Main St",
+       "sale_date": "2026-10-08",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr3",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_installed",
+      "reasonText": "Install not marked complete",
+      "collectedCents": 0,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-1",
+        "job_id": "j3",
+        "user_id": "x1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     }
+    ],
+    "eligibleJobs": 2,
+    "skippedJobs": [
+     {
+      "jobId": "j2",
+      "reason": "not_funded"
+     }
+    ],
+    "selfGenSetterConflictJobIds": []
+   },
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
+   "minimums": [
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "s1",
+     "amount": 350,
+     "detail": {
+      "minimum": 1500,
+      "commission": 1150,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "x1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    }
+   ],
+   "recoveries": [
+    {
+     "advanceId": "adv1",
+     "userId": "c1",
+     "amount": 300,
+     "reason": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)"
+    }
+   ]
+  },
+  "lock": true,
+  "approved": {
+   "week": {
+    "period": {
+     "id": "gen-1",
+     "label": "Week ending 2026-10-21",
+     "cutoffAt": "2026-10-22T03:59:59.999Z",
+     "payDate": "2026-10-23",
+     "status": "locked",
+     "unitsFrozen": true,
+     "weekStart": "2026-10-15",
+     "weekEnding": "2026-10-21",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-15T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "approved",
+    "totals": {
+     "amount": 6997,
+     "people": 7
+    },
+    "canApprove": false,
+    "blockedBy": null,
+    "needs": [],
+    "warnings": [],
+    "backlog": {
+     "jobs": 0,
+     "amount": 0,
+     "since": "2026-10-15"
+    },
+    "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 5% setter = $1,000",
+        "amount": 1000,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "setter",
+        "address": "26-0141 Main St",
+        "roleKey": "setter"
+       },
+       {
+        "kind": "Bonus",
+        "what": "Ramp week 2",
+        "math": "Approved bonus",
+        "amount": 150
+       },
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $1,150 earned = $350",
+        "amount": 350
+       }
+      ]
+     },
+     {
+      "userId": "x1",
+      "name": "Xavier Left",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "roleLabel": "Closer",
+      "total": 1175,
+      "raw": 1175,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 7% closer = $1,400",
+        "amount": 1400,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "sales_rep",
+        "address": "26-0141 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Bonus",
+        "what": "spiff",
+        "math": "Approved bonus",
+        "amount": 75
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Advance repaid",
+        "math": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)",
+        "amount": -300,
+        "adjustmentKind": "advance_recovery"
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 902,
+      "raw": 902,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Hourly",
+        "what": "Hourly",
+        "math": "38 hrs × $22 + 2 overtime hrs",
+        "amount": 902
+       }
+      ],
+      "hours": {
+       "regular": 38,
+       "overtime": 2
+      }
+     },
+     {
+      "userId": "d1",
+      "name": "Dana Default",
+      "roleLabel": "Closer",
+      "total": 320,
+      "raw": 320,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0170 · 26-0170 Main St",
+        "math": "$9,000 × 4% closer = $360",
+        "amount": 360,
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "participantRole": "sales_rep",
+        "address": "26-0170 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Fix",
+        "math": "Fuel card",
+        "amount": -40,
+        "adjustmentId": "f1",
+        "adjustmentKind": "fix",
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     }
+    ],
+    "jobs": [
+     {
+      "jobId": "j1",
+      "jobNumber": "26-0141",
+      "address": "26-0141 Main St",
+      "commissionBase": 20000,
+      "total": 2400,
+      "paid": [
+       {
+        "userId": "c1",
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "amount": 1400,
+        "math": "$20,000 × 7% closer = $1,400"
+       },
+       {
+        "userId": "s1",
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "amount": 1000,
+        "math": "$20,000 × 5% setter = $1,000"
+       }
+      ]
+     },
+     {
+      "jobId": "j4",
+      "jobNumber": "26-0170",
+      "address": "26-0170 Main St",
+      "commissionBase": 9000,
+      "total": 320,
+      "paid": [
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "closer",
+        "amount": 360,
+        "math": "$9,000 × 4% closer = $360"
+       },
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "Withholding",
+        "amount": -40,
+        "math": "Fuel card"
+       }
+      ]
+     }
+    ],
+    "waiting": [],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": null,
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": false
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 200,
+      "rule": "$300 a week",
+      "thisWeek": 300,
+      "belowMinimumOk": false,
+      "limited": false
+     }
+    ]
+   },
+   "plan": null,
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
+   "minimums": [
+    {
+     "userId": "x1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "s1",
+     "amount": 350,
+     "detail": {
+      "minimum": 1500,
+      "commission": 1150,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    }
+   ],
+   "recoveries": []
+  },
+  "nextWeek": {
+   "week": {
+    "period": {
+     "id": "gen-2",
+     "label": "Week ending 2026-10-28",
+     "cutoffAt": "2026-10-29T03:59:59.999Z",
+     "payDate": "2026-10-30",
+     "status": "open",
+     "unitsFrozen": false,
+     "weekStart": "2026-10-22",
+     "weekEnding": "2026-10-28",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-22T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-22T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "draft",
+    "totals": {
+     "amount": 3000,
+     "people": 2
+    },
+    "canApprove": true,
+    "blockedBy": null,
+    "needs": [
+     {
+      "kind": "hours",
+      "userId": "h1",
+      "name": "Hank Hours",
+      "rate": 22
+     },
+     {
+      "kind": "hours",
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "rate": 25
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
+     }
+    ],
+    "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "advance_limited",
+      "text": "Jordan Vale's advance: $0 of $200 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     }
+    ],
+    "backlog": {
+     "jobs": 0,
+     "amount": 0,
+     "since": "2026-10-22"
+    },
+    "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 0,
+      "raw": 0,
+      "hoursMissing": true,
+      "lines": []
+     },
+     {
+      "userId": "h2",
+      "name": "Hilda Nohours",
+      "roleLabel": "field_tech",
+      "total": 0,
+      "raw": 0,
+      "hoursMissing": true,
+      "lines": []
+     }
+    ],
+    "jobs": [],
+    "waiting": [
+     {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
+      "jobId": "j2",
+      "jobNumber": "26-0150",
+      "address": "26-0150 Main St",
+      "reason": "Customer still owes $4,200 of $21,000",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1470
+       },
+       {
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "estimate": 1050
+       }
+      ]
+     },
+     {
+      "jobId": "j3",
+      "jobNumber": "26-0160",
+      "address": "26-0160 Main St",
+      "reason": "Install not marked complete",
+      "who": [
+       {
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "estimate": 1400
+       },
+       {
+        "name": "Xavier Left",
+        "roleLabel": "setter",
+        "estimate": 1000
+       }
+      ]
+     }
+    ],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "gen-1",
+      "weekEnding": "2026-10-21",
+      "payDate": "2026-10-23",
+      "status": "locked"
+     },
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": null,
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 200,
+      "rule": "$300 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     }
+    ]
+   },
+   "plan": {
+    "period": {
+     "id": "gen-2",
+     "org_id": "org1",
+     "cutoff_at": "2026-10-29T03:59:59.999Z",
+     "lock_at": "2026-10-29T03:59:59.999Z",
+     "scheduled_pay_date": "2026-10-30",
+     "status": "open",
+     "period_label": "Week ending 2026-10-28"
+    },
+    "jobs": [],
+    "waiting": [
+     {
+      "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
+       "id": "j2",
+       "org_id": "org1",
+       "job_number": "26-0150",
+       "status": "complete",
+       "address_text": "26-0150 Main St",
+       "sale_date": "2026-10-06",
+       "sale_amount": 21000,
+       "commission_comp_base": 21000,
+       "commission_pre_tax_subtotal": 21000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": "2026-10-10T15:00:00Z",
+       "project_id": "pr2",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_funded",
+      "reasonText": "Customer still owes $4,200 of $21,000",
+      "collectedCents": 1680000,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-2",
+        "job_id": "j2",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1470,
+        "net_amount": 1470,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1470,
+          "totalAmount": 1470,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-2",
+        "job_id": "j2",
+        "user_id": "s1",
+        "participant_role": "setter",
+        "gross_amount": 1050,
+        "net_amount": 1050,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1050,
+          "totalAmount": 1050,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     },
+     {
+      "job": {
+       "id": "j3",
+       "org_id": "org1",
+       "job_number": "26-0160",
+       "status": "scheduled",
+       "address_text": "26-0160 Main St",
+       "sale_date": "2026-10-08",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr3",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "not_installed",
+      "reasonText": "Install not marked complete",
+      "collectedCents": 0,
+      "rows": [
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-2",
+        "job_id": "j3",
+        "user_id": "c1",
+        "participant_role": "sales_rep",
+        "gross_amount": 1400,
+        "net_amount": 1400,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-closer",
+          "name": "plan-closer",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 7
+         },
+         "calculation": {
+          "compPlanId": "plan-closer",
+          "baseRate": 7,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 7,
+          "commissionAmount": 1400,
+          "totalAmount": 1400,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       },
+       {
+        "org_id": "org1",
+        "payroll_period_id": "gen-2",
+        "job_id": "j3",
+        "user_id": "x1",
+        "participant_role": "setter",
+        "gross_amount": 1000,
+        "net_amount": 1000,
+        "chargeback_applied_amount": 0,
+        "comp_plan_snapshot": {
+         "plan": {
+          "id": "plan-setter",
+          "name": "plan-setter",
+          "is_active": true,
+          "org_id": "org1",
+          "plan_type": "percentage",
+          "base_percentage": 5,
+          "weekly_minimum": {
+           "amount": 1500,
+           "needsCheck": false
+          }
+         },
+         "calculation": {
+          "compPlanId": "plan-setter",
+          "baseRate": 5,
+          "volumeBonusRate": 0,
+          "volumeBonusFlat": 0,
+          "effectiveRate": 5,
+          "commissionAmount": 1000,
+          "totalAmount": 1000,
+          "unsupported": false,
+          "note": null,
+          "countsTowardPoolCap": true
+         },
+         "pool_cap_enforced": false
+        }
+       }
+      ]
+     }
+    ],
+    "eligibleJobs": 0,
+    "skippedJobs": [
+     {
+      "jobId": "j1",
+      "reason": "already_snapshotted"
+     },
+     {
+      "jobId": "j2",
+      "reason": "not_funded"
+     },
+     {
+      "jobId": "j4",
+      "reason": "already_snapshotted"
+     }
+    ],
+    "selfGenSetterConflictJobIds": []
+   },
+   "units": [],
+   "minimums": [
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "s1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    }
+   ],
+   "recoveries": []
+  },
+  "approvedWithNext": {
+   "week": {
+    "period": {
+     "id": "gen-1",
+     "label": "Week ending 2026-10-21",
+     "cutoffAt": "2026-10-22T03:59:59.999Z",
+     "payDate": "2026-10-23",
+     "status": "locked",
+     "unitsFrozen": true,
+     "weekStart": "2026-10-15",
+     "weekEnding": "2026-10-21",
+     "clock": {
+      "timeZone": "America/New_York",
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
+     },
+     "windowStartIso": "2026-10-15T03:59:59.999Z",
+     "lateFundingUntil": null
+    },
+    "state": "approved",
+    "totals": {
+     "amount": 6997,
+     "people": 7
+    },
+    "canApprove": false,
+    "blockedBy": null,
+    "needs": [],
+    "warnings": [],
+    "backlog": {
+     "jobs": 0,
+     "amount": 0,
+     "since": "2026-10-15"
+    },
+    "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "s1",
+      "name": "Riley Moss",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 5% setter = $1,000",
+        "amount": 1000,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "setter",
+        "address": "26-0141 Main St",
+        "roleKey": "setter"
+       },
+       {
+        "kind": "Bonus",
+        "what": "Ramp week 2",
+        "math": "Approved bonus",
+        "amount": 150
+       },
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $1,150 earned = $350",
+        "amount": 350
+       }
+      ]
+     },
+     {
+      "userId": "x1",
+      "name": "Xavier Left",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
+     {
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "roleLabel": "Closer",
+      "total": 1175,
+      "raw": 1175,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0141 · 26-0141 Main St",
+        "math": "$20,000 × 7% closer = $1,400",
+        "amount": 1400,
+        "jobId": "j1",
+        "jobNumber": "26-0141",
+        "participantRole": "sales_rep",
+        "address": "26-0141 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Bonus",
+        "what": "spiff",
+        "math": "Approved bonus",
+        "amount": 75
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Advance repaid",
+        "math": "Advance repaid: $300 of the $500 given 2026-10-15 (truck)",
+        "amount": -300,
+        "adjustmentKind": "advance_recovery"
+       }
+      ]
+     },
+     {
+      "userId": "h1",
+      "name": "Hank Hours",
+      "roleLabel": "field_tech",
+      "total": 902,
+      "raw": 902,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Hourly",
+        "what": "Hourly",
+        "math": "38 hrs × $22 + 2 overtime hrs",
+        "amount": 902
+       }
+      ],
+      "hours": {
+       "regular": 38,
+       "overtime": 2
+      }
+     },
+     {
+      "userId": "d1",
+      "name": "Dana Default",
+      "roleLabel": "Closer",
+      "total": 320,
+      "raw": 320,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Commission",
+        "what": "26-0170 · 26-0170 Main St",
+        "math": "$9,000 × 4% closer = $360",
+        "amount": 360,
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "participantRole": "sales_rep",
+        "address": "26-0170 Main St",
+        "roleKey": "sales_rep"
+       },
+       {
+        "kind": "Adjustment",
+        "what": "Fix",
+        "math": "Fuel card",
+        "amount": -40,
+        "adjustmentId": "f1",
+        "adjustmentKind": "fix",
+        "jobId": "j4",
+        "jobNumber": "26-0170",
+        "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     }
+    ],
+    "jobs": [
+     {
+      "jobId": "j1",
+      "jobNumber": "26-0141",
+      "address": "26-0141 Main St",
+      "commissionBase": 20000,
+      "total": 2400,
+      "paid": [
+       {
+        "userId": "c1",
+        "name": "Jordan Vale",
+        "roleLabel": "closer",
+        "amount": 1400,
+        "math": "$20,000 × 7% closer = $1,400"
+       },
+       {
+        "userId": "s1",
+        "name": "Riley Moss",
+        "roleLabel": "setter",
+        "amount": 1000,
+        "math": "$20,000 × 5% setter = $1,000"
+       }
+      ]
+     },
+     {
+      "jobId": "j4",
+      "jobNumber": "26-0170",
+      "address": "26-0170 Main St",
+      "commissionBase": 9000,
+      "total": 320,
+      "paid": [
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "closer",
+        "amount": 360,
+        "math": "$9,000 × 4% closer = $360"
+       },
+       {
+        "userId": "d1",
+        "name": "Dana Default",
+        "roleLabel": "Withholding",
+        "amount": -40,
+        "math": "Fuel card"
+       }
+      ]
+     }
+    ],
+    "waiting": [],
+    "schedule": {
+     "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
+    },
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
+    "nextWeek": {
+     "periodId": "gen-2",
+     "weekEnding": "2026-10-28",
+     "payDate": "2026-10-30",
+     "fixes": [
+      {
+       "id": "f2",
+       "name": "Hank Hours",
+       "amount": 12.5,
+       "reason": "Gloves"
+      }
+     ]
+    },
+    "directory": [
+     {
+      "id": "d1",
+      "name": "Dana Default"
+     },
+     {
+      "id": "h1",
+      "name": "Hank Hours"
+     },
+     {
+      "id": "h2",
+      "name": "Hilda Nohours"
+     },
+     {
+      "id": "c1",
+      "name": "Jordan Vale"
+     },
+     {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
+      "id": "a",
+      "name": "Owner A"
+     },
+     {
+      "id": "s1",
+      "name": "Riley Moss"
+     },
+     {
+      "id": "t1",
+      "name": "Test Account"
+     },
+     {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
+      "id": "z1",
+      "name": "Zed Noplan"
+     }
+    ],
+    "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": false
+     },
+     {
+      "id": "adv1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "amount": 500,
+      "givenOn": "2026-10-15",
+      "note": "truck",
+      "outstanding": 200,
+      "rule": "$300 a week",
+      "thisWeek": 300,
+      "belowMinimumOk": false,
+      "limited": false
+     }
+    ]
+   },
+   "plan": null,
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
+   "minimums": [
+    {
+     "userId": "x1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "s1",
+     "amount": 350,
+     "detail": {
+      "minimum": 1500,
+      "commission": 1150,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    }
+   ],
+   "recoveries": []
+  }
+ }
+}
