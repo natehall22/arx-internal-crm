@@ -199,7 +199,7 @@ export const HARNESS_CARD_DASHBOARD: import('../lib/dashboard-cards').CardData[]
   { kind: 'tile', key: 'visits-skipped-week', label: 'Visits skipped', display: 'count', value: 7, goal: null, sub: 'Rain 4 · Customer not home 2 · Gate locked 1' },
   { kind: 'tile', key: 'visits-moved-week', label: 'Rain-day moves', display: 'count', value: 12, goal: null },
   { kind: 'tile', key: 'quotes-won-week', label: 'Quotes won', display: 'count', value: 5, goal: null },
-  { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null },
+  { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null, sub: '3 of 8 closed this month' },
   { kind: 'tile', key: 'dollars-sold-week', label: 'Dollars sold', display: 'money', value: 9650, goal: null },
   { kind: 'leaderboard', key: 'salespeople', label: 'Salespeople', failed: false, empty: '', columns: [{ key: 'wins', label: 'Quotes won', format: 'count' }, { key: 'dollars', label: 'Dollars sold', format: 'money' }], rows: [{ id: 'a', name: 'Jordan Rivera', values: [3, 6200] }, { id: 'b', name: 'Casey Morgan', values: [2, 3450] }] },
   { kind: 'leaderboard', key: 'crews', label: 'Crews', failed: false, empty: '', columns: [{ key: 'done', label: 'Visits done', format: 'count' }, { key: 'hours', label: 'Hours', format: 'hours' }, { key: 'skips', label: 'Skips', format: 'count' }], rows: [{ id: 'c1', name: 'Mow Crew North', values: [31, 112.5, 2] }, { id: 'c2', name: 'Mow Crew South', values: [26, 98, 4] }, { id: 'c3', name: 'Landscape Crew', values: [7, 41.5, 1] }] },
@@ -239,8 +239,8 @@ const offer = (key: string, label: string, description = '') => ({ key, label, d
 export const HARNESS_ROLE_OWNER: RoleFixture = {
   cards: [
     { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 112560, goal: null },
-    { kind: 'tile', key: 'open-pipeline', label: 'Open pipeline', display: 'money', value: 1139100, goal: null },
-    { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null },
+    { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 1139100, goal: null, sub: '42 quotes out, not signed' },
+    { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null, sub: '3 of 8 closed this month' },
     { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 86400, goal: null },
     { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 112560, goal: 190000 }, sales: { value: 9, goal: 14 }, reps: { dollars: 182000, sales: 15, people: 6 }, setHref: '/admin/goals' },
     { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 62600, goal: null, ownersOnly: true, sub: '34% margin · 11 jobs finished this month · 2 with no costs logged left out', parts: [{ key: 'sold', label: 'Sold', value: 184200, display: 'money' }, { key: 'cost', label: 'Job costs', value: 121600, display: 'money' }] },
@@ -249,7 +249,7 @@ export const HARNESS_ROLE_OWNER: RoleFixture = {
     { kind: 'scoreboard', key: 'classic-team-scoreboard', label: 'Team scoreboard' },
   ],
   layout: ['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'monthly-goal', 'profit-month', 'ar-aging', 'needs-you', 'classic-team-scoreboard'],
-  offered: [offer('dollars-sold-month', 'Sold this month'), offer('open-pipeline', 'Open pipeline'), offer('win-rate', 'Win rate'), offer('collected-month', 'Collected this month'), offer('monthly-goal', 'Monthly goal'), offer('profit-month', 'Profit and margin'), offer('ar-aging', 'Unpaid by age'), offer('needs-you', 'Needs you today'), offer('jobs-by-stage', 'Jobs by stage', 'Open jobs in each column of the job board.'), offer('classic-team-scoreboard', 'Team scoreboard')],
+  offered: [offer('dollars-sold-month', 'Sold this month'), offer('open-pipeline', 'Quotes out (not signed)'), offer('win-rate', 'Win rate'), offer('collected-month', 'Collected this month'), offer('monthly-goal', 'Monthly goal'), offer('profit-month', 'Profit and margin'), offer('ar-aging', 'Unpaid by age'), offer('needs-you', 'Needs you today'), offer('jobs-by-stage', 'Jobs by stage', 'Open jobs in each column of the job board.'), offer('classic-team-scoreboard', 'Team scoreboard')],
 }
 export const HARNESS_ROLE_OPS: RoleFixture = {
   cards: [

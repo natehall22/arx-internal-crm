@@ -16,12 +16,13 @@ jest.mock('@/lib/goals-scorecard', () => ({ getOrgMonthlyGoal: (...a: unknown[])
 // A chainable stand-in for orgDb: every table answers from `tables` (rows) and records the filters it was given.
 const tables: Record<string, unknown[]> = {}
 const calls: Array<{ table: string; ops: string[] }> = []
+const tableErrors: Record<string, { code: string; message: string } | undefined> = {}
 jest.mock('@/lib/supabase/org-db', () => ({
   orgDb: () => ({
     from: (table: string) => {
       const rec = { table, ops: [] as string[] }
       calls.push(rec)
-      const result = () => ({ data: tables[table] ?? [], error: null, count: (tables[table] ?? []).length })
+      const result = () => ({ data: tables[table] ?? [], error: tableErrors[table] ?? null, count: (tables[table] ?? []).length })
       const q: Record<string, unknown> = {}
       for (const m of ['select', 'eq', 'in', 'lte', 'gte', 'or', 'order', 'limit', 'range', 'neq', 'is', 'not', 'lt']) q[m] = (...a: unknown[]) => { rec.ops.push(`${m}:${JSON.stringify(a[0])}`); return q }
       q.then = (ok: (v: unknown) => unknown) => Promise.resolve(result()).then(ok)
@@ -30,13 +31,15 @@ jest.mock('@/lib/supabase/org-db', () => ({
     },
   }),
 }))
+const fetchPeriodMetricRows = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ doors: [], sets: [], sits: [], sales: [], calendar: [] }))
+jest.mock('@/lib/reporting/period-metrics', () => ({ ...jest.requireActual('@/lib/reporting/period-metrics'), fetchPeriodMetricRows: (...a: unknown[]) => fetchPeriodMetricRows(...a) }))
 const runReport = jest.fn()
 jest.mock('@/lib/reporting/run', () => {
   const actual = jest.requireActual('@/lib/reporting/run')
   return { ...actual, runReport: (...a: unknown[]) => runReport(...a), buildReportContext: jest.fn(async () => ({ orgId: 'o1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null })) }
 })
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
-jest.mock('@/lib/today', () => ({ ...jest.requireActual('@/lib/today'), loadOwnerExceptions: jest.fn(async () => []), loadOpsQueues: jest.fn(async () => []), loadCloserQueues: jest.fn(async () => []) }))
+jest.mock('@/lib/today', () => ({ ...jest.requireActual('@/lib/today'), loadOwnerExceptions: jest.fn(async () => []), loadOpsQueues: jest.fn(async () => []), loadCloserQueues: jest.fn(async () => []), listUnsignedProposals: jest.fn(async () => []) }))
 const loadOrgProfile = jest.fn()
 jest.mock('@/lib/org-profile', () => {
   const actual = jest.requireActual('@/lib/org-profile')
@@ -64,6 +67,7 @@ beforeEach(() => {
   perms.fullAccess = false
   ops.canJobBoard = false
   for (const k of Object.keys(tables)) delete tables[k]
+  for (const k of Object.keys(tableErrors)) delete tableErrors[k]
   calls.length = 0
   runReport.mockResolvedValue({ summary: { value: 3 }, rows: [], scanned: 3 })
   loadOrgProfile.mockResolvedValue(resolveOrgProfile({}))
@@ -305,33 +309,38 @@ describe('the menu flag for ops-only people (opsHasRoleDashboard)', () => {
   })
 })
 
-describe('open pipeline (owner saw $0 over 259 open deals, 2026-12-16)', () => {
-  // The Opportunities report grouped by status, as the runner answers it: `rows` = deals, `value` = summed estimated value.
-  const byStatus = (rows: Array<[string, number, number]>) => ({ rows: rows.map(([group, n, value]) => ({ group, rows: n, value })), scanned: rows.reduce((t, r) => t + r[1], 0), summary: { value: rows.reduce((t, r) => t + r[2], 0) } })
-  const pipelineCard = async () => {
+describe('Open pipeline = quotes out, not signed (owner decision 2026-12-17): the Quotes waiting source, one read', () => {
+  const { listUnsignedProposals } = jest.requireMock('@/lib/today') as { listUnsignedProposals: jest.Mock }
+  const q = (id: string, total: number | null) => ({ id, customer_name: `Customer ${id}`, customer_email: null, proposal_number: id, total, opportunity_id: null, sent_at: '2026-12-01T15:00:00Z' })
+  const both = async (p: ReturnType<typeof person>) => (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards
+  it('owner (ARX-like: 42 quotes, one unpriced): the company total, the same rows as Quotes waiting, read once', async () => {
     perms.fullAccess = true
-    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline'] } } }), ON, features, NOW)
-    return out!.cards[0]
-  }
-  it('no open deal has an estimated value (ARX: open 120, moving to close 139, all blank) → a dash that says so, never $0', async () => {
-    runReport.mockImplementation(async (_a: unknown, _c: unknown, spec: { filters: unknown[] }) =>
-      spec.filters.length ? byStatus([]) : byStatus([['open', 120, 0], ['in_progress', 139, 0], ['won', 48, 0], ['lost', 107, 0]]))
-    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: null, sub: '259 open deals · none has an estimated value yet' })
-    // every deal status is read (no `status = open` filter), the valued run asks for estimated_value > 0
-    const specs = runReport.mock.calls.map((c) => c[2] as { dataset: string; groupBy: string; filters: Array<{ column: string }> })
-    expect(specs.every((sp) => sp.dataset === 'opportunities' && sp.groupBy === 'status' && !sp.filters.some((f) => f.column === 'status'))).toBe(true)
-    expect(specs.map((sp) => sp.filters)).toContainEqual([{ column: 'estimated_value', op: 'gt', value: 0 }])
+    const rows = [...Array.from({ length: 41 }, (_, i) => q(`p${i}`, 12000 + i * 100)), q('px', null)]
+    listUnsignedProposals.mockResolvedValue(rows)
+    const [pipe, waiting] = await both(person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline', 'my-quotes-out'] } } }))
+    const total = rows.reduce((t, r) => t + (r.total ?? 0), 0)
+    expect(pipe).toMatchObject({ kind: 'tile', label: 'Quotes out (not signed)', value: total, sub: '42 quotes out, not signed · 1 with no price' })
+    expect(waiting).toMatchObject({ kind: 'list', count: 42 })
+    expect((waiting as { sub?: string }).sub).toContain(`$${total.toLocaleString('en-US')}`)
+    expect(listUnsignedProposals).toHaveBeenCalledTimes(1)
+    expect(listUnsignedProposals.mock.calls[0][2]).toEqual({})
   })
-  it('moving-to-close deals count; won and lost never do; deals without a value are counted, not summed as 0', async () => {
-    runReport.mockImplementation(async (_a: unknown, _c: unknown, spec: { filters: unknown[] }) =>
-      spec.filters.length
-        ? byStatus([['open', 2, 30000], ['in_progress', 1, 20000], ['won', 5, 99999]])
-        : byStatus([['open', 10, 30000], ['in_progress', 5, 20000], ['won', 5, 99999], ['lost', 3, 0]]))
-    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: 50000, sub: '15 open deals · 3 with an estimated value' })
+  it('a rep (and a sales manager) reads only their own quotes', async () => {
+    listUnsignedProposals.mockResolvedValue([q('a', 400)])
+    for (const role of ['sales_rep', 'sales_manager']) {
+      listUnsignedProposals.mockClear()
+      const [pipe] = await both(person(role, { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['open-pipeline'] } } }))
+      expect(pipe).toMatchObject({ value: 400, sub: '1 quote out, not signed' })
+      expect(listUnsignedProposals.mock.calls[0][2]).toEqual({ createdBy: 'u1' })
+    }
   })
-  it('no open deals at all is a real $0', async () => {
-    runReport.mockImplementation(async () => byStatus([['won', 4, 0]]))
-    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: 0, sub: 'No open deals.' })
+  it('nothing out is a real $0; only unpriced quotes is a dash that says so', async () => {
+    perms.fullAccess = true
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline'] } } })
+    listUnsignedProposals.mockResolvedValue([])
+    expect((await both(p))[0]).toMatchObject({ value: 0, sub: 'No quotes waiting on a customer.' })
+    listUnsignedProposals.mockResolvedValue([q('a', null), q('b', null)])
+    expect((await both(p))[0]).toMatchObject({ value: null, sub: '2 quotes out, not signed · none has a price' })
   })
 })
 
@@ -362,5 +371,46 @@ describe('Today lists on the role dashboard speak the company’s words (Precisi
     loadOrgProfile.mockResolvedValueOnce(lawnProfile)
     const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['my-appointments-today'] } } })
     expect((await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]).toMatchObject({ kind: 'list', label: "Today's estimate visits", empty: 'No more estimate visits today.' })
+  })
+})
+
+describe('Win rate = won ÷ (won + lost) for deals closed this month (owner decision 2026-12-17)', () => {
+  const sale = (opportunity_id: string, closer: string, setter: string | null = null) => ({ opportunity_id, closer_user_id: closer, setter_user_id: setter, at: '2026-12-08T19:58:50Z' })
+  const owner = () => { perms.fullAccess = true; return person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate'] } } }) }
+  const card = async (p: ReturnType<typeof person>) => (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
+  it('ARX-like December: 3 won, 2 lost this month = 60%, "3 of 5 closed", December in the company zone', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'nate'), sale('o2', 'caleb'), sale('o3', 'nate')], calendar: [] })
+    tables.opportunities = [{ id: 'l1', closed_at: '2026-10-02T14:00:00Z' }, { id: 'l2', closed_at: '2026-12-03T14:00:00Z' }]
+    expect(await card(owner())).toMatchObject({ kind: 'tile', label: 'Win rate', display: 'percent', value: 60, sub: '3 of 5 closed this month' })
+    expect(fetchPeriodMetricRows.mock.calls[0][1]).toMatchObject({ startIso: '2026-12-01T05:00:00.000Z', endIso: '2027-01-01T05:00:00.000Z' })
+    const lostRead = calls.find((c) => c.table === 'opportunities')!.ops
+    expect(lostRead).toEqual(expect.arrayContaining(['eq:"status"', 'gte:"closed_at"', 'lt:"closed_at"']))
+    expect(lostRead).not.toContain('eq:"owner_user_id"')
+  })
+  it('Precision-like: 2 won in November, nothing closed in December → a dash, never 0%', async () => {
+    tables.opportunities = []
+    expect(await card(owner())).toMatchObject({ value: null, sub: 'No deals closed this month yet · lost deals dated from the first one marked lost' })
+  })
+  it('history began this month (migration applied Dec 10): the card says from when lost deals count', async () => {
+    tables.opportunities = [{ id: 'l1', closed_at: '2026-12-10T15:00:00Z' }]
+    const c = await card(owner())
+    expect(c).toMatchObject({ value: 0 })
+    expect((c as { sub: string }).sub).toMatch(/^0 of 1 closed this month · lost deals dated from .*Dec 10/)
+  })
+  it('before the closed_at migration is applied: won is shown, no rate is guessed, nothing throws', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'nate')], calendar: [] })
+    tableErrors.opportunities = { code: '42703', message: 'column opportunities.closed_at does not exist' }
+    expect(await card(owner())).toMatchObject({ value: null, sub: '1 won this month · lost deals are not dated yet, so no rate' })
+  })
+  it('only lost deals → 0% is real ("0 of 2 closed")', async () => {
+    tables.opportunities = [{ id: 'l1', closed_at: '2026-09-01T14:00:00Z' }, { id: 'l2', closed_at: '2026-12-05T14:00:00Z' }]
+    expect(await card(owner())).toMatchObject({ value: 0, sub: '0 of 2 closed this month' })
+  })
+  it('a rep: own won deals and own lost deals only', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'u1'), sale('o2', 'someone-else'), sale('o3', 'x', 'u1')], calendar: [] })
+    tables.opportunities = [{ id: 'l1', closed_at: '2026-08-01T14:00:00Z' }]
+    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['win-rate'] } } })
+    expect(await card(p)).toMatchObject({ value: (2 / 3) * 100, sub: '2 of 3 closed this month' })
+    expect(calls.find((c) => c.table === 'opportunities')!.ops).toContain('eq:"owner_user_id"')
   })
 })

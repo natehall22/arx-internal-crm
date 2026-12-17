@@ -154,8 +154,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'quotes-sent-week', label: 'Quotes sent', description: 'Quotes sent to customers this week (counted from the day each was sent).', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'quotesSent' }),
   { key: 'quotes-won-week', label: 'Quotes won', description: 'Quotes approved and signed this week.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', goal: true,
     source: { kind: 'report', read: 'total', range: 'week', spec: base('sales', { metric: { kind: 'count' } }) } },
-  { key: 'win-rate', label: 'Win rate', description: 'Share of deals opened in the last 30 days that were sold (the Sold % report).', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'percent',
-    source: { kind: 'report', read: 'total', range: 'spec', spec: base('opportunities', { metric: { kind: 'rate', column: 'is_sold' }, date: { preset: '30d' } }) } },
+  L({ key: 'win-rate', label: 'Win rate', description: 'Deals won ÷ deals won or lost, for deals closed this calendar month. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'percent', loader: 'sales', measure: 'winRateMonth' }),
   { key: 'dollars-sold-week', label: 'Dollars sold', description: 'Signed sales this week. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money', goal: true,
     source: { kind: 'report', read: 'total', range: 'week', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
 
@@ -177,7 +176,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── Role dashboards (2026-12-15, lib/dashboard-roles.ts presets). Same sources as above, a different window or shape. ─────────
   { key: 'dollars-sold-month', label: 'Sold this month', description: 'Signed sales this calendar month. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
-  L({ key: 'open-pipeline', label: 'Open pipeline', description: 'The estimated value of every open deal, moving-to-close deals included (the Opportunities report). Deals with no estimated value are counted, not read as $0. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money', loader: 'deals', measure: 'pipeline' }),
+  L({ key: 'open-pipeline', label: 'Quotes out (not signed)', description: 'The dollars on sent quotes still waiting on a customer: the same quotes and total as “Quotes waiting on a customer”. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money', loader: 'sales', measure: 'quotesTotal' }),
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
   L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
