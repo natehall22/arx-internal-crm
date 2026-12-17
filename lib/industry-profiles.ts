@@ -93,6 +93,14 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   subLabel: 'Sub',
 })
 
+/** Header words that follow the profile: the default (roofing) profile keeps "Install Schedule" / "Manage Subs" exactly. Pure. */
+export function scheduleTitle(terms: Pick<Terms, 'install'>): string {
+  return `${terms.install} Schedule`
+}
+export function manageSubsLabel(terms: Pick<Terms, 'subs'>): string {
+  return terms.subs === BASE_TERMS.subs ? 'Manage Subs' : terms.subs
+}
+
 export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu'
 /** Today's section order (lib/nav-config.ts NAV_SECTIONS). */
 export const BASE_NAV_ORDER: readonly NavSectionId[] = ['today', 'dashboard', 'pipeline', 'jobs', 'customers', 'money', 'reports', 'sisu']

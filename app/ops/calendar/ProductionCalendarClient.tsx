@@ -73,6 +73,8 @@ type Props = {
 
 export default function ProductionCalendarClient({ jobs, crews, trades = [], canJobBoard, embedded = false }: Props) {
   const router = useRouter()
+  // Crews from sub_contractors (they carry a crew_type) have no real colour: the legend is for the legacy roofing crews only.
+  const legendCrews = crews.filter((c) => !c.crew_type)
   const [currentDate, setCurrentDate] = useState(new Date())
   const [viewMode, setViewMode] = useState<'month' | 'week'>('week')
   const [filterCrew, setFilterCrew] = useState<string>('all')
@@ -251,7 +253,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
                 aria-label="Crew"
                 value={filterCrew}
                 onChange={(e) => setFilterCrew(e.target.value)}
-                className="min-h-tap w-auto text-base"
+                className="min-h-tap w-auto min-w-0 max-w-full text-base"
               >
                 <option value="all">All Crews</option>
                 {crewOptionGroups(crews).map((g) =>
@@ -282,7 +284,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
           </div>
         </div>
 
-        {(crews.length > 0 || activeTrades.length > 0) && (
+        {(legendCrews.length > 0 || activeTrades.length > 0) && (
           <div className="bg-white rounded-lg border p-4 mb-6">
             <div className="flex flex-wrap items-center gap-4">
               {activeTrades.length > 0 && (
@@ -296,10 +298,10 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
                   ))}
                 </>
               )}
-              {crews.length > 0 && (
+              {legendCrews.length > 0 && (
                 <>
                   <span className="text-sm font-medium text-gray-700">Crews:</span>
-              {crews.map((crew) => (
+              {legendCrews.map((crew) => (
                 <div key={crew.id} className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-full" style={{ backgroundColor: crew.color }} />
                   <span className="text-sm text-gray-800">{crew.name}</span>

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
+import { manageSubsLabel, scheduleTitle } from '@/lib/industry-profiles'
 import Link from 'next/link'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
@@ -358,7 +359,7 @@ export default function OpsClient({
               href={scheduleHref}
               className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
             >
-              🔨 {terms.install === 'Install' ? 'Install Schedule' : `${terms.install} Schedule`}
+              🔨 {scheduleTitle(terms)}
             </Link>
             {orgFeatures.servicePlans && (
               <Link
@@ -379,7 +380,7 @@ export default function OpsClient({
               href="/admin/subs"
               className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
             >
-              👷 {terms.subs === 'Subcontractors' ? 'Manage Subs' : terms.subs}
+              👷 {manageSubsLabel(terms)}
             </Link>
           </div>
         </div>

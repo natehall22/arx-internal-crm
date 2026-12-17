@@ -1,6 +1,7 @@
 'use client'
 
 import { useSubWords } from '@/hooks/useSubWords'
+import { scheduleTitle } from '@/lib/industry-profiles'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import Nav from '@/components/Nav'
@@ -769,7 +770,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
       <div className="mx-auto max-w-[1800px] px-4 py-6">
         <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-[#2c2c2a]">{orgTerms.install === 'Install' ? 'Install Schedule' : `${orgTerms.install} Schedule`}</h1>
+            <h1 className="text-2xl font-bold text-[#2c2c2a]">{scheduleTitle(orgTerms)}</h1>
             <p className="text-sm text-[#57574f]">
               {rw('Each crew on a job — roofing, gutters, siding — is its own card.', 'Each crew on a job is its own card.')} Put it on a sub&apos;s day.
             </p>
