@@ -300,6 +300,13 @@ describe('review round 2', () => {
     await run('sprinkler', viewer(), [{ kinds: ['customer'], owner: 'rep1' }])
     expect(calls.find((c) => c.table === 'properties')?.ins).toContain('customer_id')
   })
+  test('a rep owning more than one .in() worth of customers is checked after the match, never one long id list', async () => {
+    tables.projects = Array.from({ length: 150 }, (_, i) => ({ id: `pr-${i}`, org_id: ORG, customer_id: i === 0 ? 'c2' : `own-${i}`, owner_user_id: 'rep1' }))
+    const hits = await run('sprinkler', viewer(), [{ kinds: ['customer'], owner: 'rep1' }])
+    expect(calls.filter((c) => c.table === 'properties' || c.table === 'customers').flatMap((c) => c.ins)).not.toContain('customer_id')
+    expect(calls.find((c) => c.table === 'properties')?.ins).toEqual([])
+    expect(hits.map((h) => h.id)).toEqual(['c2'])
+  })
   test('a rep who owns no customers reads no properties at all', async () => {
     expect(await run('sprinkler', viewer(), [{ kinds: ['customer'], owner: 'nobody' }])).toEqual([])
     expect(calls.some((c) => c.table === 'properties')).toBe(false)

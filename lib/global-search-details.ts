@@ -23,6 +23,7 @@ import { loadCustomFieldDefinitions } from '@/lib/custom-fields-db'
 import { customFieldRecordAccess } from '@/lib/custom-fields-access'
 import { customerAccessFor, resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { formatPhonesInText } from '@/lib/format'
+import { ID_CHUNK_SIZE } from '@/lib/id-chunks'
 import type { SearchGroup, SearchHit, SearchKind } from '@/lib/global-search'
 import { ilikeContains, postgrestQuoted } from '@/lib/postgrest-quote'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -30,8 +31,6 @@ import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
 
 /** Rows read per table (newest first) before the match and the page rule are applied (the database only pre-filters). */
 const CANDIDATES = 100
-/** A rep's own customers are pushed into the query as an id list up to this many; past it they are checked after the match. */
-const OWNED_IN_QUERY = 500
 /** Customer-access checks run in batches of this many until each kind is filled. */
 const ACCESS_BATCH = 10
 
@@ -203,14 +202,14 @@ export async function searchRecordDetails(admin: SupabaseClient, orgId: string, 
   const of = (e: CustomFieldEntity) => visible.filter((d) => d.entity === e)
   const db = orgDb(admin, orgId)
 
-  // A rep's own customers (search_work's rule: a project they own), pushed into the reads when the list is short.
+  // A rep's own customers (search_work's rule: a project they own), pushed into the reads when the list fits one `.in()` (ID_CHUNK_SIZE); a longer list is checked after the match.
   let owned: Set<string> | null = null
   let ownedInQuery: string[] | null = null
   if (customerOwner) {
     const { data, error } = await db.from('projects').select('customer_id').eq('owner_user_id', customerOwner).not('customer_id', 'is', null)
     if (error) throw error
     owned = new Set(((data ?? []) as Array<{ customer_id: string }>).map((r) => r.customer_id))
-    ownedInQuery = owned.size <= OWNED_IN_QUERY ? Array.from(owned) : null
+    ownedInQuery = owned.size <= ID_CHUNK_SIZE ? Array.from(owned) : null
   }
   const customersSearchable = customerOwner !== undefined && !(owned && owned.size === 0)
 
