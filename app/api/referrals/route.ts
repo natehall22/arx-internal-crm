@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { ilikeContains } from '@/lib/postgrest-quote'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isContactScoped, maskPersonName, mayReadLead } from '@/lib/contact-scope'
@@ -111,7 +112,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ results: [] })
     }
 
-    const searchPattern = `%${query}%`
+    const searchPattern = ilikeContains(query)
 
     // Search customers
     const { data: customers } = await adminClient

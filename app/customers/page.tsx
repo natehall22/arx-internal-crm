@@ -1,4 +1,5 @@
 import { requireAuth } from '@/lib/auth'
+import { ilikeContains } from '@/lib/postgrest-quote'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { PageShell } from '@/components/ui/page-shell'
@@ -78,7 +79,10 @@ export default async function CustomersPage({
     // Non-reps: the org's customers, newest first. The table filters (Customers / Prospects) and searches the loaded rows.
     let customerQuery = supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id)
     // A ?q= link searches the whole customer list on the server (the table's own search only covers what is loaded).
-    if (query) customerQuery = customerQuery.or(`name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%,address_text.ilike.%${query}%`)
+    if (query) {
+      const like = ilikeContains(query)
+      customerQuery = customerQuery.or(`name.ilike.${like},email.ilike.${like},phone.ilike.${like},address_text.ilike.${like}`)
+    }
     // Limited to some work categories: only customers inside them (no-op for everyone else).
     customerQuery = applyCategoryScope(customerQuery, categoryScopeOf(profile))
     // The Opportunities "Won this week" tile (when won deals live here): only the customers of the deals it counted, read from the same

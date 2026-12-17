@@ -1,4 +1,5 @@
 import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { postgrestQuoted } from '@/lib/postgrest-quote'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -110,7 +111,8 @@ export async function GET(request: NextRequest) {
 
     if (customerId) {
       // Referrals made BY this customer, and referrals OF this customer.
-      query = query.or(`referrer_customer_id.eq.${customerId},referred_customer_id.eq.${customerId}`)
+      const id = postgrestQuoted(customerId)
+      query = query.or(`referrer_customer_id.eq.${id},referred_customer_id.eq.${id}`)
     }
     if (projectId) {
       query = query.eq('referred_project_id', projectId)

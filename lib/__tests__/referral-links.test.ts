@@ -1,5 +1,4 @@
 import {
-  buildIlikeFilterValue,
   formatOpportunityDetail,
   isReferralLinkTargetType,
   rankAndDedupeLinkTargets,
@@ -79,40 +78,6 @@ describe('referralUnlinkColumns', () => {
   })
 })
 
-describe('buildIlikeFilterValue', () => {
-  it('wraps the term in quoted %…% so it is a substring match', () => {
-    expect(buildIlikeFilterValue('9917 Brigstock Ct')).toBe('"%9917 Brigstock Ct%"')
-  })
-
-  it('quotes rather than escapes commas and parens, which or() splits on', () => {
-    expect(buildIlikeFilterValue('Smith, John')).toBe('"%Smith, John%"')
-    expect(buildIlikeFilterValue('Shay (rental)')).toBe('"%Shay (rental)%"')
-  })
-
-  it('strips LIKE wildcards instead of escaping them, since \\% is not honoured', () => {
-    expect(buildIlikeFilterValue('100%')).toBe('"%100 %"')
-    expect(buildIlikeFilterValue('a_b')).toBe('"%a b%"')
-    // A lone % must not survive as a match-all wildcard.
-    expect(buildIlikeFilterValue('%')).not.toContain('%%%')
-  })
-
-  it('escapes quotes and backslashes so the value cannot break out of its quoting', () => {
-    expect(buildIlikeFilterValue('say "hi"')).toBe('"%say \\"hi\\"%"')
-    expect(buildIlikeFilterValue('a\\b')).toBe('"%a\\\\b%"')
-  })
-
-  it('escapes a trailing backslash that would otherwise consume the closing quote', () => {
-    expect(buildIlikeFilterValue('a\\')).toBe('"%a\\\\%"')
-  })
-
-  it('cannot inject an extra or() operand by closing the quoted value', () => {
-    // Unescaped, this reached PostgREST as a real filter and errored on `status`.
-    const value = buildIlikeFilterValue('x",status.eq.paid,name.ilike."y')
-    expect(value).toBe('"%x\\",status.eq.paid,name.ilike.\\"y%"')
-    // Exactly two unescaped quotes remain: the wrapping pair.
-    expect(value.match(/(?<!\\)"/g)).toHaveLength(2)
-  })
-})
 
 describe('formatOpportunityDetail', () => {
   it('joins address, status and type, humanizing underscores', () => {
