@@ -13,21 +13,21 @@
      "weekEnding": "2026-10-21",
      "clock": {
       "timeZone": "America/New_York",
-      "prevCutoffAt": null
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
      },
      "windowStartIso": "2026-10-15T03:59:59.999Z",
      "lateFundingUntil": null
     },
     "state": "draft",
     "totals": {
-     "amount": 3397,
-     "people": 4
+     "amount": 3497,
+     "people": 5
     },
     "canApprove": false,
     "blockedBy": {
      "code": "minimum_unanswered",
-     "text": "Answer the weekly minimum for 2 people first.",
-     "count": 2
+     "text": "Answer the weekly minimum for 3 people first.",
+     "count": 3
     },
     "needs": [
      {
@@ -35,6 +35,14 @@
       "userId": "h2",
       "name": "Hilda Nohours",
       "rate": 25
+     },
+     {
+      "kind": "minimum",
+      "userId": "n1",
+      "name": "Nia Late",
+      "minimum": 1500,
+      "commission": 0,
+      "topUp": 1500
      },
      {
       "kind": "minimum",
@@ -59,9 +67,38 @@
       "name": "Riley Moss",
       "amount": 150,
       "what": "Ramp week 2"
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
      }
     ],
     "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
      {
       "code": "first_time",
       "text": "Jordan Vale is being paid for the first time."
@@ -79,8 +116,21 @@
       "text": "Dana Default is being paid for the first time."
      },
      {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
       "code": "backlog",
       "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
      }
     ],
     "backlog": {
@@ -197,6 +247,22 @@
       ]
      },
      {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
       "userId": "h2",
       "name": "Hilda Nohours",
       "roleLabel": "field_tech",
@@ -256,6 +322,13 @@
     ],
     "waiting": [
      {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
       "jobId": "j2",
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
@@ -295,7 +368,14 @@
     "schedule": {
      "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
     },
-    "earlier": [],
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
     "nextWeek": null,
     "directory": [
      {
@@ -315,6 +395,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -327,11 +415,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -641,6 +746,30 @@
     "waiting": [
      {
       "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
        "id": "j2",
        "org_id": "org1",
        "job_number": "26-0150",
@@ -839,7 +968,41 @@
     ],
     "selfGenSetterConflictJobIds": []
    },
-   "units": [],
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
    "minimums": [],
    "recoveries": [
     {
@@ -865,15 +1028,15 @@
      "weekEnding": "2026-10-21",
      "clock": {
       "timeZone": "America/New_York",
-      "prevCutoffAt": null
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
      },
      "windowStartIso": "2026-10-15T03:59:59.999Z",
      "lateFundingUntil": null
     },
     "state": "draft",
     "totals": {
-     "amount": 3897,
-     "people": 4
+     "amount": 5497,
+     "people": 6
     },
     "canApprove": false,
     "blockedBy": {
@@ -903,9 +1066,42 @@
       "name": "Riley Moss",
       "amount": 150,
       "what": "Ramp week 2"
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
      }
     ],
     "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
      {
       "code": "first_time",
       "text": "Riley Moss is being paid for the first time."
@@ -923,8 +1119,21 @@
       "text": "Dana Default is being paid for the first time."
      },
      {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
       "code": "backlog",
       "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
      }
     ],
     "backlog": {
@@ -933,6 +1142,22 @@
      "since": "2026-10-15"
     },
     "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
      {
       "userId": "s1",
       "name": "Riley Moss",
@@ -1047,6 +1272,22 @@
       ]
      },
      {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
       "userId": "h2",
       "name": "Hilda Nohours",
       "roleLabel": "field_tech",
@@ -1106,6 +1347,13 @@
     ],
     "waiting": [
      {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
       "jobId": "j2",
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
@@ -1145,7 +1393,14 @@
     "schedule": {
      "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
     },
-    "earlier": [],
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
     "nextWeek": null,
     "directory": [
      {
@@ -1165,6 +1420,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -1177,11 +1440,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -1491,6 +1771,30 @@
     "waiting": [
      {
       "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
        "id": "j2",
        "org_id": "org1",
        "job_number": "26-0150",
@@ -1689,8 +1993,53 @@
     ],
     "selfGenSetterConflictJobIds": []
    },
-   "units": [],
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
    "minimums": [
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
     {
      "userId": "s1",
      "amount": 500,
@@ -1725,15 +2074,15 @@
      "weekEnding": "2026-10-21",
      "clock": {
       "timeZone": "America/New_York",
-      "prevCutoffAt": null
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
      },
      "windowStartIso": "2026-10-15T03:59:59.999Z",
      "lateFundingUntil": null
     },
     "state": "draft",
     "totals": {
-     "amount": 5397,
-     "people": 5
+     "amount": 6997,
+     "people": 7
     },
     "canApprove": true,
     "blockedBy": null,
@@ -1743,9 +2092,42 @@
       "userId": "h2",
       "name": "Hilda Nohours",
       "rate": 25
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
      }
     ],
     "warnings": [
+     {
+      "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
      {
       "code": "first_time",
       "text": "Riley Moss is being paid for the first time."
@@ -1767,8 +2149,21 @@
       "text": "Dana Default is being paid for the first time."
      },
      {
+      "code": "first_time",
+      "text": "Unknown is being paid for the first time."
+     },
+     {
       "code": "backlog",
       "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
+     },
+     {
+      "code": "clock_no_rate",
+      "text": "Kim Clock — 4 h clocked, no pay rate set. These hours aren't paid or costed.",
+      "href": "/admin/comp-plans"
      }
     ],
     "backlog": {
@@ -1777,6 +2172,22 @@
      "since": "2026-10-15"
     },
     "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
      {
       "userId": "s1",
       "name": "Riley Moss",
@@ -1913,6 +2324,22 @@
       ]
      },
      {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
+     },
+     {
       "userId": "h2",
       "name": "Hilda Nohours",
       "roleLabel": "field_tech",
@@ -1972,6 +2399,13 @@
     ],
     "waiting": [
      {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
+     {
       "jobId": "j2",
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
@@ -2011,7 +2445,14 @@
     "schedule": {
      "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
     },
-    "earlier": [],
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
     "nextWeek": null,
     "directory": [
      {
@@ -2031,6 +2472,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -2043,11 +2492,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -2357,6 +2823,30 @@
     "waiting": [
      {
       "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
+     {
+      "job": {
        "id": "j2",
        "org_id": "org1",
        "job_number": "26-0150",
@@ -2555,8 +3045,53 @@
     ],
     "selfGenSetterConflictJobIds": []
    },
-   "units": [],
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
    "minimums": [
+    {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
     {
      "userId": "s1",
      "amount": 350,
@@ -2603,15 +3138,15 @@
      "weekEnding": "2026-10-21",
      "clock": {
       "timeZone": "America/New_York",
-      "prevCutoffAt": null
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
      },
      "windowStartIso": "2026-10-15T03:59:59.999Z",
      "lateFundingUntil": null
     },
     "state": "approved",
     "totals": {
-     "amount": 5397,
-     "people": 5
+     "amount": 6997,
+     "people": 7
     },
     "canApprove": false,
     "blockedBy": null,
@@ -2623,6 +3158,22 @@
      "since": "2026-10-15"
     },
     "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
      {
       "userId": "s1",
       "name": "Riley Moss",
@@ -2755,6 +3306,22 @@
         "jobId": "j4",
         "jobNumber": "26-0170",
         "address": "26-0170 Main St"
+       }
+      ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
        }
       ]
      }
@@ -2811,7 +3378,14 @@
     "schedule": {
      "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
     },
-    "earlier": [],
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
     "nextWeek": null,
     "directory": [
      {
@@ -2831,6 +3405,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -2843,11 +3425,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": false
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -2864,10 +3463,55 @@
     ]
    },
    "plan": null,
-   "units": [],
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
    "minimums": [
     {
      "userId": "x1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "n1",
      "amount": 1500,
      "detail": {
       "minimum": 1500,
@@ -2911,8 +3555,8 @@
     },
     "state": "draft",
     "totals": {
-     "amount": 1500,
-     "people": 1
+     "amount": 3000,
+     "people": 2
     },
     "canApprove": true,
     "blockedBy": null,
@@ -2928,12 +3572,49 @@
       "userId": "h2",
       "name": "Hilda Nohours",
       "rate": 25
+     },
+     {
+      "kind": "bonus",
+      "id": "b0",
+      "userId": "s1",
+      "name": "Riley Moss",
+      "amount": 60,
+      "what": "setter ramp",
+      "fromWeek": "2026-10-14"
+     },
+     {
+      "kind": "plans",
+      "text": "1 person has no pay plan on a sale date, so those jobs wait",
+      "names": [
+       "Nia Late (26-0180, sold Oct 3, 2026)"
+      ],
+      "href": "/admin/comp-plans"
+     },
+     {
+      "kind": "dispute",
+      "id": "dq1",
+      "userId": "c1",
+      "name": "Jordan Vale",
+      "label": "26-0141 closer",
+      "message": "Should this be 7.5%?"
      }
     ],
     "warnings": [
      {
       "code": "advance_limited",
+      "text": "Someone's advance: $0 of $50 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "advance_limited",
       "text": "Jordan Vale's advance: $0 of $200 comes out this week because the check is not big enough. The rest stays owed."
+     },
+     {
+      "code": "first_time",
+      "text": "Nia Late is being paid for the first time."
+     },
+     {
+      "code": "advance_left",
+      "text": "Gil Gone is no longer active and still owes $250 of an advance. Stop it from the Advances list if it will not be repaid."
      }
     ],
     "backlog": {
@@ -2942,6 +3623,22 @@
      "since": "2026-10-22"
     },
     "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
      {
       "userId": "s1",
       "name": "Riley Moss",
@@ -2979,6 +3676,13 @@
     ],
     "jobs": [],
     "waiting": [
+     {
+      "jobId": "j5",
+      "jobNumber": "26-0180",
+      "address": "26-0180 Main St",
+      "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "who": []
+     },
      {
       "jobId": "j2",
       "jobNumber": "26-0150",
@@ -3025,6 +3729,12 @@
       "weekEnding": "2026-10-21",
       "payDate": "2026-10-23",
       "status": "locked"
+     },
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
      }
     ],
     "nextWeek": null,
@@ -3046,6 +3756,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -3058,11 +3776,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": true
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -3090,6 +3825,30 @@
     },
     "jobs": [],
     "waiting": [
+     {
+      "job": {
+       "id": "j5",
+       "org_id": "org1",
+       "job_number": "26-0180",
+       "status": "sold",
+       "address_text": "26-0180 Main St",
+       "sale_date": "2026-10-03",
+       "sale_amount": 20000,
+       "commission_comp_base": 20000,
+       "commission_pre_tax_subtotal": 20000,
+       "dealer_fee_amount": 0,
+       "salesperson_id": "c1",
+       "completed_at": null,
+       "project_id": "pr6",
+       "invoice_tax_cents": 0,
+       "tm_invoiced_cents": null,
+       "tm_pending": false
+      },
+      "reason": "no_pay_plan_on_sale_date",
+      "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "collectedCents": 0,
+      "rows": []
+     },
      {
       "job": {
        "id": "j2",
@@ -3301,6 +4060,17 @@
    "units": [],
    "minimums": [
     {
+     "userId": "n1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
      "userId": "s1",
      "amount": 1500,
      "detail": {
@@ -3327,15 +4097,15 @@
      "weekEnding": "2026-10-21",
      "clock": {
       "timeZone": "America/New_York",
-      "prevCutoffAt": null
+      "prevCutoffAt": "2026-10-15T03:59:59.999Z"
      },
      "windowStartIso": "2026-10-15T03:59:59.999Z",
      "lateFundingUntil": null
     },
     "state": "approved",
     "totals": {
-     "amount": 5397,
-     "people": 5
+     "amount": 6997,
+     "people": 7
     },
     "canApprove": false,
     "blockedBy": null,
@@ -3347,6 +4117,22 @@
      "since": "2026-10-15"
     },
     "people": [
+     {
+      "userId": "n1",
+      "name": "Nia Late",
+      "roleLabel": "Senior Field Marketer",
+      "total": 1500,
+      "raw": 1500,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Minimum",
+        "what": "Weekly minimum",
+        "math": "Greater of $1,500 or earnings: $1,500 − $0 earned = $1,500",
+        "amount": 1500
+       }
+      ]
+     },
      {
       "userId": "s1",
       "name": "Riley Moss",
@@ -3481,6 +4267,22 @@
         "address": "26-0170 Main St"
        }
       ]
+     },
+     {
+      "userId": "u1",
+      "name": "Unknown",
+      "roleLabel": "",
+      "total": 100,
+      "raw": 100,
+      "hoursMissing": false,
+      "lines": [
+       {
+        "kind": "Units",
+        "what": "Per-unit pay",
+        "math": "Per-unit pay from the comp plan",
+        "amount": 100
+       }
+      ]
      }
     ],
     "jobs": [
@@ -3535,7 +4337,14 @@
     "schedule": {
      "words": "Thursday–Wednesday · closes Wednesday 11:59 PM · paid Friday"
     },
-    "earlier": [],
+    "earlier": [
+     {
+      "id": "p-prev",
+      "weekEnding": "2026-10-14",
+      "payDate": "2026-10-16",
+      "status": "locked"
+     }
+    ],
     "nextWeek": {
      "periodId": "gen-2",
      "weekEnding": "2026-10-28",
@@ -3567,6 +4376,14 @@
       "name": "Jordan Vale"
      },
      {
+      "id": "k1",
+      "name": "Kim Clock"
+     },
+     {
+      "id": "n1",
+      "name": "Nia Late"
+     },
+     {
       "id": "a",
       "name": "Owner A"
      },
@@ -3579,11 +4396,28 @@
       "name": "Test Account"
      },
      {
+      "id": "u1",
+      "name": "Uma Units"
+     },
+     {
       "id": "z1",
       "name": "Zed Noplan"
      }
     ],
     "advances": [
+     {
+      "id": "adv2",
+      "userId": "g1",
+      "name": "Gil Gone",
+      "amount": 250,
+      "givenOn": "2026-06-01",
+      "note": "tools",
+      "outstanding": 250,
+      "rule": "$50 a week",
+      "thisWeek": 0,
+      "belowMinimumOk": false,
+      "limited": false
+     },
      {
       "id": "adv1",
       "userId": "c1",
@@ -3600,10 +4434,55 @@
     ]
    },
    "plan": null,
-   "units": [],
+   "units": [
+    [
+     "u1",
+     {
+      "total": 100,
+      "detail": {
+       "components": [
+        {
+         "unitType": "sale",
+         "label": "Sale pay",
+         "count": 1,
+         "rate": 100,
+         "amount": 100
+        }
+       ],
+       "lines": [
+        {
+         "unitType": "sale",
+         "payTypeLabel": "Sale pay",
+         "amount": 100,
+         "rate": 100,
+         "customerName": "Pine Family",
+         "eventDate": "2026-10-16",
+         "opportunityId": "o5",
+         "leadId": null,
+         "contractId": "ofc5"
+        }
+       ],
+       "total": 100,
+       "sitCount": 0,
+       "saleCount": 1
+      }
+     }
+    ]
+   ],
    "minimums": [
     {
      "userId": "x1",
+     "amount": 1500,
+     "detail": {
+      "minimum": 1500,
+      "commission": 0,
+      "planName": "plan-setter",
+      "weekDays": 7,
+      "basis": "gross"
+     }
+    },
+    {
+     "userId": "n1",
      "amount": 1500,
      "detail": {
       "minimum": 1500,
