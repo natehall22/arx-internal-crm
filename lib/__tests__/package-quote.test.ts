@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { packageQuotable, packageQuoteLine, quoteBuilderHref, startingPlan, withStartingLine } from '@/lib/quotes/package-quote'
+import { packageQuotable, packageQuoteLine, quoteBuilderHref, startingPlan, withOnlyPackage, withStartingLine } from '@/lib/quotes/package-quote'
 
 const on = { servicePlans: true, quoteApproval: true, squaresPricing: false }
 const tpl = (over: Record<string, unknown> = {}) => ({ active: true, billing_basis: 'per_month' as const, pricing: { allowCustom: true, tiers: [{ price: 169 }] }, ...over })
@@ -45,5 +45,16 @@ describe('startingPlan (?plan_template=)', () => {
     expect(twice).toHaveLength(1)
     expect(twice[0]).toMatchObject(packageQuoteLine({ id: 'gold', name: 'Gold' }, 169, '2026-12-11', 'l1'))
     expect(twice[0]).toMatchObject({ line_total: 0, unit_price: 169, plan_start_date: '2026-12-11' })
+  })
+})
+
+describe('withOnlyPackage (one package per quote)', () => {
+  const isPkg = (id: string) => id === 'gold' || id === 'silver'
+  it('replaces another package, keeps ordinary plans', () => {
+    const out = withOnlyPackage([{ id: 'a', service_plan_template_id: 'silver' }, { id: 'b', service_plan_template_id: 'mow' }], isPkg, { id: 'c', service_plan_template_id: 'gold' })
+    expect(out.map((l) => l.id)).toEqual(['b', 'c'])
+  })
+  it('adds when no package is on the quote', () => {
+    expect(withOnlyPackage([], isPkg, { id: 'c', service_plan_template_id: 'gold' })).toHaveLength(1)
   })
 })

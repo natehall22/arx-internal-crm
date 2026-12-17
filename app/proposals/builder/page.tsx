@@ -5,7 +5,7 @@ import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { formatDate, formatMoney } from '@/lib/format'
-import { byPackagePrice, packageQuoteLine, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
+import { byPackagePrice, packageQuoteLine, withOnlyPackage, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
 import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
 import { monthYearLabel } from '@/lib/service-packages'
 import Nav from '@/components/Nav'
@@ -430,7 +430,7 @@ export default function ProposalBuilderPage() {
       else if (start) {
         // a plan with no price or start date yet: put it on the quote at $0 so the rep types the price on its line card
         const t = (data.servicePlanTemplates || []).find((x: { id: string }) => x.id === start.templateId)
-        if (t) setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, 0, start.start, crypto.randomUUID()) as LineItem]))
+        if (t) setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => (data.servicePlanTemplates || []).some((x: { id: string; package?: unknown }) => x.id === id && x.package), packageQuoteLine(t, Number(start.price) || (t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0), start.start, crypto.randomUUID()) as LineItem)))
       }
       setPriceListId(data.priceListId ?? null)
       setTemplates(data.templates || [])
@@ -2353,7 +2353,7 @@ export default function ProposalBuilderPage() {
                             if (onQuote) { setRecurringLines((prev) => prev.filter((l) => l.service_plan_template_id !== t.id)); return }
                             if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
                             const start = startDefaultFor(t, planStartDefaults)
-                            setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID())]))
+                            setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => planTemplates.some((x) => x.id === id && x.package), packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID()) as LineItem)))
                           }}
                         >{onQuote ? 'Remove from quote' : 'Add to quote'}</button>
                       </PackageTile>
@@ -2371,7 +2371,7 @@ export default function ProposalBuilderPage() {
                   onChange={(e) => {
                     const t = planTemplates.find((x) => x.id === e.target.value)
                     if (!t) return
-                    setRecurringLines((prev) => [...prev, packageQuoteLine(t, t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0, startDefaultFor(t, planStartDefaults), crypto.randomUUID())])
+                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0, startDefaultFor(t, planStartDefaults), crypto.randomUUID())]))
                   }}
                 >
                   <option value="">Choose a plan…</option>
@@ -2421,6 +2421,19 @@ export default function ProposalBuilderPage() {
                   </button>
                 ))}
               </div>}
+
+              {/* Admin / operations set Taxable / Customer can choose on the base lines in step 4; everyone else gets the same switches here. */}
+              {!simple && !['admin', 'operations'].includes(userRole) && lineItems.some((i) => !i.is_adder && !i.auto_kind) && ((taxRateIds !== null && salesTax?.enabled && !customerTaxExempt) || orgFeatures.quoteApproval) && (
+                <div className="mb-6 rounded-xl border border-gray-200 p-4 text-[#2c2c2a]" data-testid="base-line-switches">
+                  <h3 className="mb-2 font-medium">Main lines</h3>
+                  {lineItems.filter((i) => !i.is_adder && !i.auto_kind).map((item) => (
+                    <div key={item.id} className="border-t border-gray-200 py-1 first:border-t-0">
+                      <p className="font-medium">{item.name}</p>
+                      {lineSwitches(item)}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Selected adders */}
               {lineItems.filter(i => simple || i.is_adder).length > 0 && (
@@ -2777,7 +2790,7 @@ export default function ProposalBuilderPage() {
                     {form.customer_email && <p className="text-ink">{form.customer_email}</p>}
                   </div>
                   <div className="text-right">
-                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">{lineItems.length === 0 && recurringLines.length > 0 ? 'Monthly' : 'Project Total'}</h3>
+                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">{lineItems.length === 0 && recurringLines.length > 0 ? 'Recurring' : 'Project Total'}</h3>
                     {/* A plan / package-only quote has no one-time total: show what the customer pays a month (or visit / year) instead of $0. */}
                     {lineItems.length === 0 && recurringLines.length > 0 ? (
                       <p data-testid="preview-recurring-total" className="text-4xl font-bold" style={{ color: form.accent_color }}>

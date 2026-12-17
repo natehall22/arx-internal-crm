@@ -105,3 +105,8 @@ export function byPackagePrice(a: { name: string; price?: number | null; default
   if (pa !== pb) return pa === null ? 1 : pb === null ? -1 : pa - pb
   return a.name.localeCompare(b.name)
 }
+
+/** One package per quote: put `line` (a package's line) on the quote and drop every other package line. Ordinary plan lines stay. */
+export function withOnlyPackage<T extends { service_plan_template_id?: string | null }>(lines: readonly T[], isPackageId: (templateId: string) => boolean, line: T): T[] {
+  return [...lines.filter((l) => !(l.service_plan_template_id && isPackageId(l.service_plan_template_id))), line]
+}
