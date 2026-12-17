@@ -8,6 +8,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatPhonesInText } from '@/lib/format'
 import { customerHref } from '@/lib/customer-file/links'
+import type { ThreadViewer } from '@/lib/threads/visibility'
 
 export type SearchKind = 'customer' | 'job' | 'proposal' | 'opportunity'
 export type SearchGroup = { kinds: SearchKind[]; owner: string | null }
@@ -48,9 +49,40 @@ export function cleanQuery(raw: unknown): string | null {
 /** Most keyword ("what the work is") hits per kind: they add to the number / name / address results, never crowd them out. */
 const WORK_HITS_PER_KIND = 5
 
-export async function runSearch(admin: SupabaseClient, orgId: string, q: string, groups: SearchGroup[], limit = 20, viewerId?: string, scope?: CategoryScope): Promise<SearchHit[]> {
+/** Adds a keyword hit, or gives a record already found its first reason (its score and place are unchanged). */
+function mergeKeywordHit(hits: SearchHit[], row: SearchHit) {
+  const same = hits.find((h) => h.kind === row.kind && h.id === row.id)
+  if (same) same.matched = same.matched ?? row.matched
+  else hits.push(row)
+}
+
+/**
+ * `viewerId` turns on the work keyword leg (search_work); `detailsViewer` the details leg (custom field values and property notes,
+ * lib/global-search-details.ts). Neither given = exactly the number / name / address results.
+ */
+export async function runSearch(
+  admin: SupabaseClient,
+  orgId: string,
+  q: string,
+  groups: SearchGroup[],
+  limit = 20,
+  viewerId?: string,
+  scope?: CategoryScope,
+  detailsViewer?: ThreadViewer
+): Promise<SearchHit[]> {
   // A limited person's hits are cut after the search, so ask for more to still fill the list.
   const fetchLimit = scope?.limited ? Math.min(limit * 4, 80) : limit
+  // Details leg (custom field values, property notes), started now so it runs beside the others. Best effort like the keyword leg:
+  // a failure keeps the other results.
+  // Loaded only when used: it pulls in the customer-access chain (next/server), which no other importer of this file needs.
+  const details = detailsViewer
+    ? import('@/lib/global-search-details')
+        .then((m) => m.searchRecordDetails(admin, orgId, q, groups, detailsViewer))
+        .catch((e) => {
+        console.error('details search skipped', e instanceof Error ? e.message : e)
+        return [] as SearchHit[]
+      })
+    : null
   const results = await Promise.all(
     groups.map((g) => admin.rpc('search_all', { p_org: orgId, p_q: q, p_kinds: g.kinds, p_owner: g.owner, p_limit: fetchLimit }))
   )
@@ -76,12 +108,11 @@ export async function runSearch(admin: SupabaseClient, orgId: string, q: string,
         continue
       }
       for (const row of (r.data ?? []) as Array<{ kind: SearchKind; id: string; title: string; subtitle: string | null; matched: string | null; score: number }>) {
-        const same = hits.find((h) => h.kind === row.kind && h.id === row.id)
-        if (same) same.matched = same.matched ?? row.matched ?? undefined
-        else hits.push({ kind: row.kind, id: row.id, title: row.title, subtitle: formatPhonesInText(row.subtitle ?? ''), score: Number(row.score), matched: row.matched ?? undefined })
+        mergeKeywordHit(hits, { kind: row.kind, id: row.id, title: row.title, subtitle: formatPhonesInText(row.subtitle ?? ''), score: Number(row.score), matched: row.matched ?? undefined })
       }
     }
   }
+  if (details) for (const row of await details) mergeKeywordHit(hits, row)
   const visible = scope?.limited ? await scopeSearchHits(admin, orgId, scope, hits) : hits
   return visible.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit)
 }
