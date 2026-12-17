@@ -568,11 +568,22 @@ CREATE OR REPLACE FUNCTION release_backups.precision_sample_derived_tables() RET
                'user_permissions','announcement_dismissals','table_views','area_measurements','files','documents','job_insurance_stage_log']
 $$;
 
--- Rows that only exist because of a sample person / crew (their bell notices, permission rows, crew links, clock taps):
--- deleted with them. Any OTHER row that points at a sample person / crew is a real row and keeps it (switched off).
-CREATE OR REPLACE FUNCTION release_backups.precision_sample_person_tables() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
-  SELECT ARRAY['notifications','user_manager_assignments','user_payroll_active_history','user_permissions','announcement_dismissals','table_views',
-               'crew_day_links','crew_day_notes','time_entries','time_entry_changes','crew_visit_marks','crew_members']
+-- Rows that only exist because of a sample person / crew (their bell notices, permission rows, crew links, clock taps), matched
+-- ONLY on the column that owns the row (a real person's clock tap that merely names a sample crew is NOT the crew's row).
+-- Any OTHER link to a sample person / crew is a real row: it stays and the person / crew is kept, switched off.
+CREATE OR REPLACE FUNCTION release_backups.precision_sample_person_owner(p_child text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE p_child
+    WHEN 'notifications' THEN 'recipient_user_id'
+    WHEN 'user_manager_assignments' THEN 'user_id'
+    WHEN 'user_payroll_active_history' THEN 'user_id'
+    WHEN 'user_permissions' THEN 'user_id'
+    WHEN 'announcement_dismissals' THEN 'user_id'
+    WHEN 'table_views' THEN 'user_id'
+    WHEN 'time_entries' THEN 'user_id'
+    WHEN 'crew_members' THEN 'user_id'
+    WHEN 'crew_day_links' THEN 'sub_id'
+    WHEN 'crew_day_notes' THEN 'sub_id'
+  END
 $$;
 
 CREATE OR REPLACE FUNCTION release_backups.undo_precision_samples(p_mode text DEFAULT 'preview')
@@ -601,7 +612,7 @@ BEGIN
   -- Rows pointing at sample rows from outside the manifest
   FOR rec IN
     SELECT r.child, r.child_col, r.parent, r.on_delete, count(*) AS c,
-           CASE WHEN r.parent = ANY (v_keep_tables) AND r.child = ANY (release_backups.precision_sample_person_tables()) THEN 'derived (the sample person''s own row, deleted with them)'
+           CASE WHEN r.parent = ANY (v_keep_tables) AND release_backups.precision_sample_person_owner(r.child) = r.child_col THEN 'derived (the sample person''s own row, deleted with them)'
                 WHEN r.parent = ANY (v_keep_tables) THEN 'points at a sample ' || r.parent || ': if this row is not also tied to another sample record, it stays and that parent is KEPT and switched off'
                 WHEN r.child = ANY (release_backups.precision_sample_derived_tables()) THEN 'derived (deleted with the samples)'
                 WHEN r.on_delete = 'c' THEN 'cascade (goes with its sample parent)'
@@ -636,7 +647,7 @@ BEGIN
      -- Only a link to a sample RECORD (customer, job, plan, visit, invoice ...) makes a row derived. A row that only points at a
      -- sample person, crew, field or template is a real row: it stays, and that parent is kept and switched off (step 2).
      WHERE r.child = ANY (release_backups.precision_sample_derived_tables()) AND r.row_id IS NOT NULL
-       AND (NOT (r.parent = ANY (v_keep_tables)) OR r.child = ANY (release_backups.precision_sample_person_tables()))
+       AND (NOT (r.parent = ANY (v_keep_tables)) OR release_backups.precision_sample_person_owner(r.child) = r.child_col)
     ON CONFLICT (run_id, tbl, row_id) DO NOTHING;
     GET DIAGNOSTICS v_cnt = ROW_COUNT;
     EXIT WHEN v_cnt = 0;
@@ -646,7 +657,7 @@ BEGIN
   UPDATE release_backups.precision_sample_rows m SET kind = 'kept', note = 'used by ' || r.child || '.' || r.child_col
     FROM release_backups.precision_sample_refs() r
    WHERE m.undone_at IS NULL AND m.tbl = r.parent AND m.row_id = r.parent_id AND r.parent = ANY (v_keep_tables)
-     AND r.on_delete <> 'c' AND NOT (r.child = ANY (release_backups.precision_sample_person_tables()));
+     AND r.on_delete <> 'c' AND release_backups.precision_sample_person_owner(r.child) IS DISTINCT FROM r.child_col;
   UPDATE release_backups.precision_sample_rows m SET kind = 'kept', note = 'used by a real record'
    WHERE m.undone_at IS NULL AND m.tbl = 'custom_field_definitions'
      AND (EXISTS (SELECT 1 FROM public.customers c WHERE c.org_id = v_org AND c.custom_fields ? m.row_id::text AND NOT EXISTS (SELECT 1 FROM release_backups.precision_sample_rows x WHERE x.undone_at IS NULL AND x.tbl = 'customers' AND x.row_id = c.id))
