@@ -20,6 +20,17 @@ describe('handoffTarget', () => {
     expect(handoffTarget({ currentUrl: 'https://branch-x.example.test/canvass', appUrl: APP, vercelEnv: 'preview' })).toBeNull()
     expect(handoffTarget({ currentUrl: 'https://old.example.test/canvass', appUrl: APP, vercelEnv: 'production' })).not.toBeNull()
   })
+  it('company addresses are real: no notice even when the app address is stale or a sibling company', () => {
+    const OLD = 'https://arx-internal-crm.vercel.app'
+    expect(handoffTarget({ currentUrl: 'https://arxhome.arxcapitol.com/canvass', appUrl: OLD })).toBeNull()
+    expect(handoffTarget({ currentUrl: 'https://precision.arxcapitol.com/canvass', appUrl: OLD })).toBeNull()
+    const baseDomain = 'arxcapitol.com'
+    expect(handoffTarget({ currentUrl: 'https://precision.arxcapitol.com/canvass', appUrl: 'https://arxhome.arxcapitol.com', baseDomain })).toBeNull()
+    expect(handoffTarget({ currentUrl: 'https://precision.arxcapitol.com/canvass', appUrl: 'https://other.example.test', baseDomain })).toBeNull()
+  })
+  it('a legacy host still goes to the configured company address', () => {
+    expect(handoffTarget({ currentUrl: 'https://arx-internal-crm.vercel.app/canvass?x=1', appUrl: 'https://arxhome.arxcapitol.com' })).toBe('https://arxhome.arxcapitol.com/canvass?x=1')
+  })
   it('a different port is a different origin (its storage is separate)', () => {
     expect(handoffTarget({ currentUrl: 'https://crm.example.test:8443/canvass', appUrl: APP })).toBe('https://crm.example.test/canvass')
   })
