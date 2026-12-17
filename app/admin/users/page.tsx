@@ -470,7 +470,7 @@ export default function UsersPage() {
           </div>
           <button
             onClick={openCreateModal}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
+            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -488,7 +488,7 @@ export default function UsersPage() {
                 <select
                   value={filterRole}
                   onChange={(e) => setFilterRole(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
                 >
                   <option value="">All roles</option>
                   <optgroup label="Legacy Roles">
@@ -514,7 +514,7 @@ export default function UsersPage() {
                 <select
                   value={filterTeam}
                   onChange={(e) => setFilterTeam(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
                 >
                   <option value="">All teams</option>
                   {teams.map((team) => (
@@ -532,13 +532,13 @@ export default function UsersPage() {
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`px-3 py-1.5 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 >
                   List
                 </button>
                 <button
                   onClick={() => setViewMode('hierarchy')}
-                  className={`px-3 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 >
                   Org
                 </button>
@@ -678,7 +678,7 @@ export default function UsersPage() {
           /* List View - Cards on mobile, table on desktop */
           <>
             {/* Mobile Card View */}
-            <div className="md:hidden space-y-3">
+            <div className="lg:hidden space-y-3">
               {filteredUsers.map((user) => (
                 <div 
                   key={user.id} 
@@ -691,7 +691,7 @@ export default function UsersPage() {
                       </div>
                       <div>
                         <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
-                        <p className="text-sm text-gray-700">{user.email}</p>
+                        <p className="text-sm text-gray-700 break-all">{user.email}</p>
                       </div>
                     </div>
                     <span className={`px-2 py-1 rounded text-xs font-medium ${
@@ -718,6 +718,14 @@ export default function UsersPage() {
                       <span className="text-gray-700">Team:</span>
                       <span className="ml-1 text-gray-700">{user.team?.name || '-'}</span>
                     </div>
+                    <div>
+                      <span className="text-gray-700">Region:</span>
+                      <span className="ml-1 text-gray-700">{user.region?.name || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-700">Dashboard:</span>
+                      <span className="ml-1 text-gray-700">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'}</span>
+                    </div>
                     {user.manager && (
                       <div className="col-span-2">
                         <span className="text-gray-700">Reports to:</span>
@@ -729,7 +737,7 @@ export default function UsersPage() {
                   <div className="flex items-center justify-end gap-1 pt-2 border-t">
                     <button
                       onClick={() => handleEdit(user)}
-                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
                       title="Edit"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -738,7 +746,7 @@ export default function UsersPage() {
                     </button>
                     <button
                       onClick={() => handleSendPasswordReset(user)}
-                      className="p-2 text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
+                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
                       title="Send Password Reset"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -747,7 +755,7 @@ export default function UsersPage() {
                     </button>
                     <button
                       onClick={() => handleToggleActive(user)}
-                      className={`p-2 rounded-lg ${
+                      className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
                         user.active 
                           ? 'text-gray-600 hover:text-amber-600 hover:bg-amber-50' 
                           : 'text-gray-600 hover:text-green-600 hover:bg-green-50'
@@ -770,36 +778,40 @@ export default function UsersPage() {
             </div>
 
             {/* Desktop Table View */}
-            <div className="hidden md:block bg-white rounded-xl shadow-sm border overflow-hidden">
+            <div className="hidden lg:block bg-white rounded-xl shadow-sm border overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-gray-50 border-b">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">User</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Role</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Reports To</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Team</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Region</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Dashboard</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Status</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
+                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">User</th>
+                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Role</th>
+                    <th className="hidden xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Reports To</th>
+                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Team</th>
+                    <th className="hidden 2xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Region</th>
+                    <th className="hidden 2xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Dashboard</th>
+                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Status</th>
+                    <th className="px-3 xl:px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filteredUsers.map((user) => (
                     <tr key={user.id} className={!user.active ? 'bg-gray-50 opacity-60' : ''}>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium">
+                      <td className="px-3 xl:px-6 py-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="shrink-0 w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium">
                             {user.full_name?.charAt(0) || '?'}
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
-                            <p className="text-sm text-gray-700">{user.email}</p>
+                            <p className="text-sm text-gray-700 break-all" title={user.email ?? undefined}>{user.email}</p>
+                            <p className="2xl:hidden text-sm text-gray-700">
+                              {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
+                              <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'} dashboard</span>
+                            </p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-sm ${
+                      <td className="px-3 xl:px-6 py-4">
+                        <span className={`px-2 py-1 rounded text-sm whitespace-nowrap ${
                           user.custom_role 
                             ? 'bg-brand-100 text-brand-800' 
                             : 'bg-gray-100 text-gray-700'
@@ -807,20 +819,20 @@ export default function UsersPage() {
                           {getUserRoleDisplay(user)}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-gray-600">
+                      <td className="hidden xl:table-cell px-3 xl:px-6 py-4 text-gray-600">
                         {user.manager ? (
-                          <span className="text-sm">{user.manager.full_name || user.manager.email}</span>
+                          <span className="text-sm whitespace-nowrap">{user.manager.full_name || user.manager.email}</span>
                         ) : (
                           <span className="text-gray-600">-</span>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-gray-600">
+                      <td className="px-3 xl:px-6 py-4 text-gray-600 whitespace-nowrap">
                         {user.team?.name || '-'}
                       </td>
-                      <td className="px-6 py-4 text-gray-600">
+                      <td className="hidden 2xl:table-cell px-3 xl:px-6 py-4 text-gray-600">
                         {user.region?.name || '-'}
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="hidden 2xl:table-cell px-3 xl:px-6 py-4">
                         <span className={`px-2 py-1 rounded text-xs font-medium ${
                           (user as any).dashboard_view === 'ops'
                             ? 'bg-purple-100 text-purple-700'
@@ -829,8 +841,8 @@ export default function UsersPage() {
                           {(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'}
                         </span>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${
+                      <td className="px-3 xl:px-6 py-4">
+                        <span className={`px-2 py-1 rounded text-xs font-medium whitespace-nowrap ${
                           user.active 
                             ? 'bg-green-100 text-green-700' 
                             : 'bg-gray-100 text-gray-700'
@@ -838,11 +850,11 @@ export default function UsersPage() {
                           {user.active ? 'Active' : 'Inactive'}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-right">
+                      <td className="px-3 xl:px-6 py-2 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => handleEdit(user)}
-                            className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
                             title="Edit"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -851,7 +863,7 @@ export default function UsersPage() {
                           </button>
                           <button
                             onClick={() => handleSendPasswordReset(user)}
-                            className="p-2 text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
+                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
                             title="Send Password Reset"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -860,7 +872,7 @@ export default function UsersPage() {
                           </button>
                           <button
                             onClick={() => handleToggleActive(user)}
-                            className={`p-2 rounded-lg ${
+                            className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
                               user.active 
                                 ? 'text-gray-600 hover:text-amber-600 hover:bg-amber-50' 
                                 : 'text-gray-600 hover:text-green-600 hover:bg-green-50'
