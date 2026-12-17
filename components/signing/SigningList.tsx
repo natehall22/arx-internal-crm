@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { toast } from '@/components/ui/toast'
@@ -20,15 +20,18 @@ const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() :
 const SHOW_LABEL: Record<SigningShow, string> = { waiting: 'Waiting for a signature', sent_week: 'Sent this week', signed_week: 'Signed this week', stuck: 'Declined or expired' }
 
 /** `show`: a ticker tile opened the list on this subset (?show=). */
-export default function SigningList({ show: initialShow = null }: { show?: SigningShow | null } = {}) {
+export default function SigningList({ show: initialShow = null, openId = null }: { show?: SigningShow | null; /** Today's queue opened this one request (?open=): start with it expanded. */ openId?: string | null } = {}) {
   const [show, setShow] = useState<SigningShow | null>(initialShow)
   const [windows, setWindows] = useState<TickerWindows | null>(null)
   const [pageSize, setPageSize] = useState<number | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
   const [templates, setTemplates] = useState<Template[]>([])
   const [canManage, setCanManage] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(openId)
   const [bulk, setBulk] = useState<Template | null>(null)
+  // ?open= (from Today's queue): once that row is on the page, bring it into view once.
+  const openRow = useRef<HTMLLIElement | null>(null)
+  const scrolled = useRef(false)
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([fetch('/api/signing/requests', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null), fetch('/api/signing/templates', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)])
@@ -43,6 +46,8 @@ export default function SigningList({ show: initialShow = null }: { show?: Signi
   const capped = pageSize !== null && (items?.length ?? 0) >= pageSize
   const now = Date.now() // one instant for the tiles and the list, so "expired" is the same answer in both
   const tiles = signingTiles(items && windows ? computeSigningStats(items, windows, now) : null, capped)
+  // Scroll after the detail has loaded (it makes the page taller, so an earlier scroll would stop short).
+  const scrollToOpen = useCallback(() => { if (!scrolled.current && openRow.current) { scrolled.current = true; openRow.current.scrollIntoView?.({ block: 'start' }) } }, [])
   const listed = (items ?? []).filter((r) => signingMatches(r, show, windows, now))
 
   return (
@@ -80,12 +85,12 @@ export default function SigningList({ show: initialShow = null }: { show?: Signi
         {items && items.length > 0 && listed.length === 0 && <p className="text-base">Nothing matches.</p>}
         <ul className="space-y-2">
           {listed.map((r) => (
-            <li key={r.id} className="rounded-lg border-2 border-gray-300 bg-white">
+            <li key={r.id} ref={r.id === openId ? openRow : undefined} className="scroll-mt-20 rounded-lg border-2 border-gray-300 bg-white">
               <button type="button" className="flex min-h-[56px] w-full items-center justify-between gap-2 p-3 text-left" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span></span>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${CHIP[r.status] ?? CHIP.pending}`}>{LABEL[r.status] ?? r.status}</span>
               </button>
-              {open === r.id && <RequestDetail id={r.id} onChanged={load} />}
+              {open === r.id && <RequestDetail id={r.id} onChanged={load} onReady={r.id === openId ? scrollToOpen : undefined} />}
             </li>
           ))}
         </ul>
@@ -95,12 +100,13 @@ export default function SigningList({ show: initialShow = null }: { show?: Signi
   )
 }
 
-function RequestDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
+function RequestDetail({ id, onChanged, onReady }: { id: string; onChanged: () => void; onReady?: () => void }) {
   const [d, setD] = useState<Detail | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [voiding, setVoiding] = useState(false)
   const [reason, setReason] = useState('')
   const load = useCallback(async () => { const r = await fetch(`/api/signing/requests/${id}`, { cache: 'no-store' }); if (r.ok) setD(await r.json()) }, [id])
+  useEffect(() => { if (d) onReady?.() }, [d, onReady])
   useEffect(() => { void load() }, [load])
   async function act(action: string, extra: Record<string, unknown> = {}, ok = 'Done') {
     setBusy(action + (extra.signerId ?? ''))

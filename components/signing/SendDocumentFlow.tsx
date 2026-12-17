@@ -97,7 +97,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
         const d = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(d.error || 'Could not save the form')
         toast.success('Form saved')
-        router.push('/signing')
+        router.push('/signing#templates')
         return
       }
       const signers = roles.map((r, i) => ({ roleKey: r.key, name: rows[i].name.trim(), email: rows[i].email.trim() }))
@@ -106,7 +106,8 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not send')
       toast.success(d.failed?.length ? `Created, but we could not email ${d.failed.join(', ')}. Use the list to send it again.` : 'Sent for signature')
-      router.push('/signing')
+      // Back to where the send started: the customer's file, else Today (the Forms list is not a menu page any more).
+      router.push(prefill.customerId ? `/customers/${prefill.customerId}` : '/today')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send')
     } finally {

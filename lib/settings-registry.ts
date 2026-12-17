@@ -6,7 +6,7 @@ import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import type { IndustryProfileId, Terms } from '@/lib/industry-profiles'
 
 /** `superAdmin` = `isSuperAdmin` (users.is_super_admin) — stricter than `owner`, which also lets the owner role in. */
-export type SettingsAccess = 'leadership' | 'cost' | 'payroll' | 'superuser' | 'workAreas' | 'owner' | 'superAdmin' | 'planTemplates'
+export type SettingsAccess = 'leadership' | 'cost' | 'payroll' | 'superuser' | 'workAreas' | 'owner' | 'superAdmin' | 'planTemplates' | 'formTemplates'
 
 /** `cards` = a topic page (/admin/s/<page>): the hub shows the page, not each card; it is shown when at least one of its SETTINGS_CARDS is, and its text and search words come from the cards this viewer can see.
  * `feature` = hidden when the company has that feature switched off (lib/org-features.ts). */
@@ -39,7 +39,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Pricing & price book', description: 'Price book items and add-ons, price lists, price visibility, proposal PDF templates, and service types and prices', href: '/admin/proposals', access: 'leadership', keywords: 'adders pricing costs price per square service types pricebook ventilation gutters skylights' },
       { title: 'Financing programs', description: 'Lenders, APR, term and the dealer fee', href: '/admin/financing-programs', access: 'leadership' },
       { title: 'Appointment scheduling', description: 'Round-robin and appointment settings', href: '/admin/scheduling', access: 'leadership', keywords: 'calendar google' },
-      { title: 'Forms', description: 'Forms and agreements to sign: upload once, place the fields, reuse as saved forms.', href: '/signing#templates', access: 'leadership', keywords: 'signature sign esign agreement document template contract' },
+      { title: 'Forms', description: 'Forms and agreements to sign: upload once, place the fields, reuse as saved forms.', href: '/signing#templates', access: 'formTemplates', keywords: 'signature sign esign agreement document template contract' },
       { title: 'Campaigns & lead sources', description: 'Marketing campaigns and inbound lead webhooks', href: '/admin/campaigns', access: 'leadership' },
       { title: 'Lead routing', description: 'Who gets new website leads (one person, take turns, or by service) and reminders for leads nobody has contacted', href: '/admin/lead-routing', access: 'superuser', keywords: 'assign round robin turns website form inquiry owner overdue follow up untouched' },
       { title: 'Work areas', description: 'Draw canvass areas and assign reps or teams', href: '/canvass?areas=1', access: 'workAreas', keywords: 'territories', feature: 'canvassing' },
@@ -138,7 +138,7 @@ export function canOpenSettingsHub(role: string): boolean {
   return LEADERSHIP.includes(role)
 }
 
-export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; /** Plan templates and packages: admins and owners (lib/service-plans-access.ts canManageTemplates, the same predicate the routes use). */ canPlanTemplates?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
+export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; /** Plan templates and packages: admins and owners (lib/service-plans-access.ts canManageTemplates, the same predicate the routes use). */ canPlanTemplates?: boolean; /** Saved forms (signing templates): `mayManageSavedForms` in lib/signing/access.ts (`teams:manage` + `contracts:send`, not barred), resolved by settingsFlagsFor. */ canFormTemplates?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
 
 const findItem = (href: string) => [...SETTINGS_GROUPS.flatMap((g) => g.items), ...SETTINGS_CARDS].find((i) => i.href === href)
 
@@ -148,7 +148,7 @@ export function isSettingsItemVisible(i: SettingsItem, flags: SettingsFlags): bo
   // A topic page is shown when at least one of its cards is.
   if (i.cards) return i.cards.some((h) => { const c = findItem(h); return !!c && isSettingsItemVisible(c, flags) })
   const ok = (a: SettingsAccess) =>
-    a === 'leadership' || (a === 'cost' && flags.canCost) || (a === 'payroll' && flags.canPayroll) || (a === 'superuser' && flags.canSuperuser) || (a === 'workAreas' && flags.canWorkAreas) || (a === 'owner' && !!flags.canOwner) || (a === 'superAdmin' && !!flags.canSuperAdmin) || (a === 'planTemplates' && !!flags.canPlanTemplates)
+    a === 'leadership' || (a === 'cost' && flags.canCost) || (a === 'payroll' && flags.canPayroll) || (a === 'superuser' && flags.canSuperuser) || (a === 'workAreas' && flags.canWorkAreas) || (a === 'owner' && !!flags.canOwner) || (a === 'superAdmin' && !!flags.canSuperAdmin) || (a === 'planTemplates' && !!flags.canPlanTemplates) || (a === 'formTemplates' && !!flags.canFormTemplates)
   return ok(i.access) && (!i.feature || flags.features?.[i.feature] !== false) && (!i.profile || flags.profileId === i.profile)
 }
 

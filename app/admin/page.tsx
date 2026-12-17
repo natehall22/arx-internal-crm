@@ -19,8 +19,9 @@ export default async function SettingsPage() {
   if (!canOpenSettingsHub(profile.role)) redirect('/today')
 
   // Industry profile (lib/org-profile.ts): its feature map is the same profile-aware one every gate reads.
-  const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
-  const groups = visibleSettingsGroups(settingsFlagsFor(profile, orgProfile))
+  const admin = createServiceClient()
+  const orgProfile = await loadOrgProfile(admin, profile.org_id)
+  const groups = visibleSettingsGroups(await settingsFlagsFor(admin, profile, orgProfile))
 
   return (
     <div className="min-h-screen bg-surface-subtle">
