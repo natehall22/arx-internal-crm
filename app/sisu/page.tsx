@@ -17,6 +17,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
+import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import type {
   Heat,
   HeatAchievement,
@@ -211,7 +212,7 @@ export default async function IncentivesPage() {
     }
   })
 
-  const contestsOn = await contestsAvailable(admin, profile.org_id)
+  const [contestsOn, orgProfile] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id)])
 
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -233,6 +234,7 @@ export default async function IncentivesPage() {
           isSetterLike={isSetterLikeRole(profile.role)}
           approvedBonuses={approvedBonuses}
           metricsAsOf={metricsAsOf}
+          orgProfile={clientOrgProfile(orgProfile)}
         />
     </div>
   )
