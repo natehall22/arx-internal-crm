@@ -5,7 +5,7 @@
  * (lib/properties.ts developmentKey) so "Oak Ridge" and "oak ridge " are one development. Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import * as React from 'react'
+import { perRequest } from '@/lib/per-request'
 
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { developmentKey } from '@/lib/properties'
@@ -20,9 +20,6 @@ export type Development = {
   builders: Array<{ customerId: string; lots: number }>
 }
 
-/** React's per-request memo where it exists (the Next server runtime); a plain call elsewhere (jest). */
-const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
-  typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn
 /** One map per server render: the same company's list is read once however many places ask (page, property save, Add lots). */
 const renderCache = perRequest(() => new Map<string, Promise<Development[]>>())
 

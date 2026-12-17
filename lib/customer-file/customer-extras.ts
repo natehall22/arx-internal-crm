@@ -6,7 +6,7 @@ import { loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { maySendForms } from '@/lib/signing/access'
 import type { AgreementStatus } from '@/lib/development-agreements'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import * as React from 'react'
+import { perRequest } from '@/lib/per-request'
 
 import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/customer-access'
 import { loadCustomFieldDefinitions, loadCustomFieldValues } from '@/lib/custom-fields-db'
@@ -130,9 +130,6 @@ export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadView
   }
 }
 
-/** React's per-request memo where it exists (the Next server runtime); a plain call elsewhere (jest). */
-const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
-  typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn
 const renderCache = perRequest(() => new Map<string, Promise<CustomerExtras | null>>())
 
 /**
