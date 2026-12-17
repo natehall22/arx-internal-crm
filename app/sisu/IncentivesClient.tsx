@@ -47,14 +47,16 @@ type ApprovedBonus = {
  * service company reads "Field reps", "Salespeople" and its own appointment word (the same helpers as the dashboard scoreboard).
  * No provider (harness, tests) = roofing.
  */
-const SisuProfileContext = createContext<ClientOrgProfile | null>(null)
-type SisuWords = { lane: (tab: string) => string; inspectionsSet: string; inspections: string }
+export const SisuProfileContext = createContext<ClientOrgProfile | null>(null)
+type SisuWords = { lane: (tab: string) => string; inspectionsSet: string; inspections: string; inspection: string; inspectionsTitle: string }
 export function sisuWords(p: ClientOrgProfile | null): SisuWords {
   const rw = (roofing: string, other: string) => roofingOr(p, roofing, other)
   return {
     lane: (tab) => (tab === 'setters' ? rw('Setters', 'Field reps') : rw('Closers', 'Salespeople')),
     inspectionsSet: inspectionsSetLabel(p),
     inspections: rw('inspections', `${t(p, 'inspection').toLowerCase()}s`),
+    inspection: rw('inspection', t(p, 'inspection').toLowerCase()),
+    inspectionsTitle: rw('Inspections', `${t(p, 'inspection')}s`),
   }
 }
 function useSisuWords(): SisuWords {
@@ -153,7 +155,7 @@ function formatRoleLabel(role: string) {
   return role.replace(/_/g, ' ')
 }
 
-function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string | null {
+export function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string | null {
   if (badge.criteria_value != null && badge.criteria_value > 0) {
     switch (badge.criteria_type) {
       case 'inspections_set_milestone':
@@ -169,7 +171,7 @@ function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(
         return String(badge.criteria_value)
     }
   }
-  if (badge.criteria_type === 'first_inspection_set') return '1 inspection'
+  if (badge.criteria_type === 'first_inspection_set') return `1 ${words.inspection}`
   if (badge.criteria_type === 'first_closed_sale') return '1 sale'
   return null
 }
@@ -234,7 +236,7 @@ function EarnedTrophyBadge({
   )
 }
 
-function RepProfileModal({
+export function RepProfileModal({
   entry,
   onClose,
 }: {
@@ -288,7 +290,8 @@ function RepProfileModal({
 
   const bubbleClass = rankBubbleClass(entry, false)
   const badgeCount = entry.badge_count ?? 0
-  const primaryLabel = isSetterLikeRole(entry.role) ? 'Inspections' : 'Sales'
+  const words = useSisuWords()
+  const primaryLabel = isSetterLikeRole(entry.role) ? words.inspectionsTitle : 'Sales'
 
   return (
     <div
