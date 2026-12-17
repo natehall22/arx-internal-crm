@@ -11,6 +11,8 @@ const row = (user_id: string, rank: number, extra: Partial<Row> = {}): Row => ({
 
 const animate = jest.fn()
 beforeEach(() => {
+  // The test environment answers "reduced motion" (jest.setup.js); this test is about the slide, so motion is on.
+  window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as never
   localStorage.clear()
   animate.mockReset()
   // jsdom has no layout: every row sits 60px below the one before it.
