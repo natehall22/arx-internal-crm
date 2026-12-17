@@ -78,6 +78,11 @@ const SCHEDULING = ['scheduling:view', 'scheduling:create', 'scheduling:edit', '
 export const LEADS_PERMISSIONS = ['leads:view', 'leads:create', 'leads:edit', 'leads:delete', 'leads:assign', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound']
 const REPORTS = ['reports:view_own', 'reports:view_team', 'reports:view_region', 'reports:view_all']
 
+/** The one rule for who sees Quotes/Proposals (Pipeline sub-item for roofing, main-menu item when the profile puts it on top). */
+const QUOTES_GATE = (c: NavContext) => c.features?.quoteApproval === true && !c.flags.salesDocBarred && gated('proposals:view', 'proposals:create', 'proposals:edit')(c)
+/** The company's profile lists 'quotes' as its own main-menu item (service companies); roofing never does. */
+const quotesOnTop = (c: NavContext) => c.profile?.nav.order.includes('quotes') === true
+
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'today', label: 'Today', href: '/today', children: [] },
   // Was Insights → Dashboard: same rule (ops-only users have no sales dashboard).
@@ -95,12 +100,15 @@ export const NAV_SECTIONS: NavSection[] = [
         show: (c) => gated('opportunities:view', 'opportunities:edit')(c) && c.role !== 'setter' && c.role !== 'canvasser',
       },
       // Only for companies that sell by online quote (default-OFF switch, explicit true): roofing keeps its menu exactly as it was.
-      { href: '/proposals', label: 'Proposals', show: (c) => c.features?.quoteApproval === true && !c.flags.salesDocBarred && gated('proposals:view', 'proposals:create', 'proposals:edit')(c) },
+      // A profile that lists the 'quotes' section in its menu order shows this page there instead (QUOTES_GATE), never twice.
+      { href: '/proposals', label: 'Proposals', show: (c) => !quotesOnTop(c) && QUOTES_GATE(c) },
       { href: '/inside-sales', label: 'Inside Sales', show: (c) => c.flags.canSeeInsideSales },
       { href: '/appointments', label: 'Appointments', show: gated(...SCHEDULING) },
       { href: '/referral-partners', label: 'Referral Partners', show: gated('referral_partners:view') },
     ],
   },
+  // Service companies only (profile order lists 'quotes'): the same page and permission test as the Pipeline sub-item above.
+  { id: 'quotes', label: 'Quotes', href: '/proposals', children: [], show: (c) => quotesOnTop(c) && QUOTES_GATE(c) },
   {
     id: 'jobs',
     label: 'Jobs',
@@ -177,7 +185,7 @@ function profileLabel(c: NavContext, key: string, fallback: string): string {
   if (key === 'section:jobs') return terms.jobs
   if (key === '/ops') return terms.jobBoard
   if (key === '/appointments') return appointmentsWord(terms.inspection)
-  if (key === '/proposals' && terms.proposal) return `${terms.proposal}s`
+  if ((key === '/proposals' || key === 'section:quotes') && terms.proposal) return `${terms.proposal}s`
   return fallback
 }
 
