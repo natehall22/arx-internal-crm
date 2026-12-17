@@ -129,11 +129,12 @@ export type BoardFilters = { trade: string; needsNext: string }
 export const NO_FILTERS: BoardFilters = { trade: '', needsNext: '' }
 
 /** Pure. Builder and development are filtered by the database (lib/development-board-db.ts); here "trade" keeps lots that have that trade and "needs next" keeps lots whose next trade is it. */
-export function filterLots(lots: readonly BoardLot[], f: BoardFilters): BoardLot[] {
+export function filterLots(lots: readonly BoardLot[], f: BoardFilters, only?: ReadonlySet<string> | null): BoardLot[] {
   return lots.filter(
     (l) =>
       (!f.trade || l.cells[f.trade]?.state !== 'none') &&
-      (!f.needsNext || l.nextTrade === f.needsNext)
+      (!f.needsNext || l.nextTrade === f.needsNext) &&
+      (!only || only.has(l.propertyId))
   )
 }
 
@@ -247,9 +248,9 @@ export function lotMatchesSearch(l: BoardLot, q: string): boolean {
   return !n || norm(l.lot).includes(n) || norm(l.address).includes(n)
 }
 
-/** Pure. List view: keep developments that match the search and (when set) have a lot that needs that trade next. */
-export function filterGroups(groups: readonly GroupSummary[], f: { q: string; needsNext: string }): GroupSummary[] {
-  return groups.filter((g) => groupMatchesSearch(g, f.q) && (!f.needsNext || g.lots.some((l) => l.nextTrade === f.needsNext)))
+/** Pure. List view: keep developments that match the search and (when set) have a lot that needs that trade next and/or is in the tapped chip's lots (`only`, one lot meeting both). */
+export function filterGroups(groups: readonly GroupSummary[], f: { q: string; needsNext: string; only?: ReadonlySet<string> | null }): GroupSummary[] {
+  return groups.filter((g) => groupMatchesSearch(g, f.q) && (!f.needsNext && !f.only ? true : g.lots.some((l) => (!f.needsNext || l.nextTrade === f.needsNext) && (!f.only || f.only.has(l.propertyId)))))
 }
 
 /**
