@@ -772,6 +772,8 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
   return {
     ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : 0, { sub }),
     ownersOnly: true,
+    // The same ratio the subtitle already prints (the Jobs report). The dial does not recompute it.
+    dialShare: margin === null ? null : margin / 100,
     parts: [
       { key: 'sold', label: 'Sold', value: jobs ? n(row.sum_sale_amount) : 0, display: 'money' },
       { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },

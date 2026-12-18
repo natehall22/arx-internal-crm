@@ -104,7 +104,7 @@ export default function QuickPricing({
               disabled={locked}
               title={locked ? 'Remove its lines to take it off' : undefined}
               onClick={() => setIncluded((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else { n.add(k); setOpen((o) => new Set(o).add(k)) } return n })}
-              className={`min-h-[44px] rounded-ui border px-4 text-base font-semibold ${on ? 'border-brand-700 bg-brand-50 text-[#2c2c2a]' : 'border-gray-300 bg-white text-[#2c2c2a]'} disabled:bg-brand-50 disabled:text-[#2c2c2a]`}
+              className={`min-h-[44px] rounded-ui border border-[#C4A35A] px-4 text-base font-semibold ${on ? 'bg-[#152238] text-[#F6F1E7] disabled:bg-[#152238] disabled:text-[#F6F1E7]' : 'bg-[#F7F3E8] text-[#2c2c2a] disabled:bg-[#F7F3E8] disabled:text-[#2c2c2a]'}`} /* contrast-ok: cream #F6F1E7 on navy #152238 */
             >
               {on ? '✓ ' : '+ '}{k}
             </button>
@@ -140,7 +140,7 @@ export default function QuickPricing({
         const presets = list.filter((i) => PRESET_UNITS.has(i.unit))
         const rows = list.filter((i) => !PRESET_UNITS.has(i.unit))
         return (
-          <Card key={k} data-testid={`calc-section-${k}`}>
+          <Card key={k} className="border-[#C4A35A] bg-[linear-gradient(180deg,#FFFDF8,#F7F3E8)]" data-testid={`calc-section-${k}`}>
             <button type="button" aria-expanded={isOpen} className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-lg font-semibold" onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })}>
               <span>{k}</span><span aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
             </button>

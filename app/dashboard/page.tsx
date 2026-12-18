@@ -64,7 +64,7 @@ export default async function DashboardPage() {
       // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
       const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-[#F6F1E7]">
           <Nav />
             <RoleDashboard
               firstName={profile.full_name?.split(' ')[0] || ''}
@@ -127,7 +127,7 @@ export default async function DashboardPage() {
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
     const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-[#F6F1E7]">
         <Nav />
           <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} />
       </div>

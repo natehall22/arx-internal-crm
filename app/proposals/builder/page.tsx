@@ -1402,7 +1402,7 @@ function ProposalBuilder() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-[#F6F1E7]">
         <Nav />
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
@@ -1464,11 +1464,11 @@ function ProposalBuilder() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="min-h-screen bg-[#F6F1E7]">
       <Nav />
       
       {/* Progress Steps */}
-      <div className="bg-white border-b sticky top-0 z-10">
+      <div className="sticky top-0 z-10 border-b border-[#C4A35A] bg-[#F6F1E7]">
         <div className="max-w-5xl mx-auto px-4 py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 sm:gap-8 overflow-x-auto">
@@ -3493,13 +3493,14 @@ function ProposalBuilder() {
       {quoteMargin && step !== 6 && (
         <>
           {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
-          <div aria-hidden="true" className="h-36" />
+          <div aria-hidden="true" className="h-72" />
           <QuoteMarginPanel
             lines={countedLineItems}
             itemsById={itemsById}
             saleCents={Math.round((totals.afterDiscount || 0) * 100)}
             targetPercent={quoteMargin.targetPercent}
             overheadCents={quoteMargin.overheadCents}
+            sectionLabel={priceListCategoryLabel}
           />
         </>
       )}

@@ -396,7 +396,7 @@ const HARNESS_QP_ITEMS = [
   { id: 'c-sod', name: 'Sod', unit: 'pallet', unit_price: 210, category: 'Sod', cost_price: 125, coverage_sqft: 475 },
   { id: 'c-pad', name: 'Pad (includes lot scrape)', unit: 'lot', unit_price: 650, category: 'Site work' },
 ]
-const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1 }]
+const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1, line_total: 375, category: 'Plants' }]
 
 const HARNESS_QUOTE_VIEW: QuoteView = {
   state: 'open',
@@ -1248,7 +1248,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-2xl p-4"><QuoteMarginCard /></div>
     case 'quick-pricing':
       return (
-        <div className="mx-auto max-w-5xl p-4 pb-40">
+        <div className="mx-auto max-w-5xl p-4 pb-72">
           <QuickPricing items={HARNESS_QP_ITEMS} lines={HARNESS_QP_LINES} categoryLabel={(c) => c} saleCents={37500} showCosts problems={[{ key: 'phone', label: 'Phone number is missing', onFix: () => undefined }]} onSetQty={() => undefined} onChooseSize={() => undefined} />
           <QuoteMarginPanel lines={HARNESS_QP_LINES} itemsById={new Map(HARNESS_QP_ITEMS.map((i) => [i.id, i]))} saleCents={37500} targetPercent={30} overheadCents={0} />
         </div>
