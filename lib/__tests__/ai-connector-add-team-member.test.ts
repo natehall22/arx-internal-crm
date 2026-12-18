@@ -56,8 +56,27 @@ beforeEach(() => {
       { id: 'cr-office', org_id: ORG, display_name: 'Office' },
       { id: 'cr-books', org_id: ORG, display_name: 'Bookkeeper' },
       { id: 'cr-far', org_id: 'org-b', display_name: 'Far Role' },
+      { id: 'cr-full', org_id: ORG, display_name: 'Partner' },
+      { id: 'cr-hr', org_id: ORG, display_name: 'Hiring' },
+      { id: 'cr-set', org_id: ORG, display_name: 'Settings Keeper' },
+      { id: 'cr-ghost', org_id: ORG, display_name: 'Ghost' },
     ],
-    role_permissions: [{ role_id: 'cr-books', permission_id: 'perm-money' }],
+    role_permissions: [
+      { role_id: 'cr-office', permission_id: 'perm-leads' },
+      { role_id: 'cr-books', permission_id: 'perm-money' },
+      { role_id: 'cr-full', permission_id: 'perm-full' },
+      { role_id: 'cr-hr', permission_id: 'perm-users' },
+      { role_id: 'cr-set', permission_id: 'perm-settings' },
+      { role_id: 'cr-ghost', permission_id: 'perm-gone' },
+    ],
+    permissions: [
+      { id: 'perm-leads', name: 'leads:view' },
+      { id: 'perm-money', name: 'reports:financials' },
+      { id: 'perm-full', name: 'admin:full' },
+      { id: 'perm-users', name: 'users:create' },
+      { id: 'perm-settings', name: 'admin:settings' },
+    ],
+    permission_denials: [],
     user_permissions: [],
   })
 })
@@ -110,6 +129,19 @@ describe('prepare', () => {
     mockOwner = true
     expect(await fail(prepare(ctxAs('owner'), { ...base, role: 'Bookkeeper' }))).toBeNull()
   })
+  it.each(['Partner', 'Hiring', 'Settings Keeper'])('a custom role giving full access or managing people/settings (%s) is refused, even for the owner', async (role) => {
+    mockOwner = true
+    expect((await fail(prepare(ctxAs('owner'), { ...base, role })))?.reason).toBe('custom_role_admin_power')
+    expect((await fail(prepare(ctxAs('admin'), { ...base, role })))?.reason).toBe('custom_role_admin_power')
+  })
+  it('fails closed: an unreadable grant list, or a grant whose permission cannot be named, refuses', async () => {
+    expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Ghost' })))?.reason).toBe('custom_role_unreadable')
+    const ctx = ctxAs('admin')
+    const realFrom = (ctx.admin as unknown as { from: (t: string) => unknown }).from
+    ;(ctx.admin as unknown as { from: unknown }).from = (t: string) =>
+      t === 'role_permissions' ? { select: () => ({ eq: async () => ({ data: null, error: { message: 'boom' } }) }) } : realFrom(t)
+    expect((await fail(prepare(ctx, { ...base, role: 'Office' })))?.reason).toBe('custom_role_unreadable')
+  })
   it('someone already in this company (any case, switched off too) is refused; an email elsewhere is not looked up', async () => {
     expect((await fail(prepare(ctxAs('admin'), { ...base, email: 'me@EXAMPLE.com' })))?.reason).toBe('already_member')
     const off = await fail(prepare(ctxAs('admin'), { ...base, email: 'old.rep@example.com' }))
@@ -151,6 +183,15 @@ describe('apply (after the person taps Approve)', () => {
     expect(e?.message).not.toMatch(/already exists|registered|company/i)
     expect(db.tables.users.find((u) => u.id === 'u-new')).toBeUndefined()
     expect(mockSend).not.toHaveBeenCalled()
+  })
+  it('the invite names the company (escaped in the HTML) and says to use Forgot password after the link expires', async () => {
+    db.tables.orgs = [{ id: ORG, name: 'Apex <b>Lawn</b>' }]
+    await apply(ctxAs('admin'), base)
+    const [, args] = mockSend.mock.calls[0] as [unknown, { subject: string; intro: string; note: string }]
+    expect(args.subject).toBe('You have been added to Apex <b>Lawn</b>')
+    expect(args.intro).toContain('Apex &lt;b&gt;Lawn&lt;/b&gt;')
+    expect(args.note).toMatch(/Forgot password/)
+    expect(args.note).not.toMatch(/didn.t request/)
   })
   it('the invite failing does not undo the person; the summary says so', async () => {
     mockSend.mockRejectedValueOnce(new Error('smtp down'))

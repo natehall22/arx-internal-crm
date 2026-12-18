@@ -255,6 +255,22 @@ describe('phase 2: add_team_member never escalates', () => {
   })
 })
 
+describe('phase 2: add_team_member never hands out full access or management through a custom role', () => {
+  it.each([['admin:full'], ['admin:permissions'], ['admin:roles'], ['users:edit_roles'], ['teams:manage']])('a B custom role carrying %s is refused for an admin and the owner; nothing prepared', async (perm) => {
+    for (const role of ['admin', 'owner']) {
+      const { w, ctx } = build(role)
+      const t = w.db.tables as Record<string, Array<Record<string, unknown>>>
+      const mine = (t.custom_roles ?? []).find((r) => r.org_id === ORG_B)!
+      mine.display_name = 'Partner Role'
+      t.permissions = [...(t.permissions ?? []), { id: 'perm-x', name: perm }]
+      t.role_permissions = [{ id: 'rp-x', role_id: mine.id, permission_id: 'perm-x' }]
+      const res = await run(byName('add_team_member'), ctx, { full_name: 'New Hire', email: 'new@bravo.test', role: 'Partner Role' })
+      expect(`${role}: ${res.text}`).toMatch(/never hands out/)
+      expect((t.ai_changes ?? []).filter((r) => r.tool === 'add_team_member')).toEqual([])
+    }
+  })
+})
+
 describe('phase 2 control: B reaches its own records with the same tools (the attacks above are not passing by being blind)', () => {
   it.each([
     ['add_note', { deal_id: BRAVO_ROW_ID, text: 'hello' }],

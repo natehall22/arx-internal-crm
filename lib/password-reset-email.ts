@@ -10,11 +10,11 @@ export type PasswordResetResult = { ok: true } | { ok: false; reason: 'no_app_ur
  * THE one way a password reset link is made and mailed: an administrator's "send reset" (app/api/admin/users) and the
  * sign-in page's "Email me a reset link" (app/api/auth/forgot-password) both come here. The link lands on the company's own
  * /reset-password page (the app address must be on Supabase Auth's redirect allow-list, docs/domain-cutover.md). The app
- * address is checked before a recovery token is minted. Mail errors throw.
+ * address is checked before a recovery token is minted. Mail errors throw. `intro` and `note` are HTML: callers escape anything typed.
  */
 export async function sendPasswordResetEmail(
   admin: SupabaseClient,
-  args: { orgId: string; email: string; intro: string; subject?: string; button?: string }
+  args: { orgId: string; email: string; intro: string; subject?: string; button?: string; note?: string }
 ): Promise<PasswordResetResult> {
   let appUrl: string
   try {
@@ -45,7 +45,7 @@ export async function sendPasswordResetEmail(
     html: `
         <p>${args.intro}</p>
         <p><a href="${finalLink}" style="background:#2563eb;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;">${args.button ?? 'Reset Password'}</a></p>
-        <p style="color:#6B7280;font-size:13px;">This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>
+        <p style="color:#6B7280;font-size:13px;">${args.note ?? "This link expires in 1 hour. If you didn't request this, you can ignore this email."}</p>
       `,
   })
   return { ok: true }
