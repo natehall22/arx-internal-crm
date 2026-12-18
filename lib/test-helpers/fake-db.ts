@@ -254,7 +254,17 @@ export function createFakeDb(
 
 function likeMatch(cell: unknown, pattern: string, insensitive: boolean) {
   if (cell == null) return false
-  const re = new RegExp('^' + String(pattern).split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.')).join('.*') + '$', insensitive ? 'is' : 's')
+  // Postgres LIKE: % any run, _ one char, a backslash makes the next character literal.
+  let src = ''
+  const p = String(pattern)
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]
+    if (c === '\\' && i + 1 < p.length) src += p[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    else if (c === '%') src += '.*'
+    else if (c === '_') src += '.'
+    else src += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+  const re = new RegExp('^' + src + '$', insensitive ? 'is' : 's')
   return re.test(String(cell))
 }
 
