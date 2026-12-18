@@ -117,10 +117,11 @@ describe('pinned fetch of a client metadata document', () => {
   })
   it('the real fetcher refuses a private answer without connecting, and non-443 / credentials / http', async () => {
     const priv = async () => [{ address: '10.1.2.3', family: 4 }]
-    expect(await guardedFetchMetadata('https://app.example.test/x', priv)).toBeNull()
-    expect(await guardedFetchMetadata('https://app.example.test:8443/x', priv)).toBeNull()
-    expect(await guardedFetchMetadata('https://u:p@app.example.test/x', priv)).toBeNull()
-    expect(await guardedFetchMetadata('http://app.example.test/x', priv)).toBeNull()
+    // Refused (never a fallback), not "unreachable".
+    expect(await guardedFetchMetadata('https://app.example.test/x', priv)).toEqual({ refused: 'dns_refused' })
+    expect(await guardedFetchMetadata('https://app.example.test:8443/x', priv)).toEqual({ refused: 'bad_address' })
+    expect(await guardedFetchMetadata('https://u:p@app.example.test/x', priv)).toEqual({ refused: 'bad_address' })
+    expect(await guardedFetchMetadata('http://app.example.test/x', priv)).toEqual({ refused: 'bad_address' })
   })
   it('addresses that wrap an IPv4 address are refused', () => {
     for (const ip of ['::ffff:7f00:1', '64:ff9b::7f00:1', '2002:7f00:1::', '::127.0.0.1']) expect(isPublicIp(ip)).toBe(false)

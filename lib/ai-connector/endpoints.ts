@@ -186,7 +186,9 @@ async function readJson(request: Request): Promise<unknown> {
 /** RFC 7009: always 200, whether or not the key was known; only the app the key was issued to can revoke it. */
 export async function handleRevoke(request: Request, d: EndpointDeps): Promise<Response> {
   const p = await readParams(request)
-  if (p?.token && p.client_id) await revokeByToken(d.admin, p.token, p.client_id, d.now)
+  // Same client rule as the token endpoint: a client assertion (not verified) may name the app when client_id is absent.
+  const claimed = p ? tokenClientId(p) : null
+  if (p?.token && claimed?.ok && claimed.clientId) await revokeByToken(d.admin, p.token, claimed.clientId, d.now)
   return new Response(null, { status: 200, headers: corsHeaders() })
 }
 

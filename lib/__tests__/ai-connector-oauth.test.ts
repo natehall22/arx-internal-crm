@@ -191,6 +191,17 @@ describe('token endpoint', () => {
     for (let i = 0; i < 121; i++) last = (await handleToken(form({ grant_type: 'x', client_id: 'aic_1' }), { ...w.deps, now: T0 })).status
     expect(last).toBe(429)
   })
+  it('revoke with only a client assertion (no client_id) revokes for the app named by iss = sub', async () => {
+    const w = world()
+    const t = (await exchange(w, await issueCode(w))) as { ok: true; tokens: { access_token: string } }
+    const claims = Buffer.from(JSON.stringify({ iss: 'aic_1', sub: 'aic_1' })).toString('base64url')
+    const jwt = `${Buffer.from('{"alg":"RS256"}').toString('base64url')}.${claims}.c2ln`
+    const mk = (iss: string) => form({ token: t.tokens.access_token, client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: iss === 'aic_1' ? jwt : jwt.replace(claims, Buffer.from(JSON.stringify({ iss, sub: iss })).toString('base64url')) })
+    expect((await handleRevoke(mk('aic_other'), w.deps)).status).toBe(200)
+    expect(w.db.tables.ai_oauth_grants[0].revoked_at ?? null).toBeNull()
+    expect((await handleRevoke(mk('aic_1'), w.deps)).status).toBe(200)
+    expect(w.db.tables.ai_oauth_grants[0].revoked_at).toBeTruthy()
+  })
   it('revoke always answers 200', async () => {
     const w = world()
     expect((await handleRevoke(form({ token: 'whatever', client_id: 'aic_1' }), w.deps)).status).toBe(200)
@@ -319,6 +330,10 @@ describe('stored metadata-document app when the document cannot be fetched', () 
       chatgptFetcher({ redirect_uris: ['https://evil.test/cb'] }),
       async () => ({ status: 200, body: 'not json' }),
       async () => ({ status: 404, body: '' }),
+      // What the guarded fetcher answers for a private address, an unusable address, or a 200 over 5 KB.
+      async () => ({ refused: 'dns_refused' }),
+      async () => ({ refused: 'bad_address' }),
+      async () => ({ refused: 'too_large' }),
     ]) {
       expect(await loadClient(stored(2 * DAY).client as never, CHATGPT_ID, [], f)).toBeNull()
     }

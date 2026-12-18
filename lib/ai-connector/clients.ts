@@ -116,7 +116,12 @@ export function isPublicIp(ip: string): boolean {
   return false
 }
 
-export type MetadataFetcher = (url: string, resolver?: Resolver) => Promise<{ status: number; body: string } | null>
+/**
+ * What a fetch gives back: the answer; `{ refused }` when WE refused to fetch or keep it (unusable or private address,
+ * a 200 over 5 KB): a bad document, never a fallback; or null when it could not be reached (network, timeout).
+ */
+export type MetadataFetchResult = { status: number; body: string } | { refused: string } | null
+export type MetadataFetcher = (url: string, resolver?: Resolver) => Promise<MetadataFetchResult>
 
 export type Resolver = (hostname: string) => Promise<Array<{ address: string; family: number }>>
 const systemResolver: Resolver = (h) => lookup(h, { all: true })
@@ -152,12 +157,12 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
     console.warn('[ai-connector] client metadata fetch failed', { host: u.hostname, reason, ...extra })
     return null
   }
-  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return why('bad_address')
+  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return { refused: 'bad_address' }
   const pin = await resolvePublicAddress(u.hostname, resolver)
-  if (!pin) return why('dns_refused')
+  if (!pin) return { refused: 'dns_refused' }
   return new Promise((resolve) => {
     let settled = false
-    const done = (v: { status: number; body: string } | null, reason?: string, extra?: Record<string, unknown>) => {
+    const done = (v: MetadataFetchResult, reason?: string, extra?: Record<string, unknown>) => {
       if (settled) return
       settled = true
       if (!v && reason) why(reason, extra)
@@ -179,7 +184,7 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
           if (size > FETCH_LIMIT_BYTES) {
             res.destroy()
             // A refusal page (e.g. a bot-protection 403) is often bigger than 5 KB: keep its status so the log shows it.
-            return status === 200 ? done(null, 'too_large', { status }) : done({ status, body: '' })
+            return status === 200 ? done({ refused: 'too_large' }) : done({ status, body: '' })
           }
           chunks.push(c)
         })
@@ -238,6 +243,7 @@ async function checkClientMetadata(clientId: string, extra: readonly string[], f
   }
   const res = await fetcher(clientId)
   if (!res) return refuse('no_response', undefined, true)
+  if ('refused' in res) return refuse(res.refused)
   if (res.status !== 200) return refuse('http_status', res.status, isUnreachableStatus(res.status))
   let doc: Record<string, unknown>
   try {
