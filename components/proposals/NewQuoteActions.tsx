@@ -15,21 +15,23 @@ import { Button } from '@/components/ui/button'
 export default function NewQuoteActions({ word }: { word: string }) {
   const router = useRouter()
   const [enabled, setEnabled] = useState(false)
+  const [answered, setAnswered] = useState(false)
   const [open, setOpen] = useState(false)
   useEffect(() => {
     void fetch('/api/proposals/fast-start', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { enabled?: boolean } | null) => setEnabled(d?.enabled === true))
       .catch(() => setEnabled(false))
+      .finally(() => setAnswered(true))
   }, [])
   const lower = word.toLowerCase()
   // Same two slots before and after the answer, so the header never shifts and a tap never lands on a quote row underneath.
-  // Not enabled (or not answered yet): "New quote" is the plain link and the first slot stays empty (invisible, no taps).
+  // Three states: loading = invisible placeholder (no taps); not enabled = placeholder dropped; enabled = both buttons.
   return (
     <div className="flex flex-wrap gap-2">
       {enabled ? (
         <Button variant="secondary" className="min-h-[44px]" asChild><Link href="/proposals/builder?scratch=1" data-testid="scratch-pad-link">Just price it</Link></Button>
-      ) : (
+      ) : answered ? null : (
         <span aria-hidden="true" className="invisible pointer-events-none inline-flex min-h-[44px] items-center px-4 text-base font-medium" data-testid="scratch-pad-slot">Just price it</span>
       )}
       {enabled ? (

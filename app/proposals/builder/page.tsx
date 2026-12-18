@@ -1292,6 +1292,8 @@ function ProposalBuilder() {
 
       if (!response.ok) {
         const data = await response.json()
+        // The row may already be written (a later step failed): keep the stamp current so the retry is not refused as stale.
+        if (typeof data?.proposal?.updated_at === 'string') setLoadedUpdatedAt(data.proposal.updated_at)
         console.error('Failed to save proposal:', data.error)
         toast.error(`Failed to save ${pwLower}: ${data.error || 'Unknown error'}`)
         savingRef.current = false

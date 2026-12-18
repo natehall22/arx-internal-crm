@@ -240,4 +240,17 @@ describe('Builder save guards and the New quote header', () => {
     expect(actions).toMatch(/data-testid="scratch-pad-slot"/)
     expect(actions).toMatch(/invisible pointer-events-none/)
   })
+  it('the stale check is atomic and a partial failure hands back the new stamp', () => {
+    expect(put).toMatch(/\.eq\('updated_at', loadedAt\)/)
+    expect(put.match(/await stale\(adminClient/g)).toHaveLength(3)
+    expect(put).toMatch(/updateError\.code === 'PGRST116'/)
+    expect(put).toMatch(/Failed to clear line items: \$\{delErr\.message\}`, proposal: updated \}/)
+    expect(put).toMatch(/Failed to save proposal line items: \$\{lineItemsError\.message\}`, proposal: updated \}/)
+    expect(put).toMatch(/code: 'price_check_failed', proposal: updated \}/)
+    expect(page).toMatch(/if \(typeof data\?\.proposal\?\.updated_at === 'string'\) setLoadedUpdatedAt\(data\.proposal\.updated_at\)/)
+  })
+  it('header: placeholder only while loading, dropped once Fast start is not enabled', () => {
+    expect(actions).toMatch(/\) : answered \? null : \(/)
+    expect(actions).toMatch(/\.finally\(\(\) => setAnswered\(true\)\)/)
+  })
 })
