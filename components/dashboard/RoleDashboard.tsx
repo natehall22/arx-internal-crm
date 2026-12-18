@@ -74,9 +74,11 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
   const [dragging, setDragging] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<'saved' | 'reset' | null>(null)
   const busy = useRef(false)
   const label = new Map(offered.map((o) => [o.key, o.label]))
   const { tickers, rest } = splitTickers(cards)
+  const dirty = draft.length !== layout.length || draft.some((k, i) => k !== layout[i])
 
   async function send(method: 'PUT' | 'DELETE') {
     if (busy.current) return
@@ -88,6 +90,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
       const d = await r.json().catch(() => ({}))
       if (!r.ok) { setError(typeof d.error === 'string' ? d.error : 'Could not save. Try again.'); return }
       setEditing(false)
+      setSaved(method === 'PUT' ? 'saved' : 'reset')
       router.refresh()
     } catch {
       setError('Could not save. Check your connection and try again.')
@@ -110,16 +113,22 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         title={`Welcome back, ${firstName || 'there'}!`}
         subtitle={SUBTITLE[role]}
         className="mb-2"
-        actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setEditing(true) }}>Customize</Button> : undefined}
+        actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setSaved(null); setEditing(true) }}>Customize</Button> : undefined}
       />
+      {saved && !editing ? <p role="status" className="mb-3 text-sm font-semibold text-green-900">{saved === 'reset' ? 'Reset to standard.' : 'Saved. Your dashboard is updated.'}</p> : null}
 
       {frame ? <RoleFrameTop frame={frame} orgProfile={scoreboard.orgProfile} /> : null}
 
       {editing ? (
         <Card className="p-4 mb-6" aria-label="Customize your dashboard" data-customize role="region">
+          <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-4 -mt-4 mb-3 flex flex-wrap items-center gap-2 rounded-t-ui border-b border-gray-200 bg-white px-4 py-3" data-customize-actions>
+            <Button loading={saving} disabled={!dirty && !custom} onClick={() => send('PUT')}>{saving ? 'Saving…' : 'Save layout'}</Button>
+            <Button variant="secondary" disabled={saving} onClick={() => { setEditing(false); setError(null) }}>Cancel</Button>
+            {dirty ? <span role="status" className="text-sm font-semibold text-amber-900">Unsaved changes</span> : null}
+            {error ? <p role="alert" className="basis-full rounded-ui bg-red-50 border border-red-200 px-3 py-2 text-sm font-medium text-red-900">{error}</p> : null}
+          </div>
           <h2 className="text-lg font-semibold text-gray-900">Your cards</h2>
           <p className="text-sm text-gray-800 mt-1">Drag the handle or use Up and Down to arrange. Only your own dashboard changes. Standard for: {DASHBOARD_ROLE_LABELS[role]}.</p>
-          {error ? <p role="alert" className="mt-3 rounded-ui bg-red-50 border border-red-200 px-3 py-2 text-sm font-medium text-red-900">{error}</p> : null}
           {draft.length === 0 ? <p className="mt-3 text-sm text-gray-800">Every card is hidden. Add some below, or reset to standard.</p> : null}
           <ol className="mt-3 divide-y divide-gray-100 border-y border-gray-100" onPointerMove={onMove} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
             {draft.map((k, i) => (
@@ -151,11 +160,11 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
               ))}
             </ul>
           )}
-          <div className="sticky bottom-0 -mx-4 mt-4 flex flex-wrap gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:static sm:mx-0 sm:px-0">
-            <Button loading={saving} onClick={() => send('PUT')}>{saving ? 'Saving…' : 'Save'}</Button>
-            <Button variant="secondary" disabled={saving} onClick={() => { setEditing(false); setError(null) }}>Cancel</Button>
-            {custom ? <Button variant="secondary" disabled={saving} className="sm:ml-auto" onClick={() => send('DELETE')}>Reset to standard</Button> : null}
-          </div>
+          {custom ? (
+            <div className="mt-4 border-t border-gray-200 pt-3">
+              <Button variant="secondary" disabled={saving} onClick={() => send('DELETE')}>Reset to standard now</Button>
+            </div>
+          ) : null}
         </Card>
       ) : null}
 

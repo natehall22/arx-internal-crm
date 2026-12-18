@@ -694,8 +694,11 @@ const SCREENS: Screen[] = [
       } },
       { name: 'customize', run: async (p) => {
         await p.getByRole('button', { name: 'Customize' }).click()
+        await p.getByRole('button', { name: 'Save layout' }).waitFor()
+        if (await p.getByText('Unsaved changes').isVisible()) throw new Error('Unsaved changes shown before any change')
         await p.getByRole('button', { name: 'Move Deals by stage up' }).click()
         await p.getByRole('button', { name: 'Hide' }).first().click()
+        await p.getByText('Unsaved changes').waitFor()
         await p.getByRole('button', { name: 'Add' }).first().waitFor()
         await p.getByText('Reset to standard').waitFor()
       } },
