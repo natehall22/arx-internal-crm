@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/card'
 import { MarginDial } from '@/components/ui/goal-ring'
 import { useCountTo } from '@/components/ui/count-to'
 import { formatCents } from '@/lib/format'
-import { computeQuoteMargin, formatMarginBp, goalFill, linesCostCents, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
+import { computeQuoteMargin, formatMarginBp, linesCostCents, marginShare, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
 
 /**
  * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
@@ -42,8 +42,10 @@ function Money({ cents, testId }: { cents: number; testId: string }) {
   return <span className="whitespace-nowrap font-semibold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
 }
 
-function dialTone(status: MarginStatus): 'gold' | 'danger' {
-  return status === 'below_cost' ? 'danger' : 'gold'
+function dialTone(status: MarginStatus): 'gold' | 'amber' | 'danger' {
+  if (status === 'below_cost') return 'danger'
+  if (status === 'below_target') return 'amber'
+  return 'gold'
 }
 
 export default function QuoteMarginPanel({
@@ -76,7 +78,7 @@ export default function QuoteMarginPanel({
   const dials: SectionDial[] = sections.length > 0 ? sections : [{
     key: 'margin',
     label: 'Margin',
-    share: goalFill(m.marginBp, targetPercent),
+    share: marginShare(m.marginBp),
     caption: formatMarginBp(m.marginBp),
     status: m.status,
   }]
@@ -88,8 +90,9 @@ export default function QuoteMarginPanel({
     : `Goal met (${targetPercent}%).`
 
   return (
-    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 border-[#C4A35A] bg-[#F7F3E8] px-3 pt-2 text-[#2c2c2a]">
+    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 border-[#C4A35A] bg-[linear-gradient(180deg,#FFFDF8_0%,#F7F3E8_62%,#F3E6C4_100%)] px-3 pt-2 text-[#2c2c2a]">
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
+        <div aria-hidden="true" className="mb-1.5 h-1 w-full rounded-ui bg-[linear-gradient(90deg,#152238_0%,#C4A35A_55%,#E2BF73_100%)]" />
         {open && (
           <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
@@ -140,15 +143,16 @@ export default function QuoteMarginPanel({
         </button>
         <div className="flex w-full min-w-0 gap-2 overflow-x-auto pb-1" data-testid="margin-dials">
           {dials.map((d) => (
-            <span key={d.key} className="flex flex-col items-center">
+            <span key={d.key} className="flex shrink-0 flex-col items-center rounded-ui border border-[#C4A35A] bg-[linear-gradient(180deg,#FFFDF8,#F7F3E8)] px-1 pb-1 pt-1 shadow-sm">
               <MarginDial
                 share={d.share}
                 tone={dialTone(d.status)}
                 caption={d.caption}
+                goal={targetPercent > 0 ? targetPercent / 100 : null}
                 testId={`margin-dial-${d.key}`}
                 label={`${d.label}, ${d.caption} margin, toward the ${targetPercent}% goal`}
               />
-              <span className="max-w-[5.25rem] truncate text-sm font-medium text-[#2c2c2a]" title={d.label}>{d.label}</span>
+              <span className="max-w-[6.5rem] truncate text-sm font-medium text-[#2c2c2a]" title={d.label}>{d.label}</span>
             </span>
           ))}
         </div>

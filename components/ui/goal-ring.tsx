@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 
 import { cn } from '@/lib/cn'
 import { countPre, useCountMotion } from '@/components/ui/count-to'
@@ -27,24 +27,68 @@ export function GoalRing({ share, label, size = 140, instant }: { share: number 
 
 export default GoalRing
 
-const DIAL_STROKE = { gold: '#C4A35A', danger: '#b42318' } as const
+const DIAL_TONE = {
+  gold: { from: '#8A6230', mid: '#C4A35A', to: '#F0D48A', trackFrom: '#F7EFD8', trackTo: '#E2D0A0' },
+  amber: { from: '#8A4B08', mid: '#C47A1A', to: '#E8B15A', trackFrom: '#F8EBD4', trackTo: '#E8D2A4' },
+  danger: { from: '#7A1F16', mid: '#B42318', to: '#E07A62', trackFrom: '#F8E4E0', trackTo: '#E8C4BC' },
+} as const
+
+/** Point on the dial at `share` (0 = left, 1 = right) and `radius`, center (60, 58). */
+function dialPoint(share: number, radius: number): { x: number; y: number } {
+  const angle = Math.PI * (1 - share)
+  return { x: 60 + radius * Math.cos(angle), y: 58 - radius * Math.sin(angle) }
+}
 
 /**
  * A small speedometer: a half-circle that fills to `share` (0..1) with the same count motion as the goal ring.
- * The caption under it is the real figure (a margin percent), dark on a light bar. `label` is for the screen reader.
+ * The arc is a gradient, the needle follows the same share, and the caption under it is the real figure (a margin percent),
+ * dark on a light face. `label` is for the screen reader.
  */
-export function MarginDial({ share, label, caption, tone = 'gold', testId }: { share: number | null; label: string; caption: string; tone?: keyof typeof DIAL_STROKE; testId?: string }) {
+export function MarginDial({ share, label, caption, tone = 'gold', goal = null, testId }: { share: number | null; label: string; caption: string; tone?: keyof typeof DIAL_TONE; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
   const elRef = useRef<SVGSVGElement>(null)
+  const paint = DIAL_TONE[tone]
+  const id = useId().replace(/:/g, '')
   const target = share === null ? 0 : Math.max(0, Math.min(1, share))
   const { shown: moving, ready } = useCountMotion(target, { elRef })
   const shown = moving ?? target
   const r = 46
   const len = Math.PI * r
+  const tip = dialPoint(shown, 36)
+  const angle = Math.PI * (1 - shown)
+  const px = Math.sin(angle)
+  const py = Math.cos(angle)
+  const goalMark = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 48)
+  const goalInner = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 34)
   return (
-    <span className="flex w-[5.25rem] shrink-0 flex-col items-center text-center" data-testid={testId}>
-      <svg ref={elRef} width={84} height={52} viewBox="0 0 120 68" role="img" aria-label={label} className={cn('shrink-0', countPre(ready))}>
-        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke="#E7D7A8" strokeWidth="8" strokeLinecap="round" />
-        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={DIAL_STROKE[tone]} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} />
+    <span className="flex w-[6.5rem] shrink-0 flex-col items-center text-center" data-testid={testId}>
+      <svg ref={elRef} width={104} height={62} viewBox="0 0 120 72" role="img" aria-label={label} className={cn('shrink-0', countPre(ready))}>
+        <defs>
+          <radialGradient id={`${id}-face`} cx="50%" cy="78%" r="72%">
+            <stop offset="0%" stopColor="#FFFDF8" />
+            <stop offset="100%" stopColor="#F3E6C4" />
+          </radialGradient>
+          <linearGradient id={`${id}-track`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={paint.trackFrom} />
+            <stop offset="100%" stopColor={paint.trackTo} />
+          </linearGradient>
+          <linearGradient id={`${id}-fill`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={paint.from} />
+            <stop offset="55%" stopColor={paint.mid} />
+            <stop offset="100%" stopColor={paint.to} />
+          </linearGradient>
+        </defs>
+        <path d="M16 58 A44 44 0 0 1 104 58 Z" fill={`url(#${id}-face)`} />
+        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={`url(#${id}-track)`} strokeWidth="9" strokeLinecap="round" />
+        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={`url(#${id}-fill)`} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} />
+        {[0, 0.25, 0.5, 0.75, 1].map((mark) => {
+          const inner = dialPoint(mark, 30)
+          const outer = dialPoint(mark, 36)
+          return <line key={mark} x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="#6B5424" strokeWidth="1.5" strokeLinecap="round" />
+        })}
+        {goalMark && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalMark.x} y2={goalMark.y} stroke="#152238" strokeWidth="2.5" strokeLinecap="round" /> : null}
+        <polygon points={`${tip.x},${tip.y} ${60 + px * 3.2},${58 + py * 3.2} ${60 - px * 3.2},${58 - py * 3.2}`} fill="#152238" />
+        <circle cx="60" cy="58" r="4.5" fill="#C4A35A" />
+        <circle cx="60" cy="58" r="2" fill="#152238" />
       </svg>
       <span className="text-sm font-semibold leading-tight text-[#2c2c2a]">{caption}</span>
     </span>

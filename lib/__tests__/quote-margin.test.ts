@@ -83,8 +83,8 @@ describe('margin math (integer cents, the calculator worked examples)', () => {
     ]
     const dials = quoteSectionDials(lines, items, 30)
     expect(dials.map((d) => d.label)).toEqual(['Plants', 'Sod'])
-    // Plants: $100 sale, $40 cost → 60.0%, past a 30% goal so the dial is full.
-    expect(dials[0]).toMatchObject({ caption: '60.0%', share: 1, status: 'target_met' })
+    // Plants: $100 sale, $40 cost → 60.0%. The needle sits at 60% of the arc; the 30% goal is a mark, not the end.
+    expect(dials[0]).toMatchObject({ caption: '60.0%', share: 0.6, status: 'target_met' })
     expect(computeQuoteMargin({ saleCents: 10000, costCents: 4000, targetPercent: 30 }).marginBp).toBe(6000)
     // Sod: $80 sale, $25 × 2 cost. The $999 zero-quantity line is not in it.
     expect(dials[1].caption).toBe(formatMarginBp(computeQuoteMargin({ saleCents: 8000, costCents: 5000, targetPercent: 30 }).marginBp))

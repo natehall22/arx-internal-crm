@@ -243,18 +243,18 @@ export function formatMarginBp(bp: number | null): string {
 }
 
 /**
- * How full the old goal line drew (0..1). Past the goal, full. A positive margin with no goal still fills.
+ * Where a speedometer needle sits for a margin in basis points: 0% at the left, 100% at the right, anything over 100% stays at the right.
  * Display only: it does not change `computeQuoteMargin`.
  */
-export function goalFill(marginBp: number | null, targetPercent: number): number {
-  if (marginBp === null || targetPercent <= 0) return marginBp !== null && marginBp > 0 ? 1 : 0
-  return Math.max(0, Math.min(1, marginBp / (targetPercent * 100)))
+export function marginShare(marginBp: number | null): number {
+  if (marginBp === null || marginBp <= 0) return 0
+  return Math.min(1, marginBp / 10000)
 }
 
 export type SectionDial = {
   key: string
   label: string
-  /** 0..1 toward the goal margin (`goalFill`). */
+  /** 0..1 of the margin percent (`marginShare`). The goal is a mark on the dial, not the end of the arc. */
   share: number
   /** This section's margin, `formatMarginBp`. */
   caption: string
@@ -297,7 +297,7 @@ export function quoteSectionDials(
     let key = id.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section'
     while (used.has(key)) key = `${key}-2`
     used.add(key)
-    const dial: SectionDial = { key, label: g.label, share: goalFill(m.marginBp, targetPercent), caption: formatMarginBp(m.marginBp), status: m.status }
+    const dial: SectionDial = { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status }
     return dial
   })
 }

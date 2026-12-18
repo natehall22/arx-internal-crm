@@ -3493,7 +3493,7 @@ function ProposalBuilder() {
       {quoteMargin && step !== 6 && (
         <>
           {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
-          <div aria-hidden="true" className="h-64" />
+          <div aria-hidden="true" className="h-72" />
           <QuoteMarginPanel
             lines={countedLineItems}
             itemsById={itemsById}
