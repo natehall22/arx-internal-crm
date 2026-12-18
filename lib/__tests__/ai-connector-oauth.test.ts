@@ -5,7 +5,7 @@ import { pkceChallenge, sha256Hex, signConsentTicket, verifyConsentTicket, verif
 import { createAuthCode, exchangeCode, refreshTokens, revokeGrant, revokeByToken } from '@/lib/ai-connector/store'
 import { type EndpointDeps, handleRegister, handleRevoke, handleToken, handleConsent, makeConsentTicket } from '@/lib/ai-connector/endpoints'
 import { checkAuthorizeRequest } from '@/lib/ai-connector/authorize'
-import { fetchClientMetadata, isAllowedRedirectUri, isPublicIp, validateRegistration } from '@/lib/ai-connector/clients'
+import { CIMD_STALE_FALLBACK_MS, fetchClientMetadata, isAllowedRedirectUri, loadClient, isPublicIp, validateRegistration } from '@/lib/ai-connector/clients'
 import { authorizationServerMetadata, protectedResourceMetadata } from '@/lib/ai-connector/metadata'
 import { mcpResource } from '@/lib/ai-connector/urls'
 import { resetPublicEstimateRateLimitForTests } from '@/lib/public-estimate-rate-limit'
@@ -286,6 +286,48 @@ describe('ChatGPT (metadata document that prefers private_key_jwt)', () => {
       expect((await res.json()).error).toBe('invalid_client')
       expect(w.db.tables.ai_oauth_grants ?? []).toHaveLength(0)
     }
+  })
+})
+
+describe('stored metadata-document app when the document cannot be fetched', () => {
+  beforeEach(() => jest.spyOn(console, 'warn').mockImplementation(() => undefined))
+  afterEach(() => jest.restoreAllMocks())
+  // loadClient judges ages by the real clock.
+  const stored = (ageMs: number) => {
+    const db = createFakeDb({ ai_oauth_clients: [{ client_id: CHATGPT_ID, client_name: 'ChatGPT', redirect_uris: [CHATGPT_CB], kind: 'cimd', metadata_url: CHATGPT_ID, last_seen_at: new Date(Date.now() - ageMs).toISOString() }] })
+    return db
+  }
+  const DAY = 24 * 3_600_000
+  const unreachable = [async () => null, async () => ({ status: 503, body: '' }), async () => ({ status: 500, body: '' }), async () => ({ status: 403, body: '' }), async () => ({ status: 429, body: '' })]
+  it('no answer / 5xx / 403 / 429 keep the stored row (validated within 30 days), without bumping last_seen_at, and log it', async () => {
+    for (const f of unreachable) {
+      const db = stored(2 * DAY)
+      const before = db.tables.ai_oauth_clients[0].last_seen_at
+      expect(await loadClient(db.client as never, CHATGPT_ID, [], f)).toMatchObject({ client_id: CHATGPT_ID, redirect_uris: [CHATGPT_CB], kind: 'cimd' })
+      expect(db.tables.ai_oauth_clients[0].last_seen_at).toBe(before)
+    }
+    expect((console.warn as jest.Mock).mock.calls.some((c) => String(c[0]).includes('using stored app'))).toBe(true)
+  })
+  it('no fallback past 30 days, and none without a stored row', async () => {
+    expect(await loadClient(stored(CIMD_STALE_FALLBACK_MS + DAY).client as never, CHATGPT_ID, [], async () => null)).toBeNull()
+    expect(await loadClient(createFakeDb({ ai_oauth_clients: [] }).client as never, CHATGPT_ID, [], async () => null)).toBeNull()
+  })
+  it('a document that was fetched and REFUSED never falls back', async () => {
+    for (const f of [
+      chatgptFetcher({ client_id: 'https://other.test/c.json' }),
+      chatgptFetcher({ token_endpoint_auth_methods_supported: ['private_key_jwt'] }),
+      chatgptFetcher({ redirect_uris: ['https://evil.test/cb'] }),
+      async () => ({ status: 200, body: 'not json' }),
+      async () => ({ status: 404, body: '' }),
+    ]) {
+      expect(await loadClient(stored(2 * DAY).client as never, CHATGPT_ID, [], f)).toBeNull()
+    }
+  })
+  it('a good fetch refreshes the row and last_seen_at', async () => {
+    const db = stored(2 * DAY)
+    const before = db.tables.ai_oauth_clients[0].last_seen_at
+    expect(await loadClient(db.client as never, CHATGPT_ID, [], chatgptFetcher())).toMatchObject({ client_id: CHATGPT_ID })
+    expect(db.tables.ai_oauth_clients[0].last_seen_at).not.toBe(before)
   })
 })
 

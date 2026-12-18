@@ -224,17 +224,21 @@ export function supportsPublicClient(doc: Record<string, unknown>): boolean {
   return method === undefined
 }
 
-/** Fetch + validate a metadata document. The document's own client_id must equal the address it was fetched from. */
-export async function fetchClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher = guardedFetchMetadata): Promise<AiClient | null> {
-  if (!isMetadataClientId(clientId)) return null
+/** Statuses that say "could not get the document right now" (outage, bot block, rate limit), not "the document is bad". */
+const isUnreachableStatus = (status: number) => status >= 500 || status === 403 || status === 408 || status === 429
+
+type MetadataResult = { ok: true; client: AiClient } | { ok: false; unreachable: boolean }
+
+/** Fetch + validate, telling apart "could not fetch" (unreachable) from "fetched and refused". */
+async function checkClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher): Promise<MetadataResult> {
   // One line per refusal (address, status, reason; never the body) so a live "This app is not registered" can be traced.
-  const refuse = (reason: string, status?: number): null => {
+  const refuse = (reason: string, status?: number, unreachable = false): MetadataResult => {
     console.warn('[ai-connector] client metadata document refused', { clientId, status: status ?? null, reason })
-    return null
+    return { ok: false, unreachable }
   }
   const res = await fetcher(clientId)
-  if (!res) return refuse('no_response')
-  if (res.status !== 200) return refuse('http_status', res.status)
+  if (!res) return refuse('no_response', undefined, true)
+  if (res.status !== 200) return refuse('http_status', res.status, isUnreachableStatus(res.status))
   let doc: Record<string, unknown>
   try {
     doc = JSON.parse(res.body) as Record<string, unknown>
@@ -245,8 +249,18 @@ export async function fetchClientMetadata(clientId: string, extra: readonly stri
   if (!supportsPublicClient(doc)) return refuse('no_public_client_auth', res.status)
   const reg = validateRegistration({ redirect_uris: doc.redirect_uris, client_name: doc.client_name, grant_types: doc.grant_types, response_types: doc.response_types }, extra)
   if (!reg.ok) return refuse(reg.error, res.status)
-  return { client_id: clientId, client_name: reg.value.client_name, redirect_uris: reg.value.redirect_uris, kind: 'cimd', metadata_url: clientId }
+  return { ok: true, client: { client_id: clientId, client_name: reg.value.client_name, redirect_uris: reg.value.redirect_uris, kind: 'cimd', metadata_url: clientId } }
 }
+
+/** Fetch + validate a metadata document. The document's own client_id must equal the address it was fetched from. */
+export async function fetchClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher = guardedFetchMetadata): Promise<AiClient | null> {
+  if (!isMetadataClientId(clientId)) return null
+  const r = await checkClientMetadata(clientId, extra, fetcher)
+  return r.ok ? r.client : null
+}
+
+/** How long a stored, once-validated metadata-document app keeps working while its document cannot be fetched. */
+export const CIMD_STALE_FALLBACK_MS = 30 * 24 * 3_600_000
 
 /** The client for a sign-in / token request. A metadata-document client is refreshed when we last saw it over an hour ago. */
 export async function loadClient(admin: SupabaseClient, clientId: unknown, extra: readonly string[], fetcher?: MetadataFetcher): Promise<AiClient | null> {
@@ -255,8 +269,19 @@ export async function loadClient(admin: SupabaseClient, clientId: unknown, extra
   const row = data as (AiClient & { last_seen_at: string }) | null
   if (row && (row.kind === 'dcr' || Date.now() - new Date(row.last_seen_at).getTime() < 3_600_000)) return row
   if (!isMetadataClientId(clientId)) return null
-  const fresh = await fetchClientMetadata(clientId, extra, fetcher)
-  if (!fresh) return null
+  const checked = await checkClientMetadata(clientId, extra, fetcher ?? guardedFetchMetadata)
+  if (!checked.ok) {
+    // The document could not be FETCHED (outage, timeout, bot block): keep the stored row we validated within the last
+    // 30 days. last_seen_at is not bumped, so the 30 days count from the last good fetch. A document that was fetched
+    // and REFUSED never falls back. Redirect URIs are still re-checked against the allow-list at sign-in.
+    const age = row && row.kind === 'cimd' ? Date.now() - new Date(row.last_seen_at).getTime() : Infinity
+    if (checked.unreachable && row && age < CIMD_STALE_FALLBACK_MS) {
+      console.warn('[ai-connector] client metadata unreachable, using stored app', { clientId, lastValidatedAt: row.last_seen_at })
+      return row
+    }
+    return null
+  }
+  const fresh = checked.client
   const { error } = await admin.from('ai_oauth_clients').upsert({ ...fresh, last_seen_at: new Date().toISOString() }, { onConflict: 'client_id' })
   if (error) throw new Error(`save client: ${error.message}`)
   return fresh
