@@ -14,7 +14,7 @@ export type PasswordResetResult = { ok: true } | { ok: false; reason: 'no_app_ur
  */
 export async function sendPasswordResetEmail(
   admin: SupabaseClient,
-  args: { orgId: string; email: string; intro: string }
+  args: { orgId: string; email: string; intro: string; subject?: string; button?: string }
 ): Promise<PasswordResetResult> {
   let appUrl: string
   try {
@@ -41,10 +41,10 @@ export async function sendPasswordResetEmail(
   await getMailTransport(args.orgId).sendMail({
     from: await getCrmEmailFrom(args.orgId),
     to: args.email,
-    subject: `Reset your ${PRODUCT_NAME} password`,
+    subject: args.subject ?? `Reset your ${PRODUCT_NAME} password`,
     html: `
         <p>${args.intro}</p>
-        <p><a href="${finalLink}" style="background:#2563eb;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;">Reset Password</a></p>
+        <p><a href="${finalLink}" style="background:#2563eb;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;">${args.button ?? 'Reset Password'}</a></p>
         <p style="color:#6B7280;font-size:13px;">This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>
       `,
   })

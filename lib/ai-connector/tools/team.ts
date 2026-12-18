@@ -1,0 +1,183 @@
+/**
+ * add_team_member (owner decision 2026-12-18): the ONE people/permissions change the AI may PREPARE. The person (an admin, owner
+ * or regional manager: the Users screen's own door, `canAddTeamMembers`) approves it on /ai-changes/<id>; the save is
+ * `createTeamMember` (lib/team-member-create.ts), the same writer the Users screen's Add User calls. No edit, deactivate or role
+ * change tools exist, on purpose.
+ *
+ * Narrower than the screen, never wider:
+ *   - roles: the screen's Role list for this company (`USER_ROLE_CHOICES` + `roleOffered`) MINUS admin, owner and operations (full
+ *     access / payroll admin: PAYROLL_ADMIN_ROLES is never handed out by an AI) and the bare `custom` base role;
+ *   - a custom role (by its name) only when the caller is an admin / owner, and one that carries a money permission only when
+ *     the caller is the owner (the money-permission guard's rule);
+ *   - no extra permissions, presets, team, region or manager: those stay on the Users screen.
+ * The AI never chooses a password: the person is made with a random one nobody sees, and on Approve an email goes to them with a
+ * link to set their own (`sendPasswordResetEmail`, the one reset-link sender). Another company's sign-in with the same email is
+ * never named ("contact support"); only this company's own people are looked up.
+ */
+import { randomBytes } from 'crypto'
+import { z } from 'zod'
+
+import { writeTool } from '@/lib/ai-connector/changes'
+import { ToolError, type ChangePreview, type ToolContext } from '@/lib/ai-connector/tools/types'
+import { actorIsOwner, moneyPermissionIds } from '@/lib/money-permission-guard'
+import { loadOrgFeatures } from '@/lib/org-features'
+import { getRoleDisplayName, isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { sendPasswordResetEmail } from '@/lib/password-reset-email'
+import { roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
+import { orgDb } from '@/lib/supabase/org-db'
+import { canAddTeamMembers, createTeamMember } from '@/lib/team-member-create'
+import type { UserRole } from '@/lib/types/database'
+
+/** Roles an AI never hands out, whoever asks: full access, payroll admin, and the empty `custom` base role. */
+export const AI_UNASSIGNABLE_ROLES: readonly string[] = ['admin', 'owner', 'operations', 'custom']
+
+const REFUSED = 'Only an admin, owner or regional manager can add people in the app, so the AI cannot either.'
+const EMAIL_UNUSABLE = 'This email cannot be used for a new person here. Use a different email, or contact support if they already sign in somewhere else.'
+
+// eslint-disable-next-line no-control-regex
+const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, '').replace(/<[^>]*>/g, '').replace(/[<>]/g, '').trim()
+const text = (max: number, min = 1) => z.string().max(max * 4).transform(clean).pipe(z.string().min(min).max(max))
+
+export const addTeamMemberSchema = z
+  .object({
+    full_name: text(120),
+    email: z.string().trim().toLowerCase().pipe(z.string().email().max(254)),
+    role: text(80),
+    phone: text(40, 0).optional(),
+  })
+  .strict()
+type Args = z.infer<typeof addTeamMemberSchema>
+
+/** `%`, `_` and `\` are wildcards to ilike: escape them so the match is exact (case-insensitive). */
+const exactIlike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
+
+type ResolvedRole = { role: string; customRoleId: string | null; label: string }
+
+function gate(ctx: ToolContext) {
+  if (!ctx.profile || ctx.profile.org_id !== ctx.orgId || !canAddTeamMembers(ctx.profile.role)) throw new ToolError('denied', REFUSED, 'no_permission')
+}
+
+async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRole> {
+  const norm = asked.toLowerCase().trim()
+  const slug = norm.replace(/[\s-]+/g, '_')
+  const callerIsAdmin = isOrgSuperuserRoleSlug(ctx.profile.role)
+  const features = await loadOrgFeatures(ctx.admin, ctx.orgId)
+  const offered = USER_ROLE_CHOICES.filter((r) => roleOffered(r, features) && !AI_UNASSIGNABLE_ROLES.includes(r))
+
+  const builtIn = [...USER_ROLE_CHOICES, 'owner'].find((r) => r === slug || getRoleDisplayName(r as UserRole).toLowerCase() === norm)
+  if (builtIn) {
+    if (AI_UNASSIGNABLE_ROLES.includes(builtIn)) {
+      throw new ToolError('denied', `The AI cannot give the ${getRoleDisplayName(builtIn as UserRole)} role (full access or payroll). Add this person on the Users screen yourself.`, 'role_not_assignable')
+    }
+    if (!offered.includes(builtIn as (typeof offered)[number])) throw new ToolError('bad_input', `The ${getRoleDisplayName(builtIn as UserRole)} role is not used in this company.`, 'role_not_offered')
+    return { role: builtIn, customRoleId: null, label: getRoleDisplayName(builtIn as UserRole) }
+  }
+
+  const db = orgDb(ctx.admin, ctx.orgId)
+  const { data: customs } = await db.from('custom_roles').select('id, display_name').ilike('display_name', exactIlike(asked.trim())).limit(2)
+  const rows = (customs ?? []) as Array<{ id: string; display_name: string }>
+  if (rows.length === 1) {
+    const custom = rows[0]
+    if (!callerIsAdmin) throw new ToolError('denied', 'Only an admin or owner can give a custom role through the AI. Add this person on the Users screen.', 'custom_role_admin_only')
+    const { data: perms } = await ctx.admin.from('role_permissions').select('permission_id').eq('role_id', custom.id)
+    const moneyIds = await moneyPermissionIds(ctx.admin)
+    const carriesMoney = ((perms ?? []) as Array<{ permission_id: string }>).some((p) => moneyIds.has(p.permission_id))
+    if (carriesMoney && !(await actorIsOwner(ctx.admin, ctx.userId))) {
+      throw new ToolError('denied', `The ${custom.display_name} role includes money access, which only the owner can give.`, 'custom_role_money')
+    }
+    // Access comes only from the custom role: the `custom` base role holds nothing of its own (lib/permissions.ts).
+    return { role: 'custom', customRoleId: custom.id, label: custom.display_name }
+  }
+
+  let names = offered.map((r) => getRoleDisplayName(r as UserRole))
+  if (callerIsAdmin) {
+    const { data: all } = await db.from('custom_roles').select('display_name').order('display_name').limit(30)
+    names = names.concat(((all ?? []) as Array<{ display_name: string }>).map((r) => r.display_name))
+  }
+  throw new ToolError('bad_input', `No role called "${asked.slice(0, 80)}". Roles the AI can give: ${names.join(', ')}.`, rows.length > 1 ? 'role_ambiguous' : 'role_unknown')
+}
+
+async function prepareAdd(ctx: ToolContext, a: Args): Promise<{ preview: ChangePreview; role: ResolvedRole }> {
+  gate(ctx)
+  const role = await resolveRole(ctx, a.role)
+  // Only this company's own people: a sign-in elsewhere is never looked up or named here.
+  const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('users').select('id, active').ilike('email', exactIlike(a.email)).limit(1)
+  const existing = ((same ?? []) as Array<{ id: string; active: boolean | null }>)[0]
+  if (existing) {
+    throw new ToolError('bad_input', existing.active === false ? 'Someone with this email is already in your company but switched off. Turn them back on on the Users screen.' : 'Someone with this email is already on your team.', 'already_member')
+  }
+  return {
+    role,
+    preview: {
+      title: 'Add a team member',
+      lines: [
+        { label: 'Name', value: a.full_name },
+        { label: 'Email (their sign-in)', value: a.email },
+        ...(a.phone ? [{ label: 'Phone', value: a.phone }] : []),
+        { label: 'Role', value: role.label },
+        { label: 'Invite email', value: `When you tap Approve, an email goes to ${a.email} with a link to set their password and sign in. Nothing else is sent.` },
+      ],
+      links: [{ label: 'Open Users', path: '/admin/users' }],
+      recordIds: role.customRoleId ? [role.customRoleId] : [],
+      warnings: [`They get the access of the ${role.label} role only. No extra permissions, team, region or manager are set; change those on the Users screen.`],
+    },
+  }
+}
+
+export const addTeamMemberTool = writeTool({
+  name: 'add_team_member',
+  title: 'Add a team member',
+  description:
+    'Adds a new person (employee / user) to the company so they can sign in to the CRM, with one role. Give their full name, email, a role by its name (for example "Sales Rep", "Sales Manager", or a custom role name) and optionally a phone. Admin, owner and operations roles cannot be given by the AI. On approval they get an email to set their own password.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      full_name: { type: 'string', maxLength: 120 },
+      email: { type: 'string', maxLength: 254 },
+      role: { type: 'string', maxLength: 80, description: 'Role name as shown on the Users screen, e.g. "Sales Rep".' },
+      phone: { type: 'string', maxLength: 40 },
+    },
+    required: ['full_name', 'email', 'role'],
+    additionalProperties: false,
+  },
+  schema: addTeamMemberSchema,
+  write: {
+    async prepare(ctx, a) {
+      return (await prepareAdd(ctx, a)).preview
+    },
+    async apply(ctx, a) {
+      const { role } = await prepareAdd(ctx, a)
+      const made = await createTeamMember(
+        ctx.admin,
+        { userId: ctx.userId, profile: ctx.profile },
+        // A random password nobody sees; the person sets their own from the invite email.
+        { email: a.email, password: randomBytes(24).toString('base64url'), full_name: a.full_name, phone: a.phone || null, role: role.role, custom_role_id: role.customRoleId }
+      )
+      if (!made.ok) {
+        if (made.reason === 'forbidden' || made.reason === 'admin_only') throw new ToolError('denied', REFUSED, made.reason)
+        if (made.reason === 'email_taken') throw new ToolError('bad_input', EMAIL_UNUSABLE, 'email_taken')
+        throw new ToolError('bad_input', 'The person could not be added. Try again on the Users screen.', made.reason)
+      }
+      // The person is saved; a mail failure is told, never undone (they can be sent a reset from the Users screen).
+      let invited = false
+      try {
+        const sent = await sendPasswordResetEmail(ctx.admin, {
+          orgId: ctx.orgId,
+          email: a.email,
+          subject: 'You have been added to the team',
+          button: 'Set your password',
+          intro: 'You have been added to your company\u2019s CRM. Use the button below to set your password, then sign in. If the link has expired, use \u201cForgot password\u201d on the sign-in page.',
+        })
+        invited = sent.ok
+      } catch (e) {
+        console.error('[ai-connector] add_team_member: invite email failed', e instanceof Error ? e.message : e)
+      }
+      return {
+        // Fixed words only: this summary reaches the AI unfenced (confirm_change).
+        summary: invited ? 'Team member added. An email was sent to them to set their password.' : 'Team member added, but the invite email could not be sent. Use "Send password reset" for them on the Users screen.',
+        links: [{ label: 'Open Users', path: '/admin/users' }],
+        recordIds: [made.userId],
+      }
+    },
+  },
+})

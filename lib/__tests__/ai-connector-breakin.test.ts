@@ -164,12 +164,15 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['make_lot_jobs', { customer_id: VICTIM_ID, development: 'Oak Ridge', work_types: ['grading'] }],
   ['create_contest', { name: 'Blitz', format: 'h2h', metric: 'doors', starts_at: '2030-01-01T16:00', ends_at: '2030-01-01T19:00', entrant_ids: [VICTIM_ID, ATTACKER_ID] }],
   ['approve_prize_request', { request_id: VICTIM_ID }],
+  // A's person's email (alpha_secret@alpha.test) and A's custom role name: never looked up in A, never named.
+  ['add_team_member', { full_name: 'New Hire', email: 'alpha_secret@alpha.test', role: 'Sales Rep' }],
+  ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'ALPHA_SECRET_custom_roles_display_name' }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'approve_prize_request', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_team_member', 'approve_prize_request', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
     expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['reschedule_visit'])
@@ -218,11 +221,37 @@ describe('phase 2: field roles cannot make money / production / customer-record 
       ['reschedule_visit', { visit_id: BRAVO_ROW_ID, date: '2030-01-01' }],
       ['create_customer', { name: 'New Person', phone: '7045550123' }],
       ['make_lot_jobs', { customer_id: BRAVO_ROW_ID, development: 'Oak Ridge', work_types: ['grading'] }],
+      ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' }],
     ] as Array<[string, unknown]>) {
       const res = await run(byName(name), ctx, args)
       expect(`${name}: ${res.error}`).toBe(`${name}: true`)
     }
     expect(w.db.writes.filter((x) => x.table !== 'ai_changes' && x.table !== 'ai_rate_hits')).toEqual([])
+  })
+})
+
+describe('phase 2: add_team_member never escalates', () => {
+  it.each(['closer', 'sales_rep', 'sales_manager', 'operations', 'field_tech', 'inside_sales'])('%s cannot add people at all', async (role) => {
+    const { w, ctx } = build(role)
+    const res = await run(byName('add_team_member'), ctx, { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' })
+    expect(res.error).toBe(true)
+    expect(w.db.writes.filter((x) => x.table !== 'ai_rate_hits')).toEqual([])
+  })
+  it.each(['Admin', 'admin', 'owner', 'Owner', 'operations', 'Operations', 'custom'])('even an admin cannot have the AI give the %s role', async (role) => {
+    const { w, ctx } = build('admin')
+    const res = await run(byName('add_team_member'), ctx, { full_name: 'New Hire', email: 'new@bravo.test', role })
+    expect(res.error).toBe(true)
+    expect(w.db.writes.filter((x) => x.table !== 'ai_rate_hits')).toEqual([])
+  })
+  it('a regional manager cannot give a custom role, and nothing is prepared', async () => {
+    const { w, ctx } = build('regional_manager')
+    const mine = (w.db.tables.custom_roles ?? []).find((r) => r.org_id === ORG_B)
+    expect(mine).toBeTruthy()
+    mine!.display_name = 'Office Helper'
+    const res = await run(byName('add_team_member'), ctx, { full_name: 'New Hire', email: 'new@bravo.test', role: 'office helper' })
+    expect(res.error).toBe(true)
+    expect((w.db.tables.ai_changes ?? []).filter((r) => r.tool === 'add_team_member')).toEqual([])
+    expect(res.text).toMatch(/Only an admin or owner can give a custom role/)
   })
 })
 
@@ -233,6 +262,7 @@ describe('phase 2 control: B reaches its own records with the same tools (the at
     ['create_customer', { name: 'New Person', phone: '7045550123' }],
     ['create_lead', { name: 'New Person', phone: '7045550123' }],
     ['add_cost_line', { job_id: BRAVO_ROW_ID, description: 'tape', amount: 5 }],
+    ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' }],
   ] as Array<[string, unknown]>)('%s: B on its own record gets a preview', async (name, args) => {
     const { w, ctx } = build('admin')
     const res = await run(byName(name), ctx, args)
