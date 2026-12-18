@@ -3,13 +3,13 @@
  *   1. `proposeChange` (the AI's write tool) — `prepare` checks the person's own permission and builds the exact preview;
  *      we store the arguments + preview as a `pending` row (`ai_changes`) and hand the AI only a preview and a link.
  *   2. The signed-in PERSON opens `/ai-changes/<id>` in the CRM and taps Approve or Decline (`approveChange` /
- *      `declineChange`: session cookie, same person, 10 minutes, once). Approve re-checks permission and that the preview is
+ *      `declineChange`: session cookie, same person, within CHANGE_TTL_SECONDS (30 minutes), once). Approve re-checks permission and that the preview is
  *      still true, claims the row, and calls the tool's `apply` (the app's existing writer).
  *   3. `checkChange` (the AI's `confirm_change` tool) only REPORTS the state: pending / saved / declined. It never applies.
  * Arguments are hashed and re-checked at approval so a changed row never applies.
  */
 import { writeAudit } from '@/lib/ai-connector/audit'
-import { APPLY_STALE_SECONDS, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
+import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
@@ -71,7 +71,7 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
   const db = orgDb(ctx.admin, ctx.orgId)
   const nowIso = new Date(nowOf(ctx)).toISOString()
   const { count } = await db.from('ai_changes').select('id', { count: 'exact', head: true }).eq('user_id', ctx.userId).eq('status', 'pending').gt('expires_at', nowIso)
-  if ((count ?? 0) >= MAX_PENDING_CHANGES) throw new ToolError('bad_input', 'There are too many changes waiting for the person. Ask them to approve or decline some first (they expire in 10 minutes).', 'too_many_pending')
+  if ((count ?? 0) >= MAX_PENDING_CHANGES) throw new ToolError('bad_input', `There are too many changes waiting for the person. Ask them to approve or decline some first (they expire in ${CHANGE_TTL_MINUTES} minutes).`, 'too_many_pending')
 
   // Permission, validity and the exact preview. Writes nothing.
   const preview = await tool.write.prepare(ctx, args)
@@ -107,7 +107,7 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
       review_link: `${ctx.origin ?? ''}${REVIEW_PATH(id)}`,
       preview: previewForAi(preview),
       expires_in_seconds: CHANGE_TTL_SECONDS,
-      next_step: 'Nothing has been saved and you cannot save it. Tell the person what you prepared and give them review_link: they open it in the CRM, check the exact change and tap Approve or Decline. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.',
+      next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
     },
     recordIds: preview.recordIds,
   }
@@ -141,7 +141,7 @@ export async function checkChange(ctx: ToolContext, changeId: string): Promise<T
     data: {
       status: words[status] ?? 'not_saved',
       change_id: row.id,
-      ...(status === 'pending' ? { review_link: `${ctx.origin ?? ''}${REVIEW_PATH(row.id)}` } : {}),
+      ...(status === 'pending' ? { review_link: `${ctx.origin ?? ''}${REVIEW_PATH(row.id)}`, next_step: `Still waiting. ${APPROVE_LINK_INSTRUCTION}` } : {}),
       ...(status === 'applied' && row.result ? { summary: row.result.summary, records: row.result.links } : {}),
       ...(status === 'declined' || status === 'cancelled' || status === 'expired' || status === 'failed' ? { next_step: 'Not saved. Only ask for it again if the person wants that.' } : {}),
     },
@@ -209,7 +209,7 @@ async function approveInner({ ctx, lookup }: Approver, changeId: string): Promis
     throw new ToolError('bad_input', 'This change was not saved and cannot be approved now. Ask the AI app for it again.', `status_${row.status}`)
   } else if (new Date(row.expires_at).getTime() <= nowOf(ctx)) {
     await setStatus(ctx, row.id, 'pending', { status: 'expired' })
-    throw new ToolError('bad_input', 'This change expired (10 minutes). Ask the AI app for it again.', 'expired')
+    throw new ToolError('bad_input', `This change expired (${CHANGE_TTL_MINUTES} minutes). Ask the AI app for it again.`, 'expired')
   }
 
   if (!(await grantLive(ctx, row.grant_id))) {
@@ -308,7 +308,7 @@ export function writeTool<S extends import('zod').ZodTypeAny>(def: {
   const tool: McpTool & { write: WriteSpec<import('zod').infer<S>> } = {
     name: def.name,
     title: def.title,
-    description: `${def.description} This only PREPARES the change: it returns a preview and a review_link. Nothing is saved until the PERSON opens that link in the CRM and taps Approve; you cannot approve it.`,
+    description: `${def.description} This only PREPARES the change: it returns a preview and a review_link. Nothing is saved until the PERSON opens that link and taps Approve; you cannot approve it. Give them the link as "Tap to approve: <review_link>".`,
     inputSchema: def.inputSchema,
     schema: def.schema,
     readOnly: false,

@@ -1,5 +1,6 @@
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
+import { CHANGE_TTL_MINUTES } from '@/lib/ai-connector/config'
 import { loadAiChange, personContext } from '@/lib/ai-connector/changes-review'
 import { ToolError } from '@/lib/ai-connector/tools/types'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -10,7 +11,8 @@ export const dynamic = 'force-dynamic'
 
 /** A change an AI app prepared for the signed-in person: the exact change in plain words, and the only place it can be approved. */
 export default async function AiChangePage({ params }: { params: { id: string } }) {
-  const { profile } = await requireAuth()
+  // Not signed in on this phone: sign in at the company's own address, then come straight back here.
+  const { profile } = await requireAuth({ next: `/ai-changes/${encodeURIComponent(params.id)}` })
   const ctx = await personContext({ admin: createServiceClient(), profile, userId: profile.id, orgId: profile.org_id })
   let view: Awaited<ReturnType<typeof loadAiChange>> | null = null
   try {
@@ -24,13 +26,15 @@ export default async function AiChangePage({ params }: { params: { id: string } 
       <main className="mx-auto max-w-xl px-4 py-6 text-ink">
         {!view ? (
           <>
-            <h1 className="text-xl font-semibold">Change not found</h1>
-            <p className="mt-3 text-base">This change does not exist, or it was prepared for someone else.</p>
+            <h1 className="text-2xl font-bold">Change not found</h1>
+            <p className="mt-3 text-base">This change does not exist, or it was prepared for someone else. Only the person who asked the AI can approve it, signed in as themselves.</p>
           </>
         ) : (
           <ReviewClient
             id={view.row.id}
             appName={view.clientName}
+            personName={profile.full_name ?? null}
+            ttlMinutes={CHANGE_TTL_MINUTES}
             title={view.row.preview.title}
             lines={view.row.preview.lines}
             links={view.row.preview.links}

@@ -13,8 +13,16 @@ export type AiScope = (typeof AI_SCOPES)[number]
 export const DEFAULT_SCOPES: readonly AiScope[] = ['crm:read']
 export const WRITE_SCOPE: AiScope = 'crm:write'
 
-/** A proposed change can be approved by the person for this long; after that it is gone and must be asked for again. */
-export const CHANGE_TTL_SECONDS = 10 * 60
+/**
+ * A proposed change can be approved by the person for this long; after that it is gone and must be asked for again.
+ * 30 minutes (was 10, 2026-12-18): the person taps the link on their phone and may have to sign in first (find the
+ * password, reset it), which can eat 10 minutes. Approve still re-checks permission and that the preview is still true.
+ */
+export const CHANGE_TTL_SECONDS = 30 * 60
+export const CHANGE_TTL_MINUTES = CHANGE_TTL_SECONDS / 60
+/** What the AI is told to show the person with every prepared change (tool results + the MCP server instructions). */
+export const APPROVE_LINK_INSTRUCTION =
+  `Show the person the review_link prominently on its own line as "Tap to approve: <review_link>" and say that nothing is saved until they tap Approve on that page (it works for ${CHANGE_TTL_MINUTES} minutes; they may be asked to sign in first). You cannot approve it yourself.`
 /** Unconfirmed proposals one person may hold at a time. */
 export const MAX_PENDING_CHANGES = 20
 /** Proposals nobody confirmed are deleted after this many days (applied changes are kept as the record). */

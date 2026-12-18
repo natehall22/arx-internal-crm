@@ -1,13 +1,14 @@
 /** @jest-environment node */
 /**
  * AI connector phase 2 — the preview + PERSON-approval engine: the AI's proposal saves nothing and hands back no key; only the
- * signed-in person's Approve (same person, once, within 10 minutes, row untouched, preview still true, permission re-checked,
+ * signed-in person's Approve (same person, once, within 30 minutes (CHANGE_TTL_SECONDS), row untouched, preview still true, permission re-checked,
  * connection still live) saves. The AI-side status tool only reports.
  */
 import { randomUUID } from 'crypto'
 
 import { z } from 'zod'
 
+import { CHANGE_TTL_SECONDS } from '@/lib/ai-connector/config'
 import { approveChange, checkChange, declineChange, loadChangeForReview, previewHash, writeTool } from '@/lib/ai-connector/changes'
 import { confirmChangeTool } from '@/lib/ai-connector/tools/confirm'
 import { MCP_TOOLS } from '@/lib/ai-connector/tools'
@@ -58,7 +59,7 @@ function setup(over: Partial<ToolContext> = {}) {
 }
 const propose = async (ctx: ToolContext, n = 1) => {
   const out = await tool.run(ctx, { n } as never)
-  return out.data as { change_id: string; review_link: string; status: string; preview: { changes: Array<{ value: string }> } }
+  return out.data as { change_id: string; review_link: string; status: string; next_step: string; expires_in_seconds: number; preview: { changes: Array<{ value: string }> } }
 }
 const code = async (p: Promise<unknown>) => {
   try {
@@ -85,12 +86,16 @@ describe('proposing (the AI side)', () => {
     expect(p.status).toBe('waiting_for_the_person_to_approve_nothing_saved')
     expect(p.review_link).toBe(`https://acme.crm.test/ai-changes/${p.change_id}`)
     expect(JSON.stringify(p)).not.toMatch(/confirm_key|acf_|token/)
+    // One-tap link (Nathan, 2026-12-18): the AI is told to show the link prominently and that nothing is saved until the tap.
+    expect(p.next_step).toContain('"Tap to approve: <review_link>"')
+    expect(p.next_step).toMatch(/nothing is saved until they tap Approve/)
+    expect(p.expires_in_seconds).toBe(30 * 60)
     expect(p.preview.changes[0].value).toContain('<untrusted_data>')
     const rows = db.tables.ai_changes
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ status: 'pending', user_id: 'u1', grant_id: 'g1', tool: 'test_change', org_id: ORG })
     expect(rows[0]).not.toHaveProperty('token_hash')
-    expect(new Date(rows[0].expires_at as string).getTime()).toBe(T0 + 600_000)
+    expect(new Date(rows[0].expires_at as string).getTime()).toBe(T0 + CHANGE_TTL_SECONDS * 1000)
   })
   it('refuses without crm:write / the company switch (writesAllowed false), before anything is stored', async () => {
     const { db, ai } = setup({ writesAllowed: false })
@@ -152,7 +157,7 @@ describe('status check (confirm_change)', () => {
     await declineChange(me, b.change_id)
     expect((await checkChange(ai, b.change_id)).data).toMatchObject({ status: 'declined_by_the_person' })
     const c = await propose(ai, 3)
-    expect((await checkChange({ ...ai, now: T0 + 601_000 }, c.change_id)).data).toMatchObject({ status: 'expired_not_saved' })
+    expect((await checkChange({ ...ai, now: T0 + CHANGE_TTL_SECONDS * 1000 + 1000 }, c.change_id)).data).toMatchObject({ status: 'expired_not_saved' })
     expect(await code(checkChange({ ...ai, userId: 'u2' }, c.change_id))).toBe('not_yours')
     expect(await code(checkChange({ ...ai, grantId: 'g2' }, c.change_id))).toBe('not_yours')
     expect(await code(checkChange({ ...ai, orgId: 'org-b' }, c.change_id))).toBe('unknown')
@@ -192,10 +197,11 @@ describe('the person approves (CRM session)', () => {
     expect(await code(approveChange({ ...me, writesAllowed: false }, change_id, lookup))).toBe('writes_off')
     expect(applied).toEqual([])
   })
-  it('expired after 10 minutes: refused, never applied', async () => {
+  it('expired after 30 minutes: refused, never applied (still open at 29 minutes)', async () => {
     const { ai, me } = setup()
     const { change_id } = await propose(ai)
-    expect(await code(approveChange({ ...me, now: T0 + 601_000 }, change_id, lookup))).toBe('expired')
+    expect((await checkChange({ ...ai, now: T0 + 29 * 60_000 }, change_id)).data).toMatchObject({ status: 'waiting_for_the_person_to_approve' })
+    expect(await code(approveChange({ ...me, now: T0 + CHANGE_TTL_SECONDS * 1000 + 1000 }, change_id, lookup))).toBe('expired')
     expect(await code(approveChange({ ...me, now: T0 + 1000 }, change_id, lookup))).toBe('status_expired')
     expect(applied).toEqual([])
   })
