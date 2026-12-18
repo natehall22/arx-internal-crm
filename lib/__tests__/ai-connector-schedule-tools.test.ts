@@ -1,0 +1,237 @@
+/** @jest-environment node */
+/**
+ * AI connector scheduling tools (owner decision 2026-12-18): each prepares only, saves through the SCREEN's writer
+ * (createOneOffVisit / assignInstallTradeAsStaff / applyVisitAction 'assign'), says plainly which invites and customer messages
+ * follow, uses the company's calendar day (March + November DST cases) and refuses past days, other companies' and inactive crews.
+ */
+import { randomUUID } from 'crypto'
+
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
+
+let mockFieldRole = false
+jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => ({}) }))
+jest.mock('@/lib/threads/visibility', () => ({ ...jest.requireActual('@/lib/threads/visibility'), isFieldRole: () => mockFieldRole }))
+let mockPlanAccess = { feature: true, edit: true, view: true, prices: true }
+jest.mock('@/lib/service-plans-access', () => ({ resolveServicePlanAccess: async () => mockPlanAccess }))
+let mockFeatures: Record<string, boolean> = { customerMessages: false }
+jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: async () => mockFeatures }))
+jest.mock('@/lib/org-trades', () => ({
+  ...jest.requireActual('@/lib/org-trades'),
+  loadOrgTrades: async () => [
+    { slug: 'gutters', label: 'Gutter cleaning', active: true, sort: 1 },
+    { slug: 'roofing', label: 'Roofing', active: true, sort: 0 },
+    { slug: 'old', label: 'Old', active: false, sort: 2 },
+  ],
+}))
+jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), customerHiddenFrom: async () => false, recordHiddenFrom: async () => false }))
+let mockAssignRefused: unknown = null
+const mockAssign = jest.fn(async (..._a: unknown[]) => ({ status: 200, body: { calendar: 'synced', subNotified: true } }))
+jest.mock('@/lib/install-schedule-assign', () => ({ staffAssignRefusal: async () => mockAssignRefused, assignInstallTradeAsStaff: (...a: unknown[]) => mockAssign(...a) }))
+let mockTrade: Record<string, unknown> | null = null
+jest.mock('@/lib/job-trade-calendar', () => ({ loadTradeWithJob: async () => mockTrade }))
+const mockOneOff = jest.fn(async (..._a: unknown[]) => ({ ok: true, visitId: 'v-new', workOrderNumber: 'V-100', date: '2027-03-14' }))
+const mockVisitAction = jest.fn(async (..._a: unknown[]) => ({ ok: true }))
+let mockVisit: Record<string, unknown> | null = null
+jest.mock('@/lib/service-plans-db', () => ({
+  createOneOffVisit: (...a: unknown[]) => mockOneOff(...a),
+  applyVisitAction: (...a: unknown[]) => mockVisitAction(...a),
+  loadVisitsPage: async () => ({ visits: mockVisit ? [mockVisit] : [], total: mockVisit ? 1 : 0 }),
+}))
+
+import { assignVisitCrew, bookOneOffVisit, companyToday, dayWords, oneOffKeyOf, scheduleJobCrew } from '@/lib/ai-connector/tools/schedule'
+import { previewHash } from '@/lib/ai-connector/changes'
+
+const ORG = 'org-a'
+const OTHER = 'org-b'
+const CUST = randomUUID()
+const PROP = randomUUID()
+const CREW = randomUUID()
+const CREW2 = randomUUID()
+const GONE_CREW = randomUUID()
+const B_CREW = randomUUID()
+const WO = randomUUID()
+const JOB = randomUUID()
+const VISIT = randomUUID()
+
+// 2027 DST: starts Sun Mar 14, ends Sun Nov 7 (America/New_York). 11:30 PM local on those days is already the next day in UTC.
+const MARCH_EVENING = Date.UTC(2027, 2, 15, 3, 30) // 2027-03-14 23:30 EDT
+const NOV_EVENING = Date.UTC(2027, 10, 8, 4, 30) // 2027-11-07 23:30 EST
+
+function mkCtx(over: Partial<ToolContext> = {}, settings: Record<string, unknown> = {}): ToolContext {
+  const db = createFakeDb({
+    orgs: [{ id: ORG, timezone: 'America/New_York', settings }],
+    customers: [{ id: CUST, org_id: ORG, name: 'Dana Customer' }],
+    properties: [{ id: PROP, org_id: ORG, customer_id: CUST, label: 'Home', address_text: '1 Main St', active: true }],
+    sub_contractors: [
+      { id: CREW, org_id: ORG, company_name: 'Green Crew', active: true, scheduling_email: 'green@crew.test' },
+      { id: CREW2, org_id: ORG, company_name: 'Blue Crew', active: true, scheduling_email: null },
+      { id: GONE_CREW, org_id: ORG, company_name: 'Old Crew', active: false },
+      { id: B_CREW, org_id: OTHER, company_name: 'Other Company Crew', active: true },
+    ],
+    work_orders: [],
+  })
+  return { admin: db.client, profile: { id: 'u1', org_id: ORG, role: 'operations' } as never, userId: 'u1', orgId: ORG, clientName: 'Claude', now: MARCH_EVENING, ...over }
+}
+const fail = async (p: Promise<unknown>) => {
+  try {
+    await p
+    return null
+  } catch (e) {
+    return e as ToolError
+  }
+}
+
+beforeEach(() => {
+  mockFieldRole = false
+  mockPlanAccess = { feature: true, edit: true, view: true, prices: true }
+  mockFeatures = { customerMessages: false }
+  mockAssignRefused = null
+  mockAssign.mockClear()
+  mockOneOff.mockClear()
+  mockVisitAction.mockClear()
+  mockTrade = {
+    trade: { id: WO, org_id: ORG, job_id: JOB, trade: 'roofing', status: 'scheduled', assigned_sub_id: CREW2, scheduled_date: '2027-03-20', install_days: 1, scheduled_time_start: null, crew_link_token: 'tok' },
+    job: { id: JOB, org_id: ORG, job_number: '27-0001', address_text: '1 Main St', status: 'scheduled', cancelled_at: null },
+  }
+  mockVisit = { id: VISIT, status: 'scheduled', scheduledDate: '2027-03-16', workOrderNumber: 'V-9', planName: 'Mowing', customerName: 'Dana', customerId: CUST, address: '1 Main St', subId: CREW2, subName: 'Blue Crew', userId: null }
+})
+
+describe('the company calendar day (time zone + DST)', () => {
+  it('March: 11:30 PM on the day DST starts is still that day for the company, not the UTC next day', async () => {
+    expect(await companyToday(mkCtx({ now: MARCH_EVENING }))).toBe('2027-03-14')
+    expect(dayWords('2027-03-14')).toBe('Sun, Mar 14, 2027')
+  })
+  it('November: 11:30 PM on the day DST ends is still that day for the company', async () => {
+    expect(await companyToday(mkCtx({ now: NOV_EVENING }))).toBe('2027-11-07')
+    expect(dayWords('2027-11-07')).toBe('Sun, Nov 7, 2027')
+  })
+  it('March: a one-off visit on the company\'s today is accepted, the day before is refused as past', async () => {
+    const ctx = mkCtx({ now: MARCH_EVENING })
+    await expect(bookOneOffVisit.write.prepare(ctx, { customer_id: CUST, work_type: 'gutters', date: '2027-03-14' })).resolves.toBeTruthy()
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { customer_id: CUST, work_type: 'gutters', date: '2027-03-13' })))?.reason).toBe('in_past')
+  })
+  it('November: a job crew booked on the company\'s today is accepted, the day before is refused as past', async () => {
+    const ctx = mkCtx({ now: NOV_EVENING })
+    await expect(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-11-07' })).resolves.toBeTruthy()
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-11-06' })))?.reason).toBe('in_past')
+  })
+})
+
+describe('book_one_off_visit → createOneOffVisit (the one-off visit sheet)', () => {
+  it('says plainly that the customer WILL get the automatic reminder when the company has it on', async () => {
+    mockFeatures = { customerMessages: true }
+    const p = await bookOneOffVisit.write.prepare(mkCtx({}, { customerMessages: { visitReminder: true, visitReminderDays: 2, onTheWay: true } }), { customer_id: CUST, work_type: 'gutters', date: '2027-03-20', crew_id: CREW })
+    const w = p.warnings!.join(' ')
+    expect(w).toMatch(/WILL get the company's automatic visit reminder 2 days before/)
+    expect(w).toMatch(/on the way/)
+    expect(w).toMatch(/Green Crew's day list/)
+  })
+  it('says no customer message when automatic messages are off', async () => {
+    const p = await bookOneOffVisit.write.prepare(mkCtx(), { customer_id: CUST, work_type: 'gutters', date: '2027-03-20' })
+    expect(p.warnings!.join(' ')).toMatch(/No message is sent to the customer/)
+  })
+  it('saves through the screen writer with a double-submit key made from the change id (writer regex), the only property and the crew', async () => {
+    const out = await bookOneOffVisit.write.apply(mkCtx(), bookOneOffVisit.schema.parse({ customer_id: CUST, work_type: 'gutters', date: '2027-03-14', crew_id: CREW, name: 'Gutter <b>cleaning</b>' }), 'c0ffee00-0000-4000-8000-000000000001')
+    const [, org, user, cust, body] = mockOneOff.mock.calls[0] as [unknown, string, string, string, Record<string, unknown>]
+    expect([org, user, cust]).toEqual([ORG, 'u1', CUST])
+    expect(body).toEqual({ property_id: PROP, trade: 'gutters', date: '2027-03-14', name: 'Gutter cleaning', sub_id: CREW, idempotency_key: oneOffKeyOf('c0ffee00-0000-4000-8000-000000000001') })
+    expect(String(body.idempotency_key)).toMatch(/^[A-Za-z0-9_-]{8,80}$/)
+    expect(out.summary).toMatch(/V-100/)
+    expect(bookOneOffVisit.write.idempotent).toBe(true)
+  })
+  it('refuses another company\'s crew, an inactive crew, an unknown work type, a day past 6 weeks; field roles and people without visit editing', async () => {
+    const ctx = mkCtx()
+    const base = { customer_id: CUST, work_type: 'gutters', date: '2027-03-20' }
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { ...base, crew_id: B_CREW })))?.reason).toBe('crew_not_active')
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { ...base, crew_id: GONE_CREW })))?.reason).toBe('crew_not_active')
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { ...base, work_type: 'old' })))?.reason).toBe('bad_work_type')
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { ...base, date: '2027-05-30' })))?.reason).toBe('too_far')
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, { ...base, property_id: randomUUID() })))?.reason).toBe('bad_property')
+    mockFieldRole = true
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, base)))?.code).toBe('denied')
+    mockFieldRole = false
+    mockPlanAccess = { ...mockPlanAccess, edit: false }
+    expect((await fail(bookOneOffVisit.write.prepare(ctx, base)))?.code).toBe('denied')
+    expect(mockOneOff).not.toHaveBeenCalled()
+  })
+  it('rejects unknown keys (strict) and a customer of another company is not found', async () => {
+    expect(bookOneOffVisit.schema.safeParse({ customer_id: CUST, work_type: 'gutters', date: '2027-03-20', price: 50 }).success).toBe(false)
+    expect((await fail(bookOneOffVisit.write.prepare(mkCtx(), { customer_id: randomUUID(), work_type: 'gutters', date: '2027-03-20' })))?.code).toBe('not_found')
+  })
+})
+
+describe('schedule_job_crew → assignInstallTradeAsStaff (/ops/schedule)', () => {
+  it('the preview names the invite to the new crew, the old crew coming off, the new photo link, and no customer message', async () => {
+    const p = await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })
+    const w = p.warnings!.join(' ')
+    expect(w).toMatch(/Green Crew WILL get a calendar invite email/)
+    expect(w).toMatch(/Blue Crew is taken off/)
+    expect(w).toMatch(/new crew photo link/)
+    expect(w).toMatch(/No message is sent to the customer/)
+    expect(p.lines.find((l) => l.label === 'Now')?.value).toBe('Sat, Mar 20, 2027 · 1 day · Blue Crew')
+  })
+  it('a crew with no scheduling email: the preview says no invite is emailed', async () => {
+    ;(mockTrade!.trade as Record<string, unknown>).assigned_sub_id = CREW
+    const p = await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW2 })
+    expect(p.warnings!.join(' ')).toMatch(/Blue Crew has no scheduling email on file, so no invite is emailed/)
+  })
+  it('saves through the staff door with exactly what was asked (no date = keep the day)', async () => {
+    const out = await scheduleJobCrew.write.apply(mkCtx(), { work_order_id: WO, crew_id: CREW }, 'chg')
+    const [, actor, input] = mockAssign.mock.calls[0] as [unknown, { userId: string }, Record<string, unknown>]
+    expect(actor.userId).toBe('u1')
+    expect(input).toEqual({ workOrderId: WO, subId: CREW, scheduledDate: null, installDays: null, scheduledTimeStart: null })
+    expect(out.summary).toMatch(/calendar invite sent to the crew/)
+  })
+  it('a moved trade changes the preview, so an approval after someone else moved it is refused (changed_since_preview)', async () => {
+    const before = previewHash(await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' }))
+    ;(mockTrade!.trade as Record<string, unknown>).scheduled_date = '2027-03-19'
+    const after = previewHash(await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' }))
+    expect(after).not.toBe(before)
+  })
+  it('refuses: no change, a start time on a full day, a past current day without a new date, a cancelled job, a done trade, no job editing', async () => {
+    const ctx = mkCtx()
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW2 })))?.reason).toBe('no_change')
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, start_time: '09:00' })))?.reason).toBe('time_needs_half_day')
+    await expect(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, length_days: 0.5, start_time: '09:00' })).resolves.toBeTruthy()
+    ;(mockTrade!.trade as Record<string, unknown>).scheduled_date = '2027-03-01'
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW })))?.reason).toBe('in_past')
+    ;(mockTrade!.trade as Record<string, unknown>).status = 'completed'
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.reason).toBe('trade_completed')
+    ;(mockTrade!.job as Record<string, unknown>).cancelled_at = '2027-01-01'
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.reason).toBe('job_cancelled')
+    mockAssignRefused = { status: 403, body: { error: 'Forbidden' } }
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.code).toBe('denied')
+    mockAssignRefused = null
+    mockTrade = null
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.code).toBe('not_found')
+    expect(mockAssign).not.toHaveBeenCalled()
+  })
+  it('a writer refusal on Approve is reported, not swallowed', async () => {
+    mockAssign.mockResolvedValueOnce({ status: 400, body: { error: 'This job is cancelled' } } as never)
+    expect((await fail(scheduleJobCrew.write.apply(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' }, 'chg')))?.message).toBe('This job is cancelled')
+  })
+})
+
+describe('assign_visit_crew → applyVisitAction assign (Visits board)', () => {
+  it('previews from → to with no customer message, then saves through the screen writer', async () => {
+    const p = await assignVisitCrew.write.prepare(mkCtx(), { visit_id: VISIT, crew_id: CREW })
+    expect(p.lines.find((l) => l.label === 'From')?.value).toBe('Blue Crew')
+    expect(p.warnings!.join(' ')).toMatch(/No message is sent to the customer/)
+    await assignVisitCrew.write.apply(mkCtx(), { visit_id: VISIT, crew_id: CREW }, 'chg')
+    expect(mockVisitAction.mock.calls[0].slice(1)).toEqual([ORG, VISIT, { action: 'assign', subId: CREW }, { userId: 'u1', subId: null }])
+  })
+  it('refuses the same crew, a past visit, a person\'s visit, an inactive or other company\'s crew, and an unknown visit', async () => {
+    const ctx = mkCtx()
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: CREW2 })))?.reason).toBe('same_crew')
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: B_CREW })))?.reason).toBe('crew_not_active')
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: GONE_CREW })))?.reason).toBe('crew_not_active')
+    mockVisit = { ...mockVisit!, scheduledDate: '2027-03-13' }
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: CREW })))?.reason).toBe('in_past')
+    mockVisit = { ...mockVisit!, scheduledDate: '2027-03-16', userId: 'u2' }
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: CREW })))?.reason).toBe('person_visit')
+    mockVisit = null
+    expect((await fail(assignVisitCrew.write.prepare(ctx, { visit_id: VISIT, crew_id: CREW })))?.code).toBe('not_found')
+    expect(mockVisitAction).not.toHaveBeenCalled()
+  })
+})

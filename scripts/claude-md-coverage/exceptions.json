@@ -151,5 +151,9 @@
   {
     "old": "`win-rate` is deals sold of deals opened (rpt_opportunities), not quotes won of quotes sent.",
     "reason": "Replaced by owner decision 2026-12-17: win rate = won ÷ (won + lost) for deals closed this calendar month (docs/rules/reporting-and-dashboards.md, Role dashboards → New cards)."
+  },
+  {
+    "old": "no `schedule_visit`.",
+    "reason": "Reversed by owner decision 2026-12-18 (Nathan): the AI may prepare one-off visits, job crew scheduling and visit crew changes (docs/rules/ai-connector.md, Scheduling tools)."
   }
 ]
