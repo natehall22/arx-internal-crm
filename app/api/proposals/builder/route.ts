@@ -474,7 +474,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: existing, error: existingError } = await adminClient
       .from('proposals')
-      .select('id, org_id, status, sent_at')
+      .select('id, org_id, status, sent_at, opportunity_id, updated_at')
       .eq('id', proposal_id)
       .eq('org_id', profile.org_id)
       .single()
@@ -509,6 +509,23 @@ export async function PUT(request: NextRequest) {
         { error: 'Cannot edit a proposal after a signed Installation or Repair Agreement exists' },
         { status: 400 }
       )
+    }
+
+    // A save never moves a quote to another deal, and never attaches one the person may not see (POST checks the deal the same way).
+    const storedDealId = (existing as { opportunity_id?: string | null }).opportunity_id ?? null
+    const bodyDealId = proposal?.opportunity_id ? String(proposal.opportunity_id) : null
+    if (storedDealId && bodyDealId !== storedDealId) {
+      return NextResponse.json({ error: 'This quote belongs to another deal and cannot be moved here. Reload and try again.' }, { status: 409 })
+    }
+    if (!storedDealId && bodyDealId && (await dealHiddenFrom(adminClient, profile, bodyDealId))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+    // builder PUT is the only proposals.updated_at writer; a trigger (migration 018 update_proposals_updated_at, not in prod) would break this check.
+    // The page sends the updated_at it loaded: refuse when the quote has changed since (another tab, another person).
+    const loadedAt = (body as { loaded_updated_at?: unknown }).loaded_updated_at
+    const storedAt = (existing as { updated_at?: string | null }).updated_at
+    if (typeof loadedAt === 'string' && storedAt && new Date(loadedAt).getTime() !== new Date(storedAt).getTime()) {
+      return NextResponse.json({ error: 'This quote changed since you opened it — reload.' }, { status: 409 })
     }
 
     if (!proposal?.customer_name || !String(proposal.customer_name).trim()) {
@@ -643,36 +660,41 @@ export async function PUT(request: NextRequest) {
       if (!hadErr && (had as { small_order_rules?: unknown } | null)?.small_order_rules) cleanProposal.small_order_rules = null
     }
 
-    let { data: updated, error: updateError } = await adminClient
+    // Atomic stale check: the row is only written while its updated_at is still the one the page loaded (0 rows = changed meanwhile).
+    const stale = <T,>(q: T): T => (typeof loadedAt === 'string' && loadedAt ? (q as unknown as { eq: (c: string, v: string) => T }).eq('updated_at', loadedAt) : q)
+    let { data: updated, error: updateError } = await stale(adminClient
       .from('proposals')
       .update(cleanProposal)
       .eq('id', proposal_id)
-      .eq('org_id', profile.org_id)
+      .eq('org_id', profile.org_id))
       .select()
       .single()
 
     // Before migration 202612020120 there is no roof_measurement_id column: save the rest.
     if (updateError && cleanProposal.roof_measurement_id && isMissingColumn(updateError, 'roof_measurement_id')) {
       delete cleanProposal.roof_measurement_id
-      ;({ data: updated, error: updateError } = await adminClient
+      ;({ data: updated, error: updateError } = await stale(adminClient
         .from('proposals')
         .update(cleanProposal)
         .eq('id', proposal_id)
-        .eq('org_id', profile.org_id)
+        .eq('org_id', profile.org_id))
         .select()
         .single())
     }
 
     if (updateError && missingSoldSquareColumn(updateError)) {
-      ;({ data: updated, error: updateError } = await adminClient
+      ;({ data: updated, error: updateError } = await stale(adminClient
         .from('proposals')
         .update(stripSoldSquareFields(cleanProposal))
         .eq('id', proposal_id)
-        .eq('org_id', profile.org_id)
+        .eq('org_id', profile.org_id))
         .select()
         .single())
     }
 
+    if (updateError && typeof loadedAt === 'string' && loadedAt && updateError.code === 'PGRST116') {
+      return NextResponse.json({ error: 'This quote changed since you opened it — reload.' }, { status: 409 })
+    }
     if (updateError) {
       console.error('Proposal update error:', updateError)
       return NextResponse.json({ error: `Failed to update proposal: ${updateError.message}` }, { status: 400 })
@@ -685,7 +707,7 @@ export async function PUT(request: NextRequest) {
 
     if (delErr) {
       console.error('Line items delete error:', delErr)
-      return NextResponse.json({ error: `Failed to clear line items: ${delErr.message}` }, { status: 400 })
+      return NextResponse.json({ error: `Failed to clear line items: ${delErr.message}`, proposal: updated }, { status: 400 })
     }
 
     if (savedLines && savedLines.length > 0) {
@@ -696,7 +718,7 @@ export async function PUT(request: NextRequest) {
       if (lineItemsError) {
         console.error('Line items insert error:', lineItemsError)
         return NextResponse.json(
-          { error: `Failed to save proposal line items: ${lineItemsError.message}` },
+          { error: `Failed to save proposal line items: ${lineItemsError.message}`, proposal: updated },
           { status: 400 }
         )
       }

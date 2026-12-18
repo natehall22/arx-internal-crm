@@ -172,6 +172,10 @@ describe('Scratch pad (builder source rules)', () => {
     expect(page).toMatch(/onDone=\{\(r\) => \{ setScratchSheetOpen\(false\); void saveProposal\(true, r\) \}\}/)
     expect(page).toMatch(/opportunity_id: attach\?\.opportunityId \|\| effectiveOpportunityId \|\| null/)
   })
+  it('the builder remounts on every URL change, so Just price it never inherits an earlier quote', () => {
+    expect(page).toMatch(/export default function ProposalBuilderPage\(\) \{\n\s+const searchParams = useSearchParams\(\)\n\s+return <ProposalBuilder key=\{searchParams\.toString\(\)\} \/>/)
+    expect(page.match(/export default/g)).toHaveLength(1)
+  })
   it('scratch needs the company switch and a brand-new quote; leaving warns in plain words', () => {
     expect(page).toMatch(/const scratch = quickPricingOn && searchParams\.get\('scratch'\) === '1' && !opportunityId && !proposalIdParam && !editingProposalId/)
     expect(page).toMatch(/This isn’t saved\. Leave anyway\?/)
@@ -212,5 +216,41 @@ describe('Scratch pad saved for a builder: lines move to the builder\'s price li
     const sql = readFileSync(join(process.cwd(), 'supabase/data-fixes/2026-12-16_precision_calculator_rates.sql'), 'utf8')
     expect(sql).toMatch(/SELECT 'horton', 'Sod installation', 'pallet', 210\.00/)
     expect(sql).toMatch(/SELECT 'builders', 'Sod installation', 'pallet', 225\.00/)
+  })
+})
+
+describe('Builder save guards and the New quote header', () => {
+  const route = readFileSync(join(process.cwd(), 'app/api/proposals/builder/route.ts'), 'utf8')
+  const put = route.slice(route.indexOf('// PUT'))
+  const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
+  const actions = readFileSync(join(process.cwd(), 'components/proposals/NewQuoteActions.tsx'), 'utf8')
+  it('a PUT never moves a quote to another deal and checks the deal it attaches', () => {
+    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at'\)/)
+    expect(put).toMatch(/if \(storedDealId && bodyDealId !== storedDealId\) \{\n\s+return NextResponse\.json\(\{ error: '[^']+' \}, \{ status: 409 \}\)/)
+    expect(put).toMatch(/!storedDealId && bodyDealId && \(await dealHiddenFrom\(adminClient, profile, bodyDealId\)\)/)
+  })
+  it('a PUT is refused when the quote changed since the page loaded it', () => {
+    expect(put).toMatch(/loaded_updated_at/)
+    expect(put).toMatch(/This quote changed since you opened it — reload\./)
+    expect(page).toMatch(/loaded_updated_at: loadedUpdatedAt/)
+    expect(page).toMatch(/setLoadedUpdatedAt\(typeof p\.updated_at === 'string' \? p\.updated_at : null\)/)
+  })
+  it('the header keeps the same two slots before and after Fast start answers', () => {
+    expect(actions).not.toMatch(/if \(!enabled\) return/)
+    expect(actions).toMatch(/data-testid="scratch-pad-slot"/)
+    expect(actions).toMatch(/invisible pointer-events-none/)
+  })
+  it('the stale check is atomic and a partial failure hands back the new stamp', () => {
+    expect(put).toMatch(/\.eq\('updated_at', loadedAt\)/)
+    expect(put.match(/await stale\(adminClient/g)).toHaveLength(3)
+    expect(put).toMatch(/updateError\.code === 'PGRST116'/)
+    expect(put).toMatch(/Failed to clear line items: \$\{delErr\.message\}`, proposal: updated \}/)
+    expect(put).toMatch(/Failed to save proposal line items: \$\{lineItemsError\.message\}`, proposal: updated \}/)
+    expect(put).toMatch(/code: 'price_check_failed', proposal: updated \}/)
+    expect(page).toMatch(/if \(typeof data\?\.proposal\?\.updated_at === 'string'\) setLoadedUpdatedAt\(data\.proposal\.updated_at\)/)
+  })
+  it('header: placeholder only while loading, dropped once Fast start is not enabled', () => {
+    expect(actions).toMatch(/\) : answered \? null : \(/)
+    expect(actions).toMatch(/\.finally\(\(\) => setAnswered\(true\)\)/)
   })
 })

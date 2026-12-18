@@ -215,7 +215,16 @@ const HIP_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 const PRICE_LIST_CATEGORY_LABELS = [{ slug: 'addons', label: 'Add-ons' }]
 const priceListCategoryLabel = (raw: string | null | undefined) => categoryLabel(raw, PRICE_LIST_CATEGORY_LABELS)
 
+/**
+ * One builder per URL. Next keeps this page mounted when only the query string changes (a quote, then "Just price it"), which
+ * carried the earlier quote's lines, customer and quote id into the Scratch pad. A new key = a fresh, blank builder.
+ */
 export default function ProposalBuilderPage() {
+  const searchParams = useSearchParams()
+  return <ProposalBuilder key={searchParams.toString()} />
+}
+
+function ProposalBuilder() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const opportunityId = searchParams.get('opportunity_id') || searchParams.get('opportunity')
@@ -359,6 +368,8 @@ export default function ProposalBuilderPage() {
   const [resolvedOpportunityId, setResolvedOpportunityId] = useState<string | null>(null)
   /** When editing, preserve sent/viewed so Save does not downgrade status */
   const [initialProposalStatus, setInitialProposalStatus] = useState<string | null>(null)
+  /** The quote's updated_at when this page loaded it; sent with every save so a changed quote is refused, not overwritten. */
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<string | null>(null)
   const [financingProgramsList, setFinancingProgramsList] = useState<FinancingProgramOption[]>([])
   const [financingEstimate, setFinancingEstimate] = useState<{
     monthly_payment: number
@@ -522,6 +533,7 @@ export default function ProposalBuilderPage() {
         setEditingProposalId(String(p.id))
         setChargeEdits(Object.fromEntries(Object.entries(overridesOf(readFrozenSmallOrderRules(p.small_order_rules))).map(([id, o]) => [id, { price: o.price, reason: o.reason ?? '' }])))
         setInitialProposalStatus(typeof p.status === 'string' ? p.status : null)
+        setLoadedUpdatedAt(typeof p.updated_at === 'string' ? p.updated_at : null)
         if (data.opportunityIdFromProposal) {
           setResolvedOpportunityId(String(data.opportunityIdFromProposal))
         }
@@ -1265,6 +1277,7 @@ export default function ProposalBuilderPage() {
           editingProposalId
             ? {
                 proposal_id: editingProposalId,
+                loaded_updated_at: loadedUpdatedAt,
                 proposal: proposalData,
                 lineItems: lineItemsData,
                 smallOrderEdits: chargeEdits,
@@ -1279,6 +1292,8 @@ export default function ProposalBuilderPage() {
 
       if (!response.ok) {
         const data = await response.json()
+        // The row may already be written (a later step failed): keep the stamp current so the retry is not refused as stale.
+        if (typeof data?.proposal?.updated_at === 'string') setLoadedUpdatedAt(data.proposal.updated_at)
         console.error('Failed to save proposal:', data.error)
         toast.error(`Failed to save ${pwLower}: ${data.error || 'Unknown error'}`)
         savingRef.current = false
