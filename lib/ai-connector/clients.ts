@@ -148,14 +148,19 @@ const FETCH_TIMEOUT_MS = 5000
  */
 export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resolver = systemResolver) => {
   const u = new URL(url)
-  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return null
+  const why = (reason: string, extra: Record<string, unknown> = {}): null => {
+    console.warn('[ai-connector] client metadata fetch failed', { host: u.hostname, reason, ...extra })
+    return null
+  }
+  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return why('bad_address')
   const pin = await resolvePublicAddress(u.hostname, resolver)
-  if (!pin) return null
+  if (!pin) return why('dns_refused')
   return new Promise((resolve) => {
     let settled = false
-    const done = (v: { status: number; body: string } | null) => {
+    const done = (v: { status: number; body: string } | null, reason?: string, extra?: Record<string, unknown>) => {
       if (settled) return
       settled = true
+      if (!v && reason) why(reason, extra)
       resolve(v)
     }
     const req = httpsRequest(
@@ -165,7 +170,7 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
         // Redirects are never followed: a 3xx could point at a private address.
         if (status >= 300 && status < 400) {
           res.destroy()
-          return done(null)
+          return done(null, 'redirect', { status })
         }
         const chunks: Buffer[] = []
         let size = 0
@@ -173,22 +178,23 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
           size += c.length
           if (size > FETCH_LIMIT_BYTES) {
             res.destroy()
-            return done(null)
+            // A refusal page (e.g. a bot-protection 403) is often bigger than 5 KB: keep its status so the log shows it.
+            return status === 200 ? done(null, 'too_large', { status }) : done({ status, body: '' })
           }
           chunks.push(c)
         })
         res.on('end', () => done({ status, body: Buffer.concat(chunks).toString('utf8') }))
-        res.on('error', () => done(null))
+        res.on('error', (e: NodeJS.ErrnoException) => done(null, 'read_error', { status, code: e.code ?? null }))
       }
     )
     req.on('timeout', () => {
       req.destroy()
-      done(null)
+      done(null, 'timeout')
     })
-    req.on('error', () => done(null))
+    req.on('error', (e: NodeJS.ErrnoException) => done(null, 'connect_error', { code: e.code ?? null }))
     setTimeout(() => {
       req.destroy()
-      done(null)
+      done(null, 'timeout')
     }, FETCH_TIMEOUT_MS + 1000).unref?.()
     req.end()
   })
@@ -204,21 +210,41 @@ export function isMetadataClientId(clientId: string): boolean {
   }
 }
 
+/**
+ * We are a public-client server (PKCE, no client secrets, token_endpoint_auth_methods_supported ['none']). A document is
+ * usable when the app CAN be a public client: its preferred method is 'none', OR its supported list includes 'none'.
+ * ChatGPT's document (2026-12) prefers private_key_jwt but lists ["none","private_key_jwt"]; a document that names
+ * only secret / key methods is refused.
+ */
+export function supportsPublicClient(doc: Record<string, unknown>): boolean {
+  const method = doc.token_endpoint_auth_method
+  const supported = doc.token_endpoint_auth_methods_supported
+  if (method === 'none') return true
+  if (Array.isArray(supported)) return supported.includes('none')
+  return method === undefined
+}
+
 /** Fetch + validate a metadata document. The document's own client_id must equal the address it was fetched from. */
 export async function fetchClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher = guardedFetchMetadata): Promise<AiClient | null> {
   if (!isMetadataClientId(clientId)) return null
+  // One line per refusal (address, status, reason; never the body) so a live "This app is not registered" can be traced.
+  const refuse = (reason: string, status?: number): null => {
+    console.warn('[ai-connector] client metadata document refused', { clientId, status: status ?? null, reason })
+    return null
+  }
   const res = await fetcher(clientId)
-  if (!res || res.status !== 200) return null
+  if (!res) return refuse('no_response')
+  if (res.status !== 200) return refuse('http_status', res.status)
   let doc: Record<string, unknown>
   try {
     doc = JSON.parse(res.body) as Record<string, unknown>
   } catch {
-    return null
+    return refuse('not_json', res.status)
   }
-  if (!doc || doc.client_id !== clientId) return null
-  if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') return null
+  if (!doc || typeof doc !== 'object' || doc.client_id !== clientId) return refuse('client_id_mismatch', res.status)
+  if (!supportsPublicClient(doc)) return refuse('no_public_client_auth', res.status)
   const reg = validateRegistration({ redirect_uris: doc.redirect_uris, client_name: doc.client_name, grant_types: doc.grant_types, response_types: doc.response_types }, extra)
-  if (!reg.ok) return null
+  if (!reg.ok) return refuse(reg.error, res.status)
   return { client_id: clientId, client_name: reg.value.client_name, redirect_uris: reg.value.redirect_uris, kind: 'cimd', metadata_url: clientId }
 }
 

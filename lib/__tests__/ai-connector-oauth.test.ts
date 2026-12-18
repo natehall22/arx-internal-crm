@@ -197,6 +197,98 @@ describe('token endpoint', () => {
   })
 })
 
+// ChatGPT's real Client ID Metadata Document as served 2026-12-18 (prefers private_key_jwt, also lists 'none').
+const CHATGPT_ID = 'https://chatgpt.com/oauth/client.json'
+const CHATGPT_CB = 'https://chatgpt.com/connector_platform_oauth_redirect'
+const CHATGPT_DOC = {
+  client_id: CHATGPT_ID,
+  client_uri: 'https://chatgpt.com/',
+  client_ip_ranges_uri: 'https://openai.com/chatgpt-connectors-oauth.json',
+  redirect_uris: [CHATGPT_CB],
+  client_name: 'ChatGPT',
+  logo_uri: 'https://persistent.oaistatic.com/sonic/misc/openai-logo.png',
+  token_endpoint_auth_method: 'private_key_jwt',
+  token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+  grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+  response_types: ['code'],
+  token_endpoint_auth_signing_alg: 'RS256',
+  jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+}
+const chatgptFetcher = (o: Record<string, unknown> = {}) => async () => ({ status: 200, body: JSON.stringify({ ...CHATGPT_DOC, ...o }) })
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+/** An UNSIGNED assertion: we never verify it, so a junk signature must change nothing. */
+const assertion = (claims: Record<string, unknown>) => `${b64({ alg: 'RS256', kid: 'k1' })}.${b64(claims)}.c2lnbmF0dXJl`
+const JWT_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
+
+describe('ChatGPT (metadata document that prefers private_key_jwt)', () => {
+  beforeEach(() => jest.spyOn(console, 'warn').mockImplementation(() => undefined))
+  afterEach(() => jest.restoreAllMocks())
+  it('fetchClientMetadata accepts the exact document', async () => {
+    expect(await fetchClientMetadata(CHATGPT_ID, [], chatgptFetcher())).toEqual({ client_id: CHATGPT_ID, client_name: 'ChatGPT', redirect_uris: [CHATGPT_CB], kind: 'cimd', metadata_url: CHATGPT_ID })
+  })
+  it('still refuses a document whose methods list lacks none, or whose redirect is not allowed, and logs why', async () => {
+    expect(await fetchClientMetadata(CHATGPT_ID, [], chatgptFetcher({ token_endpoint_auth_methods_supported: ['private_key_jwt'] }))).toBeNull()
+    expect(await fetchClientMetadata(CHATGPT_ID, [], chatgptFetcher({ token_endpoint_auth_methods_supported: 'none' }))).toBeNull()
+    expect(await fetchClientMetadata(CHATGPT_ID, [], chatgptFetcher({ redirect_uris: ['https://evil.test/cb'] }))).toBeNull()
+    expect(await fetchClientMetadata(CHATGPT_ID, [], async () => ({ status: 403, body: '' }))).toBeNull()
+    const logged = (console.warn as jest.Mock).mock.calls.map((c) => c[1])
+    expect(logged).toEqual(expect.arrayContaining([expect.objectContaining({ reason: 'no_public_client_auth' }), expect.objectContaining({ reason: 'http_status', status: 403 })]))
+    expect(JSON.stringify(logged)).not.toContain('private_key_jwt')
+  })
+  it("the server metadata advertises only 'none' at the token endpoint", () => {
+    expect(authorizationServerMetadata(ORIGIN).token_endpoint_auth_methods_supported).toEqual(['none'])
+  })
+
+  function chatgptWorld() {
+    const w = world()
+    return { ...w, deps: { ...w.deps, fetcher: chatgptFetcher() } }
+  }
+  const issue = (w: ReturnType<typeof world>) => createAuthCode(w.admin, { clientId: CHATGPT_ID, orgId: ORG, userId: USER, redirectUri: CHATGPT_CB, codeChallenge: CHALLENGE, resource: RESOURCE, scopes: ['crm:read'] }, T0)
+  const base = (code: string, o: Record<string, string> = {}) => ({ grant_type: 'authorization_code', code, client_id: CHATGPT_ID, redirect_uri: CHATGPT_CB, code_verifier: VERIFIER, resource: RESOURCE, ...o })
+  const goodAssertion = () => assertion({ iss: CHATGPT_ID, sub: CHATGPT_ID, aud: `${ORIGIN}/oauth/token`, exp: T0 / 1000 + 300, jti: 'j1' })
+
+  it('token endpoint without a client assertion (public client + PKCE) issues tokens and stores the app', async () => {
+    const w = chatgptWorld()
+    const res = await handleToken(form(base(await issue(w))), w.deps)
+    expect(res.status).toBe(200)
+    expect(w.db.tables.ai_oauth_clients.some((c) => c.client_id === CHATGPT_ID && c.kind === 'cimd')).toBe(true)
+  })
+  it('a client assertion is ignored (not verified) but PKCE is still required', async () => {
+    const w = chatgptWorld()
+    expect((await handleToken(form(base(await issue(w), { client_assertion_type: JWT_TYPE, client_assertion: goodAssertion() })), w.deps)).status).toBe(200)
+    const w2 = chatgptWorld()
+    const bad = await handleToken(form(base(await issue(w2), { client_assertion_type: JWT_TYPE, client_assertion: goodAssertion(), code_verifier: 'x'.repeat(43) })), w2.deps)
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toBe('invalid_grant')
+    const w3 = chatgptWorld()
+    const noVerifier = base(await issue(w3), { client_assertion_type: JWT_TYPE, client_assertion: goodAssertion() }) as Record<string, string>
+    delete noVerifier.code_verifier
+    expect((await handleToken(form(noVerifier), w3.deps)).status).toBe(400)
+  })
+  it('with only an assertion (no client_id) the client is read from iss = sub', async () => {
+    const w = chatgptWorld()
+    const p = base(await issue(w), { client_assertion_type: JWT_TYPE, client_assertion: goodAssertion() }) as Record<string, string>
+    delete p.client_id
+    expect((await handleToken(form(p), w.deps)).status).toBe(200)
+  })
+  it('an assertion for another app, iss != sub, junk, or an unknown assertion type is invalid_client', async () => {
+    const cases: Array<Record<string, string>> = [
+      { client_assertion_type: JWT_TYPE, client_assertion: assertion({ iss: 'aic_1', sub: 'aic_1' }) },
+      { client_assertion_type: JWT_TYPE, client_assertion: assertion({ iss: CHATGPT_ID, sub: 'someone' }) },
+      { client_assertion_type: JWT_TYPE, client_assertion: 'not-a-jwt' },
+      { client_assertion_type: 'urn:other', client_assertion: goodAssertion() },
+      { client_assertion: goodAssertion() },
+    ]
+    for (const o of cases) {
+      const w = chatgptWorld()
+      const res = await handleToken(form(base(await issue(w), o)), w.deps)
+      expect(res.status).toBe(401)
+      expect((await res.json()).error).toBe('invalid_client')
+      expect(w.db.tables.ai_oauth_grants ?? []).toHaveLength(0)
+    }
+  })
+})
+
 describe('authorize request rules', () => {
   const good = { response_type: 'code', client_id: 'aic_1', redirect_uri: CLAUDE, code_challenge: CHALLENGE, code_challenge_method: 'S256', state: 'xyz', resource: RESOURCE }
   const run = (w: ReturnType<typeof world>, sp: Record<string, string>) => checkAuthorizeRequest(w.admin, sp, { issuer: ORIGIN, resource: RESOURCE, orgId: ORG })
