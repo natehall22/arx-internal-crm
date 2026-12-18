@@ -174,7 +174,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         <>
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {segmentCards(rest).map((seg, i) =>
-            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} /></div>
+            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} tone="warm" /></div>
             : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
             : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
           )}

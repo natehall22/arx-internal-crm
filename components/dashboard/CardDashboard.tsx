@@ -63,7 +63,7 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
       ) : (
         <>
           {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
-          {rest.length > 0 ? <CardGrid cards={rest} /> : null}
+          {rest.length > 0 ? <CardGrid cards={rest} tone="warm" /> : null}
         </>
       )}
     </div>

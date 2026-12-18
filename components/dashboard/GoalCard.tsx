@@ -14,7 +14,7 @@ import type { GoalData } from '@/lib/dashboard-cards'
  * numbers count from 0 on every open. Owners also see the reps' goals checked against the company goal. Every
  * number arrives from the server (the Sales report, Settings → Goals, Sisu goals); nothing is worked out here but the share.
  */
-export default function GoalCard({ g }: { g: GoalData }) {
+export default function GoalCard({ g, className }: { g: GoalData; className?: string }) {
   const dollarsOk = g.dollars !== null
   const canToggle = g.goalType === 'both' && dollarsOk
   const [mode, setMode] = useState<'dollars' | 'sales'>(g.goalType !== 'sales' && dollarsOk ? 'dollars' : 'sales')
@@ -30,7 +30,7 @@ export default function GoalCard({ g }: { g: GoalData }) {
   const repTotal = reps ? (mode === 'dollars' ? reps.dollars : reps.sales) : null
   const gap = repGoalGap(companyGoal, repTotal).short
   return (
-    <Card className="p-4 sm:col-span-2" data-card={g.key}>
+    <Card className={`p-4 sm:col-span-2${className ? ` ${className}` : ''}`} data-card={g.key}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
         {canToggle ? (

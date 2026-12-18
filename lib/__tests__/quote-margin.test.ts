@@ -15,6 +15,7 @@ import {
   itemUnitCostCents,
   linesCostCents,
   parseQuoteMarginPatch,
+  quoteSectionDials,
   readQuoteMarginSettings,
   tripChargeDue,
 } from '@/lib/quote-margin'
@@ -68,6 +69,36 @@ describe('margin math (integer cents, the calculator worked examples)', () => {
 
   it('empty quote is empty, never "below cost"', () => {
     expect(computeQuoteMargin({ saleCents: 0, costCents: 0, targetPercent: 30 }).status).toBe('empty')
+  })
+
+  it('section dials use each section’s own line amount and the existing cost; a zero quantity and overhead stay out', () => {
+    const items = new Map<string, { id: string; cost_price: number; adder_category: string }>([
+      ['p', { id: 'p', cost_price: 40, adder_category: 'Plants' }],
+      ['s', { id: 's', cost_price: 25, adder_category: 'Sod' }],
+    ])
+    const lines = [
+      { pricebook_item_id: 'p', quantity: 1, line_total: 100, unit: 'each' },
+      { pricebook_item_id: 's', quantity: 2, line_total: 80, unit: 'pallet' },
+      { pricebook_item_id: 's', quantity: 0, line_total: 999, unit: 'pallet' },
+    ]
+    const dials = quoteSectionDials(lines, items, 30)
+    expect(dials.map((d) => d.label)).toEqual(['Plants', 'Sod'])
+    // Plants: $100 sale, $40 cost → 60.0%, past a 30% goal so the dial is full.
+    expect(dials[0]).toMatchObject({ caption: '60.0%', share: 1, status: 'target_met' })
+    expect(computeQuoteMargin({ saleCents: 10000, costCents: 4000, targetPercent: 30 }).marginBp).toBe(6000)
+    // Sod: $80 sale, $25 × 2 cost. The $999 zero-quantity line is not in it.
+    expect(dials[1].caption).toBe(formatMarginBp(computeQuoteMargin({ saleCents: 8000, costCents: 5000, targetPercent: 30 }).marginBp))
+    expect(quoteSectionDials([{ pricebook_item_id: 'p', quantity: 1 }], items, 30)).toEqual([])
+  })
+
+  it('a percent line’s dial uses the quote’s own line cents, not a second percent rule', () => {
+    const lines = [
+      { pricebook_item_id: 'p', quantity: 1, line_total: 200, unit: 'each', category: 'Plants' },
+      { quantity: 1, line_total: 0, unit_price: 10, unit: 'percent', price_type: 'percentage' as const, category: 'Fees' },
+    ]
+    const dials = quoteSectionDials(lines, new Map([['p', { id: 'p', cost_price: 50 }]]), 30)
+    expect(dials.find((d) => d.label === 'Plants')?.caption).toBe('75.0%')
+    expect(dials.find((d) => d.label === 'Fees')?.caption).toBe('100.0%')
   })
 
   it('sod: 11 pallets x $210 = $2,310 revenue, $1,375 material', () => {

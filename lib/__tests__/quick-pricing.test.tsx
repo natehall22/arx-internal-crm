@@ -81,12 +81,31 @@ describe('quick pricing (staff Items step)', () => {
 describe('margin bar', () => {
   it('Quote · Cost · Profit · Margin and the state; tap for break-even and the goal price', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
-    render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pad', quantity: 0 }, { pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12000} targetPercent={30} overheadCents={0} />)
+    const { container } = render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pad', quantity: 0 }, { pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12000} targetPercent={30} overheadCents={0} />)
     expect(screen.getByTestId('margin-state').textContent).toBe('Below target')
     expect(screen.getByTestId('margin-cost').textContent).toBe('$101.20')
+    // No line totals: one quote dial stands in for the old goal line. The green line is gone.
+    expect(screen.getByTestId('margin-dial-margin')).toBeTruthy()
+    expect(container.querySelector('.bg-emerald-600')).toBeNull()
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     expect(screen.getByTestId('margin-target-price').textContent).toBe('Charge $144.58 to reach your 30% goal.')
     expect(screen.getByTestId('margin-uncosted').textContent).toContain('1 line has')
+  })
+
+  it('each section with a line total gets its own dial; overhead moves the totals only', () => {
+    const items = new Map(ITEMS.map((i) => [i.id, i]))
+    const lines = [
+      { pricebook_item_id: 'pkg', quantity: 1, line_total: 375 },
+      { pricebook_item_id: 'sod', quantity: 1, line_total: 210 },
+      { pricebook_item_id: 'pad', quantity: 0, line_total: 650 },
+    ]
+    render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={58500} targetPercent={30} overheadCents={2500} />)
+    expect(screen.getByTestId('margin-dial-plants')).toBeTruthy()
+    expect(screen.getByTestId('margin-dial-sod')).toBeTruthy()
+    expect(screen.queryByTestId('margin-dial-site-work')).toBeNull()
+    expect(screen.getByTestId('margin-cost').textContent).toBe('$251.20')
+    fireEvent.click(screen.getByTestId('quote-margin-bar'))
+    expect(screen.getByTestId('quote-margin-detail').textContent).toContain('Each dial is that section’s lines')
   })
 })
 

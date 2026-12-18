@@ -5,16 +5,17 @@ import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Card } from '@/components/ui/card'
-import { FillBar } from '@/components/ui/fill-bar'
+import { MarginDial } from '@/components/ui/goal-ring'
 import { useCountTo } from '@/components/ui/count-to'
 import { formatCents } from '@/lib/format'
-import { computeQuoteMargin, formatMarginBp, linesCostCents, type CostedItem, type MarginLine, type MarginStatus } from '@/lib/quote-margin'
+import { computeQuoteMargin, formatMarginBp, goalFill, linesCostCents, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
 
 /**
  * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
  * (company switch on AND the viewer may see price-book costs). Never stored, never on the customer's quote or PDF.
  *
- * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin and the state. Tap it to open the full
+ * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin and the state. Where the goal
+ * line was, one speedometer per price-list section (Plants, Sod, Site work, …), side by side. Tap the numbers to open the full
  * panel: break-even, "charge $X to reach your goal", and this quote's overhead. Numbers count to their new value when lines change
  * (the shared motion kit: no memory key, so the numbers count from 0 on open, from the shown value on a change, and nothing is remembered on the device; reduced
  * motion = no count).
@@ -41,12 +42,17 @@ function Money({ cents, testId }: { cents: number; testId: string }) {
   return <span className="whitespace-nowrap font-semibold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
 }
 
+function dialTone(status: MarginStatus): 'gold' | 'danger' {
+  return status === 'below_cost' ? 'danger' : 'gold'
+}
+
 export default function QuoteMarginPanel({
   lines,
   itemsById,
   saleCents,
   targetPercent,
   overheadCents,
+  sectionLabel,
 }: {
   lines: readonly MarginLine[]
   itemsById: ReadonlyMap<string, CostedItem>
@@ -54,6 +60,8 @@ export default function QuoteMarginPanel({
   saleCents: number
   targetPercent: number
   overheadCents: number
+  /** Price-list section names, same words as the Items step. */
+  sectionLabel?: (raw: string) => string
 }) {
   const [open, setOpen] = useState(false)
   const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
@@ -63,8 +71,15 @@ export default function QuoteMarginPanel({
   const { costCents, uncosted } = linesCostCents(lines, itemsById)
   const m = computeQuoteMargin({ saleCents, costCents: costCents + overhead, targetPercent })
   const marginShown = useCountTo(m.marginBp)
-  // How far toward the goal margin this quote is (the bar fills to the goal; past it, full).
-  const fill = m.marginBp === null || targetPercent <= 0 ? (m.marginBp !== null && m.marginBp > 0 ? 100 : 0) : Math.max(0, Math.min(100, (m.marginBp / (targetPercent * 100)) * 100))
+  const sections = quoteSectionDials(lines, itemsById, targetPercent, sectionLabel)
+  // No section totals on the lines: one dial of the quote margin the totals already show (the old line, as a dial).
+  const dials: SectionDial[] = sections.length > 0 ? sections : [{
+    key: 'margin',
+    label: 'Margin',
+    share: goalFill(m.marginBp, targetPercent),
+    caption: formatMarginBp(m.marginBp),
+    status: m.status,
+  }]
 
   const headline =
     m.status === 'empty' ? 'Add lines to see the margin.'
@@ -73,7 +88,7 @@ export default function QuoteMarginPanel({
     : `Goal met (${targetPercent}%).`
 
   return (
-    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]">
+    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 border-[#C4A35A] bg-[#F7F3E8] px-3 pt-2 text-[#2c2c2a]">
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
         {open && (
           <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
@@ -83,6 +98,7 @@ export default function QuoteMarginPanel({
               <p className="mt-1 text-base" data-testid="margin-target-price">{m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.` : `Lowest price for your ${targetPercent}% goal: ${formatCents(m.targetPriceCents)}.`}</p>
             )}
             <p className="mt-1 text-sm">Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
+            {sections.length > 0 ? <p className="mt-1 text-sm">Each dial is that section’s lines. The discount and overhead stay in the totals above.</p> : null}
             <label className="mt-2 block text-sm">
               Overhead for this quote ($)
               <input
@@ -118,10 +134,24 @@ export default function QuoteMarginPanel({
           </span>
           <span className="flex w-full items-center gap-2">
             <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</Badge>
-            <FillBar share={fill / 100} className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
+            <span className="min-w-0 flex-1" />
             <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
           </span>
         </button>
+        <div className="flex w-full min-w-0 gap-2 overflow-x-auto pb-1" data-testid="margin-dials">
+          {dials.map((d) => (
+            <span key={d.key} className="flex flex-col items-center">
+              <MarginDial
+                share={d.share}
+                tone={dialTone(d.status)}
+                caption={d.caption}
+                testId={`margin-dial-${d.key}`}
+                label={`${d.label}, ${d.caption} margin, toward the ${targetPercent}% goal`}
+              />
+              <span className="max-w-[5.25rem] truncate text-sm font-medium text-[#2c2c2a]" title={d.label}>{d.label}</span>
+            </span>
+          ))}
+        </div>
       </div>
     </BottomBar>
   )

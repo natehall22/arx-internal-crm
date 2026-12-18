@@ -26,3 +26,27 @@ export function GoalRing({ share, label, size = 140, instant }: { share: number 
 }
 
 export default GoalRing
+
+const DIAL_STROKE = { gold: '#C4A35A', danger: '#b42318' } as const
+
+/**
+ * A small speedometer: a half-circle that fills to `share` (0..1) with the same count motion as the goal ring.
+ * The caption under it is the real figure (a margin percent), dark on a light bar. `label` is for the screen reader.
+ */
+export function MarginDial({ share, label, caption, tone = 'gold', testId }: { share: number | null; label: string; caption: string; tone?: keyof typeof DIAL_STROKE; testId?: string }) {
+  const elRef = useRef<SVGSVGElement>(null)
+  const target = share === null ? 0 : Math.max(0, Math.min(1, share))
+  const { shown: moving, ready } = useCountMotion(target, { elRef })
+  const shown = moving ?? target
+  const r = 46
+  const len = Math.PI * r
+  return (
+    <span className="flex w-[5.25rem] shrink-0 flex-col items-center text-center" data-testid={testId}>
+      <svg ref={elRef} width={84} height={52} viewBox="0 0 120 68" role="img" aria-label={label} className={cn('shrink-0', countPre(ready))}>
+        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke="#E7D7A8" strokeWidth="8" strokeLinecap="round" />
+        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={DIAL_STROKE[tone]} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} />
+      </svg>
+      <span className="text-sm font-semibold leading-tight text-[#2c2c2a]">{caption}</span>
+    </span>
+  )
+}
