@@ -215,7 +215,16 @@ const HIP_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 const PRICE_LIST_CATEGORY_LABELS = [{ slug: 'addons', label: 'Add-ons' }]
 const priceListCategoryLabel = (raw: string | null | undefined) => categoryLabel(raw, PRICE_LIST_CATEGORY_LABELS)
 
+/**
+ * One builder per URL. Next keeps this page mounted when only the query string changes (a quote, then "Just price it"), which
+ * carried the earlier quote's lines, customer and quote id into the Scratch pad. A new key = a fresh, blank builder.
+ */
 export default function ProposalBuilderPage() {
+  const searchParams = useSearchParams()
+  return <ProposalBuilder key={searchParams.toString()} />
+}
+
+function ProposalBuilder() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const opportunityId = searchParams.get('opportunity_id') || searchParams.get('opportunity')

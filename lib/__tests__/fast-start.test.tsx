@@ -172,6 +172,10 @@ describe('Scratch pad (builder source rules)', () => {
     expect(page).toMatch(/onDone=\{\(r\) => \{ setScratchSheetOpen\(false\); void saveProposal\(true, r\) \}\}/)
     expect(page).toMatch(/opportunity_id: attach\?\.opportunityId \|\| effectiveOpportunityId \|\| null/)
   })
+  it('the builder remounts on every URL change, so Just price it never inherits an earlier quote', () => {
+    expect(page).toMatch(/export default function ProposalBuilderPage\(\) \{\n\s+const searchParams = useSearchParams\(\)\n\s+return <ProposalBuilder key=\{searchParams\.toString\(\)\} \/>/)
+    expect(page.match(/export default/g)).toHaveLength(1)
+  })
   it('scratch needs the company switch and a brand-new quote; leaving warns in plain words', () => {
     expect(page).toMatch(/const scratch = quickPricingOn && searchParams\.get\('scratch'\) === '1' && !opportunityId && !proposalIdParam && !editingProposalId/)
     expect(page).toMatch(/This isn’t saved\. Leave anyway\?/)
