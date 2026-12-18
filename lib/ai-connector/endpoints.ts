@@ -74,6 +74,34 @@ async function auditEvent(d: EndpointDeps, who: { orgId: string; userId: string 
   await writeAudit(d.admin, { orgId: who.orgId, userId: who.userId, clientId: who.clientId, tool, result, detail }).catch(() => undefined)
 }
 
+const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
+
+/**
+ * Which app a token request claims to be. We are a public-client server (metadata says token_endpoint_auth_methods_supported
+ * ['none']), so a client assertion (private_key_jwt, RFC 7523) is NOT verified and grants nothing: the code is still bound to
+ * the client_id + redirect_uri it was issued for and needs the PKCE verifier, and a refresh key is bound to its client_id.
+ * An ignored assertion is therefore exactly as strong as 'none' + PKCE. We only read its iss/sub to find the client_id when
+ * the app sent no client_id parameter, and refuse a request whose assertion names a different app than its client_id.
+ */
+export function tokenClientId(p: Record<string, string>): { ok: true; clientId: string | undefined } | { ok: false; description: string } {
+  if (p.client_assertion === undefined && p.client_assertion_type === undefined) return { ok: true, clientId: p.client_id }
+  if (p.client_assertion_type !== JWT_BEARER_ASSERTION || !p.client_assertion) return { ok: false, description: 'Unsupported client assertion' }
+  const parts = p.client_assertion.split('.')
+  let claims: Record<string, unknown> | null = null
+  if (parts.length === 3) {
+    try {
+      const c = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as unknown
+      if (c && typeof c === 'object' && !Array.isArray(c)) claims = c as Record<string, unknown>
+    } catch {
+      claims = null
+    }
+  }
+  const iss = claims && typeof claims.iss === 'string' ? claims.iss : null
+  if (!iss || claims?.sub !== iss) return { ok: false, description: 'Client assertion must name the client in iss and sub' }
+  if (p.client_id !== undefined && p.client_id !== iss) return { ok: false, description: 'Client assertion is for another client' }
+  return { ok: true, clientId: iss }
+}
+
 export async function handleToken(request: Request, d: EndpointDeps): Promise<Response> {
   const rate = rateOf(d)
   // Loose backstop by address only (shared by every user of an AI app); the real limit is per app, below.
@@ -84,8 +112,10 @@ export async function handleToken(request: Request, d: EndpointDeps): Promise<Re
   // Redirect addresses the owners added matter at the token step too, so read the company's list for this address.
   const f = await fenceOrg(d)
   if ('error' in f) return oauthError('temporarily_unavailable', 'Try again shortly', f.error === 'lookup' ? 503 : 404)
+  const claimed = tokenClientId(p)
+  if (!claimed.ok) return oauthError('invalid_client', claimed.description, 401)
   const extra = await loadExtraRedirectUris(d.admin, f.orgId)
-  const client = await loadClient(d.admin, p.client_id, extra, d.fetcher)
+  const client = await loadClient(d.admin, claimed.clientId, extra, d.fetcher)
   if (!client) return oauthError('invalid_client', 'Unknown client', 401)
   const byClient = await rate(`oauth:token:client:${client.client_id}`, RATE_LIMITS.clientTokenPerMinute, 60)
   if (!byClient.ok) return tooMany(byClient)
@@ -156,7 +186,9 @@ async function readJson(request: Request): Promise<unknown> {
 /** RFC 7009: always 200, whether or not the key was known; only the app the key was issued to can revoke it. */
 export async function handleRevoke(request: Request, d: EndpointDeps): Promise<Response> {
   const p = await readParams(request)
-  if (p?.token && p.client_id) await revokeByToken(d.admin, p.token, p.client_id, d.now)
+  // Same client rule as the token endpoint: a client assertion (not verified) may name the app when client_id is absent.
+  const claimed = p ? tokenClientId(p) : null
+  if (p?.token && claimed?.ok && claimed.clientId) await revokeByToken(d.admin, p.token, claimed.clientId, d.now)
   return new Response(null, { status: 200, headers: corsHeaders() })
 }
 

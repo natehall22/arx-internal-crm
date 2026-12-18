@@ -116,7 +116,12 @@ export function isPublicIp(ip: string): boolean {
   return false
 }
 
-export type MetadataFetcher = (url: string, resolver?: Resolver) => Promise<{ status: number; body: string } | null>
+/**
+ * What a fetch gives back: the answer; `{ refused }` when WE refused to fetch or keep it (unusable or private address,
+ * a 200 over 5 KB): a bad document, never a fallback; or null when it could not be reached (network, timeout).
+ */
+export type MetadataFetchResult = { status: number; body: string } | { refused: string } | null
+export type MetadataFetcher = (url: string, resolver?: Resolver) => Promise<MetadataFetchResult>
 
 export type Resolver = (hostname: string) => Promise<Array<{ address: string; family: number }>>
 const systemResolver: Resolver = (h) => lookup(h, { all: true })
@@ -148,14 +153,19 @@ const FETCH_TIMEOUT_MS = 5000
  */
 export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resolver = systemResolver) => {
   const u = new URL(url)
-  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return null
+  const why = (reason: string, extra: Record<string, unknown> = {}): null => {
+    console.warn('[ai-connector] client metadata fetch failed', { host: u.hostname, reason, ...extra })
+    return null
+  }
+  if (u.protocol !== 'https:' || (u.port && u.port !== '443') || u.username || u.password) return { refused: 'bad_address' }
   const pin = await resolvePublicAddress(u.hostname, resolver)
-  if (!pin) return null
+  if (!pin) return { refused: 'dns_refused' }
   return new Promise((resolve) => {
     let settled = false
-    const done = (v: { status: number; body: string } | null) => {
+    const done = (v: MetadataFetchResult, reason?: string, extra?: Record<string, unknown>) => {
       if (settled) return
       settled = true
+      if (!v && reason) why(reason, extra)
       resolve(v)
     }
     const req = httpsRequest(
@@ -165,7 +175,7 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
         // Redirects are never followed: a 3xx could point at a private address.
         if (status >= 300 && status < 400) {
           res.destroy()
-          return done(null)
+          return done(null, 'redirect', { status })
         }
         const chunks: Buffer[] = []
         let size = 0
@@ -173,22 +183,23 @@ export const guardedFetchMetadata: MetadataFetcher = async (url, resolver: Resol
           size += c.length
           if (size > FETCH_LIMIT_BYTES) {
             res.destroy()
-            return done(null)
+            // A refusal page (e.g. a bot-protection 403) is often bigger than 5 KB: keep its status so the log shows it.
+            return status === 200 ? done({ refused: 'too_large' }) : done({ status, body: '' })
           }
           chunks.push(c)
         })
         res.on('end', () => done({ status, body: Buffer.concat(chunks).toString('utf8') }))
-        res.on('error', () => done(null))
+        res.on('error', (e: NodeJS.ErrnoException) => done(null, 'read_error', { status, code: e.code ?? null }))
       }
     )
     req.on('timeout', () => {
       req.destroy()
-      done(null)
+      done(null, 'timeout')
     })
-    req.on('error', () => done(null))
+    req.on('error', (e: NodeJS.ErrnoException) => done(null, 'connect_error', { code: e.code ?? null }))
     setTimeout(() => {
       req.destroy()
-      done(null)
+      done(null, 'timeout')
     }, FETCH_TIMEOUT_MS + 1000).unref?.()
     req.end()
   })
@@ -204,23 +215,58 @@ export function isMetadataClientId(clientId: string): boolean {
   }
 }
 
-/** Fetch + validate a metadata document. The document's own client_id must equal the address it was fetched from. */
-export async function fetchClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher = guardedFetchMetadata): Promise<AiClient | null> {
-  if (!isMetadataClientId(clientId)) return null
+/**
+ * We are a public-client server (PKCE, no client secrets, token_endpoint_auth_methods_supported ['none']). A document is
+ * usable when the app CAN be a public client: its preferred method is 'none', OR its supported list includes 'none'.
+ * ChatGPT's document (2026-12) prefers private_key_jwt but lists ["none","private_key_jwt"]; a document that names
+ * only secret / key methods is refused.
+ */
+export function supportsPublicClient(doc: Record<string, unknown>): boolean {
+  const method = doc.token_endpoint_auth_method
+  const supported = doc.token_endpoint_auth_methods_supported
+  if (method === 'none') return true
+  if (Array.isArray(supported)) return supported.includes('none')
+  return method === undefined
+}
+
+/** Statuses that say "could not get the document right now" (outage, bot block, rate limit), not "the document is bad". */
+const isUnreachableStatus = (status: number) => status >= 500 || status === 403 || status === 408 || status === 429
+
+type MetadataResult = { ok: true; client: AiClient } | { ok: false; unreachable: boolean }
+
+/** Fetch + validate, telling apart "could not fetch" (unreachable) from "fetched and refused". */
+async function checkClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher): Promise<MetadataResult> {
+  // One line per refusal (address, status, reason; never the body) so a live "This app is not registered" can be traced.
+  const refuse = (reason: string, status?: number, unreachable = false): MetadataResult => {
+    console.warn('[ai-connector] client metadata document refused', { clientId, status: status ?? null, reason })
+    return { ok: false, unreachable }
+  }
   const res = await fetcher(clientId)
-  if (!res || res.status !== 200) return null
+  if (!res) return refuse('no_response', undefined, true)
+  if ('refused' in res) return refuse(res.refused)
+  if (res.status !== 200) return refuse('http_status', res.status, isUnreachableStatus(res.status))
   let doc: Record<string, unknown>
   try {
     doc = JSON.parse(res.body) as Record<string, unknown>
   } catch {
-    return null
+    return refuse('not_json', res.status)
   }
-  if (!doc || doc.client_id !== clientId) return null
-  if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') return null
+  if (!doc || typeof doc !== 'object' || doc.client_id !== clientId) return refuse('client_id_mismatch', res.status)
+  if (!supportsPublicClient(doc)) return refuse('no_public_client_auth', res.status)
   const reg = validateRegistration({ redirect_uris: doc.redirect_uris, client_name: doc.client_name, grant_types: doc.grant_types, response_types: doc.response_types }, extra)
-  if (!reg.ok) return null
-  return { client_id: clientId, client_name: reg.value.client_name, redirect_uris: reg.value.redirect_uris, kind: 'cimd', metadata_url: clientId }
+  if (!reg.ok) return refuse(reg.error, res.status)
+  return { ok: true, client: { client_id: clientId, client_name: reg.value.client_name, redirect_uris: reg.value.redirect_uris, kind: 'cimd', metadata_url: clientId } }
 }
+
+/** Fetch + validate a metadata document. The document's own client_id must equal the address it was fetched from. */
+export async function fetchClientMetadata(clientId: string, extra: readonly string[], fetcher: MetadataFetcher = guardedFetchMetadata): Promise<AiClient | null> {
+  if (!isMetadataClientId(clientId)) return null
+  const r = await checkClientMetadata(clientId, extra, fetcher)
+  return r.ok ? r.client : null
+}
+
+/** How long a stored, once-validated metadata-document app keeps working while its document cannot be fetched. */
+export const CIMD_STALE_FALLBACK_MS = 30 * 24 * 3_600_000
 
 /** The client for a sign-in / token request. A metadata-document client is refreshed when we last saw it over an hour ago. */
 export async function loadClient(admin: SupabaseClient, clientId: unknown, extra: readonly string[], fetcher?: MetadataFetcher): Promise<AiClient | null> {
@@ -229,8 +275,19 @@ export async function loadClient(admin: SupabaseClient, clientId: unknown, extra
   const row = data as (AiClient & { last_seen_at: string }) | null
   if (row && (row.kind === 'dcr' || Date.now() - new Date(row.last_seen_at).getTime() < 3_600_000)) return row
   if (!isMetadataClientId(clientId)) return null
-  const fresh = await fetchClientMetadata(clientId, extra, fetcher)
-  if (!fresh) return null
+  const checked = await checkClientMetadata(clientId, extra, fetcher ?? guardedFetchMetadata)
+  if (!checked.ok) {
+    // The document could not be FETCHED (outage, timeout, bot block): keep the stored row we validated within the last
+    // 30 days. last_seen_at is not bumped, so the 30 days count from the last good fetch. A document that was fetched
+    // and REFUSED never falls back. Redirect URIs are still re-checked against the allow-list at sign-in.
+    const age = row && row.kind === 'cimd' ? Date.now() - new Date(row.last_seen_at).getTime() : Infinity
+    if (checked.unreachable && row && age < CIMD_STALE_FALLBACK_MS) {
+      console.warn('[ai-connector] client metadata unreachable, using stored app', { clientId, lastValidatedAt: row.last_seen_at })
+      return row
+    }
+    return null
+  }
+  const fresh = checked.client
   const { error } = await admin.from('ai_oauth_clients').upsert({ ...fresh, last_seen_at: new Date().toISOString() }, { onConflict: 'client_id' })
   if (error) throw new Error(`save client: ${error.message}`)
   return fresh
