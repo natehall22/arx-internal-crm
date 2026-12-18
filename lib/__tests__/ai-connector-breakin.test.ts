@@ -164,15 +164,21 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['make_lot_jobs', { customer_id: VICTIM_ID, development: 'Oak Ridge', work_types: ['grading'] }],
   ['create_contest', { name: 'Blitz', format: 'h2h', metric: 'doors', starts_at: '2030-01-01T16:00', ends_at: '2030-01-01T19:00', entrant_ids: [VICTIM_ID, ATTACKER_ID] }],
   ['approve_prize_request', { request_id: VICTIM_ID }],
+  // Price book + plan templates / packages (owner, 2026-12-18): more attacks in ai-connector-pricing.test.ts.
+  ['add_price_book_item', { list_id: VICTIM_ID, name: 'Ridge vent', price: 5 }],
+  ['change_price_book_item', { item_id: VICTIM_ID, price: 1 }],
+  ['retire_price_book_item', { item_id: VICTIM_ID }],
+  ['save_plan_template', { template_id: VICTIM_ID, name: 'Renamed' }],
+  ['save_package', { package_id: VICTIM_ID, monthly_price: 1 }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'approve_prize_request', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'approve_prize_request', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
-    expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['reschedule_visit'])
+    expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['change_price_book_item', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
     for (const t of MCP_TOOLS) expect(JSON.stringify(t.inputSchema)).not.toMatch(/confirm_key/)
   })
   it.each(WRITE_ATTACKS)('%s: B with A ids → refused or blind; nothing of A read, nothing written to A', async (name, args) => {

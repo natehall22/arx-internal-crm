@@ -406,7 +406,8 @@ describe('price book editor: "Usually ordered from"', () => {
 
   it('the editor sends it (roofing only) and loads it back; both routes save it', () => {
     const page = readFileSync(join(process.cwd(), 'app/admin/proposals/page.tsx'), 'utf8')
-    const route = readFileSync(join(process.cwd(), 'app/api/admin/proposals/route.ts'), 'utf8')
+    // The route's add / edit live in the one writer (lib/pricebook-item-save.ts), shared with the AI connector.
+    const route = readFileSync(join(process.cwd(), 'lib/pricebook-item-save.ts'), 'utf8')
     expect(page).toContain("...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null, default_material_source: defaultVendorId ? null : defaultSource || null } : {})")
     for (const s of ['installer', 'customer', 'stock']) expect(page).toContain(`<option value="s:${s}">`)
     expect(page).toContain('data-testid="default-vendor"')
@@ -414,7 +415,7 @@ describe('price book editor: "Usually ordered from"', () => {
     expect(block).toContain('min-h-[44px]')
     expect(block).toContain('text-base')
     expect(block).not.toMatch(/text-gray-[1-5]00/)
-    expect((route.match(/saveDefaultVendor\(adminClient, profile\.org_id/g) ?? []).length).toBe(2)
+    expect((route.match(/saveDefaultVendor\(admin, orgId/g) ?? []).length).toBe(2)
   })
 })
 
@@ -624,9 +625,9 @@ describe('price book editor: "Replaces this order line"', () => {
   })
 
   it('the routes reject an unknown line before saving anything; the editor hides the field for Labor items', () => {
-    const route = readFileSync(join(process.cwd(), 'app/api/admin/proposals/route.ts'), 'utf8')
-    expect((route.match(/if \(data\?\.replaces_order_line && !isComputedOrderLineKey\(data\.replaces_order_line\)\) return NextResponse\.json\(\{ error: 'That order line does not exist\.' \}, \{ status: 400 \}\)/g) ?? []).length).toBe(2)
-    expect((route.match(/saveAddOnReplaces\(adminClient, profile\.org_id/g) ?? []).length).toBe(2)
+    const route = readFileSync(join(process.cwd(), 'lib/pricebook-item-save.ts'), 'utf8')
+    expect((route.match(/if \(data\?\.replaces_order_line && !isComputedOrderLineKey\(data\.replaces_order_line\)\) return \{ ok: false, status: 400, error: 'That order line does not exist\.' \}/g) ?? []).length).toBe(2)
+    expect((route.match(/saveAddOnReplaces\(admin, orgId/g) ?? []).length).toBe(2)
     const page = readFileSync(join(process.cwd(), 'app/admin/proposals/page.tsx'), 'utf8')
     const block = page.slice(page.indexOf('data-testid="replaces-order-line"') - 700, page.indexOf('data-testid="replaces-order-line"') + 600)
     expect(block).toContain("orgProfile.id === 'roofing' && !adderForm.is_labor")

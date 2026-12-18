@@ -159,8 +159,8 @@ describe('who may make a price list', () => {
 })
 
 describe('an add-on edit never names the new columns unless it has to (works before the migration)', () => {
-  const route = read('app/api/admin/proposals/route.ts')
-  const patch = route.slice(route.indexOf('export async function PATCH'), route.indexOf('export async function DELETE'))
+  const route = read('lib/pricebook-item-save.ts')
+  const patch = route.slice(route.indexOf('export async function buildPricebookItemUpdate'), route.indexOf('export async function updatePricebookItem'))
   it('PATCH only includes price_options / description when sent non-empty or already stored', () => {
     expect(patch).toContain('...(touchOptions ? { price_options: options.value } : {})')
     expect(patch).toContain('...(touchDescription ?')
