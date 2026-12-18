@@ -218,3 +218,26 @@ describe('Scratch pad saved for a builder: lines move to the builder\'s price li
     expect(sql).toMatch(/SELECT 'builders', 'Sod installation', 'pallet', 225\.00/)
   })
 })
+
+describe('Builder save guards and the New quote header', () => {
+  const route = readFileSync(join(process.cwd(), 'app/api/proposals/builder/route.ts'), 'utf8')
+  const put = route.slice(route.indexOf('// PUT'))
+  const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
+  const actions = readFileSync(join(process.cwd(), 'components/proposals/NewQuoteActions.tsx'), 'utf8')
+  it('a PUT never moves a quote to another deal and checks the deal it attaches', () => {
+    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at'\)/)
+    expect(put).toMatch(/if \(storedDealId && bodyDealId !== storedDealId\) \{\n\s+return NextResponse\.json\(\{ error: '[^']+' \}, \{ status: 409 \}\)/)
+    expect(put).toMatch(/!storedDealId && bodyDealId && \(await dealHiddenFrom\(adminClient, profile, bodyDealId\)\)/)
+  })
+  it('a PUT is refused when the quote changed since the page loaded it', () => {
+    expect(put).toMatch(/loaded_updated_at/)
+    expect(put).toMatch(/This quote changed since you opened it — reload\./)
+    expect(page).toMatch(/loaded_updated_at: loadedUpdatedAt/)
+    expect(page).toMatch(/setLoadedUpdatedAt\(typeof p\.updated_at === 'string' \? p\.updated_at : null\)/)
+  })
+  it('the header keeps the same two slots before and after Fast start answers', () => {
+    expect(actions).not.toMatch(/if \(!enabled\) return/)
+    expect(actions).toMatch(/data-testid="scratch-pad-slot"/)
+    expect(actions).toMatch(/invisible pointer-events-none/)
+  })
+})

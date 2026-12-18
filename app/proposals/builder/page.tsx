@@ -368,6 +368,8 @@ function ProposalBuilder() {
   const [resolvedOpportunityId, setResolvedOpportunityId] = useState<string | null>(null)
   /** When editing, preserve sent/viewed so Save does not downgrade status */
   const [initialProposalStatus, setInitialProposalStatus] = useState<string | null>(null)
+  /** The quote's updated_at when this page loaded it; sent with every save so a changed quote is refused, not overwritten. */
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<string | null>(null)
   const [financingProgramsList, setFinancingProgramsList] = useState<FinancingProgramOption[]>([])
   const [financingEstimate, setFinancingEstimate] = useState<{
     monthly_payment: number
@@ -531,6 +533,7 @@ function ProposalBuilder() {
         setEditingProposalId(String(p.id))
         setChargeEdits(Object.fromEntries(Object.entries(overridesOf(readFrozenSmallOrderRules(p.small_order_rules))).map(([id, o]) => [id, { price: o.price, reason: o.reason ?? '' }])))
         setInitialProposalStatus(typeof p.status === 'string' ? p.status : null)
+        setLoadedUpdatedAt(typeof p.updated_at === 'string' ? p.updated_at : null)
         if (data.opportunityIdFromProposal) {
           setResolvedOpportunityId(String(data.opportunityIdFromProposal))
         }
@@ -1274,6 +1277,7 @@ function ProposalBuilder() {
           editingProposalId
             ? {
                 proposal_id: editingProposalId,
+                loaded_updated_at: loadedUpdatedAt,
                 proposal: proposalData,
                 lineItems: lineItemsData,
                 smallOrderEdits: chargeEdits,

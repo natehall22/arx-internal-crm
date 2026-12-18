@@ -474,7 +474,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: existing, error: existingError } = await adminClient
       .from('proposals')
-      .select('id, org_id, status, sent_at')
+      .select('id, org_id, status, sent_at, opportunity_id, updated_at')
       .eq('id', proposal_id)
       .eq('org_id', profile.org_id)
       .single()
@@ -509,6 +509,22 @@ export async function PUT(request: NextRequest) {
         { error: 'Cannot edit a proposal after a signed Installation or Repair Agreement exists' },
         { status: 400 }
       )
+    }
+
+    // A save never moves a quote to another deal, and never attaches one the person may not see (POST checks the deal the same way).
+    const storedDealId = (existing as { opportunity_id?: string | null }).opportunity_id ?? null
+    const bodyDealId = proposal?.opportunity_id ? String(proposal.opportunity_id) : null
+    if (storedDealId && bodyDealId !== storedDealId) {
+      return NextResponse.json({ error: 'This quote belongs to another deal and cannot be moved here. Reload and try again.' }, { status: 409 })
+    }
+    if (!storedDealId && bodyDealId && (await dealHiddenFrom(adminClient, profile, bodyDealId))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+    // The page sends the updated_at it loaded: refuse when the quote has changed since (another tab, another person).
+    const loadedAt = (body as { loaded_updated_at?: unknown }).loaded_updated_at
+    const storedAt = (existing as { updated_at?: string | null }).updated_at
+    if (typeof loadedAt === 'string' && storedAt && new Date(loadedAt).getTime() !== new Date(storedAt).getTime()) {
+      return NextResponse.json({ error: 'This quote changed since you opened it — reload.' }, { status: 409 })
     }
 
     if (!proposal?.customer_name || !String(proposal.customer_name).trim()) {
