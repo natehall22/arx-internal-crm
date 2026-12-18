@@ -256,6 +256,14 @@ describe('phase 2: add_team_member never escalates', () => {
 })
 
 describe('phase 2: add_team_member never hands out full access or management through a custom role', () => {
+  it.each(['Regional Manager', 'Regional Setter Manager', 'Sales Manager', 'Setter Manager'])('the built-in %s role (manages people / teams) is refused for an admin and the owner', async (roleName) => {
+    for (const role of ['admin', 'owner']) {
+      const { w, ctx } = build(role)
+      const res = await run(byName('add_team_member'), ctx, { full_name: 'New Hire', email: 'new@bravo.test', role: roleName })
+      expect(`${role}: ${res.text}`).toMatch(/never hands out/)
+      expect((w.db.tables.ai_changes ?? []).filter((r) => r.tool === 'add_team_member')).toEqual([])
+    }
+  })
   it.each([['admin:full'], ['admin:permissions'], ['admin:roles'], ['users:edit_roles'], ['teams:manage']])('a B custom role carrying %s is refused for an admin and the owner; nothing prepared', async (perm) => {
     for (const role of ['admin', 'owner']) {
       const { w, ctx } = build(role)

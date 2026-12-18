@@ -7,9 +7,10 @@
  * Narrower than the screen, never wider:
  *   - roles: the screen's Role list for this company (`USER_ROLE_CHOICES` + `roleOffered`) MINUS admin, owner and operations (full
  *     access / payroll admin: PAYROLL_ADMIN_ROLES is never handed out by an AI) and the bare `custom` base role;
- *   - a custom role (by its name) only when the caller is an admin / owner; never one that gives full access (admin:full, by the
- *     app's resolver) or any admin:* / people / team management permission, whoever asks; one that carries a money permission
- *     only when the caller is the owner (the money-permission guard's rule); a role whose grants cannot be read is refused;
+ *   - ANY role, built-in or custom, whose resolved permissions (the app's resolver, `resolveEffectivePermissionNames`) give full
+ *     access or any admin:* / people / team management permission is refused, whoever asks (e.g. regional managers, who add
+ *     people); a role carrying a money permission only when the caller is the owner (the money-permission guard's rule);
+ *   - a custom role (by its name) only when the caller is an admin / owner; a role whose grants cannot be read is refused;
  *   - no extra permissions, presets, team, region or manager: those stay on the Users screen.
  * The AI never chooses a password: the person is made with a random one nobody sees, and on Approve an email goes to them with a
  * link to set their own (`sendPasswordResetEmail`, the one reset-link sender). Another company's sign-in with the same email is
@@ -68,9 +69,9 @@ const managesPeopleOrSettings = (name: string) => name.startsWith('admin:') || M
 /**
  * What a custom role would give the new person. Its grants are read with every error checked (any failed read = 'unreadable',
  * refused), and the app's own resolver (`resolveEffectivePermissionNames`, as a person on that role with no extra grants) says
- * whether it is full access. Strictest answer wins: 'manages' (full access / admin:* / people management) > 'money' > 'ok'.
+ * whether it is full access.
  */
-async function customRoleVerdict(ctx: ToolContext, customRoleId: string): Promise<'manages' | 'money' | 'ok' | 'unreadable'> {
+async function customRoleVerdict(ctx: ToolContext, customRoleId: string): Promise<Verdict> {
   const { data: rps, error: rpErr } = await ctx.admin.from('role_permissions').select('permission_id').eq('role_id', customRoleId)
   if (rpErr) return 'unreadable'
   const ids = ((rps ?? []) as Array<{ permission_id: string | null }>).map((r) => r.permission_id).filter((x): x is string => !!x)
@@ -83,14 +84,36 @@ async function customRoleVerdict(ctx: ToolContext, customRoleId: string): Promis
     if (rows.length !== new Set(ids).size) return 'unreadable'
     names = rows.map((r) => String(r.name ?? ''))
   }
-  // No real person yet: the nil id has no per-person grants or denials, so this is exactly what the role itself gives.
-  const resolved = await resolveEffectivePermissionNames(ctx.admin, NO_PERSON_YET, { role: 'custom', custom_role_id: customRoleId })
-  if (resolved.fullAccess || names.some(managesPeopleOrSettings) || Array.from(resolved.permissionNames).some(managesPeopleOrSettings)) return 'manages'
+  return verdictOf(names, await resolveEffectivePermissionNames(ctx.admin, NO_PERSON_YET, { role: 'custom', custom_role_id: customRoleId }))
+}
+
+/** A built-in role: what the app's own resolver gives a person on it (the legacy role matrix), with no extra grants. */
+async function builtInRoleVerdict(ctx: ToolContext, role: string): Promise<Verdict> {
+  return verdictOf([], await resolveEffectivePermissionNames(ctx.admin, NO_PERSON_YET, { role, custom_role_id: null }))
+}
+
+type Verdict = 'manages' | 'money' | 'ok' | 'unreadable'
+/** Strictest answer wins: 'manages' (full access / admin:* / people or team management) > 'money' > 'ok'. */
+function verdictOf(granted: string[], resolved: { fullAccess: boolean; permissionNames: ReadonlySet<string> }): Verdict {
+  // No real person yet: NO_PERSON_YET has no per-person grants or denials, so `resolved` is exactly what the role itself gives.
+  const all = [...granted, ...Array.from(resolved.permissionNames)]
+  if (resolved.fullAccess || all.some(managesPeopleOrSettings)) return 'manages'
   const money = OWNER_ONLY_MONEY_PERMISSIONS as readonly string[]
-  if (names.some((n) => money.includes(n)) || Array.from(resolved.permissionNames).some((n) => money.includes(n))) return 'money'
+  if (all.some((n) => money.includes(n))) return 'money'
   return 'ok'
 }
 const NO_PERSON_YET = '00000000-0000-0000-0000-000000000000'
+
+/** The same refusal for a built-in or a custom role. */
+async function refuseByVerdict(ctx: ToolContext, label: string, verdict: Verdict): Promise<void> {
+  if (verdict === 'unreadable') throw new ToolError('unavailable', 'The role\u2019s permissions could not be checked, so nothing was prepared. Try again, or add this person on the Users screen.', 'role_unreadable')
+  if (verdict === 'manages') {
+    throw new ToolError('denied', `The ${label} role includes full access or managing people, teams, roles or settings, which the AI never hands out. Add them on the Users screen yourself.`, 'role_admin_power')
+  }
+  if (verdict === 'money' && !(await actorIsOwner(ctx.admin, ctx.userId))) {
+    throw new ToolError('denied', `The ${label} role includes money access, which only the owner can give. The owner can approve it, or add them on the Users screen.`, 'role_money')
+  }
+}
 
 async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRole> {
   const norm = asked.toLowerCase().trim()
@@ -105,6 +128,7 @@ async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRol
       throw new ToolError('denied', `The AI cannot give the ${getRoleDisplayName(builtIn as UserRole)} role (full access or payroll). Add this person on the Users screen yourself.`, 'role_not_assignable')
     }
     if (!offered.includes(builtIn as (typeof offered)[number])) throw new ToolError('bad_input', `The ${getRoleDisplayName(builtIn as UserRole)} role is not used in this company.`, 'role_not_offered')
+    await refuseByVerdict(ctx, getRoleDisplayName(builtIn as UserRole), await builtInRoleVerdict(ctx, builtIn))
     return { role: builtIn, customRoleId: null, label: getRoleDisplayName(builtIn as UserRole) }
   }
 
@@ -114,19 +138,19 @@ async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRol
   if (rows.length === 1) {
     const custom = rows[0]
     if (!callerIsAdmin) throw new ToolError('denied', 'Only an admin or owner can give a custom role through the AI. Add this person on the Users screen.', 'custom_role_admin_only')
-    const verdict = await customRoleVerdict(ctx, custom.id)
-    if (verdict === 'unreadable') throw new ToolError('unavailable', 'The role\u2019s permissions could not be checked, so nothing was prepared. Try again, or add this person on the Users screen.', 'custom_role_unreadable')
-    if (verdict === 'manages') {
-      throw new ToolError('denied', `The ${custom.display_name} role includes full access or managing people, roles or settings, which the AI never hands out. Add this person on the Users screen yourself.`, 'custom_role_admin_power')
-    }
-    if (verdict === 'money' && !(await actorIsOwner(ctx.admin, ctx.userId))) {
-      throw new ToolError('denied', `The ${custom.display_name} role includes money access, which only the owner can give.`, 'custom_role_money')
-    }
+    await refuseByVerdict(ctx, custom.display_name, await customRoleVerdict(ctx, custom.id))
     // Access comes only from the custom role: the `custom` base role holds nothing of its own (lib/permissions.ts).
     return { role: 'custom', customRoleId: custom.id, label: custom.display_name }
   }
 
-  let names = offered.map((r) => getRoleDisplayName(r as UserRole))
+  // Only the built-in roles the AI would actually give (no people/team management; money ones only for the owner).
+  const isOwner = await actorIsOwner(ctx.admin, ctx.userId)
+  const givable: string[] = []
+  for (const r of offered) {
+    const v = await builtInRoleVerdict(ctx, r)
+    if (v === 'ok' || (v === 'money' && isOwner)) givable.push(r)
+  }
+  let names = givable.map((r) => getRoleDisplayName(r as UserRole))
   if (callerIsAdmin) {
     const { data: all } = await db.from('custom_roles').select('display_name').order('display_name').limit(30)
     names = names.concat(((all ?? []) as Array<{ display_name: string }>).map((r) => r.display_name))

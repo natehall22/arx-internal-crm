@@ -116,7 +116,18 @@ describe('prepare', () => {
     expect(e?.reason).toBe('role_unknown')
     expect(e?.message).toMatch(/Sales Rep/)
     expect(e?.message).toMatch(/Office/)
-    expect(e?.message).not.toMatch(/Admin|Operations|Far Role/)
+    expect(e?.message).not.toMatch(/Admin|Operations|Far Role|Manager/)
+  })
+  it.each(['Regional Manager', 'regional_setter_manager', 'Sales Manager', 'setter_manager'])('built-in roles that manage people or teams (%s) are refused, even for the owner', async (role) => {
+    mockOwner = true
+    for (const caller of ['owner', 'admin', 'regional_manager']) {
+      const e = await fail(prepare(ctxAs(caller), { ...base, role }))
+      expect(`${caller}: ${e?.reason}`).toBe(`${caller}: role_admin_power`)
+      expect(e?.message).toMatch(/Users screen/)
+    }
+  })
+  it.each(['Sales Rep', 'Inside Sales', 'Setter', 'Call Center', 'Canvasser'])('the plain built-in role %s is still given', async (role) => {
+    expect(await fail(prepare(ctxAs('admin'), { ...base, role }))).toBeNull()
   })
   it('custom roles: by name for an admin; never for a regional manager; another company’s role is unknown', async () => {
     const p = await prepare(ctxAs('admin'), { ...base, role: 'office' })
@@ -125,22 +136,22 @@ describe('prepare', () => {
     expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Far Role' })))?.reason).toBe('role_unknown')
   })
   it('a custom role carrying money access: only the owner', async () => {
-    expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Bookkeeper' })))?.reason).toBe('custom_role_money')
+    expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Bookkeeper' })))?.reason).toBe('role_money')
     mockOwner = true
     expect(await fail(prepare(ctxAs('owner'), { ...base, role: 'Bookkeeper' }))).toBeNull()
   })
   it.each(['Partner', 'Hiring', 'Settings Keeper'])('a custom role giving full access or managing people/settings (%s) is refused, even for the owner', async (role) => {
     mockOwner = true
-    expect((await fail(prepare(ctxAs('owner'), { ...base, role })))?.reason).toBe('custom_role_admin_power')
-    expect((await fail(prepare(ctxAs('admin'), { ...base, role })))?.reason).toBe('custom_role_admin_power')
+    expect((await fail(prepare(ctxAs('owner'), { ...base, role })))?.reason).toBe('role_admin_power')
+    expect((await fail(prepare(ctxAs('admin'), { ...base, role })))?.reason).toBe('role_admin_power')
   })
   it('fails closed: an unreadable grant list, or a grant whose permission cannot be named, refuses', async () => {
-    expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Ghost' })))?.reason).toBe('custom_role_unreadable')
+    expect((await fail(prepare(ctxAs('admin'), { ...base, role: 'Ghost' })))?.reason).toBe('role_unreadable')
     const ctx = ctxAs('admin')
     const realFrom = (ctx.admin as unknown as { from: (t: string) => unknown }).from
     ;(ctx.admin as unknown as { from: unknown }).from = (t: string) =>
       t === 'role_permissions' ? { select: () => ({ eq: async () => ({ data: null, error: { message: 'boom' } }) }) } : realFrom(t)
-    expect((await fail(prepare(ctx, { ...base, role: 'Office' })))?.reason).toBe('custom_role_unreadable')
+    expect((await fail(prepare(ctx, { ...base, role: 'Office' })))?.reason).toBe('role_unreadable')
   })
   it('someone already in this company (any case, switched off too) is refused; an email elsewhere is not looked up', async () => {
     expect((await fail(prepare(ctxAs('admin'), { ...base, email: 'me@EXAMPLE.com' })))?.reason).toBe('already_member')
