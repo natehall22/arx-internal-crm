@@ -51,7 +51,7 @@ export default function Nav() {
   // Before that only Today and Dashboard can show, which every profile keeps first/last with the same names
   // (lib/__tests__/industry-profiles.test.ts locks this).
   const [orgProfile, setOrgProfile] = useState<ClientOrgProfile>(() => firstOrgProfile(orgBoot))
-  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(() => new Set(activeId ? [activeId] : []))
+  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   // The company's own name + logo from /api/me/effective-permissions. null = not loaded yet: the header shows nothing (no other company's mark).
   const [branding, setBranding] = useState<NavBranding | null>(null)
@@ -227,7 +227,7 @@ export default function Nav() {
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
   // Sidebar groups: a header only opens/closes its list (no navigation); the group holding the current page is open.
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set())
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(activeId ? [activeId] : []))
   useEffect(() => {
     if (activeId) setOpenGroups((prev) => (prev.has(activeId) ? prev : new Set(prev).add(activeId)))
   }, [activeId])
