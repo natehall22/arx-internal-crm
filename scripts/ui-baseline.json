@@ -235,10 +235,6 @@
     "radius": 65,
     "shadow": 3
   },
-  "app/ai-changes/[id]/ReviewClient.tsx": {
-    "h1": 1,
-    "radius": 7
-  },
   "app/ai-changes/[id]/page.tsx": {
     "h1": 1
   },
@@ -463,6 +459,9 @@
     "h1": 1,
     "radius": 11,
     "solid": 3
+  },
+  "app/reminders/print/page.tsx": {
+    "radius": 3
   },
   "app/reports/coaching/CoachingClient.tsx": {
     "back": 1,
@@ -1055,7 +1054,7 @@
     "radius": 8
   },
   "components/ops/LotJobCard.tsx": {
-    "radius": 12,
+    "radius": 16,
     "solid": 2
   },
   "components/ops/MaterialsOrderCard.tsx": {

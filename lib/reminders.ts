@@ -10,12 +10,16 @@
  *  - A person sees reminders assigned to them or made by them; owner / admin / operations (`canSeeAllReminders`) see everyone's.
  *  - A PRIVATE reminder (`is_private`, migration 202612190050) is seen only by its maker, its assignee and `visible_user_ids`;
  *    `canSeeAllReminders` does NOT override it. ONE rule: `canReadReminder`, applied by every reader in this file. Only the maker
- *    changes privacy / viewers. Before the migration the columns are missing: every reader falls back to "not private".
+ *    changes privacy / viewers, and only an admin or owner may turn privacy ON (`canMakeReminderPrivate`, owner 2026-12-19);
+ *    anyone who made a private one may still turn it off. Before the migration the columns are missing: every reader falls back to "not private".
  *    Its bell and push say only that a private reminder is due, never the text (lock screens).
  *  - Nothing is deleted: done sets `done_at` (and can be undone).
  *  - Each bell rings once: the notification is inserted FIRST (a unique index on reminder id + type makes a second insert a no-op),
  *    then `assigned_notified_at` / `due_notified_at` is set. A failed insert leaves the claim empty, so the next run retries.
- *  - The person who makes a reminder must be able to open the record it is about (`viewerMaySee`); ids must be real UUIDs.
+ *  - The person who makes a reminder must be able to open the record it is about (`viewerMaySee`); ids must be real UUIDs. A task
+ *    may name no record at all (quick add on Today, 2026-12-19): it opens Today.
+ *  - EDIT (`updateReminder`, the ONE editor): text, day, time / length, assignee. The maker, the assignee, or an admin / owner who
+ *    can read it. Audited (`reminder_changes`), keeps the calendar in step, and a new assignee gets the assigned bell.
  *  - TIMES (migration 202612190060): a reminder ("task" in the UI) may carry an optional start (`due_time`, wall clock on `due_on`
  *    in the company zone) and length. No time = unscheduled: Today, bells, lists and the record panel behave exactly as before.
  *    A timed open task is written to the ASSIGNEE's connected Google / Outlook calendar (lib/reminder-calendar.ts) and kept in
@@ -27,6 +31,8 @@ import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import type { ThreadViewer } from '@/lib/threads/visibility'
 import { isYmd, reminderCanBecomeVisit } from '@/lib/service-plans'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { diffFields } from '@/lib/change-log'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -122,6 +128,15 @@ async function loadReminderGate<T extends object>(admin: SupabaseClient, orgId: 
   return error ? null : ((data as (ReminderGate & T) | null) ?? null)
 }
 
+/**
+ * Only admins and owners may make a task private (owner decision 2026-12-19). Owner = `isOwnerProfile` (super admin or the owner
+ * role); admin = the admin role. Operations, managers and everyone else: no Private toggle, and the server refuses (403).
+ */
+export function canMakeReminderPrivate(profile: { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null } | null | undefined): boolean {
+  if (!profile || profile.active === false) return false
+  return isOwnerProfile(profile) || isOrgSuperuserRoleSlug(profile.role)
+}
+
 /** Owner, admin and operations see everyone's reminders; everyone else sees their own (assigned to them or made by them). */
 export function canSeeAllReminders(profile: { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null } | null | undefined): boolean {
   if (!profile) return false
@@ -193,7 +208,7 @@ export function parseReminderInput(raw: unknown, today: string): { ok: true; inp
   const id = (k: string): string | null | 'bad' => (b[k] === undefined || b[k] === null || b[k] === '' ? null : isReminderId(b[k]) ? (b[k] as string) : 'bad')
   const target = { jobId: id('jobId'), customerId: id('customerId'), partnerId: id('partnerId'), propertyId: id('propertyId') }
   if (Object.values(target).includes('bad')) return { ok: false, status: 400, error: 'That record is not valid' }
-  if (!target.jobId && !target.customerId && !target.partnerId && !target.propertyId) return { ok: false, status: 400, error: 'A reminder needs a job, customer or partner' }
+  // No record is fine (a plain task from Today): it opens Today.
   const privacy = parsePrivacy(b)
   if (!privacy.ok) return privacy
   // Optional time + length. No time = unscheduled (any time that day); a length needs a time.
@@ -228,6 +243,7 @@ async function cleanViewerIds(admin: SupabaseClient, orgId: string, ids: string[
   return { ok: true, ids: wanted }
 }
 
+const ONLY_ADMINS_PRIVATE: Fail = { ok: false, status: 403, error: 'Only an admin or owner can make a task private' }
 const NOT_READY: Fail = { ok: false, status: 409, error: 'Private reminders aren’t switched on yet. Ask your admin.' }
 const TIMES_NOT_READY: Fail = { ok: false, status: 409, error: 'Task times aren’t switched on yet. Leave the time empty, or ask your admin.' }
 
@@ -360,11 +376,23 @@ export function bellText(r: { body: string; isPrivate?: boolean; dueTime?: strin
  * no-op, and only then is the claim column set — so a failed insert is retried on the next run instead of being lost, and a
  * crash between the two cannot ring twice. A reminder that was due on an earlier day says "overdue", never "due today".
  */
-async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, kind: 'assigned' | 'due', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
-  const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
+async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, kind: 'assigned' | 'due' | 'reassigned', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
   const link = reminderHref(r) ?? '/today'
-  const title = kind === 'assigned' ? `${actor?.name ?? 'Someone'} set a reminder for you` : r.dueOn < today ? 'Reminder overdue' : 'Reminder due today'
+  const title = kind === 'due' ? (r.dueOn < today ? 'Reminder overdue' : 'Reminder due today') : `${actor?.name ?? 'Someone'} set a reminder for you`
   const db = orgDb(admin, orgId)
+  // A task handed to someone new: its own type (the once-index covers only the first assignee's bell). The edit that sets the new
+  // assignee is a conditional update, so a double tap or a second tab rings once; the claim column is written by that edit.
+  if (kind === 'reassigned') {
+    const { error } = await db.from('notifications').insert({ recipient_user_id: r.assigneeId, actor_user_id: actor?.id ?? null, type: 'reminder_reassigned', title, body: bellText(r, r.dueOn, today), link_url: link, data: { reminder_id: r.id } })
+    if (error) {
+      console.error('[reminders] bell failed', { reminderId: r.id, message: error.message })
+      return false
+    }
+    const { sendPushToUserBackground } = await import('@/lib/push-apns')
+    sendPushToUserBackground(r.assigneeId, title, bellText(r, r.dueOn, today), { type: 'reminder_assigned', url: link })
+    return true
+  }
+  const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
   const { error } = await db.from('notifications').insert({
     recipient_user_id: r.assigneeId,
     actor_user_id: actor?.id ?? null,
@@ -392,7 +420,7 @@ async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assig
 export async function createReminder(
   admin: SupabaseClient,
   orgId: string,
-  actor: { id: string; name: string | null; viewer: ThreadViewer },
+  actor: { id: string; name: string | null; viewer: ThreadViewer; mayPrivate?: boolean },
   input: ReminderInput,
   now = new Date()
 ): Promise<{ ok: true; reminder: ReminderRow } | Fail> {
@@ -400,6 +428,7 @@ export async function createReminder(
   const parsed = parseReminderInput(input, today)
   if (!parsed.ok) return parsed
   const i = parsed.input
+  if (i.isPrivate && actor.mayPrivate !== true) return ONLY_ADMINS_PRIVATE
   // A time the company's clock skips (2:30 AM on the spring-forward day) does not exist: refuse it rather than guess.
   if (i.dueTime && !wallClockExists(i.dueOn, i.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
   if (!(await activeMember(admin, orgId, i.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
@@ -496,7 +525,7 @@ export async function setReminderDone(
 export async function setReminderPrivacy(
   admin: SupabaseClient,
   orgId: string,
-  actor: { id: string; seesAll: boolean },
+  actor: { id: string; seesAll: boolean; mayPrivate?: boolean },
   reminderId: string,
   raw: { isPrivate?: unknown; visibleUserIds?: unknown }
 ): Promise<{ ok: true; isPrivate: boolean; visibleUserIds: string[] } | Fail> {
@@ -507,6 +536,8 @@ export async function setReminderPrivacy(
   const row = await loadReminderGate(admin, orgId, reminderId, '')
   if (!row || !canReadReminder(row, { id: actor.id, orgId, seesAll: actor.seesAll })) return { ok: false, status: 404, error: 'Not found' }
   if (row.created_by !== actor.id) return { ok: false, status: 403, error: 'Only the person who made it can change who sees it' }
+  // Turning it (or keeping it) private is admin / owner only; making one public again is open to its maker.
+  if (parsed.isPrivate && actor.mayPrivate !== true) return ONLY_ADMINS_PRIVATE
   let ids: string[] = []
   if (parsed.isPrivate) {
     const cleaned = await cleanViewerIds(admin, orgId, parsed.visibleUserIds, actor.id, row.assignee_user_id)
@@ -525,6 +556,150 @@ export async function setReminderPrivacy(
   // A calendar event's title follows: "Private task" with no text once private.
   await syncCalendar(admin, orgId, reminderId)
   return { ok: true, isPrivate: parsed.isPrivate, visibleUserIds: ids }
+}
+
+/** The fields a task edit may carry. Present = change it; `dueTime: null` (or '') removes the time (and the length). */
+export const REMINDER_EDIT_KEYS = ['body', 'dueOn', 'dueTime', 'durationMinutes', 'assigneeId'] as const
+export type ReminderEdit = { body?: string; dueOn?: string; dueTime?: string | null; durationMinutes?: number | null; assigneeId?: string }
+
+/** True when a PATCH body asks for an edit (any of REMINDER_EDIT_KEYS present). */
+export const isReminderEdit = (b: Record<string, unknown> | null | undefined): boolean => !!b && REMINDER_EDIT_KEYS.some((k) => b[k] !== undefined)
+
+/**
+ * Pure shape check of an edit against the task as it stands. A NEW day must be today or later (an overdue task may keep its day
+ * while its text changes); a length needs a time, judged on the result (time kept / changed / removed).
+ */
+export function parseReminderEdit(raw: unknown, today: string, current: { dueOn: string; dueTime: string | null; durationMinutes: number | null }): { ok: true; edit: ReminderEdit; dueTime: string | null; durationMinutes: number | null } | Fail {
+  const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const edit: ReminderEdit = {}
+  if (b.body !== undefined) {
+    const body = typeof b.body === 'string' ? b.body.trim() : ''
+    if (!body) return { ok: false, status: 400, error: 'Say what needs doing' }
+    if (body.length > REMINDER_BODY_MAX) return { ok: false, status: 400, error: `Keep it under ${REMINDER_BODY_MAX} characters` }
+    edit.body = body
+  }
+  if (b.dueOn !== undefined) {
+    if (!isYmd(b.dueOn)) return { ok: false, status: 400, error: 'Pick a day' }
+    if (b.dueOn !== current.dueOn && b.dueOn < today) return { ok: false, status: 400, error: 'Pick today or a day after' }
+    edit.dueOn = b.dueOn
+  }
+  if (b.assigneeId !== undefined) {
+    if (!isReminderId(b.assigneeId)) return { ok: false, status: 400, error: 'Pick who it is for' }
+    edit.assigneeId = b.assigneeId
+  }
+  let dueTime = current.dueTime
+  let durationMinutes = current.durationMinutes
+  if (b.dueTime !== undefined) {
+    const t = parseDueTime(b.dueTime)
+    if (t === 'bad') return { ok: false, status: 400, error: 'Pick a time like 2:00 PM' }
+    edit.dueTime = t
+    dueTime = t
+    if (t === null) durationMinutes = null
+  }
+  if (b.durationMinutes !== undefined) {
+    const d = parseDuration(b.durationMinutes)
+    if (d === 'bad') return { ok: false, status: 400, error: 'Pick a length between 5 minutes and 24 hours' }
+    edit.durationMinutes = d
+    durationMinutes = d
+  }
+  if (durationMinutes !== null && dueTime === null) return { ok: false, status: 400, error: 'Pick a time first, or leave the length empty' }
+  if (Object.keys(edit).length === 0) return { ok: false, status: 400, error: 'Nothing to change' }
+  return { ok: true, edit, dueTime, durationMinutes }
+}
+
+const EDIT_LABELS: Record<string, string> = { body: 'Text', due_on: 'Day', due_time: 'Time', duration_minutes: 'Length', assignee_user_id: 'For' }
+
+/**
+ * Who changed what on a task: one `reminder_changes` row (migration 202612190080, same `changes` shape as every change log).
+ * Before the migration the row cannot be written: the change is logged to the server log by field name (never the text) and the
+ * save stands.
+ */
+async function logReminderChange(admin: SupabaseClient, orgId: string, reminderId: string, actorId: string, changes: ReturnType<typeof diffFields>): Promise<void> {
+  const { error } = await orgDb(admin, orgId).from('reminder_changes').insert({ reminder_id: reminderId, changed_by: actorId, changes })
+  if (error) console.warn('[reminders] change not audited (table missing?)', { reminderId, actorId, fields: changes.map((c) => c.field), message: error.message })
+}
+
+/**
+ * THE editor: change a task's text, day, time / length or who it is for. Who: the maker, the assignee, or an admin / owner
+ * (`mayEditAll`) — always only if they can read it (`canReadReminder`, so a private task stays with its people; another company's
+ * row is "Not found"). A done task must be reopened first. The write is conditional on the row still being open and still having
+ * the assignee it was read with (a double tap / second tab cannot ring twice or overwrite a hand-off). Then: audit row, the
+ * new assignee's bell (private = no text), and the calendar sync (moves / renames the event, deletes it when the time is removed,
+ * and moves it from the old assignee's calendar to the new one's). Unscheduled tasks stay unscheduled unless a time is given.
+ */
+export async function updateReminder(
+  admin: SupabaseClient,
+  orgId: string,
+  actor: { id: string; name: string | null; seesAll: boolean; mayEditAll: boolean },
+  reminderId: string,
+  raw: unknown,
+  now = new Date()
+): Promise<{ ok: true; reminder: ReminderRow; changed: string[] } | Fail> {
+  if (!isReminderId(reminderId)) return { ok: false, status: 400, error: 'Not a valid reminder' }
+  const db = orgDb(admin, orgId)
+  let timeCols = true
+  const { data, error } = await withOptionalCols((o) => {
+    timeCols = o.time
+    return db.from('reminders').select(withCols(COLUMNS, o)).eq('id', reminderId).maybeSingle()
+  })
+  if (error) console.error('[reminders] read failed', { id: reminderId, message: error.message })
+  const row = (error ? null : data) as (Record<string, unknown> & ReminderGate) | null
+  if (!row || !canReadReminder(row, { id: actor.id, orgId, seesAll: actor.seesAll })) return { ok: false, status: 404, error: 'Not found' }
+  if (row.created_by !== actor.id && row.assignee_user_id !== actor.id && !actor.mayEditAll) return { ok: false, status: 403, error: 'Only the person who made it, the person it’s for, or an admin can change it' }
+  if (row.done_at) return { ok: false, status: 409, error: 'It’s done. Reopen it first to change it.' }
+  const current = { dueOn: String(row.due_on), dueTime: normalizeDueTime(row.due_time), durationMinutes: typeof row.duration_minutes === 'number' ? row.duration_minutes : null }
+  const today = await orgTodayYmd(admin, orgId, now)
+  const parsed = parseReminderEdit(raw, today, current)
+  if (!parsed.ok) return parsed
+  const e = parsed.edit
+  if (!timeCols && (parsed.dueTime !== null || parsed.durationMinutes !== null)) return TIMES_NOT_READY
+  const dueOn = e.dueOn ?? current.dueOn
+  if (parsed.dueTime && !wallClockExists(dueOn, parsed.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
+  const oldAssignee = row.assignee_user_id
+  if (e.assigneeId && e.assigneeId !== oldAssignee && !(await activeMember(admin, orgId, e.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
+
+  const before: Record<string, unknown> = { body: row.body, due_on: current.dueOn, assignee_user_id: oldAssignee, ...(timeCols ? { due_time: current.dueTime, duration_minutes: current.durationMinutes } : {}) }
+  const after: Record<string, unknown> = {
+    ...(e.body !== undefined ? { body: e.body } : {}),
+    ...(e.dueOn !== undefined ? { due_on: e.dueOn } : {}),
+    ...(e.assigneeId !== undefined ? { assignee_user_id: e.assigneeId } : {}),
+    ...(timeCols && (e.dueTime !== undefined || e.durationMinutes !== undefined) ? { due_time: parsed.dueTime, duration_minutes: parsed.durationMinutes } : {}),
+  }
+  const changes = diffFields(before, after, EDIT_LABELS)
+  const reassigned = changes.some((c) => c.field === 'assignee_user_id')
+  // The row as it stands after the edit (the editor may no longer read it once they handed it to someone else).
+  const asRow = async (patch: Record<string, unknown>) => {
+    const r = { ...row, ...patch }
+    const ids = [String(r.assignee_user_id), r.created_by ? String(r.created_by) : '', ...(r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]) : [])]
+    return toRow(r, await namesFor(admin, orgId, ids))
+  }
+  if (changes.length === 0) return { ok: true, reminder: await asRow({}), changed: [] }
+  const update: Record<string, unknown> = Object.fromEntries(changes.map((c) => [c.field, c.new]))
+  update.updated_at = now.toISOString()
+  const newAssignee = reassigned ? String(update.assignee_user_id) : oldAssignee
+  if (reassigned) {
+    // Handed to yourself needs no bell; anyone else gets one below. A private task's list never repeats its assignee.
+    update.assigned_notified_at = now.toISOString()
+    if (row.is_private === true && Array.isArray(row.visible_user_ids) && row.visible_user_ids.includes(newAssignee)) {
+      const rest = row.visible_user_ids.filter((x) => x !== newAssignee)
+      update.visible_user_ids = rest.length ? rest : null
+    }
+  }
+  const { data: saved, error: saveError } = await db.from('reminders').update(update).eq('id', reminderId).is('done_at', null).eq('assignee_user_id', oldAssignee).select('id')
+  if (saveError) {
+    if (timesMissing(saveError)) return TIMES_NOT_READY
+    console.error('[reminders] edit failed', { reminderId, message: saveError.message })
+    return { ok: false, status: 500, error: 'Could not save' }
+  }
+  if (!saved || (saved as unknown[]).length === 0) return { ok: false, status: 409, error: 'Someone just changed or finished this task. Reload and try again.' }
+  // After the commit: side effects warn and continue.
+  await logReminderChange(admin, orgId, reminderId, actor.id, changes).catch((err) => console.error('[reminders] audit failed', err))
+  const reminder = await asRow(update)
+  if (reassigned && newAssignee !== actor.id) await ring(admin, orgId, reminder, 'reassigned', actor, today).catch((err) => console.error('[reminders] reassign bell failed', err))
+  // Any change can touch the event (title, day, time, length, whose calendar); a task that never had a time and still has none
+  // has no event and the sync returns at once.
+  await syncCalendar(admin, orgId, reminderId)
+  return { ok: true, reminder, changed: changes.map((c) => c.field) }
 }
 
 /** Morning job: ring "due today" once for every open reminder due on or before today (a missed day still rings once). */
