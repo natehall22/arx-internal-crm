@@ -209,7 +209,8 @@ export async function PATCH(
         }
         const invoice = await duplicateInvoiceAsDraft(adminClient, params.invoiceId, profile.id)
         await resyncBase()
-        return NextResponse.json({ success: true, invoice })
+        // A copy that could not keep another lot's PO says so (lib/lot-po-billing-db.ts carryBilledToLot).
+        return NextResponse.json({ success: true, invoice, notice: (invoice as { billedToNotice?: string }).billedToNotice ?? null })
       }
 
       case 'update_notes': {

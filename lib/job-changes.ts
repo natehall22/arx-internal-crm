@@ -37,7 +37,9 @@ export const JOB_FIELD_LABELS: Record<string, string> = {
 }
 
 /** Fields that are money: shown only to a viewer who may see the job's money (raw values are stored, filtered on read). */
-export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget'])
+export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed'])
+/** Money-access fields whose values are words, not amounts (lot PO billing, lib/lot-po-billing-db.ts): hidden like money, never shown as $. */
+const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed'])
 
 const STATUS_WORDS: Record<string, string> = {
   sold: 'Sold',
@@ -122,7 +124,7 @@ function inZone(v: unknown, tz: string, pattern: string, bareDay: boolean): unkn
 export function jobChangeLine(c: FieldChange, tz: string): string {
   if (INSTANT_FIELDS.has(c.field)) return describeChange({ ...c, old: inZone(c.old, tz, 'MMM d, h:mm a', false), new: inZone(c.new, tz, 'MMM d, h:mm a', false) })
   if (DAY_FIELDS.has(c.field)) return describeChange({ ...c, old: inZone(c.old, tz, 'MMM d', true), new: inZone(c.new, tz, 'MMM d', true) })
-  if (JOB_MONEY_FIELDS.has(c.field) && c.field !== 'deposit_required_percent') {
+  if (JOB_MONEY_FIELDS.has(c.field) && !MONEY_TEXT_FIELDS.has(c.field)) {
     const m = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v))) ? formatMoney(Number(v)) : v)
     return describeChange({ ...c, old: m(c.old), new: m(c.new) })
   }

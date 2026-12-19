@@ -9,6 +9,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { addDaysYmd } from '@/lib/service-plans'
 import { readTimeTrackingSettings } from '@/lib/time-tracking'
+import { parseLeftoverNote } from '@/lib/lot-po-billing'
 import { LotPoRequiredError, loadLotContext, lotPoRefusalFor, type LotContext } from '@/lib/lot-jobs'
 import { loadCustomerCatalog, type CatalogItem } from '@/lib/one-off-invoice'
 import { lineNameWithOption, resolveLinePrice, unitAllowsFraction } from '@/lib/price-list'
@@ -353,11 +354,31 @@ async function syncLotSmallOrderTwoStep(admin: SupabaseClient, orgId: string, us
 }
 
 /**
+ * "Bill leftover from PO" (2026-12-19, Nathan): only the picked un-invoiced lines, each at the quantity the builder will pay
+ * (`qty`, by line id; the lot line keeps what the field recorded), and a REQUIRED staff-only note naming the real work it covers
+ * (saved to `job_invoices.internal_note`, never on the customer's invoice). Validated by `checkLeftoverPick`.
+ */
+export type LeftoverPick = { lineIds: string[]; qty: Record<string, number>; note: string }
+
+/** Pure: validate a leftover pick from the browser. */
+export function checkLeftoverPick(body: unknown): { ok: true; value: LeftoverPick } | Fail {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const ids = Array.isArray(b.line_ids) ? Array.from(new Set(b.line_ids.filter((x): x is string => typeof x === 'string' && !!x))) : []
+  if (ids.length === 0 || ids.length > 200) return { ok: false, status: 400, error: 'Pick the leftover items to bill' }
+  const note = parseLeftoverNote(b.internal_note)
+  if (!note.ok) return { ok: false, status: 400, error: note.error }
+  const rawQty = (b.qty && typeof b.qty === 'object' ? b.qty : {}) as Record<string, unknown>
+  const qty: Record<string, number> = {}
+  for (const id of ids) if (rawQty[id] !== undefined && rawQty[id] !== null && rawQty[id] !== '') qty[id] = Number(rawQty[id])
+  return { ok: true, value: { lineIds: ids, qty, note: note.note } }
+}
+
+/**
  * Bill a lot: ONE draft job invoice holding every un-invoiced line (and only those). Needs the builder's PO # only when the builder requires one (lotPoRefusalFor; the creator asks too).
  * Claim-then-add: the lines are linked to the new invoice with a conditional update (`invoice_id IS NULL`), so a double tap or two
  * people cannot bill the same line twice; the loser voids its empty draft.
  */
-export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userId: string, jobId: string): Promise<{ ok: true; invoice: JobInvoice } | Fail> {
+export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userId: string, jobId: string, pick: LeftoverPick | null = null): Promise<{ ok: true; invoice: JobInvoice } | Fail> {
   const lot = await loadLotContext(admin, jobId, orgId)
   if (!lot) return { ok: false, status: 404, error: 'That is not a lot job' }
   const poRefusal = lotPoRefusalFor(lot)
@@ -365,8 +386,21 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('lot_work_lines').select(COLS).eq('job_id', jobId).is('removed_at', null).is('invoice_id', null).order('line_date', { ascending: true }).order('created_at', { ascending: true })
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not read the work' }
-  const rows = asRows<Row>(data)
+  const free = asRows<Row>(data)
+  const rows = pick ? free.filter((r) => pick.lineIds.includes(r.id)) : free
+  if (pick && rows.length !== pick.lineIds.length) return { ok: false, status: 409, error: 'Some of that work was already billed. Refresh the lot.' }
   if (rows.length === 0) return { ok: false, status: 409, error: 'There is no work to bill yet' }
+  // The billed quantity (builder says 1 where the field recorded 7): the same quantity rule as a lot line, capped at what is recorded.
+  const billedQty = new Map<string, number>()
+  for (const r of rows) {
+    const want = pick?.qty[r.id]
+    if (want === undefined) continue
+    const q = checkLotQty(want, r.unit)
+    if (!q.ok) return { ok: false, status: 400, error: `${r.description}: ${q.error}` }
+    // Less than recorded is fine (the builder pays for less); more than is left on the line is not.
+    if (q.qty > Number(r.qty)) return { ok: false, status: 400, error: `${r.description}: you can bill at most ${Number(r.qty)} (what is on this lot). Add more work first if more was used.` }
+    billedQty.set(r.id, q.qty)
+  }
   let invoice: JobInvoice
   try {
     invoice = await createInvoiceForJob(admin, jobId, userId, false)
@@ -382,11 +416,18 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
     return { ok: false, status: 409, error: 'That work was just billed. Refresh the lot.' }
   }
   try {
-    for (const r of mine) await addInvoiceItem(admin, invoice.id, { description: r.description, qty: Number(r.qty), unit_price_cents: r.unit_price_cents, taxable: r.taxable, lot_work_line_id: r.id })
+    for (const r of mine) await addInvoiceItem(admin, invoice.id, { description: r.description, qty: billedQty.get(r.id) ?? Number(r.qty), unit_price_cents: r.unit_price_cents, taxable: r.taxable, lot_work_line_id: r.id })
   } catch (e) {
     // Void frees the lines again; nothing was sent.
     await voidInvoice(admin, invoice.id, 'Could not add the lot work lines').catch((v) => console.error('[lot-work] could not void a half-made draft', invoice.id, v))
     return { ok: false, status: 500, error: `Could not make the invoice: ${(e as Error).message}` }
+  }
+  if (pick) {
+    // Staff-only note (never on the PDF, email or portal) + a history row on the lot. After the lines are in: a failure warns, never undoes.
+    const { error: noteErr } = await db.from('job_invoices').update({ internal_note: pick.note }).eq('id', invoice.id).eq('status', 'draft')
+    if (noteErr) console.error('[lot-work] leftover note not saved', invoice.id, noteErr.message)
+    const changedQty = mine.filter((r) => billedQty.has(r.id) && billedQty.get(r.id) !== Number(r.qty)).map((r) => `${r.description}: billed ${billedQty.get(r.id)} of ${Number(r.qty)}`)
+    await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'leftover_billed', label: `Leftover from PO on ${invoice.invoice_number ?? 'a draft invoice'}`, old: null, new: [pick.note, ...changedQty].join(' · ') }])
   }
   const { data: fresh } = await db.from('job_invoices').select('*').eq('id', invoice.id).maybeSingle()
   return { ok: true, invoice: ((fresh as JobInvoice | null) ?? invoice) }

@@ -1208,9 +1208,10 @@ export async function duplicateInvoiceAsDraft(
       })),
     })
     if (!made.invoiceId) throw new Error(`Void ${original.invoice_number} first — its visits are still billed on it. Then make the copy.`)
+    const carried = await keepLotPoOnCopy(supabase, original.org_id, original, made.invoiceId)
     // org-scope-ok: the invoice was just created in original.org_id by create_service_invoice
     const { data: copy } = await supabase.from('job_invoices').select().eq('id', made.invoiceId).eq('org_id', original.org_id).single()
-    return copy as JobInvoice
+    return { ...(copy as JobInvoice), ...(carried ? { billedToNotice: carried } : {}) }
   }
 
   // A builder's lot: its copy needs the builder's PO #, and an invoice holding lot work lines is copied only once it is void (a live
@@ -1266,6 +1267,8 @@ export async function duplicateInvoiceAsDraft(
     })
   }
 
+  const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
+
   // Refresh to get updated totals
   const { data: refreshed } = await supabase
     .from('job_invoices')
@@ -1273,7 +1276,18 @@ export async function duplicateInvoiceAsDraft(
     .eq('id', newInvoice.id)
     .single()
 
-  return (refreshed || newInvoice) as JobInvoice
+  return { ...((refreshed || newInvoice) as JobInvoice), ...(carried ? { billedToNotice: carried } : {}) }
+}
+
+/**
+ * A copy of an invoice billed on another lot's PO keeps that PO and its budget link together (lib/lot-po-billing-db.ts carryBilledToLot),
+ * or falls back to its own PO with a sentence for the person. Loaded lazily: lot-po-billing-db imports this module.
+ */
+async function keepLotPoOnCopy(supabase: SupabaseClient, orgId: string | null, original: InvoiceWithItems, copyId: string): Promise<string | null> {
+  const target = (original as { billed_to_job_id?: string | null }).billed_to_job_id
+  if (!target || !orgId) return null
+  const { carryBilledToLot } = await import('@/lib/lot-po-billing-db')
+  return (await carryBilledToLot(supabase, orgId, { job_id: original.job_id, customer_id: original.customer_id, property_id: original.property_id, billed_to_job_id: target }, copyId)).notice
 }
 
 /** A line on an invoice without a job, as create_service_invoice takes it. */

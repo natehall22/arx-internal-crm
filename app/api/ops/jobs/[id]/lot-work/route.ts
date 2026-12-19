@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { loadLotBudgetsSafe } from '@/lib/lot-budget-db'
+import { loadCrossLotLinks } from '@/lib/lot-po-billing-db'
 import { loadLotContext } from '@/lib/lot-jobs'
 import { lotWorkGate } from '@/lib/lot-work-access'
 import { addLotWorkLine, loadLotWork, parseAddLotWork } from '@/lib/lot-work-db'
@@ -31,10 +32,13 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   // The builder's PO budget: money access only; `budget` null = not known. Hidden entirely before migration 202612190040.
   const budgets = c.withMoney ? await loadLotBudgetsSafe(c.admin, c.orgId, [params.id]) : null
   const budget = budgets?.ready ? { value: budgets.byJob.get(params.id) ?? null, canEdit: c.canEdit } : null
+  // Invoices billed across lots ("Billed on lot X's PO" / "Covers work on lot Y"): money access only; null before migration 202612190040.
+  const links = c.withMoney ? await loadCrossLotLinks(c.admin, c.orgId, params.id) : null
+  const crossLot = links?.ready ? { out: links.out, in: links.in } : null
   // "Added by crew · <name> · <time>": the time in the company zone (never raw ISO), the crew id stays on the server.
   const crewTz = work.lines.some((l) => l.crewLabel) ? await loadOrgTimeZone(c.admin, c.orgId).catch(() => null) : null
   const lines = work.lines.map((l) => ({ ...l, crewSubId: undefined, crewAtText: l.crewLabel && l.createdAt && crewTz ? atText(crewTz, l.createdAt) : null }))
-  return NextResponse.json({ pallets, lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog, budget })
+  return NextResponse.json({ pallets, lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog, budget, crossLot })
 }
 
 /** POST — add a priced line from the builder's price list (jobs:edit). The price is read from the list here; a different price needs money access and a reason. */

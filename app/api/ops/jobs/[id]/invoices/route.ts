@@ -14,7 +14,7 @@ import {
 } from '@/lib/invoices'
 import { loadBatchNumbers } from '@/lib/service-billing-db'
 import { LotPoRequiredError } from '@/lib/lot-jobs'
-import { invoiceLotWork } from '@/lib/lot-work-db'
+import { checkLeftoverPick, invoiceLotWork, type LeftoverPick } from '@/lib/lot-work-db'
 
 // GET - List all invoices for a job
 export async function GET(
@@ -105,7 +105,14 @@ export async function POST(
 
     // A builder's lot: bill every un-invoiced work line as ONE invoice (needs the builder's PO # first).
     if (invoice_kind === 'lot_work') {
-      const made = await invoiceLotWork(adminClient, profile.org_id, profile.id, params.id)
+      // "Bill leftover from PO": only the picked lines, at the billed quantity, with a required staff-only note.
+      let pick: LeftoverPick | null = null
+      if (body.line_ids !== undefined) {
+        const parsed = checkLeftoverPick(body)
+        if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })
+        pick = parsed.value
+      }
+      const made = await invoiceLotWork(adminClient, profile.org_id, profile.id, params.id, pick)
       return made.ok ? NextResponse.json({ success: true, invoice: made.invoice }) : NextResponse.json({ error: made.error }, { status: made.status })
     }
 
