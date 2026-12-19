@@ -62,6 +62,7 @@ struct LeadSheetView: View {
     @State private var newClientLeadId: String?
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
+    @State private var geocodeFinished = false
 
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
 
@@ -466,6 +467,7 @@ struct LeadSheetView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { addressHeader }
             .navigationTitle(isNew ? "New Lead" : "Edit Lead")
             .confirmationDialog("Delete this pin?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button("Delete Pin", role: .destructive) { Task { await deletePin() } }
@@ -505,6 +507,62 @@ struct LeadSheetView: View {
             }
         }
         .task { await setup() }
+    }
+
+    // MARK: - Pinned address header
+
+    /// Street line (house number + street) and the rest (city/state) split at the first comma.
+    private var addressParts: (street: String, rest: String) {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let comma = trimmed.firstIndex(of: ",") else { return (trimmed, "") }
+        let street = String(trimmed[..<comma]).trimmingCharacters(in: .whitespaces)
+        let rest = String(trimmed[trimmed.index(after: comma)...]).trimmingCharacters(in: .whitespaces)
+        return (street, rest)
+    }
+
+    /// House number large and bold, street beside it, city small. Stays above the scrolling form
+    /// so the rep can confirm the number on the house against the pin.
+    @ViewBuilder
+    private var addressHeader: some View {
+        let realAddress = !address.isEmpty && !isCoordFallbackAddress(address, coord: effectiveCoordinate)
+        let parts = realAddress ? addressParts : (street: "", rest: "")
+        let words = parts.street.split(separator: " ", maxSplits: 1).map(String.init)
+        let hasNumber = words.count == 2 && words[0].first?.isNumber == true
+        VStack(alignment: .leading, spacing: 2) {
+            if parts.street.isEmpty {
+                Text(geocodeFinished ? "No address found – check the house number" : "Finding address…")
+                    .font(.headline)
+                    .foregroundColor(AppSettings.darkText)
+            } else if hasNumber {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(words[0])
+                        .font(.system(.largeTitle, design: .rounded).weight(.heavy))
+                    Text(words[1])
+                        .font(.title3.weight(.semibold))
+                }
+                .foregroundColor(AppSettings.darkText)
+                .minimumScaleFactor(0.6)
+                .lineLimit(2)
+            } else {
+                Text(parts.street)
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(AppSettings.darkText)
+                    .lineLimit(2)
+            }
+            if !parts.rest.isEmpty {
+                Text(parts.rest)
+                    .font(.footnote)
+                    .foregroundColor(AppSettings.darkText)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.white)
+        .overlay(alignment: .bottom) { Divider() }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Address \(address)")
     }
 
     // MARK: - Setup
@@ -574,6 +632,7 @@ struct LeadSheetView: View {
         if address.isEmpty, !coordFallback.isEmpty {
             address = coordFallback
         }
+        geocodeFinished = true
     }
 
     /// Fill empty form fields from pin-local contact data (My Leads list, offline pending pin).

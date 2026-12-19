@@ -148,6 +148,8 @@ import EmailBlastsPage from '@/app/admin/email-blasts/page'
 import GeneralSettingsCard, { type GeneralSettingsValues } from '@/components/admin/GeneralSettingsCard'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import JobCatchUpSettingsCard from '@/components/admin/JobCatchUpSettingsCard'
+import DailyWelcomeSettingsCard from '@/components/admin/DailyWelcomeCard'
+import { DailyWelcomeCard } from '@/components/DailyWelcome'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
 import CheckupBookingClient from '@/components/checkups/CheckupBookingClient'
@@ -702,6 +704,21 @@ export default function Harness({ params }: { params: { screen: string } }) {
         />
       )
     }
+    case 'daily-welcome':
+      return (
+        <DailyWelcomeCard
+          open
+          onOpenChange={() => undefined}
+          company={{ name: 'Example Exteriors Co', logoHref: null }}
+          welcome={{ today: '2026-12-18', greeting: 'Good morning', firstName: 'Nathan', dateLabel: 'Friday, December 18, 2026', quote: { text: 'Whatsoever thy hand findeth to do, do it with thy might.', author: 'Ecclesiastes 9:10', reference: 'KJV' } }}
+        />
+      )
+    case 'daily-welcome-settings':
+      return (
+        <div className="mx-auto max-w-2xl p-4">
+          <DailyWelcomeSettingsCard initialEnabled />
+        </div>
+      )
     case 'catch-up-settings':
       return (
         <div className="mx-auto max-w-2xl p-4">

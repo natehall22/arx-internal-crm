@@ -20,8 +20,10 @@ export const DialogContent = React.forwardRef<
     description?: string
     /** A visible Close button beside the title. Required for full-screen sheets, which have no backdrop to tap. */
     showClose?: boolean
+    /** Extra classes for the title (e.g. a larger heading). Merged over the kit's title style. */
+    titleClassName?: string
   }
->(({ className, children, title, description, showClose = false, onEscapeKeyDown, ...props }, ref) => (
+>(({ className, children, title, description, showClose = false, titleClassName, onEscapeKeyDown, ...props }, ref) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50" />
     <DialogPrimitive.Content
@@ -42,7 +44,7 @@ export const DialogContent = React.forwardRef<
     >
       {showClose ? (
         <div className="flex items-center justify-between gap-3">
-          <DialogPrimitive.Title className="text-ui-lg font-semibold">{title}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className={cn('text-ui-lg font-semibold', titleClassName)}>{title}</DialogPrimitive.Title>
           <DialogPrimitive.Close className="inline-flex min-h-tap min-w-tap items-center justify-center gap-1 rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink">
             <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
@@ -51,7 +53,7 @@ export const DialogContent = React.forwardRef<
           </DialogPrimitive.Close>
         </div>
       ) : (
-        <DialogPrimitive.Title className="text-ui-lg font-semibold">{title}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className={cn('text-ui-lg font-semibold', titleClassName)}>{title}</DialogPrimitive.Title>
       )}
       {description ? (
         <DialogPrimitive.Description className="text-ui-base text-ink-muted">{description}</DialogPrimitive.Description>
