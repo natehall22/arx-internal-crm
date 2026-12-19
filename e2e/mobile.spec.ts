@@ -371,6 +371,27 @@ const SCREENS: Screen[] = [
       if (!bb || bb.height < 44) throw new Error(`Add PO # is ${bb?.height}px tall`)
       await bulk.click()
       await p.waitForSelector('[role=dialog] [data-testid=po-input]')
+      // The lot list: every blank lot is a 44px row, ticked; unticking all disables Set PO; only ticked ids are posted.
+      let poBody: { jobIds?: string[]; po?: string } | null = null
+      await p.route('**/api/ops/developments/po', (route) => {
+        poBody = route.request().postDataJSON()
+        return route.fulfill(json({ updated: (poBody?.jobIds ?? []).length, skipped: 0 }))
+      })
+      const poRows = await p.getByTestId('po-lot').all()
+      if (poRows.length === 0) throw new Error('the PO dialog lists no lots')
+      for (const row of poRows) {
+        const rb = await row.boundingBox()
+        if (!rb || rb.height < 44) throw new Error(`a PO lot row is ${rb?.height}px tall`)
+      }
+      await p.getByTestId('po-input').fill('PO-1')
+      await p.getByTestId('po-toggle-all').click()
+      if (!(await p.getByRole('button', { name: /^Set PO/ }).isDisabled())) throw new Error('Set PO must be off with no lot ticked')
+      await p.getByTestId('po-lot').first().click()
+      await p.getByRole('button', { name: /^Set PO/ }).click()
+      await p.waitForSelector('[data-testid=po-saved]')
+      const sentIds = (poBody as { jobIds?: string[] } | null)?.jobIds ?? []
+      if (sentIds.length !== 1 || (poBody as { po?: string } | null)?.po !== 'PO-1') throw new Error(`PO sent ${JSON.stringify(poBody)}`)
+      await p.keyboard.press('Escape')
     } },
       // Make jobs: every Not started lot with no job is ticked (lots 1, 2, 13), pick a work type, confirm, see the result.
       { name: 'make-jobs-sheet', run: async (p) => {
