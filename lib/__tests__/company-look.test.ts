@@ -112,3 +112,42 @@ describe('company look: one setting, Plain by default', () => {
     expect(read('app/layout.tsx')).toContain('loadRequestLookStyle()')
   })
 })
+
+describe('company look: gold / navy gradients for boxes and buttons', () => {
+  it('Plain sets no gradient variable and no data-look; fallbacks are none', () => {
+    expect(lookStyle({ preset: 'plain' })['--theme-gold-gradient']).toBeUndefined()
+    expect(PLAIN_VARS.goldGradient).toBe('none')
+    expect(PLAIN_VARS.panelGradient).toBe('none')
+    expect(read('app/layout.tsx')).toContain("data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined}")
+    // every rule is scoped to a look attribute, so Plain matches none; themed visual rules outrank a component's own single utility class
+    const css = read('app/globals.css').split('/* Company look')[1].split('/* end company look */')[0]
+    const rules = css.split('\n').filter((l) => l.includes('{') && !l.startsWith('/*') && !l.startsWith(' '))
+    expect(rules.length).toBeGreaterThan(10)
+    const classCount = (sel: string) => (sel.replace(/:not\(/g, '(').match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length
+    for (const line of rules) {
+      const sel = line.slice(0, line.indexOf('{')).trim()
+      expect(/^\[data-look="(themed|plain)"\]/.test(sel)).toBe(true)
+      expect(sel).not.toContain(':where')
+      expect(classCount(sel)).toBeGreaterThanOrEqual(2)
+    }
+    // text on a gold / navy fill is set by a rule that beats the button's built-in text-white / text-ink
+    expect(css).toMatch(/\.look-btn-primary:not\(:disabled\)[^{]*\{[^}]*color: var\(--theme-on-accent\)/)
+    expect(css).toMatch(/\.bg-theme-panel \.look-btn-secondary[^{]*\{[^}]*color: var\(--theme-on-primary\)/)
+    expect(css).toMatch(/\.look-card:not\(\.look-plain\) \.look-card:not\(\.look-plain\)/)
+    expect(read('app/ai-changes/[id]/ReviewClient.tsx')).toContain('look-plain border-2 border-green-700')
+  })
+  it('Precision uses the exact gold and navy gradients; dark text reads on every gold stop', () => {
+    const p = lookStyle({ preset: 'precision' })
+    expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #d6a346 0%, #ffe3a0 48%, #d5a047 100%)')
+    expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #203954, #11253f)')
+    expect(p['--theme-on-accent']).toBe('#12233b')
+    for (const stop of ['#d6a346', '#ffe3a0', '#d5a047']) expect(contrast('#12233b', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+  })
+  it('every preset and custom look builds gradients from guarded stops', () => {
+    for (const preset of ['precision', 'cream_gold', 'navy_gold', 'custom'] as const) {
+      const v = themeVars({ preset })!
+      expect(v.goldGradient).toContain(v.accentFill)
+      for (const stop of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect(contrast(v.onAccent, stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+    }
+  })
+})

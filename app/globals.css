@@ -310,3 +310,29 @@ select.bg-slate-950:-webkit-autofill {
 .count-pre { opacity: 0; animation: count-pre-reveal 0s linear 3s forwards; }
 @keyframes count-pre-reveal { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .count-pre { opacity: 1; animation: none; } }
+
+/* Company look (lib/company-look.ts): themed companies only. <html data-look="themed"> is set by the root layout only when a look is
+   stored, so Plain (no attribute, no variables) matches none of these and renders exactly as before. The Look card's preview sets its
+   own data-look (themed or plain) and variables; the plain scope resets what the page scope would draw. Rules sit at specificity 0,2,0 or more so they beat the components' own single utility classes (Tailwind utilities are not layered); a caller that sets its own colors adds `look-plain`. Text stays dark ink on light surfaces; gold
+   buttons use --theme-on-accent (checked against every gold stop). */
+/* Cards and stat tiles: a full gold-gradient perimeter (padding-box fill over a border-box gradient), a slightly thicker gold top edge. */
+[data-look="themed"] .look-stat:not(.look-plain) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-gold-gradient) border-box; color-scheme: light; }
+[data-look="themed"] a:hover > .look-stat:not(.look-plain) { filter: brightness(0.96); box-shadow: 0 2px 8px rgba(187, 142, 65, 0.35); }
+[data-look="themed"] .look-card:not(.look-plain) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-gold-gradient) border-box; }
+[data-look="themed"] .look-stat-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: 0.75rem; color: var(--theme-heading); }
+[data-look="themed"] .look-stat-value { color: var(--theme-heading); }
+[data-look="themed"] .look-card-title { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
+/* Page header: cream band with a 2px gold rule under it. */
+[data-look="themed"] .look-header { background-color: var(--theme-card-deep); border-bottom: 2px solid var(--theme-accent); padding: 0.75rem 1rem; border-radius: 0.5rem 0.5rem 0 0; margin-bottom: 1rem; }
+[data-look="themed"] .look-h1 { color: var(--theme-heading); }
+/* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
+[data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
+[data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(0.93); }
+[data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { border-color: var(--theme-accent); color: var(--theme-heading); }
+[data-look="themed"] .bg-theme-panel .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border-color: var(--theme-accent); }
+/* A card inside a card drops the perimeter (one gold frame per group). */
+[data-look="themed"] .look-card:not(.look-plain) .look-card:not(.look-plain) { border: 1px solid var(--theme-edge); background: var(--theme-card); }
+/* Plain scope (the Look card's preview of Plain inside a themed page): draw nothing extra. */
+[data-look="plain"] .look-card.look-card.look-card { border: 1px solid #e3e1db; background: #ffffff; }
+[data-look="plain"] .look-card-title.look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
+/* end company look */

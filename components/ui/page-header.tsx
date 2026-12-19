@@ -30,11 +30,11 @@ export function PageHeader({
 }) {
   const hasActions = actions || more || primary
   return (
-    <header className={cn('flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
+    <header className={cn('look-header flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
       <div className="min-w-0 flex-1 sm:min-w-[14rem]">
         {back ? <BackLink href={back.href} label={back.label} /> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
-        <h1 className="break-words text-ui-xl font-bold text-ink">{title}</h1>
+        <h1 className="look-h1 break-words text-ui-xl font-bold text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
         {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>
