@@ -3,7 +3,17 @@
  * Default timezone is America/New_York (Eastern Time).
  */
 
+import { fromZonedTime } from 'date-fns-tz'
+
 export const DEFAULT_TIMEZONE = 'America/New_York'
+
+/**
+ * The instant of a company-local wall-clock time (DST-correct: 09:30 stays 09:30 on both sides of a change). THE one copy
+ * (moved from lib/checkup-booking.ts, which re-exports it). Client-safe.
+ */
+export function zonedInstant(ymd: string, hm: string, timeZone: string): Date {
+  return fromZonedTime(`${ymd}T${hm}:00`, timeZone)
+}
 
 /**
  * Format a date string or Date object to display time in the specified timezone.

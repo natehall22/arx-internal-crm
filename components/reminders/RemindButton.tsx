@@ -9,10 +9,12 @@ import { addDaysYmd, reminderCanBecomeVisit, visitDateForReminder, weekdayOfYmd 
 import { formatDateWeekday } from '@/lib/format'
 import { ACTION_COLORS } from '@/lib/action-colors'
 import { cn } from '@/lib/cn'
+import { TASK_DURATIONS, durationLabel, taskTimeLabel } from '@/lib/reminder-time'
 
 type Target = { jobId?: string; customerId?: string; partnerId?: string }
-type Item = { id: string; body: string; dueOn: string; assigneeId: string; assigneeName: string | null; createdById: string | null; createdByName: string | null; jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null; isPrivate?: boolean; visibleUserIds?: string[]; visibleNames?: string[] }
-type Load = { reminders: Item[]; today: string; seesAll: boolean; meId: string; canMakeVisit?: boolean }
+type Item = { id: string; body: string; dueOn: string; assigneeId: string; assigneeName: string | null; createdById: string | null; createdByName: string | null; jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null; isPrivate?: boolean; visibleUserIds?: string[]; visibleNames?: string[]; dueTime?: string | null; durationMinutes?: number | null }
+/** `timesReady`: task times exist (migration 202612190060); until then the composer has no time fields. */
+type Load = { reminders: Item[]; today: string; seesAll: boolean; meId: string; canMakeVisit?: boolean; timesReady?: boolean }
 
 /** Next Monday after `today` (the "Next week" chip). */
 export function nextWeekYmd(today: string): string {
@@ -74,6 +76,9 @@ export default function RemindButton({ target, className }: { target: Target; cl
   const [saving, setSaving] = React.useState(false)
   const [isPrivate, setIsPrivate] = React.useState(false)
   const [viewers, setViewers] = React.useState<string[]>([])
+  /** Optional time ('HH:MM', '' = any time that day) and length in minutes ('' = none). */
+  const [dueTime, setDueTime] = React.useState('')
+  const [duration, setDuration] = React.useState('')
   /** "Who sees it" open on one reminder you made: its draft privacy. */
   const [editing, setEditing] = React.useState<{ id: string; isPrivate: boolean; viewers: string[]; assigneeId: string; assigneeName: string } | null>(null)
   const qs = new URLSearchParams(target as Record<string, string>).toString()
@@ -101,6 +106,8 @@ export default function RemindButton({ target, className }: { target: Target; cl
     setPick(false)
     setIsPrivate(false)
     setViewers([])
+    setDueTime('')
+    setDuration('')
     setEditing(null)
     if (data) setDue(data.today)
     if (people.length === 0) {
@@ -116,7 +123,9 @@ export default function RemindButton({ target, className }: { target: Target; cl
     if (saving) return
     setSaving(true)
     const privacy = isPrivate ? { isPrivate: true, visibleUserIds: viewers.filter((id) => id !== assignee && id !== data?.meId) } : {}
-    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, assigneeId: assignee, dueOn: due, body, ...privacy }) }).catch(() => null)
+    // No time = an unscheduled task: the request is exactly what it was before times existed.
+    const time = data?.timesReady && dueTime ? { dueTime, ...(duration ? { durationMinutes: Number(duration) } : {}) } : {}
+    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, assigneeId: assignee, dueOn: due, body, ...privacy, ...time }) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
     setSaving(false)
     if (!res || !res.ok) return toast.error(out.error || 'Could not save the reminder')
@@ -124,6 +133,8 @@ export default function RemindButton({ target, className }: { target: Target; cl
     setBody('')
     setIsPrivate(false)
     setViewers([])
+    setDueTime('')
+    setDuration('')
     await load()
   }
 
@@ -170,7 +181,7 @@ export default function RemindButton({ target, className }: { target: Target; cl
                       <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="break-words text-ui-base text-ink">
-                          <span className="font-semibold">{formatDateWeekday(r.dueOn)}</span> · {r.assigneeName ?? 'Someone'} — {r.body}
+                          <span className="font-semibold">{formatDateWeekday(r.dueOn)}{r.dueTime ? ` · ${taskTimeLabel(r.dueTime, r.durationMinutes)}` : ''}</span> · {r.assigneeName ?? 'Someone'} — {r.body}
                         </p>
                         {r.isPrivate ? (
                           <p className="break-words text-ui-sm font-semibold text-ink" data-testid="reminder-private-badge">
@@ -218,6 +229,28 @@ export default function RemindButton({ target, className }: { target: Target; cl
                 <Button size="sm" variant={pick || (!chipHit && due) ? 'primary' : 'secondary'} aria-pressed={pick || !chipHit} onClick={() => setPick(true)}>Pick</Button>
               </div>
               {pick || !chipHit ? <Field label="Day">{(a) => <Input {...a} type="date" className="text-base" min={today} value={due} onChange={(e) => setDue(e.target.value)} />}</Field> : null}
+              {data?.timesReady ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Time (optional)" hint="No time = any time that day">
+                    {(a) => (
+                      <div className="flex items-center gap-2">
+                        <Input {...a} type="time" step={300} className="min-h-tap text-base" value={dueTime} onChange={(e) => { setDueTime(e.target.value); if (!e.target.value) setDuration('') }} />
+                        {dueTime ? <Button size="sm" variant="secondary" className="min-h-tap" onClick={() => { setDueTime(''); setDuration('') }}>Clear</Button> : null}
+                      </div>
+                    )}
+                  </Field>
+                  <Field label="How long (optional)">
+                    {(a) => (
+                      <Select {...a} className="min-h-tap text-base" value={duration} disabled={!dueTime} onChange={(e) => setDuration(e.target.value)}>
+                        <option value="">{dueTime ? 'Not set' : 'Pick a time first'}</option>
+                        {TASK_DURATIONS.map((m) => (
+                          <option key={m} value={String(m)}>{durationLabel(m)}</option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+              ) : null}
               <Field label="About">{(a) => <Input {...a} className="text-base" maxLength={500} placeholder="Call back about the sprinkler quote" value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
               {data ? <PrivacyFields isPrivate={isPrivate} onPrivate={setIsPrivate} viewers={viewers} onViewers={setViewers} people={people} meId={data.meId} assigneeId={assignee} assigneeName={people.find((p) => p.id === assignee)?.full_name ?? 'them'} disabled={saving} /> : null}
             </div>

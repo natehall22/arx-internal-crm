@@ -5,6 +5,9 @@
  *   visit    service-plan visits (loadVisitsPage, first 1000)                    → type 'visit'
  *   appointment  sales inspections / closes (scheduled_appointments) → type 'appointment', ONLY when the viewer may see every
  *            appointment (resolveCanReassignAppointment, the permission the Appointments screen already uses).
+ *   task     open reminders due in the window (listReminders, so `canReadReminder` decides: a private one only for its maker,
+ *            assignee and listed people) → type 'task', ONLY when the company has reminders on. Timed ones sit at their time
+ *            under the assignee; unscheduled ones lead their day ("Tasks").
  * Reuses the existing loaders; it writes nothing and carries no money. The viewer's gates are decided by the caller.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -21,10 +24,11 @@ import { unitWaits } from '@/lib/service-billing'
 import { loadReadyToBill } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
+import { listReminders, reminderHref } from '@/lib/reminders'
 
 export type WorkItem = WorkFilterable & {
   key: string
-  kind: 'install' | 'visit' | 'stage' | 'appointment'
+  kind: 'install' | 'visit' | 'stage' | 'appointment' | 'task'
   type: WorkType
   /** First and last day it sits on (bare YYYY-MM-DD, org time zone). */
   date: string
@@ -47,7 +51,7 @@ export type AllWork = {
   from: string
   to: string
   /** Sources that hit their limit (never a silent cut): the screen says "Showing first N — narrow the dates or filters". */
-  capped: Array<'crews' | 'visits' | 'stages' | 'appointments'>
+  capped: Array<'crews' | 'visits' | 'stages' | 'appointments' | 'tasks'>
   /** The most items any one capped source returns. */
   cap: number
 }
@@ -55,7 +59,8 @@ export type AllWork = {
 export const ALL_WORK_MAX_DAYS = 62
 
 /** `canBill` = may use Ready to bill (canBillService): only then is a ready_to_bill status ever put in the payload. */
-type Viewer = { visits: boolean; appointments: boolean; timeZone: string; scope?: CategoryScope; canBill?: boolean }
+/** `tasks`: the viewer's reminder reader (null = reminders off: no tasks). `seesAll` = canSeeAllReminders. */
+type Viewer = { visits: boolean; appointments: boolean; timeZone: string; scope?: CategoryScope; canBill?: boolean; tasks?: { viewerId: string; seesAll: boolean } | null }
 
 const CAP = 2000
 /** One page of visits (loadVisitsPage's own maximum). */
@@ -69,6 +74,8 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   const items: WorkItem[] = []
   const capped: AllWork['capped'] = []
 
+  // Tasks load beside the other sources (their own reader; a failure there is an empty list).
+  const tasksP = viewer.tasks ? loadTasks(admin, orgId, from, to, viewer.tasks) : Promise.resolve({ items: [] as WorkItem[], capped: false })
   const [wos, visits, stages, appts, subs] = await Promise.all([
     db
       .from('work_orders')
@@ -173,8 +180,28 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
 
   if (appts.capped) capped.push('appointments')
   items.push(...appts.items)
-  items.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.key.localeCompare(b.key))
+  const tasks = await tasksP
+  if (tasks.capped) capped.push('tasks')
+  items.push(...tasks.items)
+  // Unscheduled tasks lead their day; then by time (untimed work first, as before) and key.
+  const untimedTask = (i: WorkItem) => (i.kind === 'task' && !i.time ? 0 : 1)
+  items.sort((a, b) => a.date.localeCompare(b.date) || untimedTask(a) - untimedTask(b) || (a.time ?? '').localeCompare(b.time ?? '') || a.key.localeCompare(b.key))
   return { items, trades: orgTrades.map((t) => ({ slug: t.slug, label: t.label, active: t.active })), from, to, capped, cap: CAP }
+}
+
+/** Open reminders due in the window, through THE reader (`listReminders` → `canReadReminder`). The text is what its writer typed. */
+async function loadTasks(admin: SupabaseClient, orgId: string, from: string, to: string, v: { viewerId: string; seesAll: boolean }): Promise<{ items: WorkItem[]; capped: boolean }> {
+  const rows = await listReminders(admin, orgId, { viewerId: v.viewerId, all: v.seesAll, dueOnOrAfter: from, dueOnOrBefore: to, limit: CAP + 1 }).catch((e) => {
+    console.error('[all-work] tasks failed', e)
+    return []
+  })
+  const items = rows.slice(0, CAP).map((r): WorkItem => ({
+    key: `task:${r.id}`, kind: 'task', type: 'task', date: r.dueOn, endDate: r.dueOn, title: r.body, subtitle: ['Task', r.isPrivate ? 'Private' : '', r.assigneeName ?? ''].filter(Boolean).join(' · '), time: r.dueTime,
+    trade: null, crewId: null, crewName: null, techId: r.assigneeId, techName: r.assigneeName, customerId: r.customerId, customerName: null,
+    status: 'scheduled', href: reminderHref(r) ?? '/today', rolls: 0, statuses: workStatuses({ status: 'scheduled', dated: true }),
+    text: [r.body, r.assigneeName, 'task'].filter(Boolean).join(' '),
+  }))
+  return { items, capped: rows.length > CAP }
 }
 
 /** properties.community (the development / subdivision) — absent until that column exists; then no development filter. */

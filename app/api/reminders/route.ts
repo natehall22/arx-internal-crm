@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { canSeeAllReminders, createReminder, isReminderId, listReminders } from '@/lib/reminders'
+import { canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady } from '@/lib/reminders'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -38,20 +38,22 @@ export async function GET(request: Request) {
   if ([target.jobId, target.customerId, target.partnerId].some((v) => v !== null && !isReminderId(v))) return NextResponse.json({ error: 'That record is not valid' }, { status: 400 })
   const onRecord = !!(target.jobId || target.customerId || target.partnerId)
   try {
-    const [reminders, today] = await Promise.all([
+    const [reminders, today, timesReady] = await Promise.all([
       listReminders(admin, profile.org_id, { viewerId: profile.id, all: seesAll && (onRecord || url.searchParams.get('scope') === 'all'), target }),
       orgTodayYmd(admin, profile.org_id),
+      // Task times (migration 202612190060): the composer shows the time fields only once the columns exist.
+      reminderTimesReady(admin, profile.org_id),
     ])
     // "Make a visit" is offered only to people who may edit visits in a company with service plans on.
     const canMakeVisit = (await resolveServicePlanAccess(admin, profile.id, profile).catch(() => null))?.edit === true
-    return NextResponse.json({ reminders, today, seesAll, meId: profile.id, canMakeVisit })
+    return NextResponse.json({ reminders, today, seesAll, meId: profile.id, canMakeVisit, timesReady })
   } catch (e) {
     console.error('[reminders] list failed', e)
     return NextResponse.json({ error: 'Could not load reminders' }, { status: 500 })
   }
 }
 
-/** POST /api/reminders { assigneeId, dueOn, body, jobId? | customerId? | partnerId? | propertyId? } */
+/** POST /api/reminders { assigneeId, dueOn, body, jobId? | customerId? | partnerId? | propertyId?, dueTime? ('HH:MM'), durationMinutes? } */
 export async function POST(request: Request) {
   const who = await signedIn()
   if (who instanceof Response) return who

@@ -33,6 +33,7 @@ import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { todayKindFor, type TodayKind } from '@/lib/today'
+import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
@@ -134,7 +135,13 @@ export default async function TodayPage() {
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
         <PageHeader
           title={TITLE[kind]}
-          actions={canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : undefined}
+          actions={canvassOn || orgProfile.features.reminders ? (
+            <>
+              {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
+              {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
+              {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
+            </>
+          ) : undefined}
         />
         {tiles.length > 0 ? <section aria-label="This week"><StatTiles tiles={tiles} /></section> : null}
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}

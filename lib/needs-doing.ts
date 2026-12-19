@@ -17,6 +17,7 @@ import { categoryScopeOf } from '@/lib/category-scope'
 import { formatCents, formatDateShort, formatDateWeekday } from '@/lib/format'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { listReminders } from '@/lib/reminders'
+import { taskTimeLabel } from '@/lib/reminder-time'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
 import { daysBetweenYmd } from '@/lib/service-plans'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
@@ -230,7 +231,7 @@ export async function loadRecordNeeds(
           key: `reminder:${r.id}`,
           kind: 'reminder',
           title: r.body,
-          detail: `${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}`,
+          detail: `${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}${r.dueTime ? ` · ${taskTimeLabel(r.dueTime, r.durationMinutes)}` : ''}`,
           ref: 'Reminder',
           severity: r.dueOn < today ? 'late' : r.dueOn === today ? 'today' : 'soon',
           action: { label: 'Done', reminderId: r.id },
