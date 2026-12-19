@@ -5,6 +5,7 @@ import { categoryScopeOf } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { setLotPoBudget } from '@/lib/lot-budget-db'
 import { lotMoneyAccess } from '@/lib/lot-work-access'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -21,6 +22,9 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  // The same switch as the Developments board page (property tools).
+  const off = await orgFeatureOffResponse(profile.org_id, 'projectTools')
+  if (off) return off
   const admin = createServiceClient()
   if (categoryScopeOf(profile).limited) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const access = await resolveOpsAccess(admin, authUser.id, profile)

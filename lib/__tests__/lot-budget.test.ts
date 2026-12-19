@@ -27,6 +27,9 @@ describe('billedByLot', () => {
     const rows = [inv('a', 'L1', 'sent', 10_000, 700), inv('b', 'L1', 'paid', 5_000), inv('c', 'L1', 'partial', 1_000, 70), inv('d', 'L1', 'draft', 50_000), inv('e', 'L1', 'void', 50_000)]
     expect(billedByLot(rows, ['L1']).get('L1')).toBe(9_300 + 5_000 + 930)
   })
+  it('follows the shared invoice rules: a missing status counts as issued, a negative tax counts as 0', () => {
+    expect(billedByLot([inv('a', 'L1', null, 3_000), inv('b', 'L1', 'sent', 1_000, -50)], ['L1']).get('L1')).toBe(4_000)
+  })
   it('an invoice billed to another lot’s PO counts there, not on its own job', () => {
     const rows = [inv('a', 'L190', 'sent', 4_000, 0, 'L263'), inv('b', 'L263', 'sent', 1_000)]
     const m = billedByLot(rows, ['L190', 'L263'])

@@ -38,7 +38,7 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May set builder PO budgets (jobs:edit + lot money access); seeing them follows withMoney. */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
@@ -78,7 +78,7 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
   }
   const work = caps.withMoney && lotJobIds.length ? await loadWorkToBillByJob(admin, orgId, lotJobIds) : null
   // Builder PO budgets, money access only. Before the migration (or on a read failure) every budget line is hidden; nothing blocks.
-  const budgets = caps.withMoney ? await loadLotBudgetsSafe(admin, orgId, lotJobIds) : null
+  const budgets = caps.budgetMoney ? await loadLotBudgetsSafe(admin, orgId, lotJobIds) : null
   // Builders with "Requires a PO to invoice" on (default off). A failed read shows no "PO needed" chip; the invoice doors still refuse on it.
   const poRequired = await loadPoRequiredBuilders(admin, orgId, customerIds).catch((e) => {
     console.error('[developments] PO setting read failed', e)

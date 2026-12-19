@@ -16,7 +16,9 @@
 --
 -- Deploy: apply any time (before or after the code). Before it, the code hides every budget line and the writer answers
 -- "needs a database update".
--- Rollback: ALTER TABLE public.job_invoices DROP COLUMN billed_to_job_id;
+-- Rollback: DROP TRIGGER IF EXISTS job_invoices_billed_to_same_org ON public.job_invoices;
+--           DROP FUNCTION IF EXISTS public.job_invoices_billed_to_same_org();
+--           ALTER TABLE public.job_invoices DROP COLUMN billed_to_job_id;
 --           ALTER TABLE public.production_jobs DROP COLUMN po_budget_set_at, DROP COLUMN po_budget_set_by, DROP COLUMN po_budget_cents;
 
 BEGIN;
@@ -28,6 +30,30 @@ ALTER TABLE public.production_jobs
 
 ALTER TABLE public.job_invoices
   ADD COLUMN IF NOT EXISTS billed_to_job_id uuid NULL REFERENCES public.production_jobs(id) ON DELETE SET NULL;
+
+-- Same-company guard: an invoice may only be billed to a job of its own job's company (the service client skips RLS, so the
+-- database checks it too). Any writer must still load that job through orgDb first.
+CREATE OR REPLACE FUNCTION public.job_invoices_billed_to_same_org()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.billed_to_job_id IS NOT NULL AND NOT EXISTS (
+    -- Compared with the invoice's OWN job's company (not NEW.org_id, which another BEFORE trigger may fill after this one).
+    SELECT 1 FROM public.production_jobs j, public.production_jobs own
+    WHERE j.id = NEW.billed_to_job_id AND own.id = NEW.job_id AND j.org_id = own.org_id
+  ) THEN
+    RAISE EXCEPTION 'billed_to_job_id must be a job of the same company' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS job_invoices_billed_to_same_org ON public.job_invoices;
+CREATE TRIGGER job_invoices_billed_to_same_org
+  BEFORE INSERT OR UPDATE OF billed_to_job_id, job_id ON public.job_invoices
+  FOR EACH ROW EXECUTE FUNCTION public.job_invoices_billed_to_same_org();
 
 -- The budget reader looks up invoices billed to a lot from another job.
 CREATE INDEX IF NOT EXISTS job_invoices_billed_to_job

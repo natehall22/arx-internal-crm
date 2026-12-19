@@ -11,6 +11,7 @@
  * An invoice counts against the lot whose PO it is billed to: `billed_to_job_id`, else its own job (builders pay work from
  * whatever lot PO still has money). See `billedByLot`.
  */
+import { invoiceIsIssued, invoicedPreTaxCents } from '@/lib/job-invoice-tax'
 import { dollarsToCents } from '@/lib/purchase-orders'
 
 /**
@@ -44,13 +45,14 @@ export function lotBudgetOf(budgetCents: number | null | undefined, billedCents:
 
 export type BudgetInvoiceRow = { id: string; job_id: string; status: string | null; total_cents: number | null; tax_cents?: number | null; billed_to_job_id?: string | null }
 
-/** An invoice is billed once it is issued: not a draft, not void (the same rule as lib/job-invoice-tax.ts). */
-export const invoiceIsIssued = (status: string | null | undefined): boolean => status !== 'draft' && status !== 'void' && status != null
-
 /** The lot whose PO an invoice counts against: the one it is billed to, else its own job. */
 export const budgetLotOf = (r: Pick<BudgetInvoiceRow, 'job_id' | 'billed_to_job_id'>): string => r.billed_to_job_id || r.job_id
 
-/** Pure. Billed cents (pre-tax, issued only) per lot among `lotIds`. Rows may repeat (read twice); each invoice counts once. */
+/**
+ * Pure. Billed cents per lot among `lotIds`, with the ONE invoice rules of lib/job-invoice-tax.ts: `invoiceIsIssued` (not draft,
+ * not void) and `invoicedPreTaxCents` (total − tax; a negative tax counts as 0, as loadJobInvoiceFacts does). Rows may repeat
+ * (read twice); each invoice counts once.
+ */
 export function billedByLot(rows: readonly BudgetInvoiceRow[], lotIds: Iterable<string>): Map<string, number> {
   const out = new Map<string, number>()
   for (const id of Array.from(lotIds)) out.set(id, 0)
@@ -61,7 +63,7 @@ export function billedByLot(rows: readonly BudgetInvoiceRow[], lotIds: Iterable<
     if (!invoiceIsIssued(r.status)) continue
     const lot = budgetLotOf(r)
     if (!out.has(lot)) continue
-    out.set(lot, (out.get(lot) as number) + (Number(r.total_cents) || 0) - (Number(r.tax_cents) || 0))
+    out.set(lot, (out.get(lot) as number) + invoicedPreTaxCents([{ total_cents: r.total_cents, tax_cents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : 0 }]))
   }
   return out
 }
