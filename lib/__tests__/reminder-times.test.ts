@@ -12,8 +12,13 @@ const calendar = {
   deleteEvent: jest.fn(async () => undefined),
 }
 const connected = new Set<string>()
+/** Has a token row but its refresh fails (getCalendarClient answers null). */
+const refreshBroken = new Set<string>()
 const getCalendarClient = jest.fn(async (_admin: unknown, userId: string) => (connected.has(userId) ? calendar : null))
-jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: (...a: unknown[]) => (getCalendarClient as (...x: unknown[]) => unknown)(...a) }))
+jest.mock('@/lib/calendar/connection', () => ({
+  getCalendarClient: (...a: unknown[]) => (getCalendarClient as (...x: unknown[]) => unknown)(...a),
+  calendarConnectedUserIds: async (_admin: unknown, ids: string[]) => new Set(ids.filter((x) => connected.has(x) || refreshBroken.has(x))),
+}))
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { bellText, createReminder, listReminders, notifyDueReminders, parseReminderInput, reminderTimesReady, setReminderDone, setReminderPrivacy } from '@/lib/reminders'
@@ -53,6 +58,7 @@ const make = () =>
 
 beforeEach(() => {
   connected.clear()
+  refreshBroken.clear()
   created = 0
   calendar.createEvent.mockClear()
   calendar.updateEvent.mockClear()
@@ -209,6 +215,57 @@ describe('assignee calendar sync (reuses getCalendarClient)', () => {
     const before = calendar.createEvent.mock.calls.length
     expect(await syncReminderCalendar(db.client as never, ORG, r.reminder.id)).toBe('failed')
     expect(calendar.createEvent.mock.calls.length).toBe(before)
+  })
+})
+
+describe('review fixes', () => {
+  test('M1: a Done that lands while the event is being created leaves no event on the finished task', async () => {
+    const db = make()
+    connected.add(EVAN)
+    db.tables.reminders.push({ id: id(70), org_id: ORG, assignee_user_id: EVAN, created_by: SARAH, body: 'Race', due_on: TODAY, due_time: '10:00', done_at: null, customer_id: C1 })
+    calendar.createEvent.mockImplementationOnce(async (e: Record<string, unknown>) => {
+      Object.assign(db.tables.reminders[0], { done_at: '2026-11-20T15:00:00Z' })
+      return { ...e, id: 'evRace' }
+    })
+    expect(await syncReminderCalendar(db.client as never, ORG, id(70))).toBe('none')
+    expect(calendar.deleteEvent).toHaveBeenCalledWith('evRace', 'primary', 'none')
+    expect((db.tables.reminders[0] as { calendar_event_id?: string | null }).calendar_event_id ?? null).toBeNull()
+  })
+
+  test('M2: a failed token refresh keeps the event id (no orphan); only a removed connection forgets it', async () => {
+    const db = make()
+    refreshBroken.add(EVAN)
+    db.tables.reminders.push({ id: id(71), org_id: ORG, assignee_user_id: EVAN, created_by: SARAH, body: 'Kept', due_on: TODAY, due_time: '10:00', done_at: '2026-11-20T15:00:00Z', customer_id: C1, calendar_event_id: 'evKeep', calendar_event_user_id: EVAN })
+    expect(await syncReminderCalendar(db.client as never, ORG, id(71))).toBe('failed')
+    expect(db.tables.reminders[0]).toMatchObject({ calendar_event_id: 'evKeep' })
+    refreshBroken.clear()
+    expect(await syncReminderCalendar(db.client as never, ORG, id(71))).toBe('deleted')
+    expect(db.tables.reminders[0]).toMatchObject({ calendar_event_id: null })
+  })
+
+  test('M3: a slow calendar does not hold the save; the task is already saved', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    try {
+      const db = make()
+      connected.add(EVAN)
+      calendar.createEvent.mockImplementationOnce(() => new Promise(() => undefined))
+      const p = createReminder(db.client as never, ORG, actor, { assigneeId: EVAN, dueOn: TODAY, body: 'Slow', customerId: C1, dueTime: '11:00' }, NOW)
+      for (let i = 0; i < 50 && calendar.createEvent.mock.calls.length === 0; i++) await new Promise((r) => setImmediate(r))
+      jest.advanceTimersByTime(4000)
+      expect(await p).toMatchObject({ ok: true })
+      expect(db.tables.reminders).toHaveLength(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test('a time the clock skips (spring forward) is refused; the fall-back hour is fine', async () => {
+    const db = make()
+    const spring = new Date('2026-03-07T15:00:00Z')
+    expect(await createReminder(db.client as never, ORG, actor, { assigneeId: EVAN, dueOn: '2026-03-08', body: 'Gap', customerId: C1, dueTime: '02:30' }, spring)).toMatchObject({ ok: false, status: 400 })
+    expect(await createReminder(db.client as never, ORG, actor, { assigneeId: EVAN, dueOn: '2026-03-08', body: 'Fine', customerId: C1, dueTime: '03:30' }, spring)).toMatchObject({ ok: true })
+    const fall = new Date('2026-10-31T15:00:00Z')
+    expect(await createReminder(db.client as never, ORG, actor, { assigneeId: EVAN, dueOn: '2026-11-01', body: 'Twice', customerId: C1, dueTime: '01:30' }, fall)).toMatchObject({ ok: true })
   })
 })
 

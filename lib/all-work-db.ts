@@ -74,6 +74,8 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   const items: WorkItem[] = []
   const capped: AllWork['capped'] = []
 
+  // Tasks load beside the other sources (their own reader; a failure there is an empty list).
+  const tasksP = viewer.tasks ? loadTasks(admin, orgId, from, to, viewer.tasks) : Promise.resolve({ items: [] as WorkItem[], capped: false })
   const [wos, visits, stages, appts, subs] = await Promise.all([
     db
       .from('work_orders')
@@ -178,11 +180,9 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
 
   if (appts.capped) capped.push('appointments')
   items.push(...appts.items)
-  if (viewer.tasks) {
-    const t = await loadTasks(admin, orgId, from, to, viewer.tasks)
-    if (t.capped) capped.push('tasks')
-    items.push(...t.items)
-  }
+  const tasks = await tasksP
+  if (tasks.capped) capped.push('tasks')
+  items.push(...tasks.items)
   // Unscheduled tasks lead their day; then by time (untimed work first, as before) and key.
   const untimedTask = (i: WorkItem) => (i.kind === 'task' && !i.time ? 0 : 1)
   items.sort((a, b) => a.date.localeCompare(b.date) || untimedTask(a) - untimedTask(b) || (a.time ?? '').localeCompare(b.time ?? '') || a.key.localeCompare(b.key))

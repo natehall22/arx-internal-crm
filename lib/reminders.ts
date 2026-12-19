@@ -29,6 +29,8 @@ import { isYmd, reminderCanBecomeVisit } from '@/lib/service-plans'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { wallClockExists } from '@/lib/checkup-booking'
 import { normalizeDueTime, parseDueTime, parseDuration, taskTimeLabel } from '@/lib/reminder-time'
 
 export const REMINDER_BODY_MAX = 500
@@ -398,6 +400,8 @@ export async function createReminder(
   const parsed = parseReminderInput(input, today)
   if (!parsed.ok) return parsed
   const i = parsed.input
+  // A time the company's clock skips (2:30 AM on the spring-forward day) does not exist: refuse it rather than guess.
+  if (i.dueTime && !wallClockExists(i.dueOn, i.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
   if (!(await activeMember(admin, orgId, i.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
   let viewers: string[] = []
   if (i.isPrivate) {
@@ -441,17 +445,25 @@ export async function createReminder(
   return { ok: true, reminder }
 }
 
+/** How long a save waits for the calendar before answering anyway (the sync keeps going; the task is already saved). */
+export const CALENDAR_SYNC_WAIT_MS = 4000
+
 /**
- * Keep the assignee's calendar in step (lib/reminder-calendar.ts, which reuses the ONE calendar client). Never fails the save:
- * a calendar problem is logged and the task stands. Loaded when needed (the calendar stack must not ride into lib/today.ts).
+ * Keep the assignee's calendar in step (lib/reminder-calendar.ts, which reuses the ONE calendar client). Runs AFTER the task's own
+ * write is committed and never fails the save: a calendar problem is logged and the task stands. Waits at most
+ * CALENDAR_SYNC_WAIT_MS, so a slow provider cannot hold the response until the person retries (a retry would make a second task).
+ * Loaded when needed (the calendar stack must not ride into lib/today.ts).
  */
-async function syncCalendar(admin: SupabaseClient, orgId: string, reminderId: string): Promise<void> {
-  try {
+async function syncCalendar(admin: SupabaseClient, orgId: string, reminderId: string, waitMs = CALENDAR_SYNC_WAIT_MS): Promise<void> {
+  const run = (async () => {
     const { syncReminderCalendar } = await import('@/lib/reminder-calendar')
     await syncReminderCalendar(admin, orgId, reminderId)
-  } catch (e) {
-    console.error('[reminders] calendar sync failed', { reminderId, message: e instanceof Error ? e.message : String(e) })
-  }
+  })().catch((e) => console.error('[reminders] calendar sync failed', { reminderId, message: e instanceof Error ? e.message : String(e) }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), waitMs) })
+  const first = await Promise.race([run.then(() => 'done' as const), late])
+  if (timer) clearTimeout(timer)
+  if (first === 'late') console.warn('[reminders] calendar sync still running after the save answered', { reminderId })
 }
 
 /** Mark done / reopen. The assignee, the one who made it, or the office. */

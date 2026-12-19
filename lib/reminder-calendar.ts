@@ -66,12 +66,17 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
   if (!wanted && !existingId) return 'none'
 
   // Loaded only when a calendar is really touched (keeps the token / provider stack out of every reminder read).
-  const { getCalendarClient } = await import('@/lib/calendar/connection')
+  const { calendarConnectedUserIds, getCalendarClient } = await import('@/lib/calendar/connection')
   let outcome: SyncOutcome = 'none'
 
   // 1. An event that should go: not wanted any more, or it sits on someone else's calendar (the assignee changed).
   if (existingId && (!wanted || existingUser !== r.assignee_user_id)) {
     const owner = existingUser ? await getCalendarClient(admin, existingUser) : null
+    // No client but a token row still exists (a refresh failed): the event is still there — keep the id and try next time.
+    if (!owner && existingUser && (await calendarConnectedUserIds(admin, [existingUser])).has(existingUser)) {
+      console.error('[reminder-calendar] calendar unreachable, event kept for retry', { reminderId })
+      return 'failed'
+    }
     if (owner) {
       try {
         await owner.deleteEvent(existingId, CALENDAR, 'none')
@@ -83,7 +88,7 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
         }
       }
     }
-    // Disconnected calendar: the event cannot be reached any more; forget it.
+    // Deleted, or the calendar was disconnected (no token row: the event cannot be reached any more): forget it.
     await db.from('reminders').update({ calendar_event_id: null, calendar_event_user_id: null }).eq('id', reminderId).eq('calendar_event_id', existingId)
     outcome = 'deleted'
     if (!wanted) return outcome
@@ -115,12 +120,14 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
     return 'failed'
   }
   if (!created.id) return 'failed'
-  // Claim the slot only if nobody stored an event meanwhile (a double tap / second tab): otherwise remove ours, never two events.
+  // Claim the slot only if nobody stored an event meanwhile (a double tap / second tab) AND the task is still open (a Done in
+  // between): otherwise remove ours — never two events, never an event on a finished task.
   const { data: claimed } = await db
     .from('reminders')
     .update({ calendar_event_id: created.id, calendar_event_user_id: r.assignee_user_id })
     .eq('id', reminderId)
     .is('calendar_event_id', null)
+    .is('done_at', null)
     .select('id')
   if (!claimed || (claimed as unknown[]).length === 0) {
     await client.deleteEvent(created.id, CALENDAR, 'none').catch(() => undefined)

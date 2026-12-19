@@ -18,6 +18,8 @@ export type PrintFilter = { who: 'mine' | 'all' | 'person'; personId: string | n
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PRINT_LIMIT = 500
+/** Access checks run this many at a time. */
+const ACCESS_CHUNK = 20
 
 /** `?who=mine|all|<person id>&when=open|overdue|today|week`. Unknown values fall back to mine / all open. */
 export function parsePrintFilter(sp: { who?: string | null; when?: string | null }): PrintFilter {
@@ -78,24 +80,30 @@ async function describeTargets(admin: SupabaseClient, orgId: string, thread: Thr
   const customerOf = new Map(((customers.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name]))
   const propertyOf = new Map(((properties.data ?? []) as Array<{ id: string; address_text: string | null }>).map((p) => [p.id, p.address_text]))
   const partnerOf = new Map(((partners.data ?? []) as Array<{ id: string; name: string | null }>).map((p) => [p.id, p.name]))
-  // One access answer per distinct record (the same check the reminder's creator had to pass).
-  const seen = new Map<string, Promise<boolean>>()
-  const may = (t: ReminderTarget) => {
-    const key = JSON.stringify(t)
-    if (!seen.has(key)) seen.set(key, viewerMaySee(admin, thread, t).catch(() => false))
-    return seen.get(key) as Promise<boolean>
+  // One access answer per DISTINCT record (the same check the reminder's creator had to pass), run in parallel in bounded chunks.
+  // A failed check answers no (fails closed).
+  const targets: Array<[string, ReminderTarget]> = [
+    ...ids('jobId').map((x): [string, ReminderTarget] => [`job:${x}`, { jobId: x }]),
+    ...ids('customerId').map((x): [string, ReminderTarget] => [`customer:${x}`, { customerId: x }]),
+    ...ids('propertyId').map((x): [string, ReminderTarget] => [`property:${x}`, { propertyId: x }]),
+  ]
+  const allowed = new Set<string>()
+  for (let i = 0; i < targets.length; i += ACCESS_CHUNK) {
+    const chunk = targets.slice(i, i + ACCESS_CHUNK)
+    const answers = await Promise.all(chunk.map(([, t]) => viewerMaySee(admin, thread, t).catch(() => false)))
+    chunk.forEach(([key], n) => answers[n] && allowed.add(key))
   }
   for (const r of rows) {
     const parts: string[] = []
-    if (r.jobId && (await may({ jobId: r.jobId }))) {
+    if (r.jobId && allowed.has(`job:${r.jobId}`)) {
       const j = jobOf.get(r.jobId)
       if (j) parts.push(...[j.job_number ? `Job ${j.job_number}` : 'Job', j.customer_id ? (customerOf.get(j.customer_id) ?? '') : '', j.address_text ?? ''].filter(Boolean))
     }
-    if (r.customerId && (await may({ customerId: r.customerId }))) {
+    if (r.customerId && allowed.has(`customer:${r.customerId}`)) {
       const n = customerOf.get(r.customerId)
       if (n && !parts.includes(n)) parts.push(n)
     }
-    if (r.propertyId && (await may({ propertyId: r.propertyId }))) {
+    if (r.propertyId && allowed.has(`property:${r.propertyId}`)) {
       const a = propertyOf.get(r.propertyId)
       if (a && !parts.includes(a)) parts.push(a)
     }
