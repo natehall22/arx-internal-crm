@@ -16,6 +16,7 @@ import { getRequestHostFence } from '@/lib/company-host-server'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
+import { loadRequestLookStyle } from '@/lib/company-look-server'
 
 /** The original company's metadata — served ONLY on the unfenced legacy address (see generateMetadata). */
 const LEGACY_METADATA: Metadata = {
@@ -79,9 +80,10 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const orgBootstrap = await loadRequestOrgBootstrap()
+  const [orgBootstrap, lookVars] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle()])
   return (
-    <html lang="en">
+    // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
+    <html lang="en" style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}>
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />

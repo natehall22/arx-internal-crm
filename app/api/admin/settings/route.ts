@@ -13,6 +13,7 @@ import { mergeOrgSettings } from '@/lib/org-settings'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
 import { saveSalesTaxSettings } from '@/lib/sales-tax-server'
+import { LOOK_SETTINGS_KEY, parseLookPatch } from '@/lib/company-look'
 
 export const dynamic = 'force-dynamic'
 
@@ -156,6 +157,16 @@ export async function PATCH(request: NextRequest) {
       const parsed = parseJobCatchUpPatch(data)
       if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set)
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true })
+    }
+
+    // The company look (lib/company-look.ts): owners (super admins) only, per key under settings.look. Colors only.
+    if (type === 'look') {
+      if (!profile?.org_id || !isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change the look' }, { status: 403 })
+      const parsed = parseLookPatch(data)
+      if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [LOOK_SETTINGS_KEY] })
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true })
     }

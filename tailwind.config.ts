@@ -1,5 +1,7 @@
 import type { Config } from 'tailwindcss'
 
+import { THEME_TOKENS } from './lib/company-look'
+
 /**
  * Design tokens for the app UI kit (components/ui). One neutral palette, one brand accent, semantic colors.
  * Additive: Tailwind's default palette is untouched, so the canvass app and every existing screen render as before.
@@ -27,7 +29,10 @@ const config: Config = {
           50: '#f7f5e6', 100: '#efebc9', 200: '#e0d89b', 500: '#a79a2e', 600: '#857a20', 700: '#6a6119', 800: '#544d16', 900: '#3f3a12',
         },
         danger: { DEFAULT: '#b42318' },
+        // The company's look (lib/company-look.ts maps each company's look to these CSS variables; Plain values as fallbacks).
+        theme: THEME_TOKENS.colors,
       },
+      backgroundImage: THEME_TOKENS.backgroundImage,
       fontSize: {
         // Kit scale. Nothing under 14px.
         'ui-sm': ['0.875rem', { lineHeight: '1.25rem' }],

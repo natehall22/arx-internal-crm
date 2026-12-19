@@ -338,6 +338,11 @@ export type TileData = {
   parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
   /** Only people with reports:financials see this card: said on the card ("Owners only"). */
   ownersOnly?: boolean
+  /**
+   * An already-computed margin, as a share of 1 (the report's percent ÷ 100). Drawn as a dial.
+   * Absent = no dial. null = the ratio could not be read (a dash, never a made-up 0).
+   */
+  dialShare?: number | null
 }
 export type LeaderboardData = {
   kind: 'leaderboard'

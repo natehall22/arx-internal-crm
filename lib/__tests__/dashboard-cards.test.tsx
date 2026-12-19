@@ -252,3 +252,22 @@ describe('owner customization: server-side validation', () => {
     expect((client as unknown as { rpc: jest.Mock }).rpc).not.toHaveBeenCalled()
   })
 })
+
+describe('profit dial and the company look', () => {
+  const tile = (dialShare: number | null): CardData => ({ kind: 'tile', key: 'profit-month', label: 'Profit', display: 'money', value: 100, goal: null, dialShare, ownersOnly: true, parts: [{ key: 'sold', label: 'Sold', value: 300, display: 'money' }] })
+  const dial = (html: string) => html.slice(html.indexOf('data-tone='), html.indexOf('data-tone=') + 20)
+  it('a negative margin is red, a missing one is gray with no needle, never a good-colored 0', () => {
+    expect(dial(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit />))).toContain('good')
+    const neg = renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(-0.12)]} canEdit />)
+    expect(dial(neg)).toContain('danger')
+    expect(neg).toContain('-12%')
+    const none = renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(null)]} canEdit />)
+    expect(dial(none)).toContain('neutral')
+    expect(none).toContain('No margin yet')
+    expect(none).not.toContain('data-dial-needle')
+  })
+  it('plain cards unless the company picked a look', () => {
+    expect(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit />)).not.toMatch(/bg-theme-card/)
+    expect(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit tone="themed" />)).toMatch(/bg-theme-card/)
+  })
+})

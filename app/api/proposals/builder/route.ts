@@ -11,6 +11,7 @@ import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { loadBuilderQuoteMargin } from '@/lib/quote-margin-server'
+import { uiToneOf } from '@/lib/company-look'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines, planStartDefaults } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
@@ -350,6 +351,8 @@ export async function GET(request: NextRequest) {
       customerTaxExempt: customerTaxExemptFromOpportunity(opportunity),
       quoteMargin: margin.quoteMargin,
       quoteExtras: margin.quoteExtras,
+      // The company's look (owner setting, lib/company-look.ts): 'plain' unless a look is picked. Colors only, no data.
+      uiTone: uiToneOf(org?.settings),
     })
   } catch (error) {
     console.error('Proposal builder data API error:', error)

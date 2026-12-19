@@ -6,16 +6,21 @@ import { Badge } from '@/components/ui/badge'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Card } from '@/components/ui/card'
 import { FillBar } from '@/components/ui/fill-bar'
+import { MarginDial, type DialTone } from '@/components/ui/goal-ring'
 import { useCountTo } from '@/components/ui/count-to'
+import { cn } from '@/lib/cn'
 import { formatCents } from '@/lib/format'
-import { computeQuoteMargin, formatMarginBp, linesCostCents, type CostedItem, type MarginLine, type MarginStatus } from '@/lib/quote-margin'
+import { computeQuoteMargin, formatMarginBp, linesCostCents, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
+import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
 /**
  * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
  * (company switch on AND the viewer may see price-book costs). Never stored, never on the customer's quote or PDF.
  *
- * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin and the state. Tap it to open the full
- * panel: break-even, "charge $X to reach your goal", and this quote's overhead. Numbers count to their new value when lines change
+ * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin, the state and the goal line. Tap it
+ * to open the full panel: break-even, "charge $X to reach your goal", this quote's overhead, and one speedometer per
+ * price-list section (Plants, Sod, Site work, …). The dials live in the panel, not the bar, so the bar stays slim on a phone.
+ * Numbers count to their new value when lines change
  * (the shared motion kit: no memory key, so the numbers count from 0 on open, from the shown value on a change, and nothing is remembered on the device; reduced
  * motion = no count).
  *
@@ -41,12 +46,22 @@ function Money({ cents, testId }: { cents: number; testId: string }) {
   return <span className="whitespace-nowrap font-semibold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
 }
 
+/** A section dial's color: gray when its cost is not fully known (never a "goal met" color on a guess). */
+function dialTone(d: SectionDial): DialTone {
+  if (d.cost !== 'all') return 'neutral'
+  if (d.status === 'below_cost') return 'danger'
+  if (d.status === 'below_target') return 'amber'
+  return 'good'
+}
+
 export default function QuoteMarginPanel({
   lines,
   itemsById,
   saleCents,
   targetPercent,
   overheadCents,
+  sectionLabel,
+  tone = 'plain',
 }: {
   lines: readonly MarginLine[]
   itemsById: ReadonlyMap<string, CostedItem>
@@ -54,6 +69,10 @@ export default function QuoteMarginPanel({
   saleCents: number
   targetPercent: number
   overheadCents: number
+  /** Price-list section names, same words as the Items step. */
+  sectionLabel?: (raw: string) => string
+  /** The company's look (lib/company-look.ts). Plain = the bar as before. */
+  tone?: UiTone
 }) {
   const [open, setOpen] = useState(false)
   const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
@@ -65,22 +84,33 @@ export default function QuoteMarginPanel({
   const marginShown = useCountTo(m.marginBp)
   // How far toward the goal margin this quote is (the bar fills to the goal; past it, full).
   const fill = m.marginBp === null || targetPercent <= 0 ? (m.marginBp !== null && m.marginBp > 0 ? 100 : 0) : Math.max(0, Math.min(100, (m.marginBp / (targetPercent * 100)) * 100))
+  // Per-section dials, shown in the panel only. No line totals on the lines = no dials (the bar's line is the reading).
+  const sections = open ? quoteSectionDials(lines, itemsById, targetPercent, sectionLabel) : []
+  const hasGoal = targetPercent > 0
+  const themed = tone === 'themed'
 
   const headline =
     m.status === 'empty' ? 'Add lines to see the margin.'
     : m.status === 'below_cost' ? `Below cost. Charge ${formatCents(m.breakEvenShortCents)} more to break even.`
     : m.status === 'below_target' ? `Below your ${targetPercent}% goal. Charge ${formatCents(m.targetShortCents)} more to reach it.`
-    : `Goal met (${targetPercent}%).`
+    : hasGoal ? `Goal met (${targetPercent}%).`
+    : 'Covers its cost. No margin goal is set.'
+  const stateWord = m.status === 'target_met' && !hasGoal ? 'Covers cost' : MARGIN_STATE_WORDS[m.status]
 
   return (
-    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]">
+    <BottomBar nav inlineAt="never" className={cn('flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]', themed && LOOK_CLASS.bottomBar)}>
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
+        {themed ? <div aria-hidden="true" className="mb-1.5 h-1 w-full rounded-ui bg-theme-stripe" /> : null}
         {open && (
           <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {m.targetPriceCents > 0 && (
-              <p className="mt-1 text-base" data-testid="margin-target-price">{m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.` : `Lowest price for your ${targetPercent}% goal: ${formatCents(m.targetPriceCents)}.`}</p>
+              <p className="mt-1 text-base" data-testid="margin-target-price">
+                {!hasGoal ? `Break-even price: ${formatCents(m.targetPriceCents)}.`
+                  : m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.`
+                  : `Lowest price for your ${targetPercent}% goal: ${formatCents(m.targetPriceCents)}.`}
+              </p>
             )}
             <p className="mt-1 text-sm">Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
             <label className="mt-2 block text-sm">
@@ -101,6 +131,28 @@ export default function QuoteMarginPanel({
                 {uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book, so the cost shown is low.
               </p>
             )}
+            {sections.length > 0 ? (
+              <section className="mt-3" aria-label="Margin by section">
+                <p className="text-sm font-semibold">By section</p>
+                <p className="text-sm">Each dial is that section’s lines. The discount and overhead stay in the totals above.</p>
+                <div className="mt-2 flex flex-wrap gap-2" data-testid="margin-dials">
+                  {sections.map((d) => (
+                    <span key={d.key} className={cn('flex flex-col items-center rounded-ui border px-1 py-1 shadow-sm', themed ? LOOK_CLASS.card : 'border-gray-200 bg-white')}>
+                      <MarginDial
+                        share={d.share}
+                        tone={dialTone(d)}
+                        caption={d.caption}
+                        name={d.label}
+                        note={d.cost === 'some_missing' ? 'Some lines have no cost' : undefined}
+                        goal={hasGoal && d.cost === 'all' ? targetPercent / 100 : null}
+                        testId={`margin-dial-${d.key}`}
+                        label={hasGoal ? `${d.label} margin, goal ${targetPercent}%:` : `${d.label} margin:`}
+                      />
+                    </span>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </Card>
         )}
         <button
@@ -117,7 +169,7 @@ export default function QuoteMarginPanel({
             <span className="flex flex-col"><span>Margin</span><span className="whitespace-nowrap font-semibold tabular-nums" data-testid="margin-percent">{formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))}</span></span>
           </span>
           <span className="flex w-full items-center gap-2">
-            <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</Badge>
+            <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{stateWord}</Badge>
             <FillBar share={fill / 100} className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
             <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
           </span>

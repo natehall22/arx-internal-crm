@@ -10,6 +10,7 @@
  * that strips cost columns). It is never stored, printed or shown on the customer's quote.
  */
 import { readKitComponents } from '@/lib/price-list'
+import { proposalLineCents } from '@/lib/proposal-pricing-visibility'
 import { isUuid } from '@/lib/uuid'
 
 
@@ -172,6 +173,11 @@ export type MarginLine = {
   auto_kind?: string | null
   unit?: string | null
   price_type?: string | null
+  /** The line's own total in dollars, already on the quote (pre-tax). Read only to draw a section dial. */
+  line_total?: number | null
+  unit_price?: number | null
+  /** Fallback section when the price-book item is not in the map (a typed line). */
+  category?: string | null
 }
 
 /** Cost of the counted lines in cents, and how many lines have no cost (typed lines, items without a cost). */
@@ -234,6 +240,85 @@ export function computeQuoteMargin(input: { saleCents: number; costCents: number
 export function formatMarginBp(bp: number | null): string {
   if (bp === null) return '—'
   return `${(bp / 100).toFixed(1)}%`
+}
+
+/**
+ * Where a speedometer needle sits for a margin in basis points: 0% at the left, 100% at the right, anything over 100% stays at the right.
+ * Display only: it does not change `computeQuoteMargin`.
+ */
+export function marginShare(marginBp: number | null): number {
+  if (marginBp === null || marginBp <= 0) return 0
+  return Math.min(1, marginBp / 10000)
+}
+
+/**
+ * Whether a section's cost is known: `all` = every costed-kind line has a price-book cost; `some_missing` = some do not
+ * (the margin shown is too high); `none` = no line has a cost, so there is no margin to show (blank is not zero).
+ * Percent lines and the automatic small-order fee are not things we buy and do not count either way (`linesCostCents`).
+ */
+export type SectionCostState = 'all' | 'some_missing' | 'none'
+
+export type SectionDial = {
+  key: string
+  label: string
+  /** 0..1 of the margin percent (`marginShare`). The goal is a mark on the dial, not the end of the arc. null = no cost at all: nothing to point at. */
+  share: number | null
+  /** This section's margin, `formatMarginBp`; "No cost" when no line has a cost. */
+  caption: string
+  status: MarginStatus
+  /** Lines in this section with no price-book cost (`linesCostCents`). */
+  uncosted: number
+  cost: SectionCostState
+}
+
+/** The caption for a section whose lines all lack a cost. */
+export const NO_COST_CAPTION = 'No cost'
+
+type DialItem = CostedItem & { adder_category?: string | null; category?: string | null }
+
+/**
+ * One dial per price-list section on the counted lines. Sale cents are `proposalLineCents` (the quote's own line
+ * amounts, before the quote discount and before sales tax). Cost is `linesCostCents` on those same lines; a section whose
+ * lines have no cost reads "No cost" (no needle), one with some missing says so (`cost`), never a made-up margin.
+ * Overhead is NOT included: it stays on the quote totals. Lines with no `line_total` return [] so the bar can draw
+ * the one quote dial from the totals it already has. A zero quantity is left out.
+ */
+export function quoteSectionDials(
+  lines: readonly MarginLine[],
+  itemsById: ReadonlyMap<string, CostedItem>,
+  targetPercent: number,
+  labelOf: (raw: string) => string = (s) => s,
+): SectionDial[] {
+  const active = lines.filter((l) => (Number(l.quantity) || 0) > 0 || !!l.auto_kind)
+  if (!active.some((l) => l.line_total !== undefined && l.line_total !== null)) return []
+  const cents = proposalLineCents(active)
+  const groups = new Map<string, { label: string; indexes: number[] }>()
+  active.forEach((line, i) => {
+    const item = (line.pricebook_item_id ? itemsById.get(line.pricebook_item_id) : undefined) as DialItem | undefined
+    const raw = (item?.adder_category || item?.category || line.category || 'Other').trim() || 'Other'
+    const label = (labelOf(raw) || raw).trim() || raw
+    const id = label.toLowerCase()
+    const g = groups.get(id)
+    if (g) g.indexes.push(i)
+    else groups.set(id, { label, indexes: [i] })
+  })
+  const used = new Set<string>()
+  return Array.from(groups.entries()).map(([id, g]) => {
+    const groupLines = g.indexes.map((i) => active[i])
+    const saleCents = g.indexes.reduce((sum, i) => sum + (cents[i] ?? 0), 0)
+    const { costCents, uncosted } = linesCostCents(groupLines, itemsById)
+    const m = computeQuoteMargin({ saleCents, costCents, targetPercent })
+    let key = id.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section'
+    while (used.has(key)) key = `${key}-2`
+    used.add(key)
+    // Lines that have (or should have) a cost: the same ones linesCostCents looks at.
+    const costable = groupLines.filter((l) => !l.auto_kind && l.unit !== 'percent' && l.price_type !== 'percentage').length
+    const cost: SectionCostState = uncosted === 0 ? 'all' : uncosted >= costable ? 'none' : 'some_missing'
+    const dial: SectionDial = cost === 'none'
+      ? { key, label: g.label, share: null, caption: NO_COST_CAPTION, status: m.status, uncosted, cost }
+      : { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status, uncosted, cost }
+    return dial
+  })
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

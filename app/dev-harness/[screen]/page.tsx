@@ -399,7 +399,7 @@ const HARNESS_QP_ITEMS = [
   { id: 'c-sod', name: 'Sod', unit: 'pallet', unit_price: 210, category: 'Sod', cost_price: 125, coverage_sqft: 475 },
   { id: 'c-pad', name: 'Pad (includes lot scrape)', unit: 'lot', unit_price: 650, category: 'Site work' },
 ]
-const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1 }]
+const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1, line_total: 375, category: 'Plants' }]
 
 const HARNESS_QUOTE_VIEW: QuoteView = {
   state: 'open',
