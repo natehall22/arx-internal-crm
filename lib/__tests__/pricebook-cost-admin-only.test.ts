@@ -22,14 +22,18 @@ describe('price-book cost is for people with reports:financials only (Nathan 202
   })
 
   it('the price-book editor route ignores cost fields from anyone without financials, on add AND edit', () => {
-    const route = read('app/api/admin/proposals/route.ts')
-    expect((route.match(/const mayWriteCosts = await canSeeFinancials/g) ?? []).length).toBe(2)
-    for (const v of ['insertData', 'updateData']) {
-      for (const f of ['cost_price', 'material_cost', 'labor_cost', 'profit_margin_percent']) {
-        const at = route.indexOf(`${v}.${f} =`)
-        expect(at).toBeGreaterThan(0)
-        expect(route.slice(Math.max(0, at - 90), at)).toContain('mayWriteCosts')
-      }
+    // The route's add / edit live in the one writer (lib/pricebook-item-save.ts), shared with the AI connector.
+    const route = read('lib/pricebook-item-save.ts')
+    expect(read('app/api/admin/proposals/route.ts')).toMatch(/createPricebookItem\(adminClient, profile\.org_id, \{ id: user\.id, role: profile\.role, custom_role_id/)
+    expect(read('app/api/admin/proposals/route.ts')).toMatch(/updatePricebookItem\(adminClient, profile\.org_id, \{ id: user\.id, role: profile\.role, custom_role_id/)
+    expect(route).toContain('canSeeFinancials(admin, { id: caller.id, role: caller.role, custom_role_id: caller.custom_role_id ?? null })')
+    expect((route.match(/const mayWriteCosts = await mayWriteCostsOf\(admin, caller\)/g) ?? []).length).toBe(2)
+    expect(route).toContain('applyCosts(insertData, data, mayWriteCosts)')
+    expect(route).toContain('applyCosts(updateData, data, mayWriteCosts)')
+    for (const f of ['cost_price', 'material_cost', 'labor_cost', 'profit_margin_percent']) {
+      const at = route.indexOf(`row.${f} =`)
+      expect(at).toBeGreaterThan(0)
+      expect(route.slice(Math.max(0, at - 90), at)).toContain('mayWriteCosts')
     }
   })
 

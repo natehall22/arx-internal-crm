@@ -56,13 +56,13 @@ export function cleanText(s: string): string {
       .trim()
   )
 }
-const plain = (max: number, min = 1) =>
+export const plain = (max: number, min = 1) =>
   z
     .string()
     .max(max * 4)
     .transform(cleanText)
     .pipe(z.string().min(min).max(max))
-const optPlain = (max: number) => plain(max, 0).optional()
+export const optPlain = (max: number) => plain(max, 0).optional()
 const ymd = z.string().refine(isYmd, 'Use YYYY-MM-DD')
 const dollars = (max: number) => z.number().finite().min(0).max(max)
 

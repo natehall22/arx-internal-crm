@@ -353,7 +353,7 @@ describe('review fixes', () => {
     expect(serviceUnitNotReadyMessage({ code: '22P02' }, 'each')).toBeNull()
     expect(serviceUnitNotReadyMessage({ code: '23505', message: 'duplicate' }, 'visit')).toBeNull()
     expect(serviceUnitNotReadyMessage(null, 'visit')).toBeNull()
-    expect(read('app/api/admin/proposals/route.ts').match(/serviceUnitNotReadyMessage\(/g)).toHaveLength(2)
+    expect(read('lib/pricebook-item-save.ts').match(/serviceUnitNotReadyMessage\(/g)).toHaveLength(2)
   })
 
   it('Settings → Pricing units come from the profile; roofing = the old three, same words and order', () => {

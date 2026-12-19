@@ -148,7 +148,6 @@ describe('field roles never see money or production through the AI either', () =
   })
 })
 
-
 /* ---- phase 2: write tools (propose = preview only; B's key, A's ids) ------------------------------------------------- */
 const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['add_note', { deal_id: VICTIM_ID, text: 'hello' }],
@@ -167,15 +166,21 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   // A's person's email (alpha_secret@alpha.test) and A's custom role name: never looked up in A, never named.
   ['add_team_member', { full_name: 'New Hire', email: 'alpha_secret@alpha.test', role: 'Sales Rep' }],
   ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'ALPHA_SECRET_custom_roles_display_name' }],
+  // Price book + plan templates / packages (owner, 2026-12-18): more attacks in ai-connector-pricing.test.ts.
+  ['add_price_book_item', { list_id: VICTIM_ID, name: 'Ridge vent', price: 5 }],
+  ['change_price_book_item', { item_id: VICTIM_ID, price: 1 }],
+  ['retire_price_book_item', { item_id: VICTIM_ID }],
+  ['save_plan_template', { template_id: VICTIM_ID, name: 'Renamed' }],
+  ['save_package', { package_id: VICTIM_ID, monthly_price: 1 }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_team_member', 'approve_prize_request', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'add_team_member', 'approve_prize_request', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
-    expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['reschedule_visit'])
+    expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['change_price_book_item', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
     for (const t of MCP_TOOLS) expect(JSON.stringify(t.inputSchema)).not.toMatch(/confirm_key/)
   })
   it.each(WRITE_ATTACKS)('%s: B with A ids → refused or blind; nothing of A read, nothing written to A', async (name, args) => {

@@ -58,6 +58,7 @@ import {
   type ServicePlan,
   type ServicePlanInput,
   type ServicePlanTemplate,
+  type TemplateInput,
   type StepResultOption,
   type PreviewVisitFields,
   type VisitAction,
@@ -580,8 +581,24 @@ export async function loadTemplate(admin: SupabaseClient, orgId: string, id: str
 
 export type TemplateSave = { ok: true; template: ServicePlanTemplate } | Fail
 
-/** Create or edit a template (owners). Each save bumps `version`; plans already sold keep their copy. */
-export async function saveTemplate(admin: SupabaseClient, orgId: string, userId: string, id: string | null, body: unknown): Promise<TemplateSave> {
+export type TemplateSavePlan = {
+  old: ServicePlanTemplate | null
+  /** The clean values written to the row (package fields apart). */
+  values: Partial<TemplateInput>
+  pkgServices: IncludedService[] | undefined
+  pkgTerm: number | null | undefined
+  wantsPackage: boolean
+  /** An edit: the package fields that really differ (only these are written). */
+  pkgPatch: Record<string, unknown>
+  /** An edit: exactly what the save changes (empty = nothing to save). */
+  changes: FieldChange[]
+}
+
+/**
+ * Everything a template save checks and works out, writing NOTHING: the same answer `saveTemplate` acts on, so a preview (the
+ * AI connector's plan/package tools) shows exactly what the save writes.
+ */
+export async function planTemplateSave(admin: SupabaseClient, orgId: string, id: string | null, body: unknown): Promise<{ ok: true; plan: TemplateSavePlan } | Fail> {
   const old = id ? await loadTemplate(admin, orgId, id) : null
   if (id && !old) return { ok: false, status: 404, error: 'Template not found' }
   const clean = cleanTemplateInput(body, !!old, old)
@@ -602,6 +619,22 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
     steps: v.steps,
   })
   if (!refs.ok) return refs
+  const pkgPatch: Record<string, unknown> = {}
+  let changes: FieldChange[] = []
+  if (old) {
+    // Only what really differs: an ordinary template sending empty package fields never touches the columns.
+    if (pkgServices !== undefined && JSON.stringify(pkgServices) !== JSON.stringify(old.included_services)) pkgPatch.included_services = pkgServices
+    if (pkgTerm !== undefined && pkgTerm !== old.term_months) pkgPatch.term_months = pkgTerm
+    changes = diffFields(old as unknown as Record<string, unknown>, { ...v, ...pkgPatch } as Record<string, unknown>, TEMPLATE_FIELD_LABELS)
+  }
+  return { ok: true, plan: { old, values: v, pkgServices, pkgTerm, wantsPackage, pkgPatch, changes } }
+}
+
+/** Create or edit a template (owners). Each save bumps `version`; plans already sold keep their copy. */
+export async function saveTemplate(admin: SupabaseClient, orgId: string, userId: string, id: string | null, body: unknown): Promise<TemplateSave> {
+  const planned = await planTemplateSave(admin, orgId, id, body)
+  if (!planned.ok) return planned
+  const { old, values: v, pkgServices, pkgTerm, wantsPackage, pkgPatch, changes } = planned.plan
   const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
   const db = orgDb(admin, orgId)
   if (!old) {
@@ -629,11 +662,6 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
     })
     return { ok: true, template: t }
   }
-  const pkgPatch: Record<string, unknown> = {}
-  // Only what really differs: an ordinary template sending empty package fields never touches the columns.
-  if (pkgServices !== undefined && JSON.stringify(pkgServices) !== JSON.stringify(old.included_services)) pkgPatch.included_services = pkgServices
-  if (pkgTerm !== undefined && pkgTerm !== old.term_months) pkgPatch.term_months = pkgTerm
-  const changes = diffFields(old as unknown as Record<string, unknown>, { ...v, ...pkgPatch } as Record<string, unknown>, TEMPLATE_FIELD_LABELS)
   if (changes.length === 0) return { ok: true, template: old }
   let q = db
     .from('service_plan_templates')

@@ -20,7 +20,7 @@ describe('price book item editor: Labor checkbox', () => {
   })
 
   it('create and edit write is_labor only when the editor sent a boolean, behind the existing settings gate', () => {
-    expect((route.match(/typeof data\.is_labor === 'boolean' \? \{ is_labor: data\.is_labor \}/g) ?? []).length).toBe(2)
+    expect((read('lib/pricebook-item-save.ts').match(/typeof data\.is_labor === 'boolean' \? \{ is_labor: data\.is_labor \}/g) ?? []).length).toBe(2)
     expect((route.match(/canEditProposalSettings\(profile\.role\)/g) ?? []).length).toBeGreaterThanOrEqual(2)
   })
 })
