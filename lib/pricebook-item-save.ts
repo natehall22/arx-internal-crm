@@ -235,7 +235,9 @@ export async function updatePricebookItem(admin: SupabaseClient, orgId: string, 
  * keep their lines. Conditional on the opposite state, so a second tap is a "no change" answer, never a flip back.
  */
 export async function setPricebookItemActive(admin: SupabaseClient, orgId: string, id: string, active: boolean): Promise<{ ok: true } | ItemFail> {
-  const { data, error } = await orgDb(admin, orgId).from('pricebook_items').update({ active }).eq('id', id).eq('active', !active).select('id')
+  // A blank `active` counts as active (as every reader treats it): retire matches "not false", restore matches false.
+  const q = orgDb(admin, orgId).from('pricebook_items').update({ active }).eq('id', id)
+  const { data, error } = await (active ? q.eq('active', false) : q.not('active', 'is', false)).select('id')
   if (error) {
     console.error('Error retiring price book item:', error)
     return { ok: false, status: 500, error: 'The item could not be saved.' }

@@ -174,6 +174,64 @@ describe('preview = what the screen writer saves', () => {
     const again = await tool.write!.prepare(ctx, { item_id: BRAVO_ROW_ID, price: 12.5 } as never)
     expect(previewHash(again as never)).not.toBe(previewHash(first as never))
   })
+  describe('unbilled time-and-materials time is priced from the current item (review Medium)', () => {
+    const NOT_CHANGED = 'Quotes, invoices and plans already made are not changed.'
+    const UNBILLED = /Time not yet billed on jobs that use this rate bills at the new price/
+    const prep = async (ctx: ToolContext) => (await byName('change_price_book_item').write!.prepare(ctx, { item_id: BRAVO_ROW_ID, price: 12.5 } as never)).warnings!.join(' ')
+    const noJobRate = (t: Record<string, Row[]>) => { for (const r of t.production_jobs ?? []) if (r.org_id === ORG_B) r.hourly_rate_item_id = null }
+    it('a plain item keeps the "not changed" sentence', async () => {
+      const { t, ctx } = build('admin')
+      noJobRate(t)
+      const w = await prep(ctx)
+      expect(w).toContain(NOT_CHANGED)
+      expect(w).not.toMatch(UNBILLED)
+    })
+    it('an hour-unit item (machines) warns', async () => {
+      const { t, ctx } = build('admin')
+      noJobRate(t)
+      Object.assign(t.pricebook_items.find((r) => r.org_id === ORG_B) as Row, { unit: 'hour' })
+      const w = await prep(ctx)
+      expect(w).toMatch(UNBILLED)
+      expect(w).not.toContain(NOT_CHANGED)
+    })
+    it('the trip-charge item warns', async () => {
+      const { t, ctx } = build('admin')
+      noJobRate(t)
+      const org = t.orgs.find((o) => o.id === ORG_B) as Row
+      org.settings = { ...(org.settings as object), hourlyBilling: { travel: 'trip_charge', tripChargeItemId: BRAVO_ROW_ID } }
+      org.hb = (org.settings as Row).hourlyBilling
+      expect(await prep(ctx)).toMatch(UNBILLED)
+    })
+    it("a job's labor-rate item warns", async () => {
+      const { t, ctx } = build('admin')
+      noJobRate(t)
+      Object.assign(t.production_jobs.find((r) => r.org_id === ORG_B) as Row, { hourly_rate_item_id: BRAVO_ROW_ID })
+      expect(await prep(ctx)).toMatch(UNBILLED)
+    })
+    it('a name-only change carries neither price warning', async () => {
+      const { ctx } = build('admin')
+      const p = await byName('change_price_book_item').write!.prepare(ctx, { item_id: BRAVO_ROW_ID, name: 'Gutter guard XL' } as never)
+      expect(p.warnings!.join(' ')).not.toMatch(UNBILLED)
+    })
+  })
+  it('re-saving the same size options is no change (no "X → X" line)', async () => {
+    const { t, ctx } = build('admin')
+    Object.assign(t.pricebook_items.find((r) => r.org_id === ORG_B) as Row, { price_options: [{ key: 's', label: 'Small', price: '45.00' }], unit_price: 45 })
+    const p = await byName('change_price_book_item').write!.prepare(ctx, { item_id: BRAVO_ROW_ID, name: 'Gutter guard XL' } as never)
+    expect(p.lines.map((l) => l.label)).toEqual(['Item', 'Price list', 'Name'])
+  })
+  it('a retire works on an item whose active flag is blank (counted as active)', async () => {
+    const { t, ctx } = build('admin')
+    const row = t.pricebook_items.find((r) => r.org_id === ORG_B) as Row
+    row.active = null
+    await byName('retire_price_book_item').write!.apply(ctx, { item_id: BRAVO_ROW_ID } as never, 'chg-n')
+    expect(row.active).toBe(false)
+  })
+  it('list_price_book: search is literal (% and _ match only themselves)', async () => {
+    const { ctx } = build('admin')
+    expect((await run(byName('list_price_book'), ctx, { search: '%' })).text).not.toContain('Gutter guard')
+    expect((await run(byName('list_price_book'), ctx, { search: 'gutter' })).text).toContain('Gutter guard')
+  })
   it('an item priced by size options is refused (prices change on the screen)', async () => {
     const { t, ctx } = build('admin')
     Object.assign(t.pricebook_items.find((r) => r.org_id === ORG_B) as Row, { price_options: [{ key: 's', label: 'Small', price: 45 }] })

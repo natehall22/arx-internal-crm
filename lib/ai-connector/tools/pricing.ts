@@ -27,6 +27,9 @@ import { loadPriceLists } from '@/lib/price-list-server'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { buildPricebookItemInsert, buildPricebookItemUpdate, createPricebookItem, setPricebookItemActive, updatePricebookItem, type ItemCaller, type ItemFail } from '@/lib/pricebook-item-save'
 import { formatMoney } from '@/lib/purchase-orders'
+import { loadHourlyOrgFacts } from '@/lib/hourly-billing-db'
+import { cleanPriceOptions } from '@/lib/price-list'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { DEFAULT_TERM_MONTHS, MAX_INCLUDED_SERVICES, MAX_PER_YEAR, MAX_TERM_MONTHS, type IncludedService } from '@/lib/service-packages'
 import { BILLING_BASES, BILLING_BASIS_LABELS, SERVICE_FREQUENCIES, SERVICE_FREQUENCY_LABELS, monthDayLabel, type BillingBasis, type PlanPricing, type PricingTier, type Season, type ServicePlanTemplate } from '@/lib/service-plans'
 import { canManageTemplates, resolveServicePlanAccess } from '@/lib/service-plans-access'
@@ -41,6 +44,8 @@ const link = (label: string, path: string) => ({ label, path })
 const money = (n: unknown) => formatMoney(Math.round(Number(n ?? 0) * 100))
 const yesNo = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : '(empty)')
 const dollars = z.number().finite().min(0).max(1_000_000).refine(hasAtMost2Decimals, 'Prices are in dollars and cents')
+/** A typed name used as a LIKE pattern matches only itself (% and _ are literal). */
+const likeEscape = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`)
 const PRICE_LOCK_WARNING = 'Quotes already sent keep the prices they were quoted at. If the company\'s price lock is on, quotes not sent yet are checked against the new price.'
 
 /** Deny before grant: a field role never changes prices or plans, whatever else they hold. */
@@ -144,6 +149,30 @@ function sameItemValue(a: unknown, b: unknown): boolean {
   return sameValue(a === '' ? null : a, b === '' ? null : b)
 }
 
+const cleanedOptions = (raw: unknown) => {
+  const r = cleanPriceOptions(raw)
+  return r.ok ? (r.value ?? null) : raw
+}
+
+/**
+ * Time-and-materials time not yet billed is priced from the CURRENT item (lib/hourly-billing-db.ts): every hour-unit item
+ * (machines), the trip-charge item, and any item a job uses as its labor rate. A read that fails counts as "yes" (the person
+ * is told rather than not).
+ */
+async function billsUnbilledTime(ctx: ToolContext, item: ItemRow): Promise<boolean> {
+  if (item.unit === 'hour') return true
+  try {
+    const facts = await loadHourlyOrgFacts(ctx.admin, ctx.orgId)
+    if (facts.settings.tripChargeItemId === item.id) return true
+  } catch {
+    return true
+  }
+  const { data, error } = await orgDb(ctx.admin, ctx.orgId).from('production_jobs').select('id').eq('hourly_rate_item_id', item.id).limit(1)
+  if (error) return !isMissingColumn(error, 'hourly_rate_item_id')
+  return Array.isArray(data) && data.length > 0
+}
+const UNBILLED_TIME_WARNING = 'Time not yet billed on jobs that use this rate bills at the new price. Quotes and invoices already made are not changed.'
+
 const itemFields = {
   unit: z.string().max(40).optional(),
   category: z.string().max(60).optional(),
@@ -206,7 +235,7 @@ export const addPriceBookItem = writeTool({
     async prepare(ctx, a): Promise<ChangePreview> {
       const g = await addItemInput(ctx, a)
       const r = g.row
-      const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('id').eq('pricebook_id', r.pricebook_id).eq('active', true).ilike('name', String(r.name)).limit(1)
+      const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('id').eq('pricebook_id', r.pricebook_id).eq('active', true).ilike('name', likeEscape(String(r.name))).limit(1)
       return {
         title: 'Add a price book item',
         lines: [
@@ -274,9 +303,11 @@ async function changeItemInput(ctx: ToolContext, a: z.infer<typeof changeItemSch
   }
   const built = await buildPricebookItemUpdate(ctx.admin, ctx.orgId, g.caller, data)
   if (!built.ok) throw refusal(built, 'item_refused')
-  const changed = Object.keys(built.update).filter((k) => !sameItemValue(item[k], built.update[k]))
+  // Size options are compared cleaned on both sides: re-saving the same options is no change.
+  const changed = Object.keys(built.update).filter((k) => (k === 'price_options' ? !sameValue(cleanedOptions(item[k]), built.update[k] ?? null) : !sameItemValue(item[k], built.update[k])))
   if (changed.length === 0) throw new ToolError('bad_input', 'That is already how the item is. Nothing to change.', 'no_change')
-  return { ...g, item, data, update: built.update, changed }
+  const timeRate = changed.includes('unit_price') && (await billsUnbilledTime(ctx, item))
+  return { ...g, item, data, update: built.update, changed, timeRate }
 }
 
 export const changePriceBookItem = writeTool({
@@ -305,7 +336,7 @@ export const changePriceBookItem = writeTool({
         ],
         links: [link('Open the price book', '/admin/proposals')],
         recordIds: [g.item.id],
-        warnings: [...(g.changed.includes('unit_price') ? [PRICE_LOCK_WARNING] : []), 'Quotes, invoices and plans already made are not changed.'],
+        warnings: [...(g.changed.includes('unit_price') ? [PRICE_LOCK_WARNING] : []), g.timeRate ? UNBILLED_TIME_WARNING : 'Quotes, invoices and plans already made are not changed.'],
       }
     },
     async apply(ctx, a) {
@@ -388,12 +419,15 @@ export const listPriceBook: McpTool = {
     const canSeeCosts = await canSeeFinancials(ctx.admin, callerOf(ctx))
     let rows: Array<Record<string, unknown>> = []
     if (list) {
-      const { data } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('*').order('name').limit(2000)
+      let query = orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('*')
       // One list only (the editor's rule: with a single list, every item is on it).
-      rows = ((data ?? []) as Array<Record<string, unknown>>).filter((r) => lists.length <= 1 || r.pricebook_id === list.id)
+      if (lists.length > 1) query = query.eq('pricebook_id', list.id)
+      if (!a.include_retired) query = query.not('active', 'is', false)
+      const q = (a.search ?? '').trim()
+      if (q) query = query.ilike('name', `%${likeEscape(q)}%`)
+      const { data } = await query.order('name').limit(301)
+      rows = (data ?? []) as Array<Record<string, unknown>>
     }
-    const q = (a.search ?? '').trim().toLowerCase()
-    rows = rows.filter((r) => (a.include_retired || r.active !== false) && (!q || String(r.name ?? '').toLowerCase().includes(q)))
     const items = stripPricebookCosts(rows.slice(0, 300), canSeeCosts).map((r) => ({
       id: r.id,
       name: wrapUntrusted(r.name, 120),
@@ -412,7 +446,7 @@ export const listPriceBook: McpTool = {
         lists: lists.map((l) => ({ id: l.id, name: wrapUntrusted(l.name, 120), default: l.is_default, ...(l.retired_at ? { retired: true } : {}) })),
         list_id: list?.id ?? null,
         items,
-        ...(rows.length > 300 ? { note: `Showing 300 of ${rows.length}. Use search to narrow.` } : {}),
+        ...(rows.length > 300 ? { note: 'Showing the first 300. Use search to narrow.' } : {}),
         can_change: canEditProposalSettings(ctx.profile.role),
       },
       recordIds: list ? [list.id] : [],
