@@ -119,9 +119,22 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(PLAIN_VARS.goldGradient).toBe('none')
     expect(PLAIN_VARS.panelGradient).toBe('none')
     expect(read('app/layout.tsx')).toContain("data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined}")
-    // every themed rule is scoped to the attribute, so Plain matches none
+    // every rule is scoped to a look attribute, so Plain matches none; themed visual rules outrank a component's own single utility class
     const css = read('app/globals.css').split('/* Company look')[1].split('/* end company look */')[0]
-    for (const line of css.split('\n').filter((l) => l.includes('{') && !l.startsWith('/*'))) expect(/^(:where\(\[data-look="themed"\]|\[data-look="themed"\]|\[data-look="plain"\])/.test(line)).toBe(true)
+    const rules = css.split('\n').filter((l) => l.includes('{') && !l.startsWith('/*') && !l.startsWith(' '))
+    expect(rules.length).toBeGreaterThan(10)
+    const classCount = (sel: string) => (sel.replace(/:not\(/g, '(').match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length
+    for (const line of rules) {
+      const sel = line.slice(0, line.indexOf('{')).trim()
+      expect(/^\[data-look="(themed|plain)"\]/.test(sel)).toBe(true)
+      expect(sel).not.toContain(':where')
+      expect(classCount(sel)).toBeGreaterThanOrEqual(2)
+    }
+    // text on a gold / navy fill is set by a rule that beats the button's built-in text-white / text-ink
+    expect(css).toMatch(/\.look-btn-primary:not\(:disabled\)[^{]*\{[^}]*color: var\(--theme-on-accent\)/)
+    expect(css).toMatch(/\.bg-theme-panel \.look-btn-secondary[^{]*\{[^}]*color: var\(--theme-on-primary\)/)
+    expect(css).toMatch(/\.look-card:not\(\.look-plain\) \.look-card:not\(\.look-plain\)/)
+    expect(read('app/ai-changes/[id]/ReviewClient.tsx')).toContain('look-plain border-2 border-green-700')
   })
   it('Precision uses the exact gold and navy gradients; dark text reads on every gold stop', () => {
     const p = lookStyle({ preset: 'precision' })
