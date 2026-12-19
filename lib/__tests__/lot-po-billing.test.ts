@@ -14,8 +14,8 @@ import { join } from 'node:path'
 
 import { renderInvoiceEmail } from '@/lib/invoice-email'
 import { lotBudgetOf } from '@/lib/lot-budget'
-import { BILL_TO_LOT_NOT_READY, NOT_A_LOT, ONLY_DRAFT, OTHER_BUILDER, billToLotMatches, leftText, overBudgetNote, parseLeftoverNote, sortBillToLotOptions } from '@/lib/lot-po-billing'
-import { billInvoiceToLot, loadBillToLotOptions, loadCrossLotLinks } from '@/lib/lot-po-billing-db'
+import { BILL_TO_LOT_NOT_READY, NOT_A_LOT, ONLY_DRAFT, OTHER_BUILDER, TARGET_NEEDS_PO, billToLotMatches, leftText, overBudgetNote, parseLeftoverNote, sortBillToLotOptions } from '@/lib/lot-po-billing'
+import { billInvoiceToLot, carryBilledToLot, followJobPoOnDrafts, loadBillToLotOptions, loadCrossLotLinks } from '@/lib/lot-po-billing-db'
 import { checkLeftoverPick, invoiceLotWork } from '@/lib/lot-work-db'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -241,5 +241,109 @@ describe('the internal note never reaches the customer', () => {
     for (const f of ['app/invoices/[invoiceId]/print/page.tsx', 'app/portal/invoices/[id]/page.tsx', 'lib/invoice-email.ts', 'lib/invoice-document.ts', 'lib/portal/data.ts']) {
       expect([f, readFileSync(join(root, f), 'utf8').includes('internal_note')]).toEqual([f, false])
     }
+  })
+})
+
+describe('review round (M1–M5, Low)', () => {
+  it('M1: a builder that requires a PO: a target lot with none is refused and shown blocked; the PO written is normalized', async () => {
+    const db = world()
+    ;(db.tables.customers as Row[])[0].lot_po_required = true
+    expect(await billInvoiceToLot(db.client as never, O, 'u1', { invoiceId: 'inv1', targetJobId: 'j264' })).toEqual({ ok: false, status: 409, error: TARGET_NEEDS_PO })
+    const v = await loadBillToLotOptions(db.client as never, O, 'inv1')
+    expect(v).toMatchObject({ available: true, poRequired: true })
+    ;(db.tables.production_jobs as Row[]).find((j) => j.id === 'j263')!.customer_po = '  PO   263  '
+    expect(await billInvoiceToLot(db.client as never, O, 'u1', { invoiceId: 'inv1', targetJobId: 'j263' })).toEqual({ ok: true, changed: true })
+    expect((db.tables.job_invoices as Row[])[0].customer_po).toBe('PO 263')
+  })
+
+  it('M2: a job PO edit moves its own plain drafts and drafts billed on it, never its drafts billed on another lot or issued ones', async () => {
+    const db = world()
+    const inv = db.tables.job_invoices as Row[]
+    inv.push(
+      { id: 'ownPlain', org_id: O, job_id: 'j190', status: 'draft', customer_po: 'PO-190', billed_to_job_id: null },
+      { id: 'ownSent', org_id: O, job_id: 'j190', status: 'sent', customer_po: 'PO-190', billed_to_job_id: null },
+      { id: 'billedHere', org_id: O, job_id: 'j264', status: 'draft', customer_po: 'PO-190', billed_to_job_id: 'j190' },
+      { id: 'typed', org_id: O, job_id: 'j264', status: 'draft', customer_po: 'TYPED', billed_to_job_id: 'j190' }
+    )
+    await billInvoiceToLot(db.client as never, O, 'u1', { invoiceId: 'inv1', targetJobId: 'j263' }) // inv1: lot 190's work on 263's PO
+    await followJobPoOnDrafts(db.client as never, O, ['j190'], 'PO-190', 'PO-190B')
+    const po = (id: string) => inv.find((i) => i.id === id)!.customer_po
+    expect([po('ownPlain'), po('ownSent'), po('billedHere'), po('typed'), po('inv1')]).toEqual(['PO-190B', 'PO-190', 'PO-190B', 'TYPED', 'PO-263'])
+  })
+
+  it('M2: before the migration the follow is the old single update', async () => {
+    const db = world()
+    ;(db.tables.job_invoices as Row[]).push({ id: 'ownPlain', org_id: O, job_id: 'j190', status: 'draft', customer_po: null })
+    const c = db.client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }
+    const missing = { data: null, error: { code: '42703', message: 'column job_invoices.billed_to_job_id does not exist' } }
+    // Any update chain that filters on billed_to_job_id fails like Postgres before the migration; others run for real.
+    const wrap = (q: Record<string, unknown>, bad: boolean): unknown =>
+      new Proxy(q, {
+        get: (x, k) => {
+          if (k === 'then') return bad ? (res: (v: unknown) => void) => res(missing) : (x.then as (...a: unknown[]) => unknown).bind(x)
+          const f = x[k as string]
+          if (typeof f !== 'function') return f
+          return (...a: unknown[]) => wrap((f as (...b: unknown[]) => Record<string, unknown>).apply(x, a), bad || a[0] === 'billed_to_job_id')
+        },
+      })
+    const wrapped = { ...c, from: (t: string) => { const real = c.from(t); return t === 'job_invoices' ? new Proxy(real, { get: (r, k) => (k === 'update' ? (v: Row) => wrap(r.update(v) as never, false) : r[k as string]) }) : real } }
+    await followJobPoOnDrafts(wrapped as never, O, ['j190'], null, 'NEW')
+    expect((db.tables.job_invoices as Row[]).find((i) => i.id === 'ownPlain')!.customer_po).toBe('NEW')
+  })
+
+  it('M3: the lot PO history lines are money-access only', () => {
+    const { toHistoryEntries } = jest.requireActual('@/lib/job-changes') as typeof import('@/lib/job-changes')
+    const rows = [{ id: 'h1', source: 'billing' as const, changed_at: '2026-12-19T15:00:00Z', changed_by: null, note: null, changes: [
+      { field: 'billed_on_lot_po', label: 'INV-1 billed on', old: 'this lot’s PO', new: 'Lot 263’s PO' },
+      { field: 'covers_lot_work', label: 'INV-1 covers work on', old: null, new: 'Lot 190' },
+      { field: 'leftover_billed', label: 'Leftover', old: null, new: 'covers lot 190' },
+    ] }]
+    expect(toHistoryEntries(rows, new Map(), false, 'UTC')).toEqual([])
+    const shown = toHistoryEntries(rows, new Map(), true, 'UTC')[0].lines
+    expect(shown).toHaveLength(3)
+    expect(shown.join(' ')).not.toContain('$')
+  })
+
+  it('M4: the billed quantity may be lower than recorded, never higher', async () => {
+    const db = createFakeDb({
+      production_jobs: [{ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: 'PO-1' }],
+      properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge', lot: '1' }],
+      customers: [{ id: 'c1', org_id: O }],
+      job_invoices: [], job_invoice_items: [], invoice_payments: [],
+      lot_work_lines: [{ id: 'l1', org_id: O, job_id: 'j1', item_id: 'i1', description: 'Sod pallet', unit: 'pallet', qty: 7, unit_price_cents: 100, list_price_cents: 100, taxable: false, line_date: '2026-12-01', price_reason: null, added_by: null, invoice_id: null, removed_at: null, created_at: '1' }],
+    })
+    const r = await invoiceLotWork(db.client as never, O, 'u1', 'j1', { lineIds: ['l1'], qty: { l1: 8 }, note: 'covers lot 190' })
+    expect(r).toMatchObject({ ok: false, status: 400 })
+    expect((r as { error: string }).error).toMatch(/at most 7/)
+    expect(db.tables.job_invoices).toHaveLength(0)
+  })
+
+  it('M5: a copy keeps the lot PO and its budget link together, or goes back to its own PO and says why', async () => {
+    const db = world()
+    const inv = db.tables.job_invoices as Row[]
+    inv.push({ id: 'copy', org_id: O, job_id: 'j190', status: 'draft', customer_po: 'PO-190', billed_to_job_id: null })
+    expect(await carryBilledToLot(db.client as never, O, { job_id: 'j190', billed_to_job_id: 'j263' }, 'copy')).toEqual({ notice: null })
+    expect(inv.find((i) => i.id === 'copy')).toMatchObject({ billed_to_job_id: 'j263', customer_po: 'PO-263' })
+
+    inv.push({ id: 'copy2', org_id: O, job_id: 'j190', status: 'draft', customer_po: 'PO-263', billed_to_job_id: null })
+    ;(db.tables.production_jobs as Row[]).find((j) => j.id === 'j263')!.cancelled_at = '2026-12-18T00:00:00Z'
+    const r = await carryBilledToLot(db.client as never, O, { job_id: 'j190', billed_to_job_id: 'j263' }, 'copy2')
+    expect(r.notice).toMatch(/own PO.*cancelled/)
+    expect(inv.find((i) => i.id === 'copy2')).toMatchObject({ billed_to_job_id: null, customer_po: 'PO-190' })
+    // nothing to carry: nothing written
+    expect(await carryBilledToLot(db.client as never, O, { job_id: 'j190', billed_to_job_id: null }, 'copy2')).toEqual({ notice: null })
+  })
+
+  it('Low: the invoice’s own lot is never offered or accepted; work-category limits filter the list', async () => {
+    const db = world({ standalone: true }) // a visit invoice at lot 190's property
+    const v = await loadBillToLotOptions(db.client as never, O, 'inv1')
+    if (!v.available) throw new Error('expected available')
+    expect(v.options.map((o) => o.jobId)).not.toContain('j190')
+    expect(await billInvoiceToLot(db.client as never, O, 'u1', { invoiceId: 'inv1', targetJobId: 'j190' })).toMatchObject({ ok: false, status: 409 })
+    ;(db.tables.customers as Row[])[0].category = 'lawn'
+    ;(db.tables.production_jobs as Row[]).find((j) => j.id === 'j264')!.category = 'hardscape'
+    const limited = await loadBillToLotOptions(db.client as never, O, 'inv1', { limited: true, allowed: new Set(['lawn']) })
+    if (!limited.available) throw new Error('expected available')
+    expect(limited.options.map((o) => o.jobId)).toEqual(['j263'])
   })
 })

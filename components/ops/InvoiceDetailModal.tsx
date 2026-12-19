@@ -176,7 +176,8 @@ export default function InvoiceDetailModal({
       })
 
       if (response.ok) {
-        toast.error('Invoice duplicated as new draft')
+        const made = await response.json().catch(() => ({}))
+        toast.error(made?.notice ? `Invoice duplicated as new draft. ${made.notice}` : 'Invoice duplicated as new draft')
         onClose()
       } else {
         const error = await response.json()

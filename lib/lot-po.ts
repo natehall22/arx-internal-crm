@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { normalizeCustomerPo } from '@/lib/invoice-batch'
 import { recordJobChanges } from '@/lib/job-changes'
+import { followJobPoOnDrafts } from '@/lib/lot-po-billing-db'
 import { developmentKey } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -29,6 +30,6 @@ export async function setDevelopmentPo(admin: SupabaseClient, orgId: string, use
   const updated = asRows<{ id: string }>(done).map((r) => r.id)
   for (const id of updated) await recordJobChanges(admin, orgId, id, userId, 'job_edit', [{ field: 'customer_po', label: 'Customer PO', old: null, new: po.value }])
   // Drafts made before the PO existed follow it (only where the invoice still has none), like the job page does.
-  if (updated.length) await db.from('job_invoices').update({ customer_po: po.value }).in('job_id', updated).eq('status', 'draft').is('customer_po', null)
+  if (updated.length) await followJobPoOnDrafts(admin, orgId, updated, null, po.value)
   return { ok: true, updated: updated.length, skipped: ids.length - updated.length }
 }

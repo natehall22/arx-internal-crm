@@ -5,7 +5,7 @@ import * as React from 'react'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { billToLotMatches, billedOnText, leftText, overBudgetNote, type BillToLotOption } from '@/lib/lot-po-billing'
 
-type View = { available: false } | { available: true; draft: boolean; current: { jobId: string; lotLabel: string; po: string | null } | null; invoicePreTaxCents: number; options: BillToLotOption[] }
+type View = { available: false } | { available: true; draft: boolean; current: { jobId: string; lotLabel: string; po: string | null } | null; invoicePreTaxCents: number; options: BillToLotOption[]; poRequired: boolean }
 
 const SHOW = 60
 
@@ -88,11 +88,11 @@ export default function BillToLotPicker({ invoiceId, onChanged }: { invoiceId: s
             {shown.length === 0 ? <li className="px-3 py-2 text-ui-base text-ink">No lots match.</li> : null}
             {shown.slice(0, SHOW).map((o) => (
               <li key={o.jobId} className="border-b border-surface-line last:border-b-0">
-                <label className="flex min-h-tap items-start gap-2 px-3 py-2 text-ui-base text-ink">
-                  <input type="radio" name="bill-to-lot" className="mt-1 h-5 w-5 shrink-0" checked={picked === o.jobId} onChange={() => setPicked(o.jobId)} />
+                <label className={`flex min-h-tap items-start gap-2 px-3 py-2 text-ui-base text-ink ${view.poRequired && !o.po ? 'bg-gray-100' : ''}`} data-blocked={view.poRequired && !o.po ? 'needs-po' : undefined}>
+                  <input type="radio" name="bill-to-lot" className="mt-1 h-5 w-5 shrink-0" disabled={view.poRequired && !o.po} checked={picked === o.jobId} onChange={() => setPicked(o.jobId)} />
                   <span className="min-w-0 flex-1 text-ink">
                     <span className="block break-words font-semibold text-ink">{o.lotLabel}</span>
-                    <span className="block break-words text-ui-sm text-ink">{[o.po ? `PO ${o.po}` : 'No PO #', o.address].filter(Boolean).join(' · ')}</span>
+                    <span className="block break-words text-ui-sm text-ink">{[o.po ? `PO ${o.po}` : view.poRequired ? 'No PO # yet (this builder requires one: add it on that lot first)' : 'No PO #', o.address].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className={`shrink-0 text-ui-sm font-semibold ${o.budget?.leftCents != null && o.budget.leftCents < 0 ? 'text-red-800' : 'text-ink'}`}>{leftText(o.budget)}</span>
                 </label>

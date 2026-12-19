@@ -81,7 +81,7 @@ export default function LeftoverBillDialog({ open, onOpenChange, jobId, lines, o
                 </label>
                 {on ? (
                   <label className="flex items-center gap-2 pl-7 text-ui-sm font-semibold text-ink">
-                    Quantity to bill
+                    Quantity to bill (up to {l.qty})
                     <input inputMode="decimal" value={picked[l.id]} onChange={(e) => setPicked((p) => ({ ...p, [l.id]: e.target.value }))} className="min-h-tap w-24 rounded-ui border border-surface-line bg-white px-3 text-base text-ink" data-testid="leftover-qty" />
                   </label>
                 ) : null}

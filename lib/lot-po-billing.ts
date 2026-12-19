@@ -13,6 +13,7 @@ export const BILL_TO_LOT_NOT_READY = 'Billing on another lot’s PO needs a data
 export const ONLY_DRAFT = 'Only a draft invoice can move to another lot’s PO. A sent invoice never changes.'
 export const OTHER_BUILDER = 'That lot belongs to a different builder'
 export const NOT_A_LOT = 'That job is not on a lot in a development'
+export const TARGET_NEEDS_PO = 'That lot has no PO # yet, and this builder requires one. Add the lot’s PO # first.'
 
 /** One lot whose PO an invoice may be billed on. `left` follows lib/lot-budget.ts (null budget = "budget not set"). */
 export type BillToLotOption = {

@@ -291,13 +291,15 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
   const rows = pick ? free.filter((r) => pick.lineIds.includes(r.id)) : free
   if (pick && rows.length !== pick.lineIds.length) return { ok: false, status: 409, error: 'Some of that work was already billed. Refresh the lot.' }
   if (rows.length === 0) return { ok: false, status: 409, error: 'There is no work to bill yet' }
-  // The billed quantity (builder says 1 where the field recorded 7): the same quantity rule as a lot line.
+  // The billed quantity (builder says 1 where the field recorded 7): the same quantity rule as a lot line, capped at what is recorded.
   const billedQty = new Map<string, number>()
   for (const r of rows) {
     const want = pick?.qty[r.id]
     if (want === undefined) continue
     const q = checkLotQty(want, r.unit)
     if (!q.ok) return { ok: false, status: 400, error: `${r.description}: ${q.error}` }
+    // Less than recorded is fine (the builder pays for less); more than is left on the line is not.
+    if (q.qty > Number(r.qty)) return { ok: false, status: 400, error: `${r.description}: you can bill at most ${Number(r.qty)} (what is on this lot). Add more work first if more was used.` }
     billedQty.set(r.id, q.qty)
   }
   let invoice: JobInvoice

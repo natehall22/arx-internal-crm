@@ -1,4 +1,5 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
+import { followJobPoOnDrafts } from '@/lib/lot-po-billing-db'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -180,9 +181,8 @@ export async function PATCH(
 
     if (oldPo !== undefined && (updatedJob?.customer_po ?? null) !== oldPo) {
       // Only drafts, only where the invoice still says what the job used to say: a PO typed on the invoice itself is never overwritten, and a sent invoice never changes.
-      const drafts = adminClient.from('job_invoices').update({ customer_po: updatedJob?.customer_po ?? null }).eq('job_id', params.id).eq('org_id', profile.org_id).eq('status', 'draft')
-      const { error: followErr } = await (oldPo === null ? drafts.is('customer_po', null) : drafts.eq('customer_po', oldPo))
-      if (followErr) console.error('job PO: draft invoices not updated', params.id, followErr.message)
+      // Drafts billed on ANOTHER lot's PO keep that PO; drafts of other lots billed on THIS lot's PO follow it (lib/lot-po-billing-db.ts).
+      await followJobPoOnDrafts(adminClient, profile.org_id, [params.id], oldPo, updatedJob?.customer_po ?? null)
     }
 
     // Keep linked project status aligned with job lifecycle status.
