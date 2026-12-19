@@ -3,6 +3,7 @@ import type * as React from 'react'
 
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
 import CrewIncentivesSettingsCard from '@/components/admin/CrewIncentivesSettingsCard'
+import DailyWelcomeSettingsCard from '@/components/admin/DailyWelcomeCard'
 import JobCatchUpSettingsCard from '@/components/admin/JobCatchUpSettingsCard'
 import OnlinePaymentsCard from '@/components/admin/OnlinePaymentsCard'
 import AutoDraftInvoiceCard from '@/components/admin/AutoDraftInvoiceCard'
@@ -24,6 +25,7 @@ import PackagesCard from '@/components/service-plans/PackagesCard'
 import ServicePlanTemplatesCard from '@/components/service-plans/ServicePlanTemplatesCard'
 import type { User } from '@/lib/types/database'
 import { loadCheckupSettings } from '@/lib/checkups'
+import { loadDailyWelcomeSettings } from '@/lib/daily-welcome-server'
 import { canEditCheckupSettings } from '@/lib/checkups-settings'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
@@ -62,6 +64,10 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         render: async ({ admin, profile, orgProfile }) => (
           <OrgFeaturesCard initial={orgProfile.features} entitled={await loadOrgEntitlements(admin, profile.org_id).catch(() => resolveOrgEntitlements({}))} />
         ),
+      },
+      {
+        anchor: 'daily-welcome',
+        render: async ({ admin, profile }) => <DailyWelcomeSettingsCard initialEnabled={(await loadDailyWelcomeSettings(admin, profile.org_id)).enabled} />,
       },
     ],
   },

@@ -194,3 +194,14 @@ export function timeZoneLabel(zone: string | null | undefined): string {
   }
   return (z.split('/').pop() ?? z).replace(/_/g, ' ')
 }
+
+/** The calendar date (YYYY-MM-DD) of an instant in a zone. THE one copy (KR-66: payroll and service plans re-export it). Client-safe. */
+export function ymdInZone(d: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+}
+
+/** The hour (0–23) of an instant in a zone. DST-safe (Intl). THE one copy (moved from lib/customer-messages.ts, which re-exports it). Client-safe. */
+export function hourInZone(now: Date, timeZone: string): number {
+  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now))
+  return h === 24 ? 0 : h
+}

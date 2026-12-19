@@ -87,7 +87,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     id: 'system',
     title: 'System',
     items: [
-      { title: 'Company & features', description: 'Your type of business (set by the product team), and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features'], keywords: 'industry profile switch' },
+      { title: 'Company & features', description: 'Your type of business (set by the product team), and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features', '/admin/s/company#daily-welcome'], keywords: 'industry profile switch' },
       { title: 'Company settings', description: 'Workflows, dispositions and system options', href: '/admin/settings', access: 'leadership' },
       { title: 'Move from Jobber', description: 'Bring customers, properties, plans, invoices and your price book over from Jobber (owners only)', href: '/admin/import/jobber', access: 'superAdmin', keywords: 'import migrate csv export switch move jobber clients data' },
       { title: 'Move signed documents', description: 'Bring contracts already signed in DocuSign, Dropbox Sign or PandaDoc into customer documents (owners only)', href: '/admin/import/signed-documents', access: 'superAdmin', keywords: 'import docusign dropbox sign pandadoc signed contracts envelopes zip pdf move' },
@@ -126,6 +126,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Customer checkups', description: 'Inspections and check-in calls after every install', href: '/admin/s/jobs#checkups', access: 'leadership', keywords: 'maintenance mid year annual inspection follow up past customers' },
       { title: 'Industry profile', description: 'Your type of business (set by the product team; owners can see it, not change it)', href: '/admin/s/company#industry-profile', access: 'superAdmin', keywords: 'roofing lawn landscape cleaning builder template industry terminology' },
       { title: 'Features', description: 'Turn whole parts of the app on or off for your company (owners only)', href: '/admin/s/company#features', access: 'superAdmin', keywords: 'canvass insurance roof measure sisu incentives squares switch hide' },
+      { title: 'Daily welcome', description: 'A good-morning card with the date and a quote, once a day for each person (owners only)', href: '/admin/s/company#daily-welcome', access: 'superAdmin', keywords: 'welcome greeting good morning quote verse pop-up popup' },
 ]
 
 /** Old `/admin#<card>` anchors -> the card's new place (`/admin/s/<page>#<card>`), for bookmarks and emails sent before the split. */

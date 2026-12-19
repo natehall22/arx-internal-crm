@@ -8,6 +8,7 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { reassignOpenCheckups } from '@/lib/checkups'
 import { CHECKUPS_ASSIGNEE_KEY, canEditCheckupSettings, parseCheckupPatch } from '@/lib/checkups-settings'
 import { canEditJobCatchUpSettings, parseJobCatchUpPatch } from '@/lib/job-catch-up-settings'
+import { parseDailyWelcomePatch } from '@/lib/daily-welcome'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
@@ -183,6 +184,16 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: demoRefusalText(locked === 'quickbooks' ? 'quickbooks' : 'ai_writes') }, { status: 409 })
       }
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [ORG_FEATURES_SETTINGS_KEY] })
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true })
+    }
+
+    // Daily welcome card on/off (lib/daily-welcome.ts): owners (super admins) only, one top-level key.
+    if (type === 'daily_welcome') {
+      if (!profile?.org_id || !isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change the daily welcome' }, { status: 403 })
+      const parsed = parseDailyWelcomePatch(data)
+      if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set)
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true })
     }

@@ -1556,6 +1556,7 @@ const SCREENS: Screen[] = [
       await p.waitForSelector('text=When on, every finished job')
     } }] },
   { name: 'catch-up-settings', path: '/dev-harness/catch-up-settings', ready: 'text=Flag a job as stuck' },
+  { name: 'daily-welcome-settings', path: '/dev-harness/daily-welcome-settings', ready: 'text=Daily welcome' },
   { name: 'org-features-not-in-plan', path: '/dev-harness/org-features-plan', ready: 'text=Not in your plan — contact us to add it' },
   { name: 'support-plans', path: '/dev-harness/support-plans', ready: 'text=Which modules a company may use',
     mock: async (p) => {
@@ -2854,5 +2855,26 @@ test('thread composer / reply to a portal message starts as To customer and says
   await expect(page.getByTestId('replying-to')).toContainText("they'll see this in their portal")
   await expect(page.getByLabel('Audience')).toHaveValue('customer')
   await expect(page.getByTestId('audience-notice')).toContainText('No email goes out')
+  await expectNoSidewaysScroll(page)
+})
+
+// Daily welcome (owner, 2026-12-18): a centered card that fits the smallest phone; Start my day and Close are 44px+.
+test('daily welcome / centered card fits the screen, Start my day is focused and 44px', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/daily-welcome')
+  const card = page.getByRole('dialog', { name: 'Good morning, Nathan' })
+  await expect(card).toBeVisible()
+  await expect(card.getByText('Friday, December 18, 2026')).toBeVisible()
+  await expect(card.getByText('Example Exteriors Co')).toBeVisible()
+  const box = await card.boundingBox()
+  const vp = page.viewportSize()!
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width)
+  expect(box!.y).toBeGreaterThan(0)
+  expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height)
+  const start = card.getByRole('button', { name: 'Start my day' })
+  expect((await start.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await card.getByRole('button', { name: 'Close' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await expect(start).toBeFocused()
   await expectNoSidewaysScroll(page)
 })

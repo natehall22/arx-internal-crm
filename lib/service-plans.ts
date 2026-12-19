@@ -8,6 +8,7 @@
  * UTC-noon dates and daylight saving can never move a visit. The only clock input is "today", which the caller works out
  * in the company's own time zone (`ymdInZone`).
  */
+import { ymdInZone } from '@/lib/timezone'
 import { cleanIncludedServices, cleanTermMonths, includedInForce, includedSummary, servicesDueOn, PACKAGE_PLACEHOLDER_SEASONS, type IncludedService } from '@/lib/service-packages'
 import { HEALTH_RESULTS, HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { cleanServiceLines } from '@/lib/visit-checklist'
@@ -158,10 +159,8 @@ export function weekdayOfYmd(ymd: string): number {
   return new Date(toUtcNoon(ymd)).getUTCDay()
 }
 
-/** Today's calendar day in a time zone (the company's `orgs.timezone`). */
-export function ymdInZone(now: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
+/** Today's calendar day in a time zone (the company's `orgs.timezone`): the one copy lives in lib/timezone.ts (KR-66). */
+export { ymdInZone }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Seasons

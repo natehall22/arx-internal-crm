@@ -14,7 +14,7 @@
  */
 import { fromZonedTime } from 'date-fns-tz'
 
-import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, ymdInZone } from '@/lib/timezone'
 
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
@@ -82,10 +82,8 @@ export const lateFundingOffsetDays = (s: StoredPayWeek): number => (s.lateFundin
 
 // ── Calendar dates ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The calendar date (YYYY-MM-DD) of an instant in a zone. */
-export function ymdInZone(d: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-}
+/** The calendar date (YYYY-MM-DD) of an instant in a zone: the one copy lives in lib/timezone.ts (KR-66). */
+export { ymdInZone }
 
 /** Calendar arithmetic on a DATE string: + n days (noon-UTC anchor, so no clock change can repeat or skip a date). */
 export function addDaysYmd(ymd: string, n: number): string {
