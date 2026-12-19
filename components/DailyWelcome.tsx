@@ -68,7 +68,8 @@ export function DailyWelcomeCard({ welcome, company, open, onOpenChange }: { wel
 /**
  * Root-layout mount (inside SessionOnly): after the page has loaded, asks once whether today's welcome is due for this person
  * (/api/me/welcome; the server decides: company switch, company day, already shown on another device, support session).
- * If it is, shows the card and stamps today right away, so another tab or device does not show it again. Closes on X,
+ * If it is, shows the card once no blocking prompt is up, and stamps today as soon as it is on screen, so another tab or device
+ * does not show it again. Closes on X,
  * Start my day, Escape or a tap on the backdrop. Any failure just means no card.
  */
 export default function DailyWelcome() {
@@ -79,6 +80,7 @@ export default function DailyWelcome() {
   const [open, setOpen] = useState(false)
   const lastCheckAt = useRef(0)
   const busy = useRef(false)
+  const stamped = useRef(false)
 
   const check = useCallback(async () => {
     if (busy.current) return
@@ -88,12 +90,12 @@ export default function DailyWelcome() {
       const res = await fetch('/api/me/welcome', { cache: 'no-store' })
       const j = res.ok ? await res.json() : null
       if (!j?.show || !j.welcome) return
+      stamped.current = false
       const perms = await fetchEffectivePermissions().catch(() => null)
       const b = perms?.ok ? navBrandingFromEffectivePermissions(perms.data) : null
       setCompany(b ? { name: b.name, logoHref: b.logoHref } : null)
       setWelcome(j.welcome as WelcomePayload)
-      setOpen(true)
-      void fetch('/api/me/welcome', { method: 'POST', keepalive: true }).catch(() => undefined)
+      // The stamp is written only once the card is actually on screen (effect below), never just because it was due.
     } catch {
       /* no card */
     } finally {
@@ -115,6 +117,30 @@ export default function DailyWelcome() {
       if (timer) clearTimeout(timer)
     }
   }, [hidden, check])
+
+  // Open only while no blocking prompt (the escalated appointment-feedback modal, `data-blocking-prompt`) is up; wait for it to close.
+  useEffect(() => {
+    if (hidden || !welcome || open || stamped.current) return
+    const blocked = () => Boolean(document.querySelector('[data-blocking-prompt]'))
+    if (!blocked()) {
+      setOpen(true)
+      return
+    }
+    const timer = setInterval(() => {
+      if (!blocked()) {
+        clearInterval(timer)
+        setOpen(true)
+      }
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [hidden, welcome, open])
+
+  // Shown on screen → remember today for this person on every device (once).
+  useEffect(() => {
+    if (!open || hidden || stamped.current) return
+    stamped.current = true
+    void fetch('/api/me/welcome', { method: 'POST', keepalive: true }).catch(() => undefined)
+  }, [open, hidden])
 
   // A tab brought back after a long while (the next morning) asks again.
   useEffect(() => {

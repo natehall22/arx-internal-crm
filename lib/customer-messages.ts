@@ -12,6 +12,7 @@
 import { renderCustomerEmail, type EmailCompany } from '@/lib/customer-email-layout'
 import { formatCents } from '@/lib/format'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
+import { hourInZone } from '@/lib/timezone'
 
 export const CUSTOMER_MESSAGES_SETTINGS_KEY = 'customerMessages'
 
@@ -278,11 +279,8 @@ export const messageKey = {
 
 // ── Time ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The hour (0–23) of an instant in a zone. DST-safe (Intl). */
-export function hourInZone(now: Date, timeZone: string): number {
-  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now))
-  return h === 24 ? 0 : h
-}
+/** The hour (0–23) of an instant in a zone: the one copy lives in lib/timezone.ts. */
+export { hourInZone }
 
 export function isQuietHour(hour: number, s: Pick<CustomerMessageSettings, 'quietStart' | 'quietEnd'>): boolean {
   const { quietStart: a, quietEnd: b } = s

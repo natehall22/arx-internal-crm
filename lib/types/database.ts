@@ -111,6 +111,8 @@ export interface User {
   dashboard_view: DashboardViewType
   /** Owner flag — see lib/super-admin.ts. Absent until migration 202610210010 is applied. */
   is_super_admin?: boolean | null
+  /** Per-person UI memory (fileSections, lastWelcomeDate, …); written only through lib/user-prefs.ts. */
+  ui_prefs?: Record<string, unknown> | null
   created_at: string
   updated_at: string
 }

@@ -3,7 +3,8 @@
  * only wording AND attribution we are sure of, from public-domain sources — the King James Bible, authors published before 1929,
  * and documented letters and speeches. Translations (Marcus Aurelius, Seneca, Confucius, Goethe…) are left out on purpose: their
  * English wording is not one fixed text. Commonly misattributed internet quotes are left out too. Nothing political, no song
- * lyrics or poems after 1928, at most 30 words. Bible verses are about a third of the list.
+ * lyrics or poems after 1928, at most 30 words. Bible verses are about a third of the list. A partial line is cut at a clause
+ * or marked with an ellipsis, never reworded.
  *
  * One quote per day, the same for everyone: `quoteForDay(ymd)` steps through the list by a stride that is coprime with its length,
  * so every entry is used once before any repeats (well over a year) and neighbours in this file (one author) land months apart.
@@ -27,10 +28,8 @@ const KJV: ReadonlyArray<readonly [string, string]> = [
   ['He becometh poor that dealeth with a slack hand: but the hand of the diligent maketh rich.', 'Proverbs 10:4'],
   ['When pride cometh, then cometh shame: but with the lowly is wisdom.', 'Proverbs 11:2'],
   ['Where no counsel is, the people fall: but in the multitude of counsellors there is safety.', 'Proverbs 11:14'],
-  ['The liberal soul shall be made fat: and he that watereth shall be watered also himself.', 'Proverbs 11:25'],
   ['The hand of the diligent shall bear rule: but the slothful shall be under tribute.', 'Proverbs 12:24'],
   ['Heaviness in the heart of man maketh it stoop: but a good word maketh it glad.', 'Proverbs 12:25'],
-  ['The soul of the sluggard desireth, and hath nothing: but the soul of the diligent shall be made fat.', 'Proverbs 13:4'],
   ['He that walketh with wise men shall be wise: but a companion of fools shall be destroyed.', 'Proverbs 13:20'],
   ['In all labour there is profit: but the talk of the lips tendeth only to penury.', 'Proverbs 14:23'],
   ['A soft answer turneth away wrath: but grievous words stir up anger.', 'Proverbs 15:1'],
@@ -90,7 +89,6 @@ const KJV: ReadonlyArray<readonly [string, string]> = [
   ['For who hath despised the day of small things?', 'Zechariah 4:10'],
   ['Ye are the light of the world. A city that is set on an hill cannot be hid.', 'Matthew 5:14'],
   ['Let your light so shine before men, that they may see your good works, and glorify your Father which is in heaven.', 'Matthew 5:16'],
-  ['Take therefore no thought for the morrow: for the morrow shall take thought for the things of itself. Sufficient unto the day is the evil thereof.', 'Matthew 6:34'],
   ['Ask, and it shall be given you; seek, and ye shall find; knock, and it shall be opened unto you.', 'Matthew 7:7'],
   ['Therefore all things whatsoever ye would that men should do to you, do ye even so to them.', 'Matthew 7:12'],
   ['Come unto me, all ye that labour and are heavy laden, and I will give you rest.', 'Matthew 11:28'],
@@ -231,12 +229,11 @@ const AUTHORS: ReadonlyArray<Row> = [
   ['Nothing great was ever achieved without enthusiasm.', 'Ralph Waldo Emerson', 'Circles'],
   ['The only way to have a friend is to be one.', 'Ralph Waldo Emerson', 'Friendship'],
   ['A friend may well be reckoned the masterpiece of nature.', 'Ralph Waldo Emerson', 'Friendship'],
-  ['Finish each day and be done with it. You have done what you could.', 'Ralph Waldo Emerson', 'letter to his daughter'],
   ['Write it on your heart that every day is the best day in the year.', 'Ralph Waldo Emerson', 'Works and Days'],
   ['The reward of a thing well done, is to have done it.', 'Ralph Waldo Emerson', 'New England Reformers'],
   ['What you are stands over you the while, and thunders so that I cannot hear what you say to the contrary.', 'Ralph Waldo Emerson', 'Social Aims'],
   ['Every artist was first an amateur.', 'Ralph Waldo Emerson', 'Progress of Culture'],
-  ['Shallow men believe in luck. Strong men believe in cause and effect.', 'Ralph Waldo Emerson', 'Worship'],
+  ['Shallow men believe in luck, believe in circumstances… Strong men believe in cause and effect.', 'Ralph Waldo Emerson', 'Worship'],
   ['People do not seem to realize that their opinion of the world is also a confession of character.', 'Ralph Waldo Emerson', 'Worship'],
   ['Hitch your wagon to a star.', 'Ralph Waldo Emerson', 'Civilization'],
   ['Adopt the pace of nature: her secret is patience.', 'Ralph Waldo Emerson', 'Education'],
@@ -384,7 +381,6 @@ const AUTHORS: ReadonlyArray<Row> = [
   ['Do not pray for easy lives. Pray to be stronger men! Do not pray for tasks equal to your powers. Pray for powers equal to your tasks.', 'Phillips Brooks', 'Going Up to Jerusalem'],
 
   // Writers and thinkers (prose published before 1929)
-  ['Success is to be measured not so much by the position that one has reached in life as by the obstacles which he has overcome while trying to succeed.', 'Booker T. Washington', 'Up from Slavery'],
   ['Nothing ever comes to one, that is worth having, except as a result of hard work.', 'Booker T. Washington', 'Up from Slavery'],
   ['Few things help an individual more than to place responsibility upon him, and to let him know that you trust him.', 'Booker T. Washington', 'Up from Slavery'],
   ['Optimism is the faith that leads to achievement. Nothing can be done without hope and confidence.', 'Helen Keller', 'Optimism'],
@@ -442,10 +438,9 @@ const AUTHORS: ReadonlyArray<Row> = [
   ['It’s no use going back to yesterday, because I was a different person then.', 'Lewis Carroll', "Alice's Adventures in Wonderland"],
   ['Begin at the beginning, and go on till you come to the end: then stop.', 'Lewis Carroll', "Alice's Adventures in Wonderland"],
   ['Isn’t it nice to think that tomorrow is a new day with no mistakes in it yet?', 'L. M. Montgomery', 'Anne of Green Gables'],
-  ['You can’t wait for inspiration. You have to go after it with a club.', 'Jack London', 'Getting into Print'],
+  ['Don’t loaf and invite inspiration; light out after it with a club.', 'Jack London', 'Getting into Print (1903)'],
   ['The supply of time is truly a daily miracle, an affair genuinely astonishing when one examines it.', 'Arnold Bennett', 'How to Live on 24 Hours a Day'],
   ['Experience is the name every one gives to their mistakes.', 'Oscar Wilde', "Lady Windermere's Fan"],
-  ['I like work: it fascinates me. I can sit and look at it for hours.', 'Jerome K. Jerome', 'Three Men in a Boat'],
   ['To live is to change, and to be perfect is to have changed often.', 'John Henry Newman', 'An Essay on the Development of Christian Doctrine'],
 ]
 

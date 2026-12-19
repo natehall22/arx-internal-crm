@@ -69,7 +69,7 @@ export default function AppointmentFeedbackPrompt() {
     const prompt = escalated[0]
     const appointment = prompt.scheduled_appointments
     return (
-      <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4">
+      <div data-blocking-prompt="" className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4">
         <div className="bg-white rounded-xl shadow-2xl border border-red-200 p-6 max-w-sm w-full">
           <div className="flex items-start gap-3 mb-4">
             <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0">

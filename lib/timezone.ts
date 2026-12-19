@@ -200,8 +200,8 @@ export function ymdInZone(d: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
 }
 
-/** The hour of day (0–23) of an instant in a zone. Client-safe. */
-export function hourInZone(d: Date, timeZone: string): number {
-  const h = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).formatToParts(d).find((p) => p.type === 'hour')?.value
-  return Number(h) % 24
+/** The hour (0–23) of an instant in a zone. DST-safe (Intl). THE one copy (moved from lib/customer-messages.ts, which re-exports it). Client-safe. */
+export function hourInZone(now: Date, timeZone: string): number {
+  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now))
+  return h === 24 ? 0 : h
 }

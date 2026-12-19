@@ -15,7 +15,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   try {
-    const welcome = await loadDailyWelcome(createServiceClient(), ctx.profile as never, { support: Boolean(ctx.support) })
+    const welcome = await loadDailyWelcome(createServiceClient(), { id: ctx.profile.id, org_id: ctx.profile.org_id, full_name: ctx.profile.full_name, ui_prefs: ctx.profile.ui_prefs }, { support: Boolean(ctx.support) })
     return NextResponse.json(welcome ? { show: true, welcome } : { show: false })
   } catch (e) {
     console.error('GET /api/me/welcome', e)
@@ -33,7 +33,7 @@ export async function POST() {
   }
   if (ctx.support) return NextResponse.json({ ok: false })
   try {
-    const { ok } = await stampDailyWelcome(createServiceClient(), ctx.profile as never)
+    const { ok } = await stampDailyWelcome(createServiceClient(), { id: ctx.profile.id, org_id: ctx.profile.org_id })
     return NextResponse.json({ ok })
   } catch (e) {
     console.error('POST /api/me/welcome', e)
