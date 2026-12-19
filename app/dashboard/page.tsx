@@ -31,6 +31,7 @@ import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByK
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
+import { toneClass, uiToneOf } from '@/lib/warm-tone'
 
 export default async function DashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -39,6 +40,8 @@ export default async function DashboardPage() {
   // The company's settings: which dashboard it has (role dashboards, cards or the classic one).
   const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
   const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
+  // The company's look (owner switch, lib/warm-tone.ts). Off = the gray page and white cards as before.
+  const uiTone = uiToneOf(orgSettings)
 
   // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations (with the job board) and
   // sales reps get their role's standard preset or their own layout. For them it replaces the per-person Ops view and the
@@ -64,7 +67,7 @@ export default async function DashboardPage() {
       // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
       const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
-        <div className="min-h-screen bg-[#F6F1E7]">
+        <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
           <Nav />
             <RoleDashboard
               firstName={profile.full_name?.split(' ')[0] || ''}
@@ -78,6 +81,7 @@ export default async function DashboardPage() {
               classicNode={classicNode}
               ops={ops}
               frame={frame}
+              tone={uiTone}
             />
         </div>
       )
@@ -127,9 +131,9 @@ export default async function DashboardPage() {
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
     const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
     return (
-      <div className="min-h-screen bg-[#F6F1E7]">
+      <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
         <Nav />
-          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} />
+          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} tone={uiTone} />
       </div>
     )
   }

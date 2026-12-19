@@ -4,6 +4,7 @@ import { useId, useRef } from 'react'
 
 import { cn } from '@/lib/cn'
 import { countPre, useCountMotion } from '@/components/ui/count-to'
+import { WARM } from '@/lib/warm-tone'
 
 /**
  * The goal ring: fills to `share` (0..1, never over) from empty on every open, with the percent in the middle counting with it.
@@ -28,10 +29,14 @@ export function GoalRing({ share, label, size = 140, instant }: { share: number 
 export default GoalRing
 
 const DIAL_TONE = {
-  gold: { from: '#8A6230', mid: '#C4A35A', to: '#F0D48A', trackFrom: '#F7EFD8', trackTo: '#E2D0A0' },
+  gold: { from: '#8A6230', mid: WARM.gold, to: '#F0D48A', trackFrom: '#F7EFD8', trackTo: '#E2D0A0' },
   amber: { from: '#8A4B08', mid: '#C47A1A', to: '#E8B15A', trackFrom: '#F8EBD4', trackTo: '#E8D2A4' },
   danger: { from: '#7A1F16', mid: '#B42318', to: '#E07A62', trackFrom: '#F8E4E0', trackTo: '#E8C4BC' },
+  /** No figure to judge (no cost, mixed cost, no sale): gray, never gold. */
+  neutral: { from: '#55544f', mid: '#77766f', to: '#9a9890', trackFrom: '#F1F0EC', trackTo: '#E3E1DB' },
 } as const
+
+export type DialTone = keyof typeof DIAL_TONE
 
 /** Point on the dial at `share` (0 = left, 1 = right) and `radius`, center (60, 58). */
 function dialPoint(share: number, radius: number): { x: number; y: number } {
@@ -42,13 +47,17 @@ function dialPoint(share: number, radius: number): { x: number; y: number } {
 /**
  * A small speedometer: a half-circle that fills to `share` (0..1) with the same count motion as the goal ring.
  * The arc is a gradient, the needle follows the same share, and the caption under it is the real figure (a margin percent),
- * dark on a light face. `label` is for the screen reader.
+ * dark on a light face. `share` null = nothing to point at: no fill and no needle (blank is not zero).
+ * The drawing is hidden from screen readers; `label` is read (sr-only) before the visible caption, so it must not repeat the
+ * caption. `name` is shown under the caption but hidden from screen readers (put it in `label`); `note` is a visible caveat
+ * (e.g. "Some lines have no cost"), read as written.
  */
-export function MarginDial({ share, label, caption, tone = 'gold', goal = null, testId }: { share: number | null; label: string; caption: string; tone?: keyof typeof DIAL_TONE; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
+export function MarginDial({ share, label, caption, name, note, tone = 'gold', goal = null, testId }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
   const elRef = useRef<SVGSVGElement>(null)
   const paint = DIAL_TONE[tone]
   const id = useId().replace(/:/g, '')
-  const target = share === null ? 0 : Math.max(0, Math.min(1, share))
+  const blank = share === null
+  const target = blank ? 0 : Math.max(0, Math.min(1, share))
   const { shown: moving, ready } = useCountMotion(target, { elRef })
   const shown = moving ?? target
   const r = 46
@@ -60,12 +69,12 @@ export function MarginDial({ share, label, caption, tone = 'gold', goal = null, 
   const goalMark = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 48)
   const goalInner = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 34)
   return (
-    <span className="flex w-[6.5rem] shrink-0 flex-col items-center text-center" data-testid={testId}>
-      <svg ref={elRef} width={104} height={62} viewBox="0 0 120 72" role="img" aria-label={label} className={cn('shrink-0', countPre(ready))}>
+    <span className="flex w-[6.5rem] shrink-0 flex-col items-center text-center" data-testid={testId} data-tone={tone}>
+      <svg ref={elRef} width={104} height={62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
         <defs>
           <radialGradient id={`${id}-face`} cx="50%" cy="78%" r="72%">
-            <stop offset="0%" stopColor="#FFFDF8" />
-            <stop offset="100%" stopColor="#F3E6C4" />
+            <stop offset="0%" stopColor={WARM.paperTop} />
+            <stop offset="100%" stopColor={tone === 'neutral' ? '#F1F0EC' : WARM.paperDeep} />
           </radialGradient>
           <linearGradient id={`${id}-track`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor={paint.trackFrom} />
@@ -79,18 +88,20 @@ export function MarginDial({ share, label, caption, tone = 'gold', goal = null, 
         </defs>
         <path d="M16 58 A44 44 0 0 1 104 58 Z" fill={`url(#${id}-face)`} />
         <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={`url(#${id}-track)`} strokeWidth="9" strokeLinecap="round" />
-        <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={`url(#${id}-fill)`} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} />
+        {blank ? null : <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke={`url(#${id}-fill)`} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} data-dial-fill />}
         {[0, 0.25, 0.5, 0.75, 1].map((mark) => {
           const inner = dialPoint(mark, 30)
           const outer = dialPoint(mark, 36)
           return <line key={mark} x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="#6B5424" strokeWidth="1.5" strokeLinecap="round" />
         })}
-        {goalMark && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalMark.x} y2={goalMark.y} stroke="#152238" strokeWidth="2.5" strokeLinecap="round" /> : null}
-        <polygon points={`${tip.x},${tip.y} ${60 + px * 3.2},${58 + py * 3.2} ${60 - px * 3.2},${58 - py * 3.2}`} fill="#152238" />
-        <circle cx="60" cy="58" r="4.5" fill="#C4A35A" />
-        <circle cx="60" cy="58" r="2" fill="#152238" />
+        {goalMark && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalMark.x} y2={goalMark.y} stroke={WARM.navy} strokeWidth="2.5" strokeLinecap="round" /> : null}
+        {blank ? null : <polygon points={`${tip.x},${tip.y} ${60 + px * 3.2},${58 + py * 3.2} ${60 - px * 3.2},${58 - py * 3.2}`} fill={WARM.navy} data-dial-needle />}
+        <circle cx="60" cy="58" r="4.5" fill={tone === 'neutral' ? paint.mid : WARM.gold} />
+        <circle cx="60" cy="58" r="2" fill={WARM.navy} />
       </svg>
-      <span className="text-sm font-semibold leading-tight text-[#2c2c2a]">{caption}</span>
+      <span className="text-sm font-semibold leading-tight text-[#2c2c2a]"><span className="sr-only">{label} </span>{caption}</span>
+      {name ? <span aria-hidden="true" className="max-w-[6.5rem] truncate text-sm font-medium text-[#2c2c2a]" title={name}>{name}</span> : null}
+      {note ? <span className="max-w-[6.5rem] text-sm leading-tight text-[#2c2c2a]">{note}</span> : null}
     </span>
   )
 }

@@ -16,6 +16,7 @@ import {
   linesCostCents,
   parseQuoteMarginPatch,
   quoteSectionDials,
+  NO_COST_CAPTION,
   readQuoteMarginSettings,
   tripChargeDue,
 } from '@/lib/quote-margin'
@@ -89,6 +90,27 @@ describe('margin math (integer cents, the calculator worked examples)', () => {
     // Sod: $80 sale, $25 × 2 cost. The $999 zero-quantity line is not in it.
     expect(dials[1].caption).toBe(formatMarginBp(computeQuoteMargin({ saleCents: 8000, costCents: 5000, targetPercent: 30 }).marginBp))
     expect(quoteSectionDials([{ pricebook_item_id: 'p', quantity: 1 }], items, 30)).toEqual([])
+  })
+
+  it('blank cost is not zero: a section with only uncosted lines has no margin; a mixed one is marked', () => {
+    const items = new Map<string, { id: string; cost_price?: number | null; adder_category: string }>([
+      ['p', { id: 'p', cost_price: 40, adder_category: 'Plants' }],
+      ['pad', { id: 'pad', cost_price: null, adder_category: 'Site work' }],
+    ])
+    const lines = [
+      { pricebook_item_id: 'pad', quantity: 1, line_total: 650 },
+      { pricebook_item_id: 'p', quantity: 1, line_total: 100 },
+      { quantity: 1, line_total: 50, category: 'Plants' },
+    ]
+    const [site, plants] = quoteSectionDials(lines, items, 30)
+    // Site work: $650 sale, no cost anywhere. Never "100.0%" and never a full needle.
+    expect(site).toMatchObject({ label: 'Site work', caption: NO_COST_CAPTION, share: null, uncosted: 1, cost: 'none' })
+    // Plants: one costed line, one typed line without cost. The margin shows, marked as missing some cost.
+    expect(plants).toMatchObject({ label: 'Plants', uncosted: 1, cost: 'some_missing' })
+    expect(plants.caption).toBe('73.3%')
+    expect(plants.share).toBeCloseTo(0.733, 3)
+    // Fully costed stays 'all'.
+    expect(quoteSectionDials([{ pricebook_item_id: 'p', quantity: 1, line_total: 100 }], items, 30)[0]).toMatchObject({ cost: 'all', uncosted: 0 })
   })
 
   it('a percent line’s dial uses the quote’s own line cents, not a second percent rule', () => {

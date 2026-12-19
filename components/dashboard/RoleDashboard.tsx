@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
+import type { UiTone } from '@/lib/warm-tone'
 
 export type RoleDashboardProps = {
   firstName: string
@@ -29,6 +30,8 @@ export type RoleDashboardProps = {
   ops?: { profile: Parameters<typeof OpsDashboard>[0]['profile']; canJobBoard: boolean }
   /** What the classic dashboard drew outside its sections (outcome prompts, referrals, partners, commission, badges): for everyone. */
   frame?: RoleFrameData
+  /** The company's look (lib/warm-tone.ts): warm cards only when the owner turned it on. */
+  tone?: UiTone
 }
 
 type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic' } | { kind: 'widget'; key: string }
@@ -67,7 +70,7 @@ export function moveKey(list: readonly string[], key: string, to: number): strin
  * dashboard, with a Customize mode — drag (or Up / Down) to reorder, Hide, Add from the ready-made cards, Reset to standard.
  * Saving goes to /api/dashboard/layout, which accepts only cards this person may see; the page then reloads its numbers.
  */
-export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame }: RoleDashboardProps) {
+export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame, tone = 'plain' }: RoleDashboardProps) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<string[]>(layout)
@@ -174,7 +177,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         <>
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {segmentCards(rest).map((seg, i) =>
-            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} tone="warm" /></div>
+            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} tone={tone} /></div>
             : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
             : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
           )}

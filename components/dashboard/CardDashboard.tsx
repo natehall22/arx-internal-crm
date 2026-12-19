@@ -3,6 +3,7 @@ import Link from 'next/link'
 import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
+import type { UiTone } from '@/lib/warm-tone'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -39,7 +40,7 @@ export function tickerTile(t: TileData): StatTile {
   }
 }
 
-export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean }) {
+export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false, tone = 'plain' }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The company's look (lib/warm-tone.ts). */ tone?: UiTone }) {
   const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
@@ -63,7 +64,7 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
       ) : (
         <>
           {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
-          {rest.length > 0 ? <CardGrid cards={rest} tone="warm" /> : null}
+          {rest.length > 0 ? <CardGrid cards={rest} tone={tone} /> : null}
         </>
       )}
     </div>

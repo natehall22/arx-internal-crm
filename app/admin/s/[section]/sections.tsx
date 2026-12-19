@@ -15,6 +15,7 @@ import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
 import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
+import WarmToneCard from '@/components/admin/WarmToneCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
@@ -33,6 +34,7 @@ import type { ResolvedOrgProfile } from '@/lib/org-profile'
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
+import { readWarmTone } from '@/lib/warm-tone'
 
 export type SectionCtx = { profile: User; orgProfile: ResolvedOrgProfile; admin: ReturnType<typeof createServiceClient> }
 
@@ -46,7 +48,7 @@ export type SectionPage = { subtitle: string; cards: SectionCard[] }
  */
 export const SECTION_PAGES: Record<string, SectionPage> = {
   company: {
-    subtitle: 'Your type of business, and which parts of the app are on.',
+    subtitle: 'Your type of business, which parts of the app are on, and the look.',
     cards: [
       {
         anchor: 'industry-profile',
@@ -62,6 +64,13 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         render: async ({ admin, profile, orgProfile }) => (
           <OrgFeaturesCard initial={orgProfile.features} entitled={await loadOrgEntitlements(admin, profile.org_id).catch(() => resolveOrgEntitlements({}))} />
         ),
+      },
+      {
+        anchor: 'look',
+        render: async ({ admin, profile }) => {
+          const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+          return <WarmToneCard initial={readWarmTone((data as { settings?: unknown } | null)?.settings)} />
+        },
       },
     ],
   },

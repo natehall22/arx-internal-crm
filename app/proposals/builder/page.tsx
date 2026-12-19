@@ -38,6 +38,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
+import { toneClass, type UiTone } from '@/lib/warm-tone'
 import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
@@ -278,6 +279,8 @@ function ProposalBuilder() {
   /** Margin panel (staff who may see costs, company switch on), sod waste default and trip rule — lib/quote-margin.ts. */
   const [quoteMargin, setQuoteMargin] = useState<BuilderQuoteMargin>(null)
   const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
+  /** The company's look (lib/warm-tone.ts; the builder route sends it). Plain until loaded and when off. */
+  const [uiTone, setUiTone] = useState<UiTone>('plain')
   const [quantityModalWasteRaw, setQuantityModalWasteRaw] = useState('')
   /** Scratch pad: Save as quote opens Fast start, then saves these lines onto the deal it made (one save, guarded by savingRef). */
   const [scratchSheetOpen, setScratchSheetOpen] = useState(false)
@@ -450,6 +453,7 @@ function ProposalBuilder() {
       setFinancingProgramsList(data.financingPrograms || [])
       setQuoteMargin(data.quoteMargin ?? null)
       setQuoteExtras(data.quoteExtras ?? null)
+      setUiTone(data.uiTone === 'warm' ? 'warm' : 'plain')
       
       // Set default roofing type (but don't auto-populate line items - user should select in step 3)
       if (data.roofingTypes?.length) {
@@ -1402,7 +1406,7 @@ function ProposalBuilder() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F1E7]">
+      <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
@@ -1464,11 +1468,11 @@ function ProposalBuilder() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F1E7]">
+    <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-100')}`}>
       <Nav />
       
       {/* Progress Steps */}
-      <div className="sticky top-0 z-10 border-b border-[#C4A35A] bg-[#F6F1E7]">
+      <div className={`border-b sticky top-0 z-10 ${toneClass(uiTone, 'stickyBar', 'bg-white')}`}>
         <div className="max-w-5xl mx-auto px-4 py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 sm:gap-8 overflow-x-auto">
@@ -2413,6 +2417,7 @@ function ProposalBuilder() {
                   ]}
                   onSetQty={(i, q) => setItemQuantity(i as PricebookItem, q)}
                   onChooseSize={(i) => openQuantityBox(i as PricebookItem)}
+                  tone={uiTone}
                 />
               )}
 
@@ -3493,7 +3498,7 @@ function ProposalBuilder() {
       {quoteMargin && step !== 6 && (
         <>
           {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
-          <div aria-hidden="true" className="h-72" />
+          <div aria-hidden="true" className="h-36" />
           <QuoteMarginPanel
             lines={countedLineItems}
             itemsById={itemsById}
@@ -3501,6 +3506,7 @@ function ProposalBuilder() {
             targetPercent={quoteMargin.targetPercent}
             overheadCents={quoteMargin.overheadCents}
             sectionLabel={priceListCategoryLabel}
+            tone={uiTone}
           />
         </>
       )}

@@ -79,20 +79,22 @@ describe('quick pricing (staff Items step)', () => {
 })
 
 describe('margin bar', () => {
-  it('Quote · Cost · Profit · Margin and the state; tap for break-even and the goal price', () => {
+  it('Quote · Cost · Profit · Margin, the state and the goal line; tap for break-even and the goal price', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
     const { container } = render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pad', quantity: 0 }, { pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12000} targetPercent={30} overheadCents={0} />)
     expect(screen.getByTestId('margin-state').textContent).toBe('Below target')
     expect(screen.getByTestId('margin-cost').textContent).toBe('$101.20')
-    // No line totals: one quote dial stands in for the old goal line. The green line is gone.
-    expect(screen.getByTestId('margin-dial-margin')).toBeTruthy()
-    expect(container.querySelector('.bg-emerald-600')).toBeNull()
+    // The slim bar keeps its goal line; no dial ever sits in the bar (it doubled the bar's height on a phone).
+    expect(container.querySelector('.bg-amber-500')).toBeTruthy()
+    expect(screen.queryByTestId('margin-dials')).toBeNull()
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     expect(screen.getByTestId('margin-target-price').textContent).toBe('Charge $144.58 to reach your 30% goal.')
     expect(screen.getByTestId('margin-uncosted').textContent).toContain('1 line has')
+    // No line totals on the lines: no section dials in the panel either.
+    expect(screen.queryByTestId('margin-dials')).toBeNull()
   })
 
-  it('each section with a line total gets its own dial; overhead moves the totals only', () => {
+  it('each section with a line total gets its own dial, in the Details panel only; overhead moves the totals only', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
     const lines = [
       { pricebook_item_id: 'pkg', quantity: 1, line_total: 375 },
@@ -100,12 +102,67 @@ describe('margin bar', () => {
       { pricebook_item_id: 'pad', quantity: 0, line_total: 650 },
     ]
     render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={58500} targetPercent={30} overheadCents={2500} />)
-    expect(screen.getByTestId('margin-dial-plants')).toBeTruthy()
-    expect(screen.getByTestId('margin-dial-sod')).toBeTruthy()
-    expect(screen.queryByTestId('margin-dial-site-work')).toBeNull()
+    expect(screen.queryByTestId('margin-dial-plants')).toBeNull()
     expect(screen.getByTestId('margin-cost').textContent).toBe('$251.20')
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
-    expect(screen.getByTestId('quote-margin-detail').textContent).toContain('Each dial is that section’s lines')
+    const detail = screen.getByTestId('quote-margin-detail')
+    expect(detail.contains(screen.getByTestId('margin-dial-plants'))).toBe(true)
+    expect(screen.getByTestId('margin-dial-sod')).toBeTruthy()
+    expect(screen.queryByTestId('margin-dial-site-work')).toBeNull()
+    expect(detail.textContent).toContain('Each dial is that section’s lines')
+    // The screen reader hears the section and goal once, then the visible figure once (the drawing is hidden).
+    const plants = screen.getByTestId('margin-dial-plants')
+    expect(plants.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(plants.querySelector('.sr-only')?.textContent).toBe('Plants margin, goal 30%: ')
+  })
+
+  it('blank cost is not zero: a section with no cost reads "No cost" on a gray dial with no needle; a mixed one says so in gray', () => {
+    const items = new Map(ITEMS.map((i) => [i.id, i]))
+    const lines = [
+      { pricebook_item_id: 'pad', quantity: 1, line_total: 650 },
+      { pricebook_item_id: 'pkg', quantity: 1, line_total: 375 },
+      { quantity: 1, line_total: 40, category: 'Plants' },
+    ]
+    render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={106500} targetPercent={30} overheadCents={0} />)
+    fireEvent.click(screen.getByTestId('quote-margin-bar'))
+    const site = screen.getByTestId('margin-dial-site-work')
+    expect(site.textContent).toContain('No cost')
+    expect(site.textContent).not.toMatch(/100\.0%/)
+    expect(site.getAttribute('data-tone')).toBe('neutral')
+    expect(site.querySelector('[data-dial-needle]')).toBeNull()
+    expect(site.querySelector('[data-dial-fill]')).toBeNull()
+    const plants = screen.getByTestId('margin-dial-plants')
+    expect(plants.getAttribute('data-tone')).toBe('neutral')
+    expect(plants.textContent).toContain('Some lines have no cost')
+    expect(plants.textContent).toMatch(/%/)
+  })
+
+  it('a 0% goal never says "your 0% goal"', () => {
+    const items = new Map(ITEMS.map((i) => [i.id, i]))
+    render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1, line_total: 375 }]} itemsById={items} saleCents={37500} targetPercent={0} overheadCents={0} />)
+    expect(screen.getByTestId('margin-state').textContent).toBe('Covers cost')
+    fireEvent.click(screen.getByTestId('quote-margin-bar'))
+    const detail = screen.getByTestId('quote-margin-detail').textContent ?? ''
+    expect(detail).not.toMatch(/0% goal|\(0%\)/)
+    expect(screen.getByTestId('margin-target-price').textContent).toBe('Break-even price: $101.20.')
+    expect(screen.getByTestId('margin-dial-plants').querySelector('.sr-only')?.textContent).toBe('Plants margin: ')
+  })
+
+  it('the warm look is a company switch: plain by default (the bar as before), cream and gold only when on', () => {
+    const items = new Map(ITEMS.map((i) => [i.id, i]))
+    const { rerender } = render(<QuoteMarginPanel lines={LINES} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} />)
+    expect(screen.getByTestId('page-bottom-bar').className).not.toMatch(/warm/)
+    rerender(<QuoteMarginPanel lines={LINES} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} tone="warm" />)
+    expect(screen.getByTestId('page-bottom-bar').className).toMatch(/bg-warm-bar/)
+  })
+})
+
+describe('quick pricing tone', () => {
+  it('plain chips and section cards unless the company turned the warm look on', () => {
+    const { rerender } = render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    expect(screen.getByTestId('calc-section-Plants').className).not.toMatch(/warm/)
+    rerender(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} tone="warm" />)
+    expect(screen.getByTestId('calc-section-Plants').className).toMatch(/bg-warm-card/)
   })
 })
 
