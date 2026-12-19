@@ -65,6 +65,12 @@ export type BoardData = {
   canSchedule: boolean
   /** The first view: four lists (lib/development-landing.ts), over the lots loaded. */
   landing: Landing
+  /**
+   * The development price-list picker: only for owners and admins (`canSetDevelopmentPriceList`); null for everyone else.
+   * `byKey` = list id per `agreementKey` (builder|development); a missing key = the builder's own list. `ready` false = migration
+   * 202612190010 is not applied (the picker says so and saves nothing).
+   */
+  priceLists?: { ready: boolean; options: Array<{ id: string; name: string; retired: boolean }>; byKey: Record<string, string>; customerList: Record<string, string | null> } | null
 }
 
 export type BoardProperty = { id: string; customer_id: string; community: string; lot: string | null; address_text: string }
