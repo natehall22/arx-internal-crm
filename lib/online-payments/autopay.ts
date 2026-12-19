@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ON_MASTER_INVOICE, sendCustomerInvoice, type SendInvoiceResult } from '@/lib/invoice-email'
 import { findOrgInvoice } from '@/lib/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
-import { StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
+import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { loadOnlinePayments, type OnlinePayments } from '@/lib/online-payments/accounts'
 import { cardExpired, loadCardOnFile } from '@/lib/online-payments/cards'
@@ -58,12 +58,12 @@ export async function chargeInvoiceAutopay(
     .from('online_payments')
     .insert({
       account_id: op.account.account_id,
-      livemode: stripeKeyIsLive(),
+      livemode: stripeKeyIsLive(op.account.account_id),
       kind: 'autopay',
       invoice_id: invoice.id,
       customer_id: invoice.customer_id,
       amount_cents: amount,
-      application_fee_cents: applicationFeeCents(amount),
+      application_fee_cents: isDirectAccount(op.account.account_id) ? 0 : applicationFeeCents(amount),
       currency: op.settings.currency,
       status: 'open',
       attempt,

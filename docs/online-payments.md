@@ -1,4 +1,4 @@
-# Online payments (Stripe Connect)
+# Online payments (Stripe Connect; plus one own-account company)
 
 Feature switch `onlinePayments` (Settings → feature switches, **default OFF**; ARX unchanged until an owner turns it on).
 Migration `202611120020_online_payments.sql` (NOT applied; after `202611100040` → `202611110060`; DB test
@@ -110,6 +110,42 @@ built: there is no job/invoice to hold the money yet (would need a quote-level i
 6. Test: card `4242 4242 4242 4242`; a decline `4000 0000 0000 9995`; refund from the Stripe dashboard; check the invoice.
 7. Live: live secret key + a second (live) webhook endpoint with its own secret; reconnect in live mode (test and live
    accounts are separate — the CRM refuses a test account with a live key and vice versa).
+
+## Own Stripe account ("direct" mode) — temporary, ONE company (2026-12-19, Nathan: ARX only, not the platform)
+
+The company named by env `STRIPE_DIRECT_ORG_ID` takes payments on its OWN Stripe account with its own secret key, no Connect.
+Everything else (pay page `/pay/<token>`, Checkout, `recordSucceededIntent`, refunds, disputes, autopay) is the same code.
+
+- **Env (all three, or the mode is off — the company then reads as "not connected", never a 500):**
+  `STRIPE_DIRECT_ORG_ID` (the company's `orgs.id`), `STRIPE_DIRECT_SECRET_KEY` (`sk_test_…` / `sk_live_…` of the company's own
+  account), `STRIPE_DIRECT_WEBHOOK_SECRET` (`whsec_…` of the endpoint below). No secrets in the database; no id in code.
+  `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (the platform) are NOT needed for this company and stay as they are for Connect.
+- **How it works:** `loadLiveAccount` hands back an in-memory account row (`account_id = 'direct'`, `directAccountRow`) for that
+  company; every Stripe call for `'direct'` uses the direct key and sends NO `Stripe-Account` header (`lib/stripe/api.ts`); no
+  platform fee is ever sent; it wins over a Connect row for that company. Settings → Online payments shows
+  "Connected: your own Stripe account (direct)" with no Connect / Disconnect buttons (both answer 409). To stop: remove the env vars.
+- **Webhook:** the SAME URL. The route checks the Connect secret first, then the direct secret; which one matched decides the path.
+  A direct-signed event must have NO `event.account` and resolves ONLY to `STRIPE_DIRECT_ORG_ID`; the object's metadata
+  `crm_org_id` must still equal that company (another company's metadata is refused). `account.*` events are ignored there.
+- Rows it writes carry `account_id = 'direct'` (online_payments, stripe_customers, cards). A later move to Connect starts clean
+  (a card saved on 'direct' is "saved on an older Stripe account" and is not charged).
+- Tests: `lib/__tests__/online-payments.test.ts` → "own Stripe account (direct mode)".
+
+**Stripe dashboard steps (the company's own account, test mode first):**
+1. Developers → API keys → **Secret key** → paste into Vercel as `STRIPE_DIRECT_SECRET_KEY` (Production; test key first).
+2. Developers → Webhooks → **Add endpoint**: URL `https://<the company's app address>/api/webhooks/stripe`, listen to
+   **"Events on your account"**, API version **2024-06-20**, events: `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`,
+   `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.refund.updated`,
+   `charge.dispute.created`, `charge.dispute.closed` (= `STRIPE_WEBHOOK_EVENTS` minus the two `account.*`).
+   Reveal the **Signing secret** → Vercel `STRIPE_DIRECT_WEBHOOK_SECRET`.
+3. Vercel `STRIPE_DIRECT_ORG_ID` = the company's id (Supabase `orgs.id`). Redeploy.
+4. Settings → Payment methods: turn on **ACH Direct Debit** (or switch "Bank payments" off in the CRM). Branding (Settings →
+   Branding) is what the customer sees on Stripe's page.
+5. In the CRM: feature switches → **Online payments** ON (owner). Settings → Online payments should read "Connected: your own
+   Stripe account (direct)" and "Test mode" while the key is a test key.
+6. Test with card `4242 4242 4242 4242`, then a refund from the Stripe dashboard; the invoice re-opens.
+7. Live: the live secret key + a LIVE webhook endpoint (its own signing secret) → replace both env values, redeploy.
 
 ## Not built / later
 

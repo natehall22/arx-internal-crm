@@ -368,10 +368,13 @@ export type AutoDraftResult = { made: true; invoiceId: string } | { made: false;
  * the SQL writer refuses a visit already on a live invoice, which is treated as fine (nothing made). NEVER sends, emails or
  * charges autopay. Per-month / per-year / per-hour plans and follow-on steps are left to Ready to bill / Hours to bill.
  * The caller (applyVisitAction) catches anything thrown: the completion always stands.
+ * `evenIfOff`: the door soft wash (lib/soft-wash-money.ts) always bills its one visit, whatever the owner setting says.
  */
-export async function autoDraftInvoiceForVisit(admin: SupabaseClient, orgId: string, visitId: string, userId: string | null, now = new Date()): Promise<AutoDraftResult> {
-  const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
-  if (!readServiceBillingSettings((org as { settings?: unknown } | null)?.settings).autoDraftOnDone) return { made: false, reason: 'off' }
+export async function autoDraftInvoiceForVisit(admin: SupabaseClient, orgId: string, visitId: string, userId: string | null, now = new Date(), opts: { evenIfOff?: boolean } = {}): Promise<AutoDraftResult> {
+  if (!opts.evenIfOff) {
+    const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    if (!readServiceBillingSettings((org as { settings?: unknown } | null)?.settings).autoDraftOnDone) return { made: false, reason: 'off' }
+  }
   const { isOrgFeatureOn } = await import('@/lib/org-features-server')
   if (!(await isOrgFeatureOn(orgId, 'servicePlans'))) return { made: false, reason: 'no_plans' }
   const done = await loadCompletedServiceVisits(admin, orgId, '2000-01-01T00:00:00Z', new Date(now.getTime() + 86_400_000).toISOString(), { visitIds: [visitId] })
@@ -397,17 +400,24 @@ export async function autoDraftInvoiceForVisit(admin: SupabaseClient, orgId: str
 
 /** A visit that is on a non-void invoice (its number), or null. Before migration 202611110060: never billed. */
 export async function visitInvoiceNumber(admin: SupabaseClient, orgId: string, visitId: string): Promise<string | null> {
+  const live = await visitLiveInvoice(admin, orgId, visitId)
+  return live ? live.number ?? 'an invoice' : null
+}
+
+/** The visit's live (non-void) invoice: id, number, status — or null. Before migration 202611110060: never billed. */
+export async function visitLiveInvoice(admin: SupabaseClient, orgId: string, visitId: string): Promise<{ id: string; number: string | null; status: string } | null> {
   const { data, error } = await admin
     .from('job_invoice_items')
-    .select('job_invoices!inner(invoice_number, status, org_id)')
+    .select('invoice_id, job_invoices!inner(id, invoice_number, status, org_id)')
     .eq('work_order_id', visitId)
     .eq('job_invoices.org_id', orgId)
   if (error) {
     if (notReady(error)) return null
     throw new Error(`billing: read visit invoice: ${error.message}`)
   }
-  for (const r of (data ?? []) as Array<{ job_invoices: { invoice_number?: string; status?: string; org_id?: string } | null }>) {
-    if (r.job_invoices && r.job_invoices.org_id === orgId && r.job_invoices.status !== 'void') return r.job_invoices.invoice_number ?? 'an invoice'
+  for (const r of (data ?? []) as Array<{ invoice_id?: string; job_invoices: { id?: string; invoice_number?: string; status?: string; org_id?: string } | null }>) {
+    const inv = r.job_invoices
+    if (inv && inv.org_id === orgId && inv.status !== 'void') return { id: inv.id ?? (r.invoice_id as string), number: inv.invoice_number ?? null, status: inv.status ?? 'draft' }
   }
   return null
 }

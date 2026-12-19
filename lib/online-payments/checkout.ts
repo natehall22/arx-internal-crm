@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { computeInvoiceBalance, findOrgInvoice } from '@/lib/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
-import { StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
+import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { OnlinePayments } from '@/lib/online-payments/accounts'
 import { ensureStripeCustomer } from '@/lib/online-payments/cards'
 import type { PaymentLinkRow } from '@/lib/online-payments/links'
@@ -77,7 +77,8 @@ export async function createInvoiceCheckout(
   const { data: inv } = await admin.from('job_invoices').select('invoice_number').eq('id', invoice.id).maybeSingle()
   const number = (inv as { invoice_number?: string } | null)?.invoice_number ?? 'Invoice'
   const accountId = op.account.account_id
-  const fee = applicationFeeCents(amount.cents)
+  // A platform fee exists only on Connect; the company's own (direct) account has no platform to pay.
+  const fee = isDirectAccount(accountId) ? 0 : applicationFeeCents(amount.cents)
   const stripeCustomer = saveCard && customerId ? await ensureStripeCustomer(admin, orgId, accountId, customerId) : null
 
   // One open Stripe page per invoice: a second tab / a second tap closes the earlier page, so the same balance can't be
@@ -94,7 +95,7 @@ export async function createInvoiceCheckout(
     .from('online_payments')
     .insert({
       account_id: accountId,
-      livemode: stripeKeyIsLive(),
+      livemode: stripeKeyIsLive(accountId),
       kind: 'checkout',
       invoice_id: invoice.id,
       customer_id: customerId,

@@ -718,3 +718,71 @@ describe('what people see', () => {
     expect(sheet.notes).toBeUndefined() // the math is show-math-only, never a typed note
   })
 })
+
+describe('door soft wash: the rep earns 25% only once paid in full (no pay-plan rule needed), refunds = Commission adjustment', () => {
+  const softWash = (o: Opts & { on?: boolean } = {}) => {
+    const db = seed({ rule: null, ...o })
+    db.tables.proposals[0].estimate_source_key = 'softwash:abcdefgh'
+    db.tables.orgs[0].settings = { ...(db.tables.orgs[0].settings as Row), features: { servicePlans: true, canvassing: true, softWash: o.on !== false } }
+    return db
+  }
+  it('nothing while part paid; $75 on $300 once paid in full; no setter line; re-running writes nothing', async () => {
+    const db = softWash({ total: 30000 })
+    pay(db, 10000)
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toHaveLength(0)
+    pay(db, 20000, '2026-12-11')
+    await sync(db)
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 75, 'W-2026-12-14', 'seller']])
+    expect(String(db.tables.payroll_adjustments[0].reason)).toMatch(/^Soft wash commission/)
+    expect(db.tables.payroll_adjustments[0].recurring_rule).toMatchObject({ mode: 'percent', amount: 25, paidInFullOnly: true, source: 'soft_wash' })
+  })
+  it('custom price + sales tax: 25% of the pre-tax price', async () => {
+    const db = softWash({ total: 48600, subtotal: 45000 })
+    pay(db, 48600)
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 112.5, 'W-2026-12-14', 'seller']])
+  })
+  it('a refund takes the whole $75 back as a "Commission adjustment" (never chargeback), even with the switch off since', async () => {
+    const db = softWash({ total: 30000 })
+    pay(db, 30000)
+    await sync(db)
+    db.tables.orgs[0].settings = { ...(db.tables.orgs[0].settings as Row), features: { servicePlans: true, softWash: false } }
+    pay(db, -5000, '2026-12-12')
+    await sync(db)
+    expect(db.tables.payroll_adjustments.map((a) => a.amount)).toEqual([75, -75])
+    const back = db.tables.payroll_adjustments[1]
+    expect(String(back.reason)).toMatch(/^Commission adjustment: soft wash/)
+    expect(String(back.reason)).not.toMatch(/charge ?back/i)
+    const { payTypeLabel } = jest.requireActual('@/lib/payroll-pay-sheet')
+    expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: -75 }, {})).toBe('Commission adjustment')
+    expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: 75 }, {})).toBe('Recurring Commission')
+  })
+  it('switch off: a soft wash sale pays nothing; the seller\'s pay-plan rule never applies to it', async () => {
+    const db = softWash({ total: 30000, on: false, rule: { mode: 'percent', amount: 5 } })
+    pay(db, 30000)
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toHaveLength(0)
+  })
+  it('an ordinary plan (no soft wash key) still pays on the pay-plan rule, unchanged', async () => {
+    const db = seed()
+    db.tables.orgs[0].settings = { ...(db.tables.orgs[0].settings as Row), features: { servicePlans: true, softWash: true } }
+    pay(db, 10000)
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 5, 'W-2026-12-14', 'seller'], [SETTER, 2, 'W-2026-12-14', 'setter']])
+  })
+  it('the sweep runs for a company with soft wash on even with no pay-plan rule; a roofing company with neither is not swept', async () => {
+    const db = softWash({ total: 30000 })
+    pay(db, 30000)
+    db.tables.recurring_commission_status = []
+    db.tables.recurring_commission_synced = []
+    db.tables.comp_plans = []
+    const r = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(r.written).toBe(1)
+    const off = softWash({ total: 30000, on: false })
+    pay(off, 30000)
+    off.tables.comp_plans = []
+    expect(await runRecurringCommissionSweep(off.client, ORG, nowAt)).toEqual({ written: 0, invoices: 0 })
+  })
+})

@@ -13,7 +13,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { SOFT_WASH_KEY_PREFIX, readSoftWashSettings } from '@/lib/soft-wash'
+import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
@@ -100,8 +100,7 @@ async function softWashKeyed(admin: SupabaseClient, orgId: string, proposalId: s
     if (isMissingColumn(error, 'estimate_source_key')) return false
     throw new Error(`quote: read key: ${error.message}`)
   }
-  const key = (data as { estimate_source_key?: unknown } | null)?.estimate_source_key
-  return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)
+  return isSoftWashKey((data as { estimate_source_key?: unknown } | null)?.estimate_source_key)
 }
 
 /** Is quote approval on for this company? (the `quoteApproval` switch) */

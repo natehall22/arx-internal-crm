@@ -31,7 +31,7 @@ import {
   platformFeeBps,
   readOnlinePaymentSettings,
 } from '@/lib/online-payments/settings'
-import { accountStatusFrom, loadOnlinePayments } from '@/lib/online-payments/accounts'
+import { accountStatusFrom, loadOnlinePayments, publicAccountView } from '@/lib/online-payments/accounts'
 import { cardExpired, cardLabel } from '@/lib/online-payments/cards'
 import { describeCharge, paymentTypeForInvoice, refundTakeBack } from '@/lib/online-payments/record'
 import { attemptLabel } from '@/lib/online-payments/summary'
@@ -753,5 +753,119 @@ describe('second review', () => {
     } finally {
       sync.mockImplementation((...args: unknown[]) => jest.requireActual('@/lib/job-commission-base').syncTimeAndMaterialsCommissionBase(...args))
     }
+  })
+})
+
+// ---- Own Stripe account ("direct" mode, one company by env) -----------------------------------------------------------
+
+describe('own Stripe account (direct mode)', () => {
+  const setDirect = (orgId: string | null) => {
+    if (orgId) {
+      process.env.STRIPE_DIRECT_ORG_ID = orgId
+      process.env.STRIPE_DIRECT_SECRET_KEY = 'sk_test_direct'
+      process.env.STRIPE_DIRECT_WEBHOOK_SECRET = 'whsec_direct'
+    } else {
+      delete process.env.STRIPE_DIRECT_ORG_ID
+      delete process.env.STRIPE_DIRECT_SECRET_KEY
+      delete process.env.STRIPE_DIRECT_WEBHOOK_SECRET
+    }
+  }
+  const authOf = (i: number) => (((global.fetch as jest.Mock).mock.calls[i][1] as RequestInit).headers as Record<string, string>).Authorization
+  afterEach(() => setDirect(null))
+
+  test('missing or partial env = not direct; the company keeps its Connect account (no 500)', async () => {
+    const d = seed()
+    setDirect(null)
+    expect((await loadOnlinePayments(d.client as never, ORG)).account?.account_id).toBe(ACCT)
+    process.env.STRIPE_DIRECT_ORG_ID = ORG
+    process.env.STRIPE_DIRECT_SECRET_KEY = 'sk_test_direct' // no webhook secret → off
+    expect((await loadOnlinePayments(d.client as never, ORG)).account?.account_id).toBe(ACCT)
+    // A company with no Connect row and no direct env reads as not connected.
+    const d2 = seed({ payment_accounts: [] })
+    const op = await loadOnlinePayments(d2.client as never, ORG)
+    expect(op.ready).toBe(false)
+    expect(publicAccountView(op)).toMatchObject({ direct: false, account: null })
+  })
+
+  test('the configured company pays through its own key with no Stripe-Account header and no platform fee', async () => {
+    const d = seed({ payment_accounts: [] })
+    setDirect(ORG)
+    process.env.STRIPE_APPLICATION_FEE_BPS = '100'
+    delete process.env.STRIPE_SECRET_KEY // the platform key is not needed for the own-account company
+    const op = await loadOnlinePayments(d.client as never, ORG)
+    expect(op.ready).toBe(true)
+    expect(publicAccountView(op)).toMatchObject({ direct: true, testMode: true, account: { status: 'active', accountId: null } })
+    // Another company is untouched by the direct env.
+    expect((await loadOnlinePayments(d.client as never, OTHER)).ready).toBe(false)
+
+    const link = await createPaymentLink(d.client as never, ORG, { kind: 'invoice', invoiceId: 'inv-svc' }, 'u1', NOW)
+    const row = await resolvePaymentLink(d.client as never, link.url.split('/pay/')[1], NOW)
+    stripe['POST /v1/checkout/sessions'] = () => ({ json: { id: 'cs_d', url: 'https://checkout.stripe.com/c/cs_d' } })
+    expect(await createInvoiceCheckout(d.client as never, op, row!, { companyName: 'Acme Lawn' }, { successUrl: 's', cancelUrl: 'c' }, NOW)).toMatchObject({ ok: true })
+    expect(calls[0].account).toBeNull()
+    expect(authOf(0)).toBe('Bearer sk_test_direct')
+    expect(calls[0].body.get('payment_intent_data[application_fee_amount]')).toBeNull()
+    expect(d.tables.online_payments[0]).toMatchObject({ account_id: 'direct', application_fee_cents: 0 })
+  })
+
+  test('direct events resolve only to the configured company and record once', async () => {
+    const d = seed({ payment_accounts: [] })
+    setDirect(ORG)
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-svc', kind: 'checkout' }
+    stripe['GET /v1/payment_intents/pi_d'] = () => ({ json: pi('pi_d', meta) })
+    const r = await handleStripeWebhookEvent(d.client as never, event('evt_d1', 'payment_intent.succeeded', { id: 'pi_d', metadata: meta }, null), NOW, { direct: true })
+    expect(r.status).toBe(200)
+    expect(calls[0].account).toBeNull()
+    expect(authOf(0)).toBe('Bearer sk_test_direct')
+    expect(d.rpcCalls.filter((c) => c.name === 'record_customer_invoice_payment')).toHaveLength(1)
+    expect(d.tables.stripe_webhook_events[0]).toMatchObject({ org_id: ORG, status: 'done' })
+    // Replay: nothing more.
+    await handleStripeWebhookEvent(d.client as never, event('evt_d2', 'payment_intent.succeeded', { id: 'pi_d', metadata: meta }, null), NOW, { direct: true })
+    expect(d.tables.job_payments).toHaveLength(1)
+  })
+
+  test("a direct event naming another company's metadata is refused; a Connect event signed as direct is ignored", async () => {
+    const d = seed({ payment_accounts: [] })
+    setDirect(ORG)
+    const meta = { crm_org_id: OTHER, invoice_id: 'inv-svc' }
+    stripe['GET /v1/payment_intents/pi_o'] = () => ({ json: pi('pi_o', meta) })
+    expect((await handleStripeWebhookEvent(d.client as never, event('evt_o', 'payment_intent.succeeded', { id: 'pi_o', metadata: meta }, null), NOW, { direct: true })).body).toMatchObject({ ignored: true })
+    // Metadata says ORG but Stripe's own object says OTHER: refused at the recorder.
+    await handleStripeWebhookEvent(d.client as never, event('evt_o2', 'payment_intent.succeeded', { id: 'pi_o', metadata: { crm_org_id: ORG } }, null), NOW, { direct: true })
+    expect((await handleStripeWebhookEvent(d.client as never, event('evt_c', 'payment_intent.succeeded', { id: 'pi_o', metadata: { crm_org_id: ORG } }, 'acct_OTHER'), NOW, { direct: true })).body).toMatchObject({ ignored: true })
+    expect(d.tables.job_payments).toHaveLength(0)
+    expect(d.rpcCalls).toHaveLength(0)
+    // Own-account account.* events change nothing.
+    expect((await handleStripeWebhookEvent(d.client as never, event('evt_acc', 'account.updated', { id: 'acct_x', charges_enabled: false }, null), NOW, { direct: true })).body).toMatchObject({ received: true })
+  })
+
+  test('direct flag with the env missing = ignored, never a 500; Connect path unchanged with direct set', async () => {
+    const d = seed()
+    setDirect(null)
+    expect((await handleStripeWebhookEvent(d.client as never, event('evt_m', 'payment_intent.succeeded', { id: 'pi_1', metadata: { crm_org_id: ORG } }, null), NOW, { direct: true }))).toMatchObject({ status: 200, body: { ignored: true } })
+    setDirect(OTHER)
+    // ORG still on Connect: its connected-account event records as before, on its account header and platform key.
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-svc', kind: 'checkout' }
+    stripe['GET /v1/payment_intents/pi_c'] = () => ({ json: pi('pi_c', meta) })
+    await handleStripeWebhookEvent(d.client as never, event('evt_cc', 'payment_intent.succeeded', { id: 'pi_c', metadata: meta }), NOW)
+    expect(calls[0].account).toBe(ACCT)
+    expect(authOf(0)).toBe('Bearer sk_test_x')
+    expect(d.tables.job_payments).toHaveLength(1)
+    // A platform event (no account, Connect secret) still resolves to nobody, even with direct set.
+    expect((await handleStripeWebhookEvent(d.client as never, event('evt_pp', 'payment_intent.succeeded', { id: 'pi_c', metadata: { crm_org_id: OTHER } }, null), NOW)).body).toMatchObject({ ignored: true })
+  })
+
+  test('route: the direct secret alone is enough; its events take the direct path', async () => {
+    const d = seed({ payment_accounts: [] })
+    setDirect(ORG)
+    delete process.env.STRIPE_WEBHOOK_SECRET
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-svc', kind: 'checkout' }
+    stripe['GET /v1/payment_intents/pi_r'] = () => ({ json: pi('pi_r', meta) })
+    const body = JSON.stringify(event('evt_rd', 'payment_intent.succeeded', { id: 'pi_r', metadata: meta }, null))
+    const t = Math.floor(Date.now() / 1000)
+    const sign = (secret: string) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`
+    expect((await webhookPOST(new Request('https://x/api/webhooks/stripe', { method: 'POST', body, headers: { 'stripe-signature': sign('whsec_wrong') } }))).status).toBe(400)
+    expect((await webhookPOST(new Request('https://x/api/webhooks/stripe', { method: 'POST', body, headers: { 'stripe-signature': sign('whsec_direct') } }))).status).toBe(200)
+    expect(d.tables.job_payments).toHaveLength(1)
   })
 })

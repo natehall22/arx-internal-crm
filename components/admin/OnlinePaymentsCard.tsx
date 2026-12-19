@@ -10,8 +10,10 @@ type View = {
   configured: boolean
   ready: boolean
   testMode: boolean
+  /** Own Stripe account set on the server (direct mode): no Connect / Disconnect here. */
+  direct?: boolean
   settings: { allowPartial: boolean; bankPayments: boolean; autopay: boolean; retryDays: number[] }
-  account: { status: 'onboarding' | 'active' | 'restricted' | 'disconnected'; chargesEnabled: boolean; payoutsEnabled: boolean; detailsSubmitted: boolean; livemode: boolean; accountId: string } | null
+  account: { status: 'onboarding' | 'active' | 'restricted' | 'disconnected'; chargesEnabled: boolean; payoutsEnabled: boolean; detailsSubmitted: boolean; livemode: boolean; accountId: string | null } | null
 }
 
 const STATUS: Record<string, { label: string; tone: 'success' | 'warning' }> = {
@@ -105,8 +107,15 @@ export default function OnlinePaymentsCard({ initial = null }: { initial?: View 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-ui-base font-semibold text-ink">Stripe account</p>
-                {st ? <Badge tone={st.tone}>{st.label}</Badge> : <p className="text-ui-sm text-ink">Not connected</p>}
+                {view.direct ? (
+                  <Badge tone="success">Connected: your own Stripe account (direct)</Badge>
+                ) : st ? (
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                ) : (
+                  <p className="text-ui-sm text-ink">Not connected</p>
+                )}
               </div>
+              {view.direct ? null : (
               <div className="flex flex-wrap gap-2">
                 {!acct || acct.status !== 'active' ? (
                   <Button className="min-h-tap" loading={busy === 'connect'} onClick={() => void connect()}>
@@ -119,6 +128,7 @@ export default function OnlinePaymentsCard({ initial = null }: { initial?: View 
                   </Button>
                 ) : null}
               </div>
+              )}
             </div>
             {acct && acct.status === 'active' && !acct.payoutsEnabled ? (
               <p className="text-ui-sm text-ink">Payments work; Stripe still needs your bank details to send payouts (finish in your Stripe dashboard).</p>
