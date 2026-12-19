@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 
 import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
+import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { depositCents } from '@/lib/quotes/settings'
 import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
@@ -24,7 +25,8 @@ const money = (cents: number) => new Intl.NumberFormat('en-US', { style: 'curren
  */
 export default function QuoteClient({ token, view }: { token: string; view: QuoteView | null }) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set([...(view?.options.filter((o) => o.defaultOn).map((o) => o.id) ?? []), ...(view?.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id) ?? [])]))
-  const [name, setName] = useState('')
+  const [name, setName] = useState(view?.drawnSignature ? view.customerName : '')
+  const [signature, setSignature] = useState<string | null>(null)
   const [agree, setAgree] = useState(false)
   const [termsOpen, setTermsOpen] = useState(false)
   const [busy, setBusy] = useState<'approve' | 'deposit' | null>(null)
@@ -59,12 +61,13 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   async function approve() {
     setError(null)
     if (name.trim().length < 2) return setError('Type your full name to approve')
+    if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
     if (!agree) return setError('Please tick the box to agree')
     setBusy('approve')
     const res = await fetch(`/api/q/${token}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ typedName: name, selectedIds: Array.from(picked), fingerprint: view!.fingerprint, agreed: true }),
+      body: JSON.stringify({ typedName: name, selectedIds: Array.from(picked), fingerprint: view!.fingerprint, agreed: true, ...(view!.drawnSignature ? { signature } : {}) }),
     }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
     if (!res || !res.ok) {
@@ -211,7 +214,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {view.recurring.length > 0 ? (
         <section className="mt-6" aria-label="Recurring service">
-          <h2 className="text-lg font-bold text-[#2c2c2a]">Recurring service</h2>
+          <h2 className="text-lg font-bold text-[#2c2c2a]">{view.drawnSignature ? 'Your service' : 'Recurring service'}</h2>
           <ul className="mt-2 space-y-2">
             {view.recurring.map((r) => {
               const on = !r.optional || (a ? a.chosenNames.includes(r.name) : picked.has(r.id))
@@ -282,12 +285,20 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           </section>
           <section className="mt-5" aria-label="Approve">
             <label className="block">
-              <span className="text-base font-semibold text-[#2c2c2a]">Type your full name to approve</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] px-3 text-base text-[#2c2c2a]" />
+              <span className="text-base font-semibold text-[#2c2c2a]">{view.drawnSignature ? 'Your full name' : 'Type your full name to approve'}</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
             </label>
+            {view.drawnSignature ? (
+              <div className="mt-3" data-testid="quote-signature">
+                <span className="text-base font-semibold text-[#2c2c2a]">Sign with your finger</span>
+                <div className="mt-1">
+                  <SignaturePad onChange={setSignature} value={signature} />
+                </div>
+              </div>
+            ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
               <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
-              <span>{view.hasOneTime ? `I approve this quote for ${money(price.totalCents)}${view.recurring.length > 0 ? ' and the recurring service above' : ''}` : 'I approve the recurring service above'}{view.terms ? ' and agree to the terms' : ''}.</span>
+              <span>{view.hasOneTime ? `I approve this quote for ${money(price.totalCents)}${view.recurring.length > 0 ? ' and the recurring service above' : ''}` : view.drawnSignature ? 'I agree to the service above' : 'I approve the recurring service above'}{view.terms ? ' and agree to the terms' : ''}.</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
           </section>

@@ -9,6 +9,7 @@ import { resolvePublicQuoteLink, touchQuoteLink } from '@/lib/quotes/links'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
 import { buildQuoteView, companyForQuote, loadQuoteContext, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
+import { customerQuotePagesOn, softWashOnlyQuotes } from '@/lib/soft-wash'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import QuoteClient from '@/components/quotes/QuoteClient'
@@ -24,10 +25,12 @@ export const metadata: Metadata = { title: 'Your quote', robots: { index: false,
 export default async function QuotePage({ params }: { params: { token: string } }) {
   const admin = createServiceClient()
   const link = await resolvePublicQuoteLink(admin, params.token)
-  if (!link || !(await loadOrgFeatures(admin, link.org_id)).quoteApproval) return <QuoteClient token={params.token} view={null} />
+  const features = link ? await loadOrgFeatures(admin, link.org_id) : null
+  if (!link || !features || !customerQuotePagesOn(features)) return <QuoteClient token={params.token} view={null} />
   const orgId = link.org_id
   const ctx = await loadQuoteContext(admin, orgId, link.proposal_id)
-  if (!ctx) return <QuoteClient token={params.token} view={null} />
+  // Only the door soft wash is on: no other quote is served here.
+  if (!ctx || (softWashOnlyQuotes(features) && !ctx.softWash)) return <QuoteClient token={params.token} view={null} />
   await touchQuoteLink(admin, link).catch(() => null)
   const p = ctx.proposal
   await orgDb(admin, orgId).from('proposals').update({ viewed_at: new Date().toISOString() }).eq('id', p.id).is('viewed_at', null)

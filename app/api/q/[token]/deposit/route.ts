@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { loadOrgFeatures } from '@/lib/org-features'
+import { customerQuotePagesOn } from '@/lib/soft-wash'
 import { loadApproval, makeDepositPayUrl } from '@/lib/quotes/approve'
 import { resolvePublicQuoteLink } from '@/lib/quotes/links'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
@@ -15,7 +16,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
     if (!limited.ok) return NextResponse.json({ error: 'Too many tries. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } })
     const admin = createServiceClient()
     const link = await resolvePublicQuoteLink(admin, params.token)
-    if (!link || !(await loadOrgFeatures(admin, link.org_id)).quoteApproval) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    if (!link || !customerQuotePagesOn(await loadOrgFeatures(admin, link.org_id))) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
     const approval = await loadApproval(admin, link.org_id, link.proposal_id)
     if (!approval) return NextResponse.json({ error: 'This quote is not approved yet' }, { status: 409 })
     const r = await makeDepositPayUrl(admin, link.org_id, approval)

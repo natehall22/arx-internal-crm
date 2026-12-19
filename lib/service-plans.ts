@@ -413,6 +413,11 @@ export function visitDateForReminder(dueOn: string, today: string): string {
 }
 
 /** The plan body that makes exactly one visit, on `date`: billed per visit, never repeating. */
+/** The schedule fields of a plan that makes exactly ONE visit on `date` (a one-off visit, a door-sold soft wash). */
+export function oneVisitScheduleFields(date: string): { billing_basis: 'per_visit'; start_date: string; end_date: string; preferred_weekday: number; seasons: Season[] } {
+  return { billing_basis: 'per_visit', start_date: date, end_date: date, preferred_weekday: weekdayOfYmd(date), seasons: [{ from: '01-01', to: '12-31', frequency: 'weekly' }] }
+}
+
 export function oneOffPlanBody(v: OneOffVisitInput): Record<string, unknown> {
   return {
     property_id: v.property_id,
@@ -421,12 +426,8 @@ export function oneOffPlanBody(v: OneOffVisitInput): Record<string, unknown> {
     description: v.description,
     service_lines: v.service_lines,
     price: v.price,
-    billing_basis: 'per_visit',
     taxable: v.taxable,
-    start_date: v.date,
-    end_date: v.date,
-    preferred_weekday: weekdayOfYmd(v.date),
-    seasons: [{ from: '01-01', to: '12-31', frequency: 'weekly' }],
+    ...oneVisitScheduleFields(v.date),
     default_sub_id: v.default_sub_id,
   }
 }

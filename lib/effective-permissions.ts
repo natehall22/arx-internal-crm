@@ -142,16 +142,35 @@ export async function resolveIsFieldRole(
   profile: { role: string; org_id: string; custom_role_id?: string | null }
 ): Promise<boolean> {
   // Exactly isFieldRoleLike / SQL arx_private.is_field_role (no owner carve-out here: fail closed, same answer as RLS).
+  return resolveRoleClass(admin, profile, isFieldRoleLike)
+}
+
+/** The same answer for the CREW field role only (isCrewFieldRole: field_tech, or a custom role named Field Tech / Technician). */
+export async function resolveIsCrewFieldRole(
+  admin: SupabaseClient,
+  profile: { role: string; org_id: string; custom_role_id?: string | null }
+): Promise<boolean> {
+  // A custom role that cannot be read counts as crew (fail closed): this answer refuses things.
+  return resolveRoleClass(admin, profile, isCrewFieldRole, true)
+}
+
+async function resolveRoleClass(
+  admin: SupabaseClient,
+  profile: { role: string; org_id: string; custom_role_id?: string | null },
+  test: (input: { role: string; customRoleName?: string | null; customRoleDisplayName?: string | null }) => boolean,
+  failClosed = false
+): Promise<boolean> {
   const role = String(profile.role || '').toLowerCase().trim()
-  if (isFieldRoleLike({ role })) return true
+  if (test({ role })) return true
   if (!profile.custom_role_id) return false
-  const { data: cr } = await admin
+  const { data: cr, error } = await admin
     .from('custom_roles')
     .select('name, display_name')
     .eq('id', profile.custom_role_id)
     .eq('org_id', profile.org_id)
     .maybeSingle()
-  return isFieldRoleLike({ role, customRoleName: (cr?.name as string | null) ?? null, customRoleDisplayName: (cr?.display_name as string | null) ?? null })
+  if (error && failClosed) return true
+  return test({ role, customRoleName: (cr?.name as string | null) ?? null, customRoleDisplayName: (cr?.display_name as string | null) ?? null })
 }
 
 export function effectiveHasPermission(

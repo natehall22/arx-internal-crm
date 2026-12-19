@@ -60,6 +60,10 @@ struct LeadSheetView: View {
     @State private var newClientLeadId: String?
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
+    /// Soft wash sold at the door: the server's answer (nil = not asked yet / not offered), the pin's email for prefill.
+    @State private var softWashSetup: SoftWashSetup?
+    @State private var showSoftWash = false
+    @State private var leadEmail = ""
 
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
 
@@ -183,6 +187,12 @@ struct LeadSheetView: View {
     private var canDeletePin: Bool {
         guard let pin, !isNew, !pin.isPending, !pin.isPendingEdit, !pin.id.isEmpty else { return false }
         return pin.ia != true
+    }
+
+    /// Soft wash can be sold from any synced pin (a past customer's too); an unsynced pin has no server row to sell on.
+    private var canSellSoftWash: Bool {
+        guard let pin, !isNew, !pin.isPending, !pin.isPendingEdit, !pin.id.isEmpty else { return false }
+        return true
     }
 
     private func deletePin() async {
@@ -427,6 +437,28 @@ struct LeadSheetView: View {
                     }
                 }
 
+                // MARK: - Sell soft wash (company switch; synced pins only — the server answers who may sell)
+                if canSellSoftWash, let sw = softWashSetup {
+                    Section {
+                        if sw.enabled {
+                            Button {
+                                showSoftWash = true
+                            } label: {
+                                HStack {
+                                    Image(systemName: "drop.fill")
+                                    Text("Sell soft wash").fontWeight(.semibold)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                            }
+                            .foregroundColor(.white)
+                            .listRowBackground(Color.blue)
+                        } else if let reason = sw.reason {
+                            Text("Soft wash: \(reason)").font(.footnote).foregroundColor(.primary)
+                        }
+                    }
+                }
+
                 if canDeletePin {
                     Section {
                         Button(role: .destructive) {
@@ -479,8 +511,24 @@ struct LeadSheetView: View {
                     )
                 }
             }
+            .sheet(isPresented: $showSoftWash) {
+                if let pin, let sw = softWashSetup {
+                    SoftWashSellSheet(
+                        leadId: pin.id,
+                        address: address,
+                        setup: sw,
+                        name: [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " "),
+                        email: leadEmail,
+                        phone: phone
+                    )
+                }
+            }
         }
         .task { await setup() }
+        .task {
+            // Ask once per sheet; any failure simply hides the button.
+            if canSellSoftWash { softWashSetup = try? await APIClient.softWashSetup() }
+        }
     }
 
     // MARK: - Setup
@@ -622,6 +670,7 @@ struct LeadSheetView: View {
                 lastName  = parts.dropFirst().first.map(String.init) ?? ""
             }
             phone         = lead.phone ?? ""
+            leadEmail     = lead.email ?? ""
             address       = leadAddress ?? address
             disposition   = lead.canvass_disposition ?? disposition
             previousNotes = lead.canvass_notes ?? ""

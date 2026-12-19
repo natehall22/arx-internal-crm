@@ -5,13 +5,14 @@ import { loadOrgFeatures } from '@/lib/org-features'
 import { approveQuote } from '@/lib/quotes/approve'
 import { resolvePublicQuoteLink } from '@/lib/quotes/links'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
+import { customerQuotePagesOn, softWashOnlyQuotes } from '@/lib/soft-wash'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Customer taps Approve on `/q/<token>` (no login; the link is the key and only works on its company's own address).
- * Body: { typedName, selectedIds, fingerprint, agreed }. The server re-prices from the database — nothing the browser sends
+ * Body: { typedName, selectedIds, fingerprint, agreed, signature? } (signature = the drawn PNG, required on a door soft wash). The server re-prices from the database — nothing the browser sends
  * about money is trusted — and records the approval once per quote (a second tap gets the first approval back).
  */
 export async function POST(request: Request, { params }: { params: { token: string } }) {
@@ -22,7 +23,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
     const admin = createServiceClient()
     const link = await resolvePublicQuoteLink(admin, params.token)
     if (!link) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
-    if (!(await loadOrgFeatures(admin, link.org_id)).quoteApproval) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    const features = await loadOrgFeatures(admin, link.org_id)
+    if (!customerQuotePagesOn(features)) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
     const perLink = consumePublicEstimateRateLimit({ key: `q-approve-link:${link.id}`, limit: 15, windowMs: 10 * 60_000 })
     if (!perLink.ok) return NextResponse.json({ error: 'Too many tries on this link. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': String(perLink.retryAfterSec) } })
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
@@ -35,6 +37,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
       ip,
       userAgent: request.headers.get('user-agent'),
       pageUrl,
+      signature: body.signature,
+      softWashOnly: softWashOnlyQuotes(features),
     })
     if (!result.ok) return NextResponse.json({ error: result.error, changed: result.changed === true }, { status: result.status })
     return NextResponse.json({ ok: true, already: result.already, finalized: result.finalized })

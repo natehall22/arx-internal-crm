@@ -244,7 +244,7 @@ export async function nextProposalNumber(adminClient: SupabaseClient, orgId: str
 export async function createProposal(
   adminClient: SupabaseClient,
   caller: { userId: string; orgId: string; actor: Actor },
-  input: { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null }
+  input: { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null; softWashTemplateId?: string | null }
 ): Promise<CreateProposalResult> {
   const { userId, orgId, actor } = caller
   const { proposal, lineItems } = input
@@ -327,7 +327,7 @@ export async function createProposal(
   // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount. With the lock on the template's price is stamped as their list price.
   let recurringChecked: Awaited<ReturnType<typeof cleanRecurringLines>> | null
   try {
-    recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, orgId, stampedLines as Record<string, unknown>[], { withList: lock.on }) : null
+    recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, orgId, stampedLines as Record<string, unknown>[], { withList: lock.on, ...(input.softWashTemplateId ? { softWashTemplateId: input.softWashTemplateId } : {}) }) : null
   } catch (e) {
     console.error('[builder] recurring line check failed', e)
     return { ok: false, status: 503, error: PRICE_CHECK_UNKNOWN }

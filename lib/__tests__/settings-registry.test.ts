@@ -51,7 +51,7 @@ describe('settings registry', () => {
   it('a page description lists only the cards this viewer can open', () => {
     expect(pageItem(visibleSettingsGroups(all), '/admin/s/jobs')?.description).toBe('Job catch-up, Customer checkups')
     expect(pageItem(visibleSettingsGroups({ ...all, canPlanTemplates: true }), '/admin/s/jobs')?.description).toBe('Service plans, Membership packages, Job catch-up, Customer checkups')
-    expect(pageItem(visibleSettingsGroups({ ...all, canSuperAdmin: true, canPlanTemplates: true, features: { servicePlans: true, insurance: false } }), '/admin/s/jobs')?.description).toBe('Service plans, Membership packages, Nightly schedule, Job catch-up, Customer checkups')
+    expect(pageItem(visibleSettingsGroups({ ...all, canSuperAdmin: true, canPlanTemplates: true, features: { servicePlans: true, insurance: false, softWash: false } }), '/admin/s/jobs')?.description).toBe('Service plans, Membership packages, Nightly schedule, Job catch-up, Customer checkups')
   })
   it('one price entry and one Vendors entry; the old split names are gone', () => {
     const items = SETTINGS_GROUPS.flatMap((g) => g.items)

@@ -6,7 +6,7 @@ import { loadOrgProfileStrict, newDealProjectType } from '@/lib/org-profile'
 
 /**
  * The ONE place a new opportunity row is inserted with its `project_type` (the five creators call it: leads/[id]/opportunity,
- * inspections/status, canvass/lead ×2, customers/[id]/add-on-opportunity — Known Redundancy 15/29).
+ * inspections/status, canvass/lead ×2, customers/[id]/add-on-opportunity, and the door soft wash sale lib/soft-wash-db.ts — Known Redundancy 15/29).
  *
  * Type: roofing company → 'roofing'; any other profile → 'other' (needs migration 202611300060 on the enum). If the profile
  * cannot be read, the original company stays 'roofing' and everyone else gets 'other' (never silently "roofing" for another

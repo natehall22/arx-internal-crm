@@ -149,6 +149,12 @@ export const ORG_FEATURE_DEFS = {
     label: 'Materials ordering step',
     description: 'The “Material Ordering” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',
   },
+  softWash: {
+    label: 'Soft wash sold at the door',
+    description: 'Reps sell a one-visit siding soft wash from a house on the canvass map: they pick the wash day from your soft wash sub\'s open days, the homeowner signs with a finger on the rep\'s phone, and the visit goes on the sub\'s crew list. Set it up in Settings → Jobs & plans → Soft wash at the door.',
+    defaultOn: false,
+    requires: 'servicePlans',
+  },
   quoteApproval: {
     label: 'Online quote approval',
     description: 'Send customers a quote link: they tick the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
