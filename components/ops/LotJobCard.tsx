@@ -3,10 +3,12 @@
 import Link from 'next/link'
 import * as React from 'react'
 
+import LeftoverBillDialog from '@/components/ops/LeftoverBillDialog'
 import { LotBudgetText } from '@/components/ops/LotBudget'
 import { Button } from '@/components/ui'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
 import type { LotBudget } from '@/lib/lot-budget'
+import { billedOnText, coversText, type CrossLotLink } from '@/lib/lot-po-billing'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import type { LotPallets } from '@/lib/lot-pallets'
 import { palletsSummary } from '@/lib/lot-pallets'
@@ -14,7 +16,7 @@ import type { LotWorkLine } from '@/lib/lot-work'
 import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
 
 type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
-type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null }
+type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null; /** Invoices billed across lots; null = hidden (no money access or no database column yet). */ crossLot?: { out: CrossLotLink[]; in: CrossLotLink[] } | null }
 
 const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -39,6 +41,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
   /** The automatic small-order charge being re-priced: line id + the amount and reason typed. */
   const [chargeEdit, setChargeEdit] = React.useState<{ id: string; price: string; reason: string } | null>(null)
   const [budgetInput, setBudgetInput] = React.useState('')
+  const [leftoverOpen, setLeftoverOpen] = React.useState(false)
   const [form, setForm] = React.useState({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
 
   const load = React.useCallback(async () => {
@@ -166,6 +169,21 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {data?.crossLot && (data.crossLot.out.length > 0 || data.crossLot.in.length > 0) ? (
+        <ul className="mt-3 flex flex-col gap-1 rounded-ui border border-gray-200 p-3" data-testid="lot-cross-po">
+          {data.crossLot.out.map((l) => (
+            <li key={`o-${l.invoiceId}`} className="break-words text-sm text-gray-900" data-testid="lot-billed-on">
+              <span className="font-semibold">{l.invoiceNumber ?? 'Draft invoice'}:</span> {billedOnText(l.lotLabel, l.po)}
+            </li>
+          ))}
+          {data.crossLot.in.map((l) => (
+            <li key={`i-${l.invoiceId}`} className="break-words text-sm text-gray-900" data-testid="lot-covers">
+              <span className="font-semibold">{l.invoiceNumber ?? 'Draft invoice'}:</span> {coversText(l.lotLabel)} (billed on this lot’s PO)
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {data?.pallets?.ready && (data.pallets.sold > 0 || data.pallets.used != null) ? (
@@ -345,6 +363,10 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
             <button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
               Bill this work
             </button>
+            <Button type="button" variant="secondary" className="mt-2 sm:ml-2 sm:mt-0" disabled={busy} onClick={() => setLeftoverOpen(true)} data-testid="lot-bill-leftover">
+              Bill leftover from PO
+            </Button>
+            <LeftoverBillDialog open={leftoverOpen} onOpenChange={setLeftoverOpen} jobId={jobId} lines={data.lines} onDone={(m) => { setMsg(m); void load() }} />
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}
             {/* A note only: billing is never refused on the budget (the builder's own software has the real number). */}
             {budget?.value?.status === 'over' || budget?.value?.status === 'low' ? (

@@ -8,6 +8,7 @@ import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
+import BillToLotPicker from '@/components/ops/BillToLotPicker'
 import type { InvoiceOnlineSummary } from '@/lib/online-payments/summary'
 
 interface InvoiceDetailModalProps {
@@ -407,6 +408,9 @@ export default function InvoiceDetailModal({
                 </div>
               </div>
             )}
+
+            {/* Builder lots: bill this invoice on another lot's PO (renders nothing for other invoices or without money access). */}
+            <BillToLotPicker invoiceId={invoiceId} onChanged={() => void loadInvoice()} />
 
             {/* Customer Note / Terms (Draft: editable, Sent+: read-only) */}
             {isDraft ? (
