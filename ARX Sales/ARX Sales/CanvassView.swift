@@ -38,6 +38,8 @@ struct CanvassView: View {
     @AppStorage(AppSettings.Keys.hideSolarHomePins) private var hideSolarHomePins = false
     @AppStorage(AppSettings.Keys.focusMode) private var focusMode = false
     @AppStorage(AppSettings.Keys.pinTimeFilter) private var pinTimeFilterRaw = PinTimeFilter.all.rawValue
+    /// "Show only" pin type from the Layers sheet. Not remembered between launches (same as the web map): the chip on the map says when it is on.
+    @State private var onlyDisposition = ""
 
     private var timeFilter: PinTimeFilter { PinTimeFilter(rawValue: pinTimeFilterRaw) ?? .all }
     private var visiblePins: [CanvassPin] {
@@ -48,7 +50,8 @@ struct CanvassView: View {
             focusMode: focusMode,
             myPinsOnly: myPinsOnly,
             timeFilter: timeFilter,
-            hiddenDisposition: CanvassPinFilters.hiddenDisposition(hideSolarHomePins: hideSolarHomePins)
+            hiddenDisposition: CanvassPinFilters.hiddenDisposition(hideSolarHomePins: hideSolarHomePins),
+            onlyDisposition: onlyDisposition
         )
     }
 
@@ -160,6 +163,9 @@ struct CanvassView: View {
                         if timeFilter != .all {
                             MapHUDChip { Text("Filter: Last \(timeFilter.label)") }
                         }
+                        if !onlyDisposition.isEmpty {
+                            MapHUDChip { Text("Showing only: \(CanvassDisposition.find(onlyDisposition)?.label ?? "one pin type")") }
+                        }
                         if CanvassPinFilters.hiddenDisposition(hideSolarHomePins: hideSolarHomePins) != nil {
                             MapHUDChip { Text("Solar Home pins hidden") }
                         }
@@ -208,7 +214,7 @@ struct CanvassView: View {
         }
         .sheet(isPresented: $showPendingSheet) { PendingSyncSheet(bridge: offlineBridge).mediumSheetPresentation() }
         .sheet(isPresented: $showLayersSheet) {
-            LayersSheetView(weatherAvailable: weatherOverlayAvailable, roofAgeAvailable: roofAgeAvailable).mediumSheetPresentation()
+            LayersSheetView(weatherAvailable: weatherOverlayAvailable, roofAgeAvailable: roofAgeAvailable, onlyDisposition: $onlyDisposition).mediumSheetPresentation()
         }
         .sheet(isPresented: $showLeadListSheet, onDismiss: {
             openLeadFromListIfNeeded()

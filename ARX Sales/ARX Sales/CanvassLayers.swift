@@ -95,9 +95,12 @@ struct LayersSheetView: View {
     @AppStorage(AppSettings.Keys.myPinsOnly) private var myPinsOnly = false
     @AppStorage(AppSettings.Keys.hideSolarHomePins) private var hideSolarHomePins = false
     @AppStorage(AppSettings.Keys.mapStyle) private var mapStyleRaw = MapStyleSetting.hybrid.rawValue
+    @AppStorage(AppSettings.Keys.pinTimeFilter) private var pinTimeFilterRaw = PinTimeFilter.all.rawValue
 
     let weatherAvailable: Bool
     var roofAgeAvailable: Bool = false
+    /// "" = all pin types. Owned by CanvassView so the map filters on it.
+    @Binding var onlyDisposition: String
 
     var body: some View {
         NavigationView {
@@ -120,6 +123,20 @@ struct LayersSheetView: View {
                             set: { hideSolarHomePins = !$0 }
                         ))
                     }
+                }
+                Section("Filter pins") {
+                    Picker("Show only", selection: $onlyDisposition) {
+                        Text("All pin types").tag("")
+                        ForEach(CanvassDisposition.all) { d in
+                            Text(d.label).tag(d.id)
+                        }
+                    }
+                    Picker("Knocked", selection: $pinTimeFilterRaw) {
+                        ForEach(PinTimeFilter.allCases) { f in
+                            Text(f.label).tag(f.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                 }
                 Section("Map Style") {
                     Picker("Style", selection: $mapStyleRaw) {

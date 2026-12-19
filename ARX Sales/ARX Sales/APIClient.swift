@@ -385,11 +385,20 @@ struct CanvassLeadDetail: Decodable, Identifiable {
     let created_at: String?
     let updated_at: String?
     let owner_name: String?      // setter who last touched the lead
+    // Latest appointment outcome (server adds these only when the viewer may see the lead; all optional).
+    let inspection_outcome_label: String?
+    let inspection_outcome_at: String?
+    let inspection_outcome_by: String?
+    let close_outcome_label: String?
+    let close_outcome_at: String?
+    let outcome_time_zone: String?   // company time zone the outcome dates are shown in
 
     private enum CodingKeys: String, CodingKey {
         case id, lat, lng, address_text, homeowner_name, phone, email
         case canvass_disposition, canvass_notes, status, created_at, updated_at
         case owner_name, owner
+        case inspection_outcome_label, inspection_outcome_at, inspection_outcome_by
+        case close_outcome_label, close_outcome_at, outcome_time_zone
     }
 
     private struct OwnerRef: Decodable {
@@ -410,6 +419,12 @@ struct CanvassLeadDetail: Decodable, Identifiable {
         status = try c.decodeIfPresent(String.self, forKey: .status)
         created_at = try c.decodeIfPresent(String.self, forKey: .created_at)
         updated_at = try c.decodeIfPresent(String.self, forKey: .updated_at)
+        inspection_outcome_label = try? c.decodeIfPresent(String.self, forKey: .inspection_outcome_label)
+        inspection_outcome_at = try? c.decodeIfPresent(String.self, forKey: .inspection_outcome_at)
+        inspection_outcome_by = try? c.decodeIfPresent(String.self, forKey: .inspection_outcome_by)
+        close_outcome_label = try? c.decodeIfPresent(String.self, forKey: .close_outcome_label)
+        close_outcome_at = try? c.decodeIfPresent(String.self, forKey: .close_outcome_at)
+        outcome_time_zone = try? c.decodeIfPresent(String.self, forKey: .outcome_time_zone)
 
         var resolvedOwner = try c.decodeIfPresent(String.self, forKey: .owner_name)?
             .trimmingCharacters(in: .whitespacesAndNewlines)

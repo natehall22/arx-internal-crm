@@ -48,6 +48,13 @@ export interface FullPinData {
   owner?: { id: string; full_name: string }
   /** Customer signed Installation Agreement — canvass map shows green $ */
   installation_agreement_signed_at?: string | null
+  /** Latest appointment outcome (label, date, who) — added by POST /api/canvass/leads/viewport; absent when none or not yours to see. */
+  inspection_outcome_label?: string | null
+  inspection_outcome_at?: string | null
+  inspection_outcome_by?: string | null
+  close_outcome_label?: string | null
+  close_outcome_at?: string | null
+  outcome_time_zone?: string | null
 }
 
 // Cache configuration

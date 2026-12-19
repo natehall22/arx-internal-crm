@@ -31,6 +31,7 @@ import {
 } from '@/lib/effective-inspection-state'
 import {
   getInspectionOutcomeConfig,
+  inspectionOutcomeDisplayLabel,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
@@ -1108,7 +1109,7 @@ export default async function LeadView({
                        inspectionUpdates[0].outcome === 'needs_repair' ? outcomeLabel(orgProfile, 'needs_repair', 'Needs Repair') :
                        inspectionUpdates[0].outcome === 'rescheduled' ? 'Rescheduled' :
                        inspectionUpdates[0].outcome === 'no_problems_found' ? outcomeLabel(orgProfile, 'no_problems_found', 'No Problems Found') :
-                       inspectionUpdates[0].outcome?.replace('_', ' ')}
+                       inspectionOutcomeDisplayLabel(inspectionOutcomeRows, inspectionUpdates[0].outcome, outcomeLabel(orgProfile, inspectionUpdates[0].outcome, ''))}
                     </span>
                     <span className="text-xs text-gray-700">
                       {formatEasternDateTime(inspectionUpdates[0].created_at)}
@@ -1148,7 +1149,7 @@ export default async function LeadView({
                               update.outcome === 'rescheduled' ? 'bg-blue-100 text-blue-700' :
                               'bg-gray-100 text-gray-700'
                             }`}>
-                              {update.outcome?.replace('_', ' ')}
+                              {inspectionOutcomeDisplayLabel(inspectionOutcomeRows, update.outcome, outcomeLabel(orgProfile, update.outcome, ''))}
                             </span>
                             <span className="text-xs text-gray-700">
                               {formatEasternDateTime(update.created_at)}

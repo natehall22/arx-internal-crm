@@ -352,3 +352,27 @@ export const INSURANCE_OUTCOME_IDS: readonly string[] = ['insurance_follow_up', 
 export function visibleOutcomeRows<R extends { id: string }>(rows: readonly R[], insuranceOn: boolean): R[] {
   return insuranceOn ? [...rows] : rows.filter((r) => !INSURANCE_OUTCOME_IDS.includes(r.id))
 }
+
+/** What a recorded outcome shows as when its option no longer exists in the company's list. Never the raw stored id. */
+export const REMOVED_OUTCOME_LABEL = 'Outcome (removed option)'
+
+/**
+ * ONE human label for a stored inspection outcome key (`inspection_status_updates.outcome`, `opportunities.inspection_outcome`).
+ * Order: the company's saved outcome row, the industry-profile wording (`profileLabel`, from `outcomeLabel(profile, id, '')`),
+ * a built-in default; an unknown key (a custom option since deleted, e.g. "outcome_1774467567968") reads "Outcome (removed option)".
+ */
+export function inspectionOutcomeDisplayLabel(
+  orgRows: InspectionOutcomeConfigRow[] | null | undefined,
+  outcomeId: string | null | undefined,
+  profileLabel?: string | null
+): string | null {
+  if (!outcomeId || !String(outcomeId).trim()) return null
+  // The company's own saved row wins; the industry-profile wording only labels the built-ins nothing was saved for.
+  const wanted = normalizeInspectionOutcomeId(outcomeId)
+  const saved = Array.isArray(orgRows) ? orgRows.find((r) => normalizeInspectionOutcomeId(r.id) === wanted) : undefined
+  if (saved?.label?.trim()) return saved.label.trim()
+  const fromProfile = profileLabel?.trim()
+  if (fromProfile) return fromProfile
+  const label = getInspectionOutcomeConfig(orgRows, outcomeId)?.label?.trim()
+  return label || REMOVED_OUTCOME_LABEL
+}
