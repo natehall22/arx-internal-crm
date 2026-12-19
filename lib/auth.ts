@@ -8,6 +8,7 @@ import { getRequestCompanyFence } from '@/lib/company-host-server'
 import { checkSupportSession, logSupportEvent, type SupportMarker } from '@/lib/support/access'
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
 import { perRequest } from '@/lib/per-request'
+import { safeNextPath } from '@/lib/safe-next-path'
 
 export type AuthContext = {
   authUser: {
@@ -264,16 +265,18 @@ export async function getRealAuthContext(): Promise<AuthContext | null> {
 }
 
 /**
- * Use in Server Components and pages - redirects to login on failure
+ * Use in Server Components and pages - redirects to login on failure. `next` (a same-site path, checked by
+ * `safeNextPath`) brings the person back to that page after they sign in.
  */
-export async function requireAuth(): Promise<AuthContext> {
+export async function requireAuth(opts?: { next?: string }): Promise<AuthContext> {
   const r = await resolveAuth()
   if (r.status === 'ok') return r.context
   if (r.status === 'company_unavailable') throw new CompanyLookupUnavailableError()
   if (r.status === 'inactive') {
     redirect('/login?inactive=1')
   }
-  redirect('/login')
+  const next = safeNextPath(opts?.next, '')
+  redirect(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
 }
 
 /**

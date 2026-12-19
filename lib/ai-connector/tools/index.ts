@@ -14,7 +14,7 @@ import type { McpTool } from '@/lib/ai-connector/tools/types'
 export const READ_TOOLS: readonly McpTool[] = [findCustomer, getCustomer, findJob, getJobSummary, listSchedule, listVisits, listInvoices, getThread, listReports, runReportTool]
 
 /**
- * Read tools, then the write tools (each only PREPARES a change) and `confirm_change` (the only tool that saves). Write tools
+ * Read tools, then the write tools (each only PREPARES a change) and `confirm_change` (status only; nothing here saves — only the person's Approve on the review page does). Write tools
  * are hidden from tools/list and refused unless the connection carries `crm:write` AND the company's "AI can make changes"
  * switch is on. Adding a tool here puts it in tools/list, under the same checks and audit as the rest.
  */

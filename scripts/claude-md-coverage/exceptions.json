@@ -151,5 +151,13 @@
   {
     "old": "`win-rate` is deals sold of deals opened (rpt_opportunities), not quotes won of quotes sent.",
     "reason": "Replaced by owner decision 2026-12-17: win rate = won ÷ (won + lost) for deals closed this calendar month (docs/rules/reporting-and-dashboards.md, Role dashboards → New cards)."
+  },
+  {
+    "old": "same person, 10 minutes, once (conditional-update claim), connection still live, company switch on, permission AND preview re-checked (`changed_since_preview`), idempotent replay.",
+    "reason": "Approve window raised from 10 to 30 minutes (Nathan, 2026-12-18, one-tap approve link: a phone sign-in can eat 10 minutes); the rest of the sentence stands in docs/rules/ai-connector.md."
+  },
+  {
+    "old": "Review page has no `e2e/mobile.spec.ts` case yet.",
+    "reason": "The review page now has its phone case (ai-change-review, 2026-12-18)."
   }
 ]

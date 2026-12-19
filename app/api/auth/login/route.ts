@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+
+import { safeNextPath } from '@/lib/safe-next-path'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { waitForFailureTarget } from '@/lib/login-refusal-timing'
@@ -44,10 +46,8 @@ export async function POST(req: NextRequest) {
   const formData = await req.formData()
   const email = String(formData.get('email') ?? '')
   const password = String(formData.get('password') ?? '')
-  const nextPath =
-    String(formData.get('next') ?? '/dashboard').startsWith('/')
-      ? String(formData.get('next'))
-      : '/dashboard'
+  // Same-site path only (never another host); its query string survives (e.g. /oauth/resume/<ticket>).
+  const nextPath = safeNextPath(formData.get('next'), '/dashboard')
 
   const loginError = async (message: string) => {
     await waitForFailureTarget(startedAt)
@@ -117,8 +117,9 @@ export async function POST(req: NextRequest) {
 
   // Build redirect URL
   const redirectUrl = new URL(req.url)
-  redirectUrl.pathname = nextPath
-  redirectUrl.search = ''
+  const target = new URL(nextPath, redirectUrl.origin)
+  redirectUrl.pathname = target.pathname
+  redirectUrl.search = target.search
 
   // CREATE RESPONSE
   const res = NextResponse.redirect(redirectUrl, { status: 303 })
