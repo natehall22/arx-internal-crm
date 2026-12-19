@@ -210,7 +210,7 @@ describe('Scratch pad saved for a builder: lines move to the builder\'s price li
     const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
     expect(page).toMatch(/if \(attach && scratch && \(attach\.priceListId === undefined \|\| \(attach\.priceListId \?\? null\) !== \(priceListId \?\? null\)\)\) \{\n\s+await moveScratchToCustomerList\(attach\)\n\s+return/)
     expect(page).toMatch(/Prices changed for this builder — check before sending\./)
-    expect(readFileSync(join(process.cwd(), 'app/api/proposals/fast-start/route.ts'), 'utf8')).toMatch(/resolveQuotePriceList\(ctx\.admin, ctx\.profile\.org_id, \{ customerId: r\.customerId \}\)/)
+    expect(readFileSync(join(process.cwd(), 'app/api/proposals/fast-start/route.ts'), 'utf8')).toMatch(/resolveQuotePriceList\(ctx\.admin, ctx\.profile\.org_id, \{ customerId: r\.customerId, propertyId: input\.kind === 'existing' \? input\.propertyId : null \}\)/)
   })
   it('every price list names its sod the same, so it moves by name', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/data-fixes/2026-12-16_precision_calculator_rates.sql'), 'utf8')

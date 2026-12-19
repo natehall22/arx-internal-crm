@@ -14,6 +14,7 @@ import { loadLotFacts } from '@/lib/lot-stage-db'
 import { loadPoRequiredBuilders } from '@/lib/lot-jobs'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadDevelopmentPriceLists, loadPriceLists } from '@/lib/price-list-server'
 
 const CHUNK = 100
 /** One screen's worth: a company with more lots than this narrows by builder / development first (the page says so). */
@@ -36,7 +37,7 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
@@ -55,7 +56,11 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
   // Every live job and crew on each lot, read by property (a job with no crews yet still counts): the same reader the lot job page uses.
   const facts = await loadLotFacts(admin, orgId, propertyIds, today, { withMoney: caps.withMoney === true })
   const customerIds = Array.from(new Set(properties.map((p) => p.customer_id)))
-  const customers = await inChunks<{ id: string; name: string | null }>(customerIds, (ids) => db.from('customers').select('id, name').in('id', ids))
+  const customers = await inChunks<{ id: string; name: string | null; pricebook_id?: string | null }>(customerIds, (ids) => db.from('customers').select(caps.canSetPriceList ? 'id, name, pricebook_id' : 'id, name').in('id', ids)).catch(async (e) => {
+    // Before the customer price-list column: names only (the picker then shows "the builder's list" without a name).
+    if (!caps.canSetPriceList || !isMissingColumn(e as { code?: string; message?: string }, 'pricebook_id')) throw e
+    return inChunks<{ id: string; name: string | null }>(customerIds, (ids) => db.from('customers').select('id, name').in('id', ids))
+  })
   const names = new Map(customers.map((c) => [c.id, c.name ?? 'Customer']))
   const lots = buildBoard(properties, facts, names, trades, (at) => ymdInZone(new Date(at), tz))
   // Each lot's job: the builder's PO # (shown to everyone who sees the board) and, with money access, the work not yet invoiced.
@@ -90,5 +95,19 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     filled.map((l) => ({ propertyId: l.propertyId, customerId: l.customerId, customerName: l.customerName, community: l.community, lot: l.lot, address: l.address, facts: facts.get(l.propertyId) ?? { jobs: [], crews: [], mowing: false } })),
     { today, stuckDays, tradeLabel: (slug) => tradeName.get(slug) ?? slug, crewName: (id) => subName.get(id) ?? null, toDay: (at) => ymdInZone(new Date(at), tz) }
   )
-  return { trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true, canMakeJobs: caps.canMakeJobs === true, canSchedule: caps.canSchedule === true }
+  // Owners and admins: the development price-list picker. A failed read hides the picker (the lots still price by the one rule).
+  const priceLists = caps.canSetPriceList
+    ? await Promise.all([loadPriceLists(admin, orgId, { includeRetired: true }), loadDevelopmentPriceLists(admin, orgId, filter.customerId || undefined)])
+        .then(([lists, dev]) => ({
+          ready: dev.ready,
+          options: lists.map((l) => ({ id: l.id, name: l.name, retired: !!l.retired_at })),
+          byKey: Object.fromEntries(dev.byKey),
+          customerList: Object.fromEntries(customers.map((c) => [c.id, (c as { pricebook_id?: string | null }).pricebook_id ?? null])),
+        }))
+        .catch((e) => {
+          console.error('[developments] price lists failed', e)
+          return null
+        })
+    : null
+  return { priceLists, trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true, canMakeJobs: caps.canMakeJobs === true, canSchedule: caps.canSchedule === true }
 }

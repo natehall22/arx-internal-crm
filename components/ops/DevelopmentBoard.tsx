@@ -9,6 +9,7 @@ import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select } fro
 import AgreementLine from '@/components/ops/AgreementLine'
 import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
 import MakeLotJobsSheet from '@/components/ops/MakeLotJobsSheet'
+import DevelopmentPriceListPicker from '@/components/ops/DevelopmentPriceListPicker'
 import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, type AgreementStatus } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import {
@@ -376,6 +377,16 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
           </button>
         ) : null}
       </div>
+
+      {board.priceLists ? (
+        <DevelopmentPriceListPicker
+          key={agreementKey(g.customerId, g.development)}
+          lists={board.priceLists}
+          customerId={g.customerId}
+          development={g.development}
+          current={board.priceLists.byKey[agreementKey(g.customerId, g.development)] ?? null}
+        />
+      ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="search">
         <Field label="Find a lot">{(p) => <Input {...p} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lot or address" className="text-base" />}</Field>

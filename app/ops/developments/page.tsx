@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
 import { canRecordMoney, canSeeFinancials } from '@/lib/financials-access'
 import { maySendForms } from '@/lib/signing/access'
+import { canSetDevelopmentPriceList } from '@/lib/price-list-access'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
@@ -36,6 +37,8 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
     canSchedule: canMakeLotJobs && canEditJobs,
     // Dollars (to bill, invoiced) follow the existing money-access rule; everyone else sees stage words only.
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
+    // Owners and admins: the development's price-list picker (owner decision 2026-12-19).
+    canSetPriceList: canSetDevelopmentPriceList(profile as never),
   }).catch((e) => {
     console.error('[developments] load failed', e)
     return null

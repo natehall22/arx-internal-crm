@@ -34,7 +34,8 @@ export async function POST(request: Request) {
   const [{ data: c }, { data: o }, list] = await Promise.all([
     db.from('customers').select('name, phone, email, address_text').eq('id', r.customerId).maybeSingle(),
     db.from('opportunities').select('address_text').eq('id', r.opportunityId).maybeSingle(),
-    resolveQuotePriceList(ctx.admin, ctx.profile.org_id, { customerId: r.customerId }).catch(() => null),
+    // The deal's lot (when one was picked): its development list wins over the customer's.
+    resolveQuotePriceList(ctx.admin, ctx.profile.org_id, { customerId: r.customerId, propertyId: input.kind === 'existing' ? input.propertyId : null }).catch(() => null),
   ])
   const cust = (c ?? {}) as { name?: string | null; phone?: string | null; email?: string | null; address_text?: string | null }
   return NextResponse.json({

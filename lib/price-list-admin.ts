@@ -35,9 +35,11 @@ async function countWhere(q: PromiseLike<{ count: number | null; error: { code?:
 /** How many things point at this list or at its items. Chunked: a list can hold hundreds of items. */
 export async function loadPriceListUse(admin: SupabaseClient, orgId: string, list: ListRow): Promise<PriceListUse> {
   const db = orgDb(admin, orgId)
-  const [customers, quotes] = await Promise.all([
+  const [customers, quotes, developments] = await Promise.all([
     countWhere(db.from('customers').select('id', { count: 'exact', head: true }).eq('pricebook_id', list.id), 'pricebook_id'),
     countWhere(db.from('proposals').select('id', { count: 'exact', head: true }).eq('pricebook_id', list.id), 'pricebook_id'),
+    // A development set to this list (migration 202612190010; none before it): deleting would silently move those lots to the builder's own list.
+    countWhere(db.from('development_price_lists').select('id', { count: 'exact', head: true }).eq('pricebook_id', list.id), 'pricebook_id'),
   ])
   // Page the item ids (the API returns at most 1000 rows per read, so one read would silently miss items of a big list).
   const ids: string[] = []
@@ -63,7 +65,7 @@ export async function loadPriceListUse(admin: SupabaseClient, orgId: string, lis
     ])
     itemUses += lines + jobs + time + lots
   }
-  return { isDefault: list.is_default === true, customers, quotes, itemUses }
+  return { isDefault: list.is_default === true, customers, quotes, itemUses, developments }
 }
 
 /** Retire (hidden from new quotes and the pickers; nothing existing changes) or restore a list. */
