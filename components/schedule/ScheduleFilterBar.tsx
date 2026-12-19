@@ -24,7 +24,7 @@ import {
 
 export type FilterBarOptions = { crews: FilterOption[]; techs: FilterOption[]; customers: FilterOption[]; developments: FilterOption[] }
 
-const TYPE_LABELS: Record<WorkType, string> = { visit: 'Visits', job: 'Jobs & crews', appointment: 'Appointments' }
+const TYPE_LABELS: Record<WorkType, string> = { visit: 'Visits', job: 'Jobs & crews', appointment: 'Appointments', task: 'Tasks' }
 
 const chipClass = (on: boolean) =>
   `inline-flex min-h-tap items-center gap-2 rounded-full border px-3 text-ui-sm font-semibold ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink hover:bg-surface-subtle'}`
@@ -41,6 +41,7 @@ export default function ScheduleFilterBar({
   options,
   trades,
   typeChips = false,
+  taskChip = false,
   statusChoices,
   assigneePicker = false,
   show = {},
@@ -60,6 +61,8 @@ export default function ScheduleFilterBar({
   /** Inactive trades are listed only while one of them is selected (a saved view must not lose its chip). */
   trades?: Array<{ slug: string; label: string; color: string; active?: boolean }>
   typeChips?: boolean
+  /** With `typeChips`: also a "Tasks" chip (the screen carries reminders). */
+  taskChip?: boolean
   /** Status chips (multi-select, colored dot) for exactly these statuses; omit for none. Each screen lists only what its rows can carry. */
   statusChoices?: WorkStatus[]
   /** One searchable multi-select over crews AND staff in place of the two dropdowns. */
@@ -219,7 +222,7 @@ export default function ScheduleFilterBar({
       ) : null}
       {typeChips ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Type of work">
-          {(Object.keys(TYPE_LABELS) as WorkType[]).map((t) => {
+          {(Object.keys(TYPE_LABELS) as WorkType[]).filter((t) => t !== 'task' || taskChip || value.types.includes('task')).map((t) => {
             const on = value.types.includes(t)
             return (
               <button key={t} type="button" aria-pressed={on} onClick={() => toggle('types', t)} className={chipClass(on)}>

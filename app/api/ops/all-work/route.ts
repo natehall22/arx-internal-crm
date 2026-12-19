@@ -8,6 +8,8 @@ import { addDaysYmd, daysBetweenYmd, isYmd, weekdayOfYmd, ymdInZone } from '@/li
 import { canBillService } from '@/lib/service-billing-access'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { canSeeAllReminders } from '@/lib/reminders'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,9 +34,12 @@ export async function GET(request: Request) {
   const { data: me } = await ctx.admin.from('users').select('role, custom_role_id').eq('id', ctx.userId).eq('org_id', ctx.orgId).maybeSingle()
   const appointments = me ? await resolveCanReassignAppointment(ctx.admin, me as { role: string; custom_role_id?: string | null }).catch(() => false) : false
   const canBill = (await canBillService(ctx.admin, ctx.profile).catch(() => ({ bill: false }))).bill
+  // Tasks (reminders) only when the company has them on; the reminder read rule decides each row.
+  const tasksOn = await isOrgFeatureOn(ctx.orgId, 'reminders').catch(() => false)
+  const tasks = tasksOn ? { viewerId: ctx.userId, seesAll: canSeeAllReminders(ctx.profile) } : null
   const [work, led] = await Promise.all([
-    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: categoryScopeOf(ctx.profile), canBill }),
+    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: categoryScopeOf(ctx.profile), canBill, tasks }),
     loadCrewSubIds(ctx.admin, ctx.orgId, ctx.userId).catch(() => ({ all: [] as string[], led: [] as string[] })),
   ])
-  return NextResponse.json({ ...work, today, myCrewIds: led.led, appointments, canBill })
+  return NextResponse.json({ ...work, today, myCrewIds: led.led, appointments, canBill, tasks: tasksOn })
 }

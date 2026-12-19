@@ -7,7 +7,8 @@
  * `{ search, filters: Record<string,string> }` (lists are comma-joined) by `filtersToViewState` / `viewStateToFilters`.
  */
 
-export type WorkType = 'visit' | 'job' | 'appointment'
+/** 'task' = a reminder on the All work calendar (only when the company has reminders on). */
+export type WorkType = 'visit' | 'job' | 'appointment' | 'task'
 
 /**
  * Status chips, mapped from states that already exist (no second status store):
@@ -154,7 +155,7 @@ export function filtersToViewState(f: ScheduleFilters): FilterViewState {
   return { sorting: [], search: f.q, filters }
 }
 
-const TYPES: readonly WorkType[] = ['visit', 'job', 'appointment']
+const TYPES: readonly WorkType[] = ['visit', 'job', 'appointment', 'task']
 
 export function viewStateToFilters(s: { search?: string; filters?: Record<string, string> } | null | undefined): ScheduleFilters {
   const f = s?.filters ?? {}

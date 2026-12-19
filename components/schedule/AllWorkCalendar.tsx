@@ -12,7 +12,7 @@ import { EMPTY_FILTERS, NO_TRADE_COLOR, filterOptions, filterWork, tradeColor, t
 import { chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
-type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; canBill?: boolean; from: string; to: string }
+type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; canBill?: boolean; tasks?: boolean; from: string; to: string }
 type Mode = 'month' | 'week' | 'day'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -123,6 +123,7 @@ export default function AllWorkCalendar() {
         total={data.items.length}
         shown={shown.length}
         typeChips
+        taskChip={data.tasks === true}
         statusChoices={data.canBill ? ['scheduled', 'rolled', 'done', 'ready_to_bill'] : ['scheduled', 'rolled', 'done']}
         assigneePicker
         viewsKey="sched_all"
@@ -184,7 +185,7 @@ export default function AllWorkCalendar() {
                     {chips.map((i) => (
                       <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-ui bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
                         <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-ui px-0.5 text-ui-sm font-bold text-white" style={{ backgroundColor: color(i.trade) }}>
-                          {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.title)}
+                          {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.kind === 'task' ? 'Task' : i.title)}
                         </span>
                         <span className="truncate">{chipTitle(i)}</span>
                       </Link>
@@ -220,12 +221,15 @@ export default function AllWorkCalendar() {
   )
 }
 
-/** A day's items grouped by crew (people's own appointments under "Office"; work with no crew under "No crew"). */
+/**
+ * A day's items grouped by crew (people's own appointments under "Office"; work with no crew under "No crew"). Unscheduled tasks
+ * (no time) lead the day under "Tasks" (the loader sorts them first); a timed task sits at its time under its assignee.
+ */
 function DayList({ items, render }: { items: WorkItem[]; render: (i: WorkItem) => React.ReactNode }) {
   if (items.length === 0) return <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-sm text-ink">Nothing on this day.</p>
   const groups = new Map<string, WorkItem[]>()
   for (const i of items) {
-    const g = i.crewName ?? (i.type === 'appointment' ? 'Office' : i.techName ? i.techName : 'No crew')
+    const g = i.kind === 'task' && !i.time ? 'Tasks' : i.crewName ?? (i.type === 'appointment' ? 'Office' : i.techName ? i.techName : 'No crew')
     groups.set(g, [...(groups.get(g) ?? []), i])
   }
   return (

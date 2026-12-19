@@ -9,6 +9,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import type { BookingRules } from '@/lib/checkups-settings'
 import { hasBufferedConflict, type BusyInterval } from '@/lib/scheduling-buffer'
 import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
+import { zonedInstant } from '@/lib/timezone'
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 const HM_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
@@ -109,10 +110,8 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 const hmOf = (minutes: number) => `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`
 const minutesOf = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
 
-/** The instant of a company-local wall-clock time (DST-correct: 09:30 stays 09:30 on both sides of a change). */
-export function zonedInstant(ymd: string, hm: string, timeZone: string): Date {
-  return fromZonedTime(`${ymd}T${hm}:00`, timeZone)
-}
+/** The instant of a company-local wall-clock time: moved to lib/timezone.ts (the one copy). */
+export { zonedInstant }
 
 /** The days a customer may be offered, before busy times: allowed weekdays from today + notice through today + horizon. */
 export function bookingDays(rules: Pick<BookingRules, 'days' | 'noticeDays' | 'horizonDays'>, today: string): string[] {

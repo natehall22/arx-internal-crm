@@ -16,6 +16,10 @@
  *  - Each bell rings once: the notification is inserted FIRST (a unique index on reminder id + type makes a second insert a no-op),
  *    then `assigned_notified_at` / `due_notified_at` is set. A failed insert leaves the claim empty, so the next run retries.
  *  - The person who makes a reminder must be able to open the record it is about (`viewerMaySee`); ids must be real UUIDs.
+ *  - TIMES (migration 202612190060): a reminder ("task" in the UI) may carry an optional start (`due_time`, wall clock on `due_on`
+ *    in the company zone) and length. No time = unscheduled: Today, bells, lists and the record panel behave exactly as before.
+ *    A timed open task is written to the ASSIGNEE's connected Google / Outlook calendar (lib/reminder-calendar.ts) and kept in
+ *    step on done / reopen / privacy changes. Before the migration every reader falls back without the columns (= untimed).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -25,6 +29,7 @@ import { isYmd, reminderCanBecomeVisit } from '@/lib/service-plans'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
+import { normalizeDueTime, parseDueTime, parseDuration, taskTimeLabel } from '@/lib/reminder-time'
 
 export const REMINDER_BODY_MAX = 500
 export const REMINDER_VIEWERS_MAX = 50
@@ -47,18 +52,23 @@ export type ReminderRow = {
   isPrivate: boolean
   visibleUserIds: string[]
   visibleNames: string[]
+  /** Optional start, 'HH:MM' wall clock on `dueOn` in the company zone; null = any time that day (unscheduled). */
+  dueTime: string | null
+  durationMinutes: number | null
 }
 
 export type ReminderTarget = { jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null }
-export type ReminderInput = ReminderTarget & { assigneeId: string; dueOn: string; body: string; isPrivate?: boolean; visibleUserIds?: string[] }
+export type ReminderInput = ReminderTarget & { assigneeId: string; dueOn: string; body: string; isPrivate?: boolean; visibleUserIds?: string[]; dueTime?: string | null; durationMinutes?: number | null }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** True for a well-formed UUID; anything else is a 400, never a database error. */
 export const isReminderId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
 
 const COLUMNS = 'id, org_id, body, due_on, assignee_user_id, created_by, done_at, job_id, customer_id, partner_id, property_id'
-/** Added by migration 202612190050; every read that selects them falls back without them (`withPrivacyCols`). */
+/** Added by migration 202612190050; every read that selects them falls back without them (`withOptionalCols`). */
 const PRIVACY_COLUMNS = 'is_private, visible_user_ids'
+/** Added by migration 202612190060 (task times); same fallback. */
+const TIME_COLUMNS = 'due_time, duration_minutes'
 
 /** What the read rule needs from a row. A row read without the privacy columns is a normal reminder. */
 export type ReminderGate = { org_id?: string | null; assignee_user_id: string; created_by: string | null; is_private?: boolean | null; visible_user_ids?: string[] | null }
@@ -76,22 +86,35 @@ export function canReadReminder(r: ReminderGate, viewer: ReminderReader): boolea
   return mine || viewer.seesAll
 }
 
-const privacyMissing = (e: { code?: string; message?: string } | null | undefined) => isMissingColumn(e, 'is_private') || isMissingColumn(e, 'visible_user_ids')
+type DbError = { code?: string; message?: string } | null | undefined
+const privacyMissing = (e: DbError) => isMissingColumn(e, 'is_private') || isMissingColumn(e, 'visible_user_ids')
+export const timesMissing = (e: DbError) => isMissingColumn(e, 'due_time') || isMissingColumn(e, 'duration_minutes')
 
 // The column list is a runtime string, so the builder cannot type the rows: callers cast `data`.
 type Res = { data: any; error: { code?: string; message?: string } | null }
-/** Run a reminders read with the privacy columns; if the migration is not applied yet, run it again without them (= not private). */
-async function withPrivacyCols(run: (withPrivacy: boolean) => PromiseLike<Res>): Promise<Res> {
-  const first = await run(true)
-  if (first.error && privacyMissing(first.error)) return run(false)
-  return first
+/** Which optional column groups a read includes. */
+export type OptionalCols = { privacy: boolean; time: boolean }
+/** `base` plus the optional groups that are on. */
+export const withCols = (base: string, o: OptionalCols) => [base, o.privacy ? PRIVACY_COLUMNS : '', o.time ? TIME_COLUMNS : ''].filter(Boolean).join(', ')
+/**
+ * Run a reminders read with the optional columns (privacy, times); when a migration is not applied yet, run it again without
+ * the group the database says is missing (= not private / untimed). Each group is dropped at most once.
+ */
+export async function withOptionalCols(run: (o: OptionalCols) => PromiseLike<Res>): Promise<Res> {
+  const o: OptionalCols = { privacy: true, time: true }
+  for (;;) {
+    const res = await run({ ...o })
+    if (res.error && o.privacy && privacyMissing(res.error)) o.privacy = false
+    else if (res.error && o.time && timesMissing(res.error)) o.time = false
+    else return res
+  }
 }
 
 /** One reminder of this company with what the read rule needs (plus `extra` columns), or null. */
 async function loadReminderGate<T extends object>(admin: SupabaseClient, orgId: string, id: string, extra: string): Promise<(ReminderGate & T) | null> {
   const db = orgDb(admin, orgId)
   const base = `org_id, assignee_user_id, created_by${extra ? `, ${extra}` : ''}`
-  const { data, error } = await withPrivacyCols((p) => db.from('reminders').select(p ? `${base}, ${PRIVACY_COLUMNS}` : base).eq('id', id).maybeSingle())
+  const { data, error } = await withOptionalCols((o) => db.from('reminders').select(withCols(base, { ...o, time: false })).eq('id', id).maybeSingle())
   // A failed read answers like a missing row (fails closed, same as before this check existed).
   if (error) console.error('[reminders] read failed', { id, message: error.message })
   return error ? null : ((data as (ReminderGate & T) | null) ?? null)
@@ -171,7 +194,13 @@ export function parseReminderInput(raw: unknown, today: string): { ok: true; inp
   if (!target.jobId && !target.customerId && !target.partnerId && !target.propertyId) return { ok: false, status: 400, error: 'A reminder needs a job, customer or partner' }
   const privacy = parsePrivacy(b)
   if (!privacy.ok) return privacy
-  return { ok: true, input: { assigneeId, dueOn, body, ...(target as ReminderTarget), isPrivate: privacy.isPrivate, visibleUserIds: privacy.visibleUserIds } }
+  // Optional time + length. No time = unscheduled (any time that day); a length needs a time.
+  const dueTime = parseDueTime(b.dueTime)
+  if (dueTime === 'bad') return { ok: false, status: 400, error: 'Pick a time like 2:00 PM' }
+  const durationMinutes = parseDuration(b.durationMinutes)
+  if (durationMinutes === 'bad') return { ok: false, status: 400, error: 'Pick a length between 5 minutes and 24 hours' }
+  if (durationMinutes !== null && dueTime === null) return { ok: false, status: 400, error: 'Pick a time first, or leave the length empty' }
+  return { ok: true, input: { assigneeId, dueOn, body, ...(target as ReminderTarget), isPrivate: privacy.isPrivate, visibleUserIds: privacy.visibleUserIds, dueTime, durationMinutes } }
 }
 
 /** `isPrivate` (boolean, default false) + `visibleUserIds` (UUIDs, max 50; ignored unless private). Pure shape check only. */
@@ -198,6 +227,13 @@ async function cleanViewerIds(admin: SupabaseClient, orgId: string, ids: string[
 }
 
 const NOT_READY: Fail = { ok: false, status: 409, error: 'Private reminders aren’t switched on yet. Ask your admin.' }
+const TIMES_NOT_READY: Fail = { ok: false, status: 409, error: 'Task times aren’t switched on yet. Leave the time empty, or ask your admin.' }
+
+/** Are task times available (migration 202612190060 applied)? The composer shows the time fields only then. */
+export async function reminderTimesReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const { error } = await orgDb(admin, orgId).from('reminders').select('id, due_time, duration_minutes').limit(1)
+  return !error
+}
 
 async function namesFor(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string | null>> {
   const uniq = Array.from(new Set(ids.filter(Boolean)))
@@ -223,6 +259,8 @@ function toRow(r: Record<string, unknown>, names: Map<string, string | null>): R
     isPrivate: r.is_private === true,
     visibleUserIds: r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]) : [],
     visibleNames: r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]).map((id) => names.get(id) ?? 'Someone') : [],
+    dueTime: normalizeDueTime(r.due_time),
+    durationMinutes: normalizeDueTime(r.due_time) && typeof r.duration_minutes === 'number' ? r.duration_minutes : null,
   }
 }
 
@@ -234,13 +272,14 @@ function toRow(r: Record<string, unknown>, names: Map<string, string | null>): R
 export async function listReminders(
   admin: SupabaseClient,
   orgId: string,
-  o: { viewerId: string; all?: boolean; assigneeId?: string; target?: ReminderTarget; includeDone?: boolean; dueOnOrBefore?: string; limit?: number }
+  o: { viewerId: string; all?: boolean; assigneeId?: string; target?: ReminderTarget; includeDone?: boolean; dueOnOrBefore?: string; dueOnOrAfter?: string; limit?: number }
 ): Promise<ReminderRow[]> {
   // The id goes into a PostgREST filter string: it must be a plain UUID.
   if (!isReminderId(o.viewerId)) throw new Error('listReminders: viewerId is not a UUID')
   const v = o.viewerId
-  const { data, error } = await withPrivacyCols((withPrivacy) => {
-    let q = orgDb(admin, orgId).from('reminders').select(withPrivacy ? `${COLUMNS}, ${PRIVACY_COLUMNS}` : COLUMNS)
+  const { data, error } = await withOptionalCols((cols) => {
+    const withPrivacy = cols.privacy
+    let q = orgDb(admin, orgId).from('reminders').select(withCols(COLUMNS, cols))
     if (!o.includeDone) q = q.is('done_at', null)
     if (o.assigneeId) q = q.eq('assignee_user_id', o.assigneeId)
     const mine = `assignee_user_id.eq.${v},created_by.eq.${v}`
@@ -251,6 +290,7 @@ export async function listReminders(
     if (o.target?.customerId) q = q.eq('customer_id', o.target.customerId)
     if (o.target?.partnerId) q = q.eq('partner_id', o.target.partnerId)
     if (o.dueOnOrBefore) q = q.lte('due_on', o.dueOnOrBefore)
+    if (o.dueOnOrAfter) q = q.gte('due_on', o.dueOnOrAfter)
     return q.order('due_on', { ascending: true }).order('created_at', { ascending: true }).limit(o.limit ?? LIST_LIMIT)
   })
   if (error) throw error
@@ -258,7 +298,7 @@ export async function listReminders(
   const rows = ((data ?? []) as Array<Record<string, unknown>>).filter((r) => canReadReminder(r as unknown as ReminderGate, reader))
   const names = await namesFor(admin, orgId, rows.flatMap((r) => [String(r.assignee_user_id), r.created_by ? String(r.created_by) : '', ...(r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]) : [])]))
   const out = rows.map((r) => toRow(r, names))
-  // Open first (already by day), done after.
+  // Open first (already by day), done after. Within a day the order the database gave is kept (unscheduled tasks unchanged).
   return out.sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt))
 }
 
@@ -306,9 +346,11 @@ export async function viewerMaySee(admin: SupabaseClient, viewer: ThreadViewer, 
 }
 
 /** A private reminder's bell / push never carries its text (push shows on a lock screen): only that one is due. */
-export function bellText(r: { body: string; isPrivate?: boolean }, dueOn: string, today: string): string {
+export function bellText(r: { body: string; isPrivate?: boolean; dueTime?: string | null }, dueOn: string, today: string): string {
   const when = dueOn === today ? 'Due today' : dueOn < today ? `Overdue (was due ${dueOn})` : `Due ${dueOn}`
-  return `${when}: ${r.isPrivate ? 'a private reminder. Open it to read.' : r.body}`.slice(0, 200)
+  // A timed task says its time ("Due today at 2:00 PM"); an unscheduled one reads exactly as before.
+  const at = r.dueTime ? ` at ${taskTimeLabel(r.dueTime)}` : ''
+  return `${when}${at}: ${r.isPrivate ? 'a private reminder. Open it to read.' : r.body}`.slice(0, 200)
 }
 
 /**
@@ -316,7 +358,7 @@ export function bellText(r: { body: string; isPrivate?: boolean }, dueOn: string
  * no-op, and only then is the claim column set — so a failed insert is retried on the next run instead of being lost, and a
  * crash between the two cannot ring twice. A reminder that was due on an earlier day says "overdue", never "due today".
  */
-async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean }, kind: 'assigned' | 'due', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
+async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, kind: 'assigned' | 'due', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
   const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
   const link = reminderHref(r) ?? '/today'
   const title = kind === 'assigned' ? `${actor?.name ?? 'Someone'} set a reminder for you` : r.dueOn < today ? 'Reminder overdue' : 'Reminder due today'
@@ -379,6 +421,8 @@ export async function createReminder(
       property_id: i.propertyId ?? null,
       // The privacy columns are written only for a private one, so a normal reminder saves before the migration too.
       ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers.length ? viewers : null } : {}),
+      // Same for the time columns: an unscheduled task writes exactly the row it always did.
+      ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}),
       // Setting one for yourself needs no bell.
       ...(i.assigneeId === actor.id ? { assigned_notified_at: now.toISOString() } : {}),
     })
@@ -386,13 +430,28 @@ export async function createReminder(
     .single()
   if (error || !data) {
     if (privacyMissing(error)) return NOT_READY
+    if (timesMissing(error)) return TIMES_NOT_READY
     console.error('[reminders] create failed', error?.message)
     return { ok: false, status: 500, error: 'Could not save the reminder' }
   }
   const names = await namesFor(admin, orgId, [i.assigneeId, actor.id, ...viewers])
-  const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}) }, names)
+  const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}), ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}) }, names)
   if (i.assigneeId !== actor.id) await ring(admin, orgId, reminder, 'assigned', actor, today).catch((e) => console.error('[reminders] assign bell failed', e))
+  if (reminder.dueTime) await syncCalendar(admin, orgId, reminder.id)
   return { ok: true, reminder }
+}
+
+/**
+ * Keep the assignee's calendar in step (lib/reminder-calendar.ts, which reuses the ONE calendar client). Never fails the save:
+ * a calendar problem is logged and the task stands. Loaded when needed (the calendar stack must not ride into lib/today.ts).
+ */
+async function syncCalendar(admin: SupabaseClient, orgId: string, reminderId: string): Promise<void> {
+  try {
+    const { syncReminderCalendar } = await import('@/lib/reminder-calendar')
+    await syncReminderCalendar(admin, orgId, reminderId)
+  } catch (e) {
+    console.error('[reminders] calendar sync failed', { reminderId, message: e instanceof Error ? e.message : String(e) })
+  }
 }
 
 /** Mark done / reopen. The assignee, the one who made it, or the office. */
@@ -413,6 +472,8 @@ export async function setReminderDone(
     .update({ done_at: done ? new Date().toISOString() : null, done_by: done ? actor.id : null, updated_at: new Date().toISOString() })
     .eq('id', reminderId)
   if (error) return { ok: false, status: 500, error: 'Could not save' }
+  // Done removes the calendar event, reopen puts it back (timed tasks only; untimed ones never had one).
+  await syncCalendar(admin, orgId, reminderId)
   return { ok: true }
 }
 
@@ -449,6 +510,8 @@ export async function setReminderPrivacy(
     console.error('[reminders] privacy save failed', { reminderId, message: error.message })
     return { ok: false, status: 500, error: 'Could not save' }
   }
+  // A calendar event's title follows: "Private task" with no text once private.
+  await syncCalendar(admin, orgId, reminderId)
   return { ok: true, isPrivate: parsed.isPrivate, visibleUserIds: ids }
 }
 
@@ -457,9 +520,9 @@ export async function notifyDueReminders(admin: SupabaseClient, orgId: string, n
   const today = await orgTodayYmd(admin, orgId, now)
   const db = orgDb(admin, orgId)
   // The privacy columns decide only the bell's wording (private = no text); a missing column = normal wording.
-  const { data, error } = await withPrivacyCols((p) => db
+  const { data, error } = await withOptionalCols((o) => db
     .from('reminders')
-    .select(p ? `${COLUMNS}, ${PRIVACY_COLUMNS}` : COLUMNS)
+    .select(withCols(COLUMNS, o))
     .is('done_at', null)
     .is('due_notified_at', null)
     .lte('due_on', today)

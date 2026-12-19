@@ -26,6 +26,7 @@ import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { listReminders, reminderHref } from '@/lib/reminders'
+import { taskTimeLabel } from '@/lib/reminder-time'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
 import { runTasksCapped } from '@/lib/capped-tasks'
 
@@ -826,7 +827,8 @@ export async function loadRemindersQueue(
     id: r.id,
     reminderId: r.id,
     title: r.body,
-    detail: `${r.isPrivate ? 'Private · ' : ''}${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}${scope === 'others' ? ` · ${r.assigneeName ?? 'Someone'}` : r.createdById && r.createdById !== viewer.id ? ` · from ${r.createdByName ?? 'someone'}` : ''}`,
+    // A timed task adds its time after the day; an unscheduled one reads exactly as before.
+    detail: `${r.isPrivate ? 'Private · ' : ''}${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}${r.dueTime ? ` · ${taskTimeLabel(r.dueTime, r.durationMinutes)}` : ''}${scope === 'others' ? ` · ${r.assigneeName ?? 'Someone'}` : r.createdById && r.createdById !== viewer.id ? ` · from ${r.createdByName ?? 'someone'}` : ''}`,
     href: reminderHref(r) ?? '/today',
     ref: 'Reminder',
     note: r.dueOn < today ? 'Overdue' : r.dueOn === today ? 'Due today' : 'Coming up',
