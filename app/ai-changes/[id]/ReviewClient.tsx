@@ -51,7 +51,7 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
     setError(null)
     try {
       const res = await fetch(`/api/ai-changes/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision }) })
-      const j = (await res.json().catch(() => ({}))) as { error?: string; summary?: string; records?: Array<{ label: string; path: string }> }
+      const j = (await res.json().catch(() => ({}))) as { error?: string; final?: boolean; summary?: string; records?: Array<{ label: string; path: string }> }
       if (res.ok) {
         if (decision === 'decline') setState('declined')
         else {
@@ -60,10 +60,13 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
         }
       } else if (res.status === 401) {
         setError('You were signed out. Reload this page and sign in, then tap Approve again. Nothing was saved.')
-      } else if (res.status === 403 || res.status === 404 || res.status === 409) {
-        // A final answer (expired, changed since the preview, already handled): no second tap.
+      } else if (res.status === 404 || res.status === 409 || (res.status === 403 && j.final === true)) {
+        // A final answer from the change engine (expired, changed since the preview, already handled): no second tap.
         setState('stopped')
         setStopped(j.error ?? 'This change was not saved.')
+      } else if (res.status === 403) {
+        // A bare refusal before the engine (cross-site check, support-session viewer): not about this change, keep the buttons.
+        setError("Couldn't save from here. Reload and try again. Nothing was saved.")
       } else setError(j.error ?? 'Something went wrong. Nothing was saved. Try again.')
     } catch {
       setError('No connection. Nothing was saved. Try again.')

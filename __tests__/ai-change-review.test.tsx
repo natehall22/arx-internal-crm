@@ -56,12 +56,29 @@ describe('AI change review page', () => {
   })
 
   it('a final refusal (409, e.g. expired or changed) shows the server reason and removes the buttons', async () => {
-    answer(409, { error: 'This change expired (30 minutes). Ask the AI app for it again.' })
+    answer(409, { error: 'This change expired (30 minutes). Ask the AI app for it again.', final: true })
     render(<ReviewClient {...base} />)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Approve' })))
     expect(screen.getByRole('heading', { name: 'Not saved' })).toBeInTheDocument()
     expect(screen.getByText(/expired \(30 minutes\)/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  })
+
+  it('a 403 from the change engine (final) drops the buttons', async () => {
+    answer(403, { error: 'The AI app was disconnected, so this change was not saved.', final: true })
+    render(<ReviewClient {...base} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Approve' })))
+    expect(screen.getByText(/AI app was disconnected/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  })
+
+  it('a bare 403 (cross-site / support viewer) keeps the buttons and says reload', async () => {
+    answer(403, { error: 'Forbidden' })
+    render(<ReviewClient {...base} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Approve' })))
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save from here. Reload and try again.")
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Approve this change?' })).toBeInTheDocument()
   })
 
   it('a passing failure (500 / no connection) keeps the buttons for another try', async () => {
