@@ -44,7 +44,7 @@ export type ResolvedOrgProfile = {
   unknownStoredId: string | null
   features: OrgFeatures
   terms: Terms
-  nav: { order: readonly NavSectionId[]; hidden: readonly string[] }
+  nav: { order: readonly NavSectionId[]; hidden: readonly string[]; phoneTabs?: readonly NavSectionId[] }
   today: TodayProfile
   pricebook: PricebookProfile
   starterReports: readonly string[] | null

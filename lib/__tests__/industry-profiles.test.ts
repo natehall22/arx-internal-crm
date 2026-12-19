@@ -115,7 +115,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
     // Crews are a job's per-trade crews; subcontractors keep their own word (no clash).
     expect(t(lawn, 'subs')).toBe('Crews & subcontractors')
     const nav = visibleNav(owner({ features: lawn.features, profile: clientOrgProfile(lawn) }))
-    expect(nav.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'customers', 'jobs', 'money', 'reports'])
+    expect(nav.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports'])
     expect(nav.sections.find((s) => s.id === 'jobs')!.label).toBe('Work')
     const hrefs = nav.sections.flatMap((s) => (s.children.length ? s.children.map((c) => c.href) : [s.href]))
     for (const gone of ['/inside-sales', '/ops/checkups', '/projects', '/sisu', '/opportunities']) expect(hrefs).not.toContain(gone)
@@ -274,7 +274,9 @@ describe('definitions stay wired to real things (parity)', () => {
     // Nav: hidden pages exist; order lists every section once.
     const hrefs = new Set(NAV_SECTIONS.flatMap((s) => s.children.map((c) => c.href)))
     for (const h of p.nav.hidden) expect([h, hrefs.has(h)]).toEqual([h, true])
-    expect([...p.nav.order].sort()).toEqual(NAV_SECTIONS.map((s) => s.id).sort())
+    // 'quotes' is opt-in (service profiles list it; roofing does not), every other section is listed exactly once.
+    expect([...p.nav.order].filter((id) => id !== 'quotes').sort()).toEqual(NAV_SECTIONS.map((s) => s.id).filter((id) => id !== 'quotes').sort())
+    expect(p.nav.order.filter((id) => id === 'quotes').length).toBeLessThanOrEqual(1)
     // Reports: every starter key is a template.
     for (const k of p.starterReports ?? []) expect([k, REPORT_TEMPLATES.some((r) => r.key === k)]).toEqual([k, true])
     // Units: in the prod enum (2026-11-10) or added by migration 202611100090.

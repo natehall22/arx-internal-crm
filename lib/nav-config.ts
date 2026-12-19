@@ -21,7 +21,7 @@ export type NavContext = {
    * The company's industry profile (lib/org-profile.ts): section order, pages it hides and its words. Missing = roofing =
    * today's order and labels. Hiding only removes a menu entry; the page keeps its own permission gate.
    */
-  profile?: { nav: { order: readonly NavSectionId[]; hidden: readonly string[] }; terms: Pick<Terms, 'jobs' | 'jobBoard'> & Partial<Pick<Terms, 'proposal' | 'inspection'>> }
+  profile?: { nav: { order: readonly NavSectionId[]; hidden: readonly string[]; phoneTabs?: readonly NavSectionId[] }; terms: Pick<Terms, 'jobs' | 'jobBoard'> & Partial<Pick<Terms, 'proposal' | 'inspection'>> }
   /** Helper results computed with lib/permissions (kept out of this file so there is one definition of each). */
   flags: {
     isOpsOnly: boolean
@@ -78,6 +78,11 @@ const SCHEDULING = ['scheduling:view', 'scheduling:create', 'scheduling:edit', '
 export const LEADS_PERMISSIONS = ['leads:view', 'leads:create', 'leads:edit', 'leads:delete', 'leads:assign', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound']
 const REPORTS = ['reports:view_own', 'reports:view_team', 'reports:view_region', 'reports:view_all']
 
+/** The one rule for who sees Quotes/Proposals (Pipeline sub-item for roofing, main-menu item when the profile puts it on top). */
+const QUOTES_GATE = (c: NavContext) => c.features?.quoteApproval === true && !c.flags.salesDocBarred && gated('proposals:view', 'proposals:create', 'proposals:edit')(c)
+/** The company's profile lists 'quotes' as its own main-menu item (service companies); roofing never does. */
+const quotesOnTop = (c: NavContext) => c.profile?.nav.order.includes('quotes') === true
+
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'today', label: 'Today', href: '/today', children: [] },
   // Was Insights → Dashboard: same rule (ops-only users have no sales dashboard).
@@ -95,12 +100,15 @@ export const NAV_SECTIONS: NavSection[] = [
         show: (c) => gated('opportunities:view', 'opportunities:edit')(c) && c.role !== 'setter' && c.role !== 'canvasser',
       },
       // Only for companies that sell by online quote (default-OFF switch, explicit true): roofing keeps its menu exactly as it was.
-      { href: '/proposals', label: 'Proposals', show: (c) => c.features?.quoteApproval === true && !c.flags.salesDocBarred && gated('proposals:view', 'proposals:create', 'proposals:edit')(c) },
+      // A profile that lists the 'quotes' section in its menu order shows this page there instead (QUOTES_GATE), never twice.
+      { href: '/proposals', label: 'Proposals', show: (c) => !quotesOnTop(c) && QUOTES_GATE(c) },
       { href: '/inside-sales', label: 'Inside Sales', show: (c) => c.flags.canSeeInsideSales },
       { href: '/appointments', label: 'Appointments', show: gated(...SCHEDULING) },
       { href: '/referral-partners', label: 'Referral Partners', show: gated('referral_partners:view') },
     ],
   },
+  // Service companies only (profile order lists 'quotes'): the same page and permission test as the Pipeline sub-item above.
+  { id: 'quotes', label: 'Quotes', href: '/proposals', children: [], show: (c) => quotesOnTop(c) && QUOTES_GATE(c) },
   {
     id: 'jobs',
     label: 'Jobs',
@@ -163,6 +171,8 @@ export type VisibleSection = {
   /** Every page that belongs to the section, listed or not: what lights the section up. */
   pages: string[]
   moreOnly: boolean
+  /** Set when the section's own page is not one of its listed pages (Pipeline opens Leads): the dropdown lists it first. */
+  home?: { href: string; label: string }
 }
 
 /** Whether the section shows a row of its pages: two or more, or one that is not where the section's own link already goes. */
@@ -177,7 +187,7 @@ function profileLabel(c: NavContext, key: string, fallback: string): string {
   if (key === 'section:jobs') return terms.jobs
   if (key === '/ops') return terms.jobBoard
   if (key === '/appointments') return appointmentsWord(terms.inspection)
-  if (key === '/proposals' && terms.proposal) return `${terms.proposal}s`
+  if ((key === '/proposals' || key === 'section:quotes') && terms.proposal) return `${terms.proposal}s`
   return fallback
 }
 
@@ -197,6 +207,7 @@ export function visibleNav(c: NavContext): { sections: VisibleSection[]; canvass
       children,
       pages: visible.map((l) => l.href),
       moreOnly: s.moreOnly === true,
+      ...(s.children.length > 0 && !children.some((ch) => ch.href === (s.href ?? visible[0].href)) ? { home: { href: s.href ?? visible[0].href, label: profileLabel(c, s.href ?? visible[0].href, visible.find((l) => l.href === (s.href ?? visible[0].href))?.label ?? visible[0].label) } } : {}),
     })
   }
   const order = c.profile?.nav.order ?? []
@@ -218,4 +229,11 @@ export function activeSectionId(pathname: string | null | undefined, nav: { sect
     }
   }
   return best?.id ?? null
+}
+
+/** The phone bottom bar: the profile's chosen tabs first (skipping ones this person cannot see), then the rest in menu order; never More-only sections. */
+export function phoneTabSections<T extends { id: string; moreOnly: boolean }>(sections: T[], phoneTabs: readonly string[] | undefined, slots = 4): T[] {
+  const tabs = sections.filter((s) => !s.moreOnly)
+  const chosen = (phoneTabs ?? []).map((id) => tabs.find((s) => s.id === id)).filter((s): s is T => !!s)
+  return [...chosen, ...tabs.filter((s) => !chosen.includes(s))].slice(0, slots)
 }

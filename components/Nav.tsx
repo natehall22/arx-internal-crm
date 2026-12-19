@@ -18,14 +18,14 @@ import {
 import { canViewInsideSalesFollowUp } from '@/lib/inside-sales-follow-up'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
-import { activeSectionId, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
+import { activeSectionId, phoneTabSections, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
 import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFeatures, firstOrgProfile, OrgBootstrapContext, navBrandingFromEffectivePermissions, profileFromEffectivePermissions, type NavBranding } from '@/hooks/useOrgFeatures'
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
 import { useAIAssistantLauncher } from '@/components/AIAssistantProvider'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import GlobalSearch from '@/components/search/GlobalSearch'
-import { BarChart3, DollarSign, Filter, Hammer, Home, LayoutDashboard, Lightbulb, MapPin, MoreHorizontal, Search, Trophy, Users, type LucideIcon } from 'lucide-react'
+import { BarChart3, ChevronDown, DollarSign, FileText, Filter, Hammer, Home, LayoutDashboard, Lightbulb, MapPin, MoreHorizontal, Search, Trophy, Users, type LucideIcon } from 'lucide-react'
 import NotificationBell from './NotificationBell'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
@@ -51,7 +51,7 @@ export default function Nav() {
   // Before that only Today and Dashboard can show, which every profile keeps first/last with the same names
   // (lib/__tests__/industry-profiles.test.ts locks this).
   const [orgProfile, setOrgProfile] = useState<ClientOrgProfile>(() => firstOrgProfile(orgBoot))
-  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(new Set())
+  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(() => new Set(activeId ? [activeId] : []))
   const [loading, setLoading] = useState(true)
   // The company's own name + logo from /api/me/effective-permissions. null = not loaded yet: the header shows nothing (no other company's mark).
   const [branding, setBranding] = useState<NavBranding | null>(null)
@@ -226,6 +226,17 @@ export default function Nav() {
   const activeId = activeSectionId(pathname, nav)
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
+  // Sidebar groups: a header only opens/closes its list (no navigation); the group holding the current page is open.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (activeId) setOpenGroups((prev) => (prev.has(activeId) ? prev : new Set(prev).add(activeId)))
+  }, [activeId])
+  const toggleGroup = (id: string) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
   const canAddPartner = (hasFullNavAccess || effectivePermissionNames.has('referral_partners:view')) && !pageHidden(orgProfile, '/referral-partners')
 
   // The shell is fixed (sidebar / bottom bar), so pages — which each render <Nav /> themselves — get room via body classes.
@@ -237,10 +248,10 @@ export default function Nav() {
   const openSearch = () => window.dispatchEvent(new Event('arx:open-search'))
   const isActive = (href: string) => pathname === href || pathname?.startsWith(href + '/')
 
-  const sectionIcon: Record<string, LucideIcon> = { today: Home, pipeline: Filter, jobs: Hammer, customers: Users, money: DollarSign, dashboard: LayoutDashboard, reports: BarChart3, sisu: Trophy }
+  const sectionIcon: Record<string, LucideIcon> = { today: Home, pipeline: Filter, jobs: Hammer, customers: Users, money: DollarSign, dashboard: LayoutDashboard, reports: BarChart3, sisu: Trophy, quotes: FileText }
   const BOTTOM_SLOTS = 4 // the rest go in "More" so every label stays readable on a phone
-  const tabSections = nav.sections.filter((s) => !s.moreOnly) // Dashboard / Reports / Sisu never take a tab: they live in More
-  const bottomSections = tabSections.slice(0, BOTTOM_SLOTS)
+  // Dashboard / Reports / Sisu never take a tab (they live in More); the company profile picks which sections are the tabs.
+  const bottomSections = phoneTabSections(nav.sections, orgProfile?.nav.phoneTabs, BOTTOM_SLOTS)
   const overflowSections = nav.sections.filter((s) => !bottomSections.includes(s))
   const homeHref = nav.sections[0]?.href ?? '/today'
 
@@ -268,16 +279,31 @@ export default function Nav() {
           {nav.sections.map((s) => {
             const Icon = sectionIcon[s.id]
             const active = s.id === activeId
+            const tone = active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'
             return (
               <div key={s.id}>
-                <Link href={s.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
-                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                  {s.label}
-                </Link>
-                {active && sectionHasSubNav(s) && (
-                  <div className="ml-8 mt-1 flex flex-col gap-0.5 border-l border-gray-700 pl-2">
-                    {s.children.map((c) => (
-                      <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[40px] items-center rounded-md px-2 text-sm ${isActive(c.href) ? 'font-semibold text-white' : 'text-gray-300 hover:text-white'}`}>
+                {sectionHasSubNav(s) ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(s.id)}
+                    aria-expanded={openGroups.has(s.id)}
+                    aria-controls={`nav-group-${s.id}`}
+                    className={`${linkBase} w-full text-left ${tone}`}
+                  >
+                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                    <span className="flex-1">{s.label}</span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${openGroups.has(s.id) ? 'rotate-180' : ''}`} aria-hidden />
+                  </button>
+                ) : (
+                  <Link href={s.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${tone}`}>
+                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                    {s.label}
+                  </Link>
+                )}
+                {sectionHasSubNav(s) && (
+                  <div id={`nav-group-${s.id}`} className={`ml-8 mt-1 flex-col gap-0.5 border-l border-gray-700 pl-2 ${openGroups.has(s.id) ? 'flex' : 'hidden'}`}>
+                    {[...(s.home ? [s.home] : []), ...s.children].map((c) => (
+                      <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] items-center rounded-md px-2 text-sm ${isActive(c.href) ? 'font-semibold text-white' : 'text-gray-300 hover:text-white'}`}>
                         {c.label}
                       </Link>
                     ))}
