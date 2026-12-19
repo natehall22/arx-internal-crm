@@ -316,6 +316,11 @@ export function lookStyle(look: CompanyLook): Record<string, string> {
   return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]]))
 }
 
+/** Every variable at its Plain value: a preview of Plain inside a themed page sets these so it does not inherit the page's look. */
+export function plainLookStyle(): Record<string, string> {
+  return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]]))
+}
+
 /** A CSS `var()` with the Plain fallback, for inline SVG paint and the Tailwind tokens. */
 export function themeVar(k: keyof ThemeVars): string {
   return `var(${VAR_NAMES[k]}, ${PLAIN_VARS[k]})`

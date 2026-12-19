@@ -312,11 +312,18 @@ select.bg-slate-950:-webkit-autofill {
 @media (prefers-reduced-motion: reduce) { .count-pre { opacity: 1; animation: none; } }
 
 /* Company look (lib/company-look.ts): themed companies only. <html data-look="themed"> is set by the root layout only when a look is
-   stored, so Plain (no attribute, no variables) matches none of these and renders exactly as before. Text stays dark ink on light
-   surfaces; gold buttons use --theme-on-accent (checked against every gold stop). Never light text outside the navy / gold fills. */
-html[data-look] .look-stat { background-image: var(--theme-gold-gradient), linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)); background-repeat: no-repeat; background-size: 100% 4px, 100% 100%; background-position: top left, 0 0; border-color: var(--theme-edge); color-scheme: light; }
-html[data-look] .look-card { border-color: var(--theme-edge); border-top: 3px solid var(--theme-accent); }
-html[data-look] .look-card-title { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
-html[data-look] .look-btn-primary:not(:disabled) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
-html[data-look] .look-btn-primary:not(:disabled):hover { background-image: var(--theme-gold-gradient); filter: brightness(0.93); }
-html[data-look] .look-btn-secondary:not(:disabled) { border-color: var(--theme-accent); color: var(--theme-heading); }
+   stored, so Plain (no attribute, no variables) matches none of these and renders exactly as before. The Look card's preview sets its
+   own data-look (themed or plain) and variables; the plain scope resets what the page scope would draw. :where() keeps the themed
+   rules at zero specificity so a caller's own utility classes (border, text color) win. Text stays dark ink on light surfaces; gold
+   buttons use --theme-on-accent (checked against every gold stop). */
+:where([data-look="themed"] .look-stat) { background-image: var(--theme-gold-gradient), linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)); background-repeat: no-repeat; background-size: 100% 4px, 100% 100%; background-position: top left, 0 0; border-color: var(--theme-edge); color-scheme: light; }
+:where([data-look="themed"] a:hover > .look-stat) { border-color: var(--theme-accent); filter: brightness(0.96); }
+:where([data-look="themed"] .look-card) { border-color: var(--theme-edge); border-top: 3px solid var(--theme-accent); }
+:where([data-look="themed"] .look-card-title) { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
+:where([data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"])) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
+:where([data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover) { filter: brightness(0.93); }
+:where([data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"])) { border-color: var(--theme-accent); color: var(--theme-heading); }
+/* Plain scope (the Look card's preview of Plain inside a themed page): draw nothing extra. */
+[data-look="plain"] .look-card { border-color: #e3e1db; border-top-width: 1px; }
+[data-look="plain"] .look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
+/* end company look */

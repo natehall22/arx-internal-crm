@@ -4,7 +4,7 @@ import { useState, type CSSProperties } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
 import { MarginDial } from '@/components/ui/goal-ring'
-import { CUSTOM_DEFAULTS, LOOK_CLASS, LOOK_PRESETS, LOOK_PRESET_LABELS, lookColors, lookStyle, themeVars, type CompanyLook, type LookPreset } from '@/lib/company-look'
+import { CUSTOM_DEFAULTS, LOOK_CLASS, LOOK_PRESETS, LOOK_PRESET_LABELS, lookColors, lookStyle, plainLookStyle, themeVars, type CompanyLook, type LookPreset } from '@/lib/company-look'
 
 const COLOR_FIELDS = [
   { key: 'primary', label: 'Main color (selected buttons)' },
@@ -78,7 +78,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
             </div>
           )}
 
-          <div data-testid="look-preview" style={lookStyle(shown) as CSSProperties} className={`rounded-ui border border-surface-line p-3 ${themed ? LOOK_CLASS.page : 'bg-gray-50'}`}>
+          <div data-testid="look-preview" data-look={themed ? 'themed' : 'plain'} style={(themed ? lookStyle(shown) : plainLookStyle()) as CSSProperties} className={`rounded-ui border border-surface-line p-3 ${themed ? LOOK_CLASS.page : 'bg-gray-50'}`}>
             <p className="mb-2 text-ui-sm font-semibold text-ink">Preview</p>
             <div className={`mb-3 flex items-center justify-between rounded-ui px-3 py-2 ${themed ? LOOK_CLASS.stickyBar : 'border-b bg-white text-ink'}`}>
               <span className="flex items-center gap-2 text-ui-base font-medium">

@@ -120,8 +120,8 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(PLAIN_VARS.panelGradient).toBe('none')
     expect(read('app/layout.tsx')).toContain("data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined}")
     // every themed rule is scoped to the attribute, so Plain matches none
-    const css = read('app/globals.css').split('/* Company look')[1]
-    for (const line of css.split('\n').filter((l) => l.includes('{'))) expect(line.startsWith('html[data-look]')).toBe(true)
+    const css = read('app/globals.css').split('/* Company look')[1].split('/* end company look */')[0]
+    for (const line of css.split('\n').filter((l) => l.includes('{') && !l.startsWith('/*'))) expect(/^(:where\(\[data-look="themed"\]|\[data-look="plain"\])/.test(line)).toBe(true)
   })
   it('Precision uses the exact gold and navy gradients; dark text reads on every gold stop', () => {
     const p = lookStyle({ preset: 'precision' })
