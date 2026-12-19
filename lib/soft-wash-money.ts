@@ -100,8 +100,10 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   } else {
     // Claimed before (a double tap, or done → reopened → done again). Bill again only when the visit has NO live invoice (its draft was
     // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. The sub's share stays
-    // as first written. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
-    if (await billing.visitLiveInvoice(admin, orgId, visitId)) return { done: false, reason: 'already' }
+    // as first written. A live invoice that is only a draft is still sent below. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
+    // A live DRAFT is still sent (the owner's auto draft runs first after a reopen and makes one); past draft = sent or settled already.
+    const prior = await billing.visitLiveInvoice(admin, orgId, visitId)
+    if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
   }
 
   // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now. Any failure

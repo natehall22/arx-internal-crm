@@ -11,9 +11,12 @@ jest.mock('@/lib/org-features', () => {
   return { ...actual, loadOrgFeatures: async (...a: unknown[]) => ({ ...(await actual.loadOrgFeatures(...a)), softWash: swOn }) }
 })
 const sent: Array<{ invoiceId: string; to: string }> = []
+const live: { tables: Record<string, Array<Record<string, unknown>>> | null } = { tables: null }
 jest.mock('@/lib/online-payments/autopay', () => ({
   sendCustomerInvoiceOnline: async (_admin: unknown, _org: string, invoice: { id: string }, to: string) => {
     sent.push({ invoiceId: invoice.id, to })
+    const row = live.tables?.job_invoices.find((i) => i.id === invoice.id) // the real sender issues the draft
+    if (row) row.status = 'sent'
     return { ok: true, invoice: { ...invoice, status: 'sent' } }
   },
 }))
@@ -37,10 +40,10 @@ const wo = (id: string, plan: string) => ({
   scheduled_date: '2026-12-19', service_planned_date: '2026-12-19', assigned_sub_id: 'sub1', completed_at: null, updated_at: '2026-12-01T00:00:00Z',
 })
 
-function seed(o: { email?: string | null; price?: number; key?: string } = {}) {
-  return createFakeDb(
+function seed(o: { email?: string | null; price?: number; key?: string; autoDraft?: boolean } = {}) {
+  const db = createFakeDb(
     {
-      orgs: [{ id: ORG, name: 'Wash Co', settings: { features: { servicePlans: true } }, timezone: 'America/New_York' }],
+      orgs: [{ id: ORG, name: 'Wash Co', settings: { features: { servicePlans: true }, ...(o.autoDraft ? { serviceBilling: { autoDraftOnDone: true } } : {}) }, timezone: 'America/New_York' }],
       customers: [{ id: 'c1', org_id: ORG, name: 'Pat', email: o.email === undefined ? 'pat@example.com' : o.email, tax_exempt: false }],
       properties: [{ id: 'p1', org_id: ORG, customer_id: 'c1', address_text: '1 Oak St' }],
       sub_contractors: [{ id: 'sub1', org_id: ORG, name: 'Wash Sub' }],
@@ -78,6 +81,8 @@ function seed(o: { email?: string | null; price?: number; key?: string } = {}) {
       },
     }
   )
+  live.tables = db.tables
+  return db
 }
 const done = (d: ReturnType<typeof seed>, id: string) => applyVisitAction(d.client, ORG, id, { action: 'done' }, { userId: null, subId: 'sub1' }, { now: NOW, onlySubId: 'sub1' })
 
@@ -175,6 +180,20 @@ describe('sub taps Done', () => {
     expect(sent).toHaveLength(1)
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
     // A retry with that live invoice still on the visit does nothing.
+    expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
+    expect(sent).toHaveLength(1)
+  })
+
+  it('owner auto-draft ON: done → reopen → done again sends exactly one email (the auto draft made first is still sent)', async () => {
+    const d = seed({ email: null, autoDraft: true })
+    await done(d, 'v1')
+    expect(sent).toHaveLength(0)
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'reopen' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    d.tables.customers[0].email = 'pat@example.com'
+    expect((await done(d, 'v1')).ok).toBe(true)
+    const liveInv = d.tables.job_invoices.filter((x) => x.status !== 'void')
+    expect(liveInv).toHaveLength(1)
+    expect(sent).toEqual([{ invoiceId: liveInv[0].id, to: 'pat@example.com' }])
     expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
     expect(sent).toHaveLength(1)
   })
