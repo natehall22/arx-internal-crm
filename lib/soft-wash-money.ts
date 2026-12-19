@@ -11,7 +11,7 @@
  *   Rep 25%   → lib/payroll-recurring-commission.ts (`SOFT_WASH_REP_RULE`, paid only once the invoice is paid in full).
  *   Sub 50%   → the owner-only "Soft wash sub owed" list (`loadSoftWashSubOwed`) and its ONE writer `markSoftWashSubPaid`.
  *
- * Switch `softWash` off → nothing here runs. Migration 202612190010 (NOT applied) adds the three columns; before it, step 1 cannot
+ * Switch `softWash` off → nothing here runs. Migration 202612190020 (NOT applied) adds the three columns; before it, step 1 cannot
  * claim, so nothing is sent automatically (logged) and the list answers "not ready".
  * Money numbers are code (`softWashShareCents`), never typed. Field roles never reach any of this (owner-only route; the office note
  * carries no amount).
@@ -79,7 +79,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   const { data: ch, error: chErr } = await db.from('service_visit_charges').select('price, sub_cost_cents').eq('work_order_id', visitId).maybeSingle()
   if (chErr) {
     if (isMissing(chErr)) {
-      console.error('[soft wash] migration 202612190010 not applied: no sub cost, no automatic pay link', { orgId, visitId })
+      console.error('[soft wash] migration 202612190020 not applied: no sub cost, no automatic pay link', { orgId, visitId })
       return { done: false, reason: 'not_ready' }
     }
     throw new Error(`soft wash: read charge: ${chErr.message}`)
