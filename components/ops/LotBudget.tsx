@@ -118,7 +118,7 @@ export function BudgetDialog({ open, onOpenChange, development, lots, onDone }: 
                 <li key={l.propertyId} className="border-b border-surface-line last:border-b-0">
                   <label className="flex min-h-tap items-center gap-2 px-3 py-1 text-ui-base text-ink">
                     <input type="checkbox" className="h-5 w-5 shrink-0" checked={picked.has(l.jobId as string)} onChange={() => toggle(l.jobId as string)} />
-                    <span className="min-w-0 flex-1 break-words">{lotLabel({ lot: l.lot }) ?? l.address}</span>
+                    <span className="min-w-0 flex-1 break-words text-ink">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                     <span className="shrink-0 text-ui-sm">{l.budget?.budgetCents != null ? (l.budget.budgetCents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : 'No budget'}</span>
                   </label>
                 </li>

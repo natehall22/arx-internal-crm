@@ -4,6 +4,7 @@ import Link from 'next/link'
 import * as React from 'react'
 
 import { LotBudgetText } from '@/components/ops/LotBudget'
+import { Button } from '@/components/ui'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
 import type { LotBudget } from '@/lib/lot-budget'
 import type { LotJobInfo } from '@/lib/lot-job-info'
@@ -143,9 +144,9 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                 Builder budget ($)
                 <input className={field} inputMode="decimal" value={budgetInput} placeholder={budget.value?.budgetCents != null ? String(budget.value.budgetCents / 100) : '2500'} onChange={(e) => setBudgetInput(e.target.value)} data-testid="lot-budget-input" />
               </label>
-              <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || !budgetInput.trim()} onClick={() => void saveBudget(budgetInput)}>
+              <Button type="button" disabled={busy || !budgetInput.trim()} onClick={() => void saveBudget(budgetInput)}>
                 Save budget
-              </button>
+              </Button>
               {budget.value ? (
                 <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void saveBudget(null)}>
                   Clear
