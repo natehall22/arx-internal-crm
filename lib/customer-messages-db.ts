@@ -1351,6 +1351,44 @@ async function visitForEvent(admin: SupabaseClient, orgId: string, visitId: stri
 /** The channels an event message goes on for this company: each one its owner chose ('how') and that is ready to send. */
 const CHANNEL_ORDER: readonly MessageChannel[] = ['email', 'sms']
 
+export type VisitMessageKind = 'visit_reminder' | 'visit_on_the_way' | 'visit_done'
+export type VisitMessageOutlook = { kinds: Array<{ kind: VisitMessageKind; channels: MessageChannel[] }>; reminderDays: number }
+
+/**
+ * Which of a visit's automatic messages this customer would get, by the sender's OWN checks (read-only, nothing queued): the
+ * company switch, each message on for the channel (`kindSentOn`, texts only with `texting`), the company name / email / address
+ * an email needs (`companyIdentity`), the customer not opted out and not turned off for that message (`overrideRefusal`), a usable
+ * address that is not suppressed (texts: consent, `checkSmsRecipient`). Timing (late windows, same-day cutoff, quiet hours, one
+ * reminder per customer per day) is decided at send time and is not promised here. Used by the AI connector's preview.
+ */
+export async function visitMessageOutlook(admin: SupabaseClient, orgId: string, customerId: string | null, now: Date = new Date()): Promise<VisitMessageOutlook> {
+  const none: VisitMessageOutlook = { kinds: [], reminderDays: 0 }
+  const features = await loadOrgFeatures(admin, orgId)
+  if (!features.customerMessages) return none
+  const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings, timezone').eq('id', orgId).maybeSingle()
+  if (!org) return none
+  const settings = messageSettingsOf((org as OrgRow).settings)
+  const identity = companyIdentity(org as OrgRow, null)
+  const customer = await loadCustomer(admin, orgId, customerId)
+  if (!customer || customer.off) return none
+  const kinds: VisitMessageOutlook['kinds'] = []
+  for (const kind of ['visit_reminder', 'visit_on_the_way', 'visit_done'] as const) {
+    if (overrideRefusal(customer.overrides, kind)) continue
+    const channels: MessageChannel[] = []
+    for (const channel of CHANNEL_ORDER) {
+      if (!kindSentOn(settings, kind, channel)) continue
+      if (channel === 'sms' && !features.texting) continue
+      if (channel === 'email' ? identity.missing.length > 0 : identity.missing.includes('missing_company_name')) continue
+      const to = channelSender(channel).addressFor({ email: customer.email, phone: customer.phone })
+      if (!to) continue
+      if (channel === 'sms' ? !(await checkSmsRecipient(admin, orgId, to, now)).ok : await suppressionOf(admin, orgId, 'email', to)) continue
+      channels.push(channel)
+    }
+    if (channels.length) kinds.push({ kind, channels })
+  }
+  return { kinds, reminderDays: settings.visitReminderDays }
+}
+
 /** The crew tapped "On my way": the customer gets it now (once per visit per day, per channel the owner chose). */
 export async function notifyVisitOnTheWay(admin: SupabaseClient, orgId: string, visitId: string, now: Date = new Date()): Promise<EventResult> {
   let result: EventResult = { status: 'off' }

@@ -3,7 +3,7 @@
 import { useSubWords } from '@/hooks/useSubWords'
 import { useState } from 'react'
 
-import { INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
+import { HALF_DAY_STARTS, INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade, type Trade } from '@/lib/org-trades'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
@@ -47,15 +47,6 @@ interface Props {
   /** Opened from the Developments board: the server then also requires the board's gate (owners, admins, operations). */
   from?: 'development_board'
 }
-
-const HALF_DAY_STARTS: { value: string; label: string }[] = [
-  { value: '07:00', label: '7:00 AM' },
-  { value: '08:00', label: '8:00 AM' },
-  { value: '09:00', label: '9:00 AM' },
-  { value: '10:00', label: '10:00 AM' },
-  { value: '12:00', label: '12:00 PM' },
-  { value: '13:00', label: '1:00 PM' },
-]
 
 /** Browser-local today as YYYY-MM-DD (input `min` only). */
 function todayIsoLocal(): string {

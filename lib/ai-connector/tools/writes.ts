@@ -361,7 +361,7 @@ async function visitGate(ctx: ToolContext, visitId: string, date: string) {
 export const rescheduleVisit = writeTool({
   name: 'reschedule_visit',
   title: 'Move a service visit to another day',
-  description: 'Moves one scheduled recurring-service visit (mowing, cleaning, care plan) to another day. Only the day changes; the crew stays. Visits that are done, skipped or billed cannot be moved. Install-crew scheduling is not available here.',
+  description: 'Moves one scheduled recurring-service visit (mowing, cleaning, care plan) to another day. Only the day changes; the crew stays. Visits that are done, skipped or billed cannot be moved. To put a job crew on a day use schedule_job_crew; to change the crew on a visit use assign_visit_crew.',
   inputSchema: {
     type: 'object',
     properties: { visit_id: { type: 'string', description: 'Visit id from list_visits' }, date: { type: 'string', description: 'New day, YYYY-MM-DD (today or later, within a year)' } },

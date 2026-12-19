@@ -58,11 +58,12 @@ const ATTACKS: Array<[string, unknown]> = [
   ['list_invoices', { customer_id: VICTIM_ID }],
   ['get_thread', { deal_id: VICTIM_ID }],
   ['list_reports', {}],
+  ['list_crews', {}],
 ]
 
 describe('every read tool is read-only and registered', () => {
   it('lists the expected read tools, all read-only with strict schemas', () => {
-    expect(READ_TOOLS.map((t) => t.name).sort()).toEqual(['find_customer', 'find_job', 'get_customer', 'get_job_summary', 'get_thread', 'list_invoices', 'list_reports', 'list_schedule', 'list_visits', 'run_report'])
+    expect(READ_TOOLS.map((t) => t.name).sort()).toEqual(['find_customer', 'find_job', 'get_customer', 'get_job_summary', 'get_thread', 'list_crews', 'list_invoices', 'list_reports', 'list_schedule', 'list_visits', 'run_report'])
     for (const t of READ_TOOLS) expect(t.readOnly).toBe(true)
   })
 })
@@ -176,6 +177,12 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['retire_price_book_item', { item_id: VICTIM_ID }],
   ['save_plan_template', { template_id: VICTIM_ID, name: 'Renamed' }],
   ['save_package', { package_id: VICTIM_ID, monthly_price: 1 }],
+  ['book_one_off_visit', { customer_id: VICTIM_ID, work_type: 'roofing', date: '2030-01-01' }],
+  ['book_one_off_visit', { customer_id: BRAVO_ROW_ID, property_id: VICTIM_ID, work_type: 'roofing', date: '2030-01-01', crew_id: VICTIM_ID }],
+  ['schedule_job_crew', { work_order_id: VICTIM_ID, crew_id: VICTIM_ID, date: '2030-01-01' }],
+  ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: VICTIM_ID, date: '2030-01-01' }],
+  ['assign_visit_crew', { visit_id: VICTIM_ID, crew_id: VICTIM_ID }],
+  ['assign_visit_crew', { visit_id: BRAVO_ROW_ID, crew_id: VICTIM_ID }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
@@ -233,6 +240,10 @@ describe('phase 2: field roles cannot make money / production / customer-record 
       ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' }],
       ['draft_quote', { deal_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
       ['draft_quote', { customer_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
+      ['book_one_off_visit', { customer_id: BRAVO_ROW_ID, work_type: 'roofing', date: '2030-01-01', crew_id: BRAVO_ROW_ID }],
+      ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: '2030-01-01' }],
+      ['assign_visit_crew', { visit_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID }],
+      ['list_crews', {}],
     ] as Array<[string, unknown]>) {
       const res = await run(byName(name), ctx, args)
       expect(`${name}: ${res.error}`).toBe(`${name}: true`)
@@ -289,6 +300,7 @@ describe('phase 2: add_team_member never hands out full access or management thr
     }
   })
 })
+const NEXT_WEEK = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
 
 describe('phase 2 control: B reaches its own records with the same tools (the attacks above are not passing by being blind)', () => {
   it.each([
@@ -298,11 +310,32 @@ describe('phase 2 control: B reaches its own records with the same tools (the at
     ['create_lead', { name: 'New Person', phone: '7045550123' }],
     ['add_cost_line', { job_id: BRAVO_ROW_ID, description: 'tape', amount: 5 }],
     ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' }],
+    ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: NEXT_WEEK }],
   ] as Array<[string, unknown]>)('%s: B on its own record gets a preview', async (name, args) => {
     const { w, ctx } = build('admin')
+    for (const r of w.db.tables.sub_contractors) r.active = true
     const res = await run(byName(name), ctx, args)
     expect(`${name}: ${res.text.slice(0, 400)}`).toContain('waiting_for_the_person_to_approve_nothing_saved')
     expect(w.db.tables.ai_changes.filter((r) => r.tool === name && r.status === 'pending' && r.org_id === ORG_B)).toHaveLength(1)
+  })
+})
+
+describe('scheduling tools: control on B\'s own records', () => {
+  it('list_crews: B\'s admin gets B\'s crews only', async () => {
+    const { w, ctx } = build('admin')
+    for (const r of w.db.tables.sub_contractors) r.active = true
+    const res = await run(byName('list_crews'), ctx, {})
+    expect(res.error).toBe(false)
+    expect(res.text).toContain(BRAVO_ROW_ID)
+    expect(res.text).not.toContain(VICTIM_ID)
+    expect(w.readsOfA).toEqual([])
+  })
+  it('schedule_job_crew: an inactive crew of B is refused like an unknown one', async () => {
+    const { w, ctx } = build('admin')
+    for (const r of w.db.tables.sub_contractors) if (r.org_id === ORG_B) r.active = false
+    const res = await run(byName('schedule_job_crew'), ctx, { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: NEXT_WEEK })
+    expect(res.error).toBe(true)
+    expect(res.text).toMatch(/active crews/)
   })
 })
 
