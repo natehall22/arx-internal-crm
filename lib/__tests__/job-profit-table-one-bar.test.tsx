@@ -80,3 +80,18 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(screen.queryByText(/Cancelled jobs are never priced/)).toBeNull()
   })
 })
+
+describe('Job profit: unreviewed badge and pinned header', () => {
+  const U = [row({ id: 'UUU', unreviewed: true })]
+  it('links to the job costs section only for someone who can approve', () => {
+    const { unmount } = render(<JobProfitTable rows={U} month={MONTH} canApprove />)
+    expect(screen.getAllByText('unreviewed')[0].closest('a')?.getAttribute('href')).toBe('/ops/jobs/UUU#job-costs-section')
+    unmount()
+    render(<JobProfitTable rows={U} month={MONTH} />)
+    expect(screen.getAllByText('unreviewed')[0].closest('a')).toBeNull()
+  })
+  it('keeps the table header sticky', () => {
+    const { container } = render(<JobProfitTable rows={U} month={MONTH} />)
+    expect(container.querySelector('thead')?.className).toContain('sticky')
+  })
+})

@@ -17,7 +17,9 @@ const money = (c: { getValue: () => unknown }) => formatMoney(Number(c.getValue(
 const KEEP_ON_VIEW = ['from', 'to', 'jstatus', 'source']
 const R = { align: 'right' as const }
 
-const COLUMNS: ColumnDef<ProfitRow, any>[] = [
+/** `canApprove`: the viewer may review cost lines, so the "unreviewed" badge links to where that money is approved (the job page's Costs section). */
+function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
+  return [
   {
     id: 'job',
     header: 'Job',
@@ -58,7 +60,11 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     cell: (c) => (
       <span>
         {formatMoney(Number(c.getValue()) || 0)}
-        {c.row.original.unreviewed ? <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title="Includes a cost line an admin has not reviewed yet — numbers below may change">unreviewed</span> : null}
+        {c.row.original.unreviewed ? (
+          <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens this job\'s costs, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
+            {canApprove ? <Link href={`/ops/jobs/${c.row.original.id}#job-costs-section`} className="underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
+          </span>
+        ) : null}
       </span>
     ),
     meta: R,
@@ -70,7 +76,7 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
       const r = c.row.original
       return r.commission == null ? (
         r.commissionNote ? (
-          <span>—<span className="block text-ui-sm text-ink">{r.commissionNote}</span></span>
+          <span title={r.commissionNote}>—<span className="block whitespace-nowrap text-ui-sm text-ink">{r.commissionUnrecorded ? 'Paid outside, not recorded' : r.commissionNote}</span></span>
         ) : (
           <span title="Payroll cannot price this job yet">—</span>
         )
@@ -87,7 +93,8 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
   { accessorKey: 'grossPercent', enableGlobalFilter: false, header: 'GP %', cell: (c) => pct(c.getValue()), meta: R },
   { id: 'notes', header: 'Notes', accessorFn: (r) => r.notes ?? '', cell: (c) => <span className="block max-w-[14rem] truncate" title={(c.getValue() as string) || undefined}>{(c.getValue() as string) || '—'}</span>, meta: { mobile: 'hide' as const } },
   { accessorKey: 'status', header: 'Status' },
-]
+  ]
+}
 
 /**
  * The job profit tracker's tiles + ONE filter bar + list. The tiles are computed from the same rows and the same bar state as the list
@@ -99,6 +106,7 @@ export default function JobProfitTable({
   oldestLoaded = null,
   capped = false,
   commissionError = false,
+  canApprove = false,
   initialFilters,
   initialSearch = '',
 }: {
@@ -108,6 +116,8 @@ export default function JobProfitTable({
   oldestLoaded?: string | null
   capped?: boolean
   commissionError?: boolean
+  /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the job's Costs section. */
+  canApprove?: boolean
   initialFilters?: Record<string, string>
   initialSearch?: string
 }) {
@@ -120,6 +130,8 @@ export default function JobProfitTable({
   const unpriced = ticker.listed.unpriced - unrecorded
   // Only the rows on screen: the note shows when a listed cancelled job has no paid commission.
   const cancelledUnpaid = React.useMemo(() => visibleProfitRows(rows, bar.chosen, bar.search).some((r) => r.jobStatus === 'cancelled' && r.commission == null), [rows, bar])
+
+  const columns = React.useMemo(() => buildColumns(canApprove), [canApprove])
 
   return (
     <>
@@ -147,7 +159,8 @@ export default function JobProfitTable({
       {capped && <p className="mb-4 text-sm text-gray-900">Showing the newest {rows.length} jobs. Older jobs are not in these numbers.</p>}
 
       <DataTable
-        columns={COLUMNS}
+        columns={columns}
+        stickyHeader
         data={rows}
         tableKey="job_profit"
         getRowId={(r) => r.id}
