@@ -17,13 +17,12 @@ import { cleanText } from '@/lib/ai-connector/tools/writes'
 import { ID, ToolError, type ChangePreview, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
 import { categoryScopeOf, customerHiddenFrom, recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { messageSettingsOf } from '@/lib/customer-messages-db'
+import { visitMessageOutlook, type VisitMessageOutlook } from '@/lib/customer-messages-db'
 import { assignInstallTradeAsStaff, staffAssignRefusal } from '@/lib/install-schedule-assign'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
-import { parseInstallDays } from '@/lib/job-trades'
+import { formatWallClock12h, HALF_DAY_START_VALUES, parseInstallDays } from '@/lib/job-trades'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadSubCrews } from '@/lib/org-crew-list'
-import { loadOrgFeatures } from '@/lib/org-features'
 import { activeTrades, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { addDaysYmd, isYmd, SERVICE_VISIT_TYPE, visitHorizon, ymdInZone } from '@/lib/service-plans'
 import { applyVisitAction, createOneOffVisit, loadVisitsPage } from '@/lib/service-plans-db'
@@ -76,19 +75,24 @@ async function crewName(ctx: ToolContext, crewId: string | null): Promise<string
   return (data as { company_name?: string | null } | null)?.company_name || 'Another crew'
 }
 
+const CHANNEL_WORDS: Record<string, string> = { email: 'email', sms: 'text' }
+const byChannels = (channels: readonly string[]) => channels.map((c) => CHANNEL_WORDS[c] ?? c).join(' and ')
+
 /**
- * What the company's automatic customer messages will do for a service visit (Settings → Customer messages): said plainly so the
- * person knows before they approve. Nothing is sent by the approval itself; the CRM's message run sends them as for any visit.
+ * What the company's automatic customer messages will do for this customer's visit, worded from the SENDER's own checks
+ * (`visitMessageOutlook`: switches, the channel, company details, opt-out, address, suppression / text consent). The approval
+ * itself sends nothing; the CRM's message run (or the crew's tap) sends them exactly as for a visit made on screen. Pure wording.
  */
-export async function visitMessageWarnings(ctx: ToolContext): Promise<string[]> {
-  const [features, { data: org }] = await Promise.all([loadOrgFeatures(ctx.admin, ctx.orgId), ctx.admin.from('orgs').select('settings').eq('id', ctx.orgId).maybeSingle()])
-  if (!features.customerMessages) return [`${NO_CUSTOMER_MESSAGE} Automatic customer messages are off for this company.`]
-  const s = messageSettingsOf((org as { settings?: Record<string, unknown> | null } | null)?.settings ?? null)
+export function visitMessageWarnings(o: VisitMessageOutlook, opts: { visitIsToday?: boolean } = {}): string[] {
   const out: string[] = []
-  if (s.visitReminder) out.push(`The customer WILL get the company's automatic visit reminder ${s.visitReminderDays} day${s.visitReminderDays === 1 ? '' : 's'} before the visit (sent by the CRM's message run; right away if the visit is already that close).`)
-  if (s.onTheWay) out.push('The customer gets the "on the way" message when the crew taps On my way.')
-  if (s.visitDone) out.push('The customer gets the "done" message when the crew marks the visit done.')
-  if (!out.length) out.push(`${NO_CUSTOMER_MESSAGE} The company's visit messages are turned off.`)
+  for (const k of o.kinds) {
+    const how = byChannels(k.channels)
+    if (k.kind === 'visit_reminder') {
+      out.push(`The company's visit reminder is on for this customer: it goes by ${how} ${o.reminderDays} day${o.reminderDays === 1 ? '' : 's'} before the visit${opts.visitIsToday ? ' (a visit for today gets one only if it goes out before 11 AM)' : ''}.`)
+    } else if (k.kind === 'visit_on_the_way') out.push(`The customer gets the "on the way" message by ${how} when the crew taps On my way.`)
+    else out.push(`The customer gets the "done" message by ${how} when the crew marks the visit done.`)
+  }
+  if (!out.length) out.push(NO_CUSTOMER_MESSAGE)
   return out
 }
 
@@ -157,7 +161,7 @@ async function oneOffGate(ctx: ToolContext, a: OneOffArgs) {
   if (a.date > visitHorizon(today).to) throw new ToolError('bad_input', 'Pick a day within the next 6 weeks.', 'too_far')
   const crew = a.crew_id ? await activeCrew(ctx, a.crew_id) : null
   const { data: same } = await db.from('work_orders').select('id').eq('work_order_type', SERVICE_VISIT_TYPE).eq('property_id', prop.id).eq('scheduled_date', a.date).eq('status', 'scheduled').limit(1)
-  return { customer: cust as { id: string; name: string | null }, prop, trade, crew, duplicate: (same ?? []).length > 0 }
+  return { customer: cust as { id: string; name: string | null }, prop, trade, crew, today, duplicate: (same ?? []).length > 0 }
 }
 
 /** The writer's own double-submit key, made from the change id: the same approval can never make a second visit. */
@@ -185,7 +189,8 @@ export const bookOneOffVisit = writeTool({
     idempotent: true,
     async prepare(ctx, a): Promise<ChangePreview> {
       const g = await oneOffGate(ctx, a)
-      const warnings = [...(await visitMessageWarnings(ctx))]
+      const outlook = await visitMessageOutlook(ctx.admin, ctx.orgId, g.customer.id, new Date(ctx.now ?? Date.now()))
+      const warnings = visitMessageWarnings(outlook, { visitIsToday: a.date === g.today })
       warnings.push(g.crew ? `It goes on ${g.crew.name}'s day list and crew phone page. The crew is not emailed or texted.` : 'No crew yet: it waits on the Visits board for a crew.')
       warnings.push('No price is set. Add one on the visit if it should be billed.')
       if (g.duplicate) warnings.push('This property already has a visit scheduled that day.')
@@ -223,7 +228,7 @@ const jobCrewSchema = z
     crew_id: z.string().regex(ID),
     date: ymd.optional(),
     length_days: z.number().refine((n) => (LENGTHS as readonly number[]).includes(n), 'Use 0.5, 1, 1.5 or 2').optional(),
-    start_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24 hour)').optional(),
+    start_time: z.enum(HALF_DAY_START_VALUES).optional(),
   })
   .strict()
 type JobCrewArgs = z.infer<typeof jobCrewSchema>
@@ -239,6 +244,8 @@ async function jobCrewGate(ctx: ToolContext, a: JobCrewArgs) {
   const { trade, job } = loaded
   if (job.cancelled_at) throw new ToolError('bad_input', 'This job is cancelled.', 'job_cancelled')
   if (trade.status === 'completed' || trade.status === 'cancelled') throw new ToolError('bad_input', `This crew work is ${trade.status}. Reopen it in the CRM first.`, `trade_${trade.status}`)
+  // Saving puts the work back to "scheduled": never do that to a crew already working it. Change it on the job page.
+  if (trade.status === 'in_progress') throw new ToolError('bad_input', 'This crew work is in progress. Change it on the job page in the CRM.', 'trade_in_progress')
   const crew = await activeCrew(ctx, a.crew_id)
   const today = await companyToday(ctx)
   const day = a.date ?? trade.scheduled_date
@@ -271,7 +278,7 @@ export const scheduleJobCrew = writeTool({
       crew_id: { type: 'string', description: 'Crew id from list_crews' },
       date: { type: 'string', description: 'Day, YYYY-MM-DD, today or later (leave out to keep the current day)' },
       length_days: { type: 'number', enum: [...LENGTHS], description: 'How long the crew is there (leave out to keep it)' },
-      start_time: { type: 'string', description: 'HH:MM, only for a half-day booking (default 08:00)' },
+      start_time: { type: 'string', enum: [...HALF_DAY_START_VALUES], description: 'Start, only for a half-day booking (default 08:00): one of the times the schedule screen offers' },
     },
     required: ['work_order_id', 'crew_id'],
     additionalProperties: false,
@@ -297,9 +304,9 @@ export const scheduleJobCrew = writeTool({
         lines: [
           { label: 'Job', value: [g.job.job_number, g.job.address_text].filter(Boolean).join(' — ') || 'Job' },
           { label: 'Work', value: g.label },
-          { label: 'Now', value: g.trade.scheduled_date ? `${dayWords(g.trade.scheduled_date)} · ${lengthWords(parseInstallDays(g.trade.install_days) ?? 1)} · ${(g.crewChanged ? g.oldCrew : g.crew.name) ?? 'No crew'}` : 'Not scheduled' },
+          { label: 'Now', value: (g.trade.scheduled_date ? `${dayWords(g.trade.scheduled_date)} · ${lengthWords(parseInstallDays(g.trade.install_days) ?? 1)} · ${(g.crewChanged ? g.oldCrew : g.crew.name) ?? 'No crew'}` : 'Not scheduled') + (g.trade.status && g.trade.status !== 'scheduled' ? ` (status: ${String(g.trade.status).replace(/_/g, ' ')})` : '') },
           { label: 'Day', value: dayWords(g.day) },
-          { label: 'Length', value: lengthWords(g.length) + (g.startTime ? `, starting ${g.startTime}` : '') },
+          { label: 'Length', value: lengthWords(g.length) + (g.startTime ? `, starting ${formatWallClock12h(g.startTime)}` : '') },
           { label: 'Crew', value: g.crew.name },
         ],
         links: [link('Open the job', `/ops/jobs/${g.job.id}`)],

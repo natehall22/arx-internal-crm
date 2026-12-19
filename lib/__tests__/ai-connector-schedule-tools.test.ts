@@ -14,8 +14,9 @@ jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => ({})
 jest.mock('@/lib/threads/visibility', () => ({ ...jest.requireActual('@/lib/threads/visibility'), isFieldRole: () => mockFieldRole }))
 let mockPlanAccess = { feature: true, edit: true, view: true, prices: true }
 jest.mock('@/lib/service-plans-access', () => ({ resolveServicePlanAccess: async () => mockPlanAccess }))
-let mockFeatures: Record<string, boolean> = { customerMessages: false }
-jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: async () => mockFeatures }))
+let mockOutlook: { kinds: Array<{ kind: string; channels: string[] }>; reminderDays: number } = { kinds: [], reminderDays: 0 }
+const mockOutlookCalls: unknown[][] = []
+jest.mock('@/lib/customer-messages-db', () => ({ visitMessageOutlook: async (...a: unknown[]) => (mockOutlookCalls.push(a), mockOutlook) }))
 jest.mock('@/lib/org-trades', () => ({
   ...jest.requireActual('@/lib/org-trades'),
   loadOrgTrades: async () => [
@@ -39,7 +40,8 @@ jest.mock('@/lib/service-plans-db', () => ({
   loadVisitsPage: async () => ({ visits: mockVisit ? [mockVisit] : [], total: mockVisit ? 1 : 0 }),
 }))
 
-import { assignVisitCrew, bookOneOffVisit, companyToday, dayWords, oneOffKeyOf, scheduleJobCrew } from '@/lib/ai-connector/tools/schedule'
+import { assignVisitCrew, bookOneOffVisit, companyToday, dayWords, oneOffKeyOf, scheduleJobCrew, visitMessageWarnings } from '@/lib/ai-connector/tools/schedule'
+import { HALF_DAY_STARTS } from '@/lib/job-trades'
 import { previewHash } from '@/lib/ai-connector/changes'
 
 const ORG = 'org-a'
@@ -85,7 +87,8 @@ const fail = async (p: Promise<unknown>) => {
 beforeEach(() => {
   mockFieldRole = false
   mockPlanAccess = { feature: true, edit: true, view: true, prices: true }
-  mockFeatures = { customerMessages: false }
+  mockOutlook = { kinds: [], reminderDays: 0 }
+  mockOutlookCalls.length = 0
   mockAssignRefused = null
   mockAssign.mockClear()
   mockOneOff.mockClear()
@@ -119,15 +122,26 @@ describe('the company calendar day (time zone + DST)', () => {
 })
 
 describe('book_one_off_visit → createOneOffVisit (the one-off visit sheet)', () => {
-  it('says plainly that the customer WILL get the automatic reminder when the company has it on', async () => {
-    mockFeatures = { customerMessages: true }
-    const p = await bookOneOffVisit.write.prepare(mkCtx({}, { customerMessages: { visitReminder: true, visitReminderDays: 2, onTheWay: true } }), { customer_id: CUST, work_type: 'gutters', date: '2027-03-20', crew_id: CREW })
+  it('words the messages from the sender\'s own checks for THIS customer (visitMessageOutlook), never from raw switches', async () => {
+    mockOutlook = { kinds: [{ kind: 'visit_reminder', channels: ['email', 'sms'] }, { kind: 'visit_on_the_way', channels: ['email'] }], reminderDays: 2 }
+    const p = await bookOneOffVisit.write.prepare(mkCtx(), { customer_id: CUST, work_type: 'gutters', date: '2027-03-20', crew_id: CREW })
+    expect(mockOutlookCalls[0].slice(1, 3)).toEqual([ORG, CUST])
     const w = p.warnings!.join(' ')
-    expect(w).toMatch(/WILL get the company's automatic visit reminder 2 days before/)
-    expect(w).toMatch(/on the way/)
+    expect(w).toMatch(/The company's visit reminder is on for this customer: it goes by email and text 2 days before the visit\./)
+    expect(w).toMatch(/"on the way" message by email/)
+    expect(w).not.toMatch(/right away|WILL/)
     expect(w).toMatch(/Green Crew's day list/)
   })
-  it('says no customer message when automatic messages are off', async () => {
+  it('a visit for today says the same-day reminder only goes before 11 AM', async () => {
+    mockOutlook = { kinds: [{ kind: 'visit_reminder', channels: ['email'] }], reminderDays: 1 }
+    const p = await bookOneOffVisit.write.prepare(mkCtx(), { customer_id: CUST, work_type: 'gutters', date: '2027-03-14' })
+    expect(p.warnings!.join(' ')).toMatch(/1 day before the visit \(a visit for today gets one only if it goes out before 11 AM\)/)
+  })
+  it('visitMessageWarnings: nothing the sender would send = "No message is sent to the customer"; done is worded too', () => {
+    expect(visitMessageWarnings({ kinds: [], reminderDays: 3 })).toEqual(['No message is sent to the customer.'])
+    expect(visitMessageWarnings({ kinds: [{ kind: 'visit_done', channels: ['sms'] }], reminderDays: 3 })).toEqual(['The customer gets the "done" message by text when the crew marks the visit done.'])
+  })
+  it('says no customer message when the sender would send nothing', async () => {
     const p = await bookOneOffVisit.write.prepare(mkCtx(), { customer_id: CUST, work_type: 'gutters', date: '2027-03-20' })
     expect(p.warnings!.join(' ')).toMatch(/No message is sent to the customer/)
   })
@@ -192,8 +206,8 @@ describe('schedule_job_crew → assignInstallTradeAsStaff (/ops/schedule)', () =
   it('refuses: no change, a start time on a full day, a past current day without a new date, a cancelled job, a done trade, no job editing', async () => {
     const ctx = mkCtx()
     expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW2 })))?.reason).toBe('no_change')
-    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, start_time: '09:00' })))?.reason).toBe('time_needs_half_day')
-    await expect(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, length_days: 0.5, start_time: '09:00' })).resolves.toBeTruthy()
+    expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, start_time: '09:00' } as never)))?.reason).toBe('time_needs_half_day')
+    await expect(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, length_days: 0.5, start_time: '09:00' } as never)).resolves.toBeTruthy()
     ;(mockTrade!.trade as Record<string, unknown>).scheduled_date = '2027-03-01'
     expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW })))?.reason).toBe('in_past')
     ;(mockTrade!.trade as Record<string, unknown>).status = 'completed'
@@ -206,6 +220,19 @@ describe('schedule_job_crew → assignInstallTradeAsStaff (/ops/schedule)', () =
     mockTrade = null
     expect((await fail(scheduleJobCrew.write.prepare(ctx, { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.code).toBe('not_found')
     expect(mockAssign).not.toHaveBeenCalled()
+  })
+  it('start_time takes only the schedule screen\'s half-day starts (one list), shown as a clock time', async () => {
+    expect(HALF_DAY_STARTS.map((o) => o.label)).toEqual(['7:00 AM', '8:00 AM', '9:00 AM', '10:00 AM', '12:00 PM', '1:00 PM'])
+    for (const t of ['22:00', '08:30', '19:00']) expect(scheduleJobCrew.schema.safeParse({ work_order_id: WO, crew_id: CREW, length_days: 0.5, start_time: t }).success).toBe(false)
+    const p = await scheduleJobCrew.write.prepare(mkCtx(), scheduleJobCrew.schema.parse({ work_order_id: WO, crew_id: CREW, length_days: 0.5, start_time: '13:00' }))
+    expect(p.lines.find((l) => l.label === 'Length')?.value).toBe('Half a day, starting 1:00 PM')
+  })
+  it('an in-progress trade is refused (saving would put it back to scheduled); another status shows on the Now line', async () => {
+    ;(mockTrade!.trade as Record<string, unknown>).status = 'in_progress'
+    expect((await fail(scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })))?.reason).toBe('trade_in_progress')
+    ;(mockTrade!.trade as Record<string, unknown>).status = 'pending'
+    const p = await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })
+    expect(p.lines.find((l) => l.label === 'Now')?.value).toBe('Sat, Mar 20, 2027 · 1 day · Blue Crew (status: pending)')
   })
   it('a writer refusal on Approve is reported, not swallowed', async () => {
     mockAssign.mockResolvedValueOnce({ status: 400, body: { error: 'This job is cancelled' } } as never)
