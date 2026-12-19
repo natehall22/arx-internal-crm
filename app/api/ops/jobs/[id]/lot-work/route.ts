@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { loadLotBudgetsSafe } from '@/lib/lot-budget-db'
 import { loadLotContext } from '@/lib/lot-jobs'
 import { lotWorkGate } from '@/lib/lot-work-access'
 import { addLotWorkLine, loadLotWork, parseAddLotWork } from '@/lib/lot-work-db'
@@ -9,7 +10,7 @@ import { loadCustomerCatalog } from '@/lib/one-off-invoice'
 
 export const dynamic = 'force-dynamic'
 
-/** GET — the lot's work lines, "Work to bill" (money only for people with money access), the builder's PO # and, for editors, the price-list items to pick from. */
+/** GET — the lot's work lines, "Work to bill" and the builder's PO budget (money only for people with money access), the builder's PO # and, for editors, the price-list items to pick from. */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const g = await lotWorkGate(params.id)
   if (!g.ok) return g.res
@@ -25,7 +26,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const tz = found?.at ? await loadOrgTimeZone(c.admin, c.orgId).catch(() => null) : null
   const atText = found?.at && tz ? new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(found.at)) : null
   const pallets = found ? { ...found, atText } : null
-  return NextResponse.json({ pallets, lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog })
+  // The builder's PO budget: money access only; `budget` null = not known. Hidden entirely before migration 202612190040.
+  const budgets = c.withMoney ? await loadLotBudgetsSafe(c.admin, c.orgId, [params.id]) : null
+  const budget = budgets?.ready ? { value: budgets.byJob.get(params.id) ?? null, canEdit: c.canEdit } : null
+  return NextResponse.json({ pallets, lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog, budget })
 }
 
 /** POST — add a priced line from the builder's price list (jobs:edit). The price is read from the list here; a different price needs money access and a reason. */

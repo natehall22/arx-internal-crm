@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { loadWorkToBillByJob } from '@/lib/lot-work-db'
+import { loadLotBudgetsSafe } from '@/lib/lot-budget-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { developmentKey } from '@/lib/properties'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -37,7 +38,7 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
@@ -76,12 +77,14 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     for (const r of rows) if (r.customer_po?.trim()) poByJob.set(r.id, r.customer_po.trim())
   }
   const work = caps.withMoney && lotJobIds.length ? await loadWorkToBillByJob(admin, orgId, lotJobIds) : null
+  // Builder PO budgets, money access only. Before the migration (or on a read failure) every budget line is hidden; nothing blocks.
+  const budgets = caps.budgetMoney ? await loadLotBudgetsSafe(admin, orgId, lotJobIds) : null
   // Builders with "Requires a PO to invoice" on (default off). A failed read shows no "PO needed" chip; the invoice doors still refuse on it.
   const poRequired = await loadPoRequiredBuilders(admin, orgId, customerIds).catch((e) => {
     console.error('[developments] PO setting read failed', e)
     return new Set<string>()
   })
-  const filled = lots.map((l) => ({ ...l, po: l.jobId ? poByJob.get(l.jobId) ?? null : null, poRequired: poRequired.has(l.customerId), workCents: work ? (l.jobId ? work.get(l.jobId) ?? 0 : 0) : null }))
+  const filled = lots.map((l) => ({ ...l, po: l.jobId ? poByJob.get(l.jobId) ?? null : null, poRequired: poRequired.has(l.customerId), workCents: work ? (l.jobId ? work.get(l.jobId) ?? 0 : 0) : null, budget: budgets?.ready && l.jobId ? budgets.byJob.get(l.jobId) ?? null : null }))
   const statuses = await loadAgreementStatuses(admin, orgId, filter.customerId || undefined).catch((e) => {
     console.error('[developments] agreements failed', e)
     return new Map()
@@ -109,5 +112,5 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
           return null
         })
     : null
-  return { priceLists, trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true, canMakeJobs: caps.canMakeJobs === true, canSchedule: caps.canSchedule === true }
+  return { priceLists, trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true, canMakeJobs: caps.canMakeJobs === true, canSchedule: caps.canSchedule === true, budget: budgets?.ready ? { canEdit: caps.canEditBudget === true } : null }
 }

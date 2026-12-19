@@ -11,6 +11,8 @@ import { canRecordMoney, canSeeFinancials } from '@/lib/financials-access'
 import { maySendForms } from '@/lib/signing/access'
 import { canSetDevelopmentPriceList } from '@/lib/price-list-access'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { lotMoneyAccess } from '@/lib/lot-work-access'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -27,6 +29,7 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   const { canJobBoard, canEditJobs, canViewJobFinancials, canMakeLotJobs } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) redirect('/today')
   const customerParam = searchParams.customer || undefined
+  const lotMoney = lotMoneyAccess(await resolveEffectivePermissionNames(admin, authUser.id, profile), canViewJobFinancials).withMoney
   const badBuilder = !!customerParam && !UUID_RE.test(customerParam)
   const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
@@ -37,8 +40,12 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
     canSchedule: canMakeLotJobs && canEditJobs,
     // Dollars (to bill, invoiced) follow the existing money-access rule; everyone else sees stage words only.
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
+    // Budget dollars follow the lot money rule (lotMoneyAccess), the same one as the lot job card and the budget route.
+    budgetMoney: lotMoney,
     // Owners and admins: the development's price-list picker (owner decision 2026-12-19).
     canSetPriceList: canSetDevelopmentPriceList(profile as never),
+    // Builder PO budgets: set by the same people the budget route lets through (jobs:edit + the lot money rule).
+    canEditBudget: canEditJobs && lotMoney,
   }).catch((e) => {
     console.error('[developments] load failed', e)
     return null

@@ -33,6 +33,9 @@ export type JobInvoiceFacts = {
   lotExtrasPreTaxCents: number
 }
 
+/** THE "issued" rule for a job invoice: billed once it is not a draft and not void (a missing status counts as issued). Pure. */
+export const invoiceIsIssued = (status: string | null | undefined): boolean => status !== 'draft' && status !== 'void'
+
 /** THE "invoiced minus tax" rule: each row's total − its tax, summed (rows already filtered by the caller). Pure. */
 export function invoicedPreTaxCents(rows: ReadonlyArray<{ total_cents: number | null; tax_cents?: number | null }>): number {
   return rows.reduce((sum, r) => sum + (Number(r.total_cents) || 0) - (Number(r.tax_cents) || 0), 0)
@@ -72,8 +75,8 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
       f.invoicedTotalCents += row.total_cents
       f.invoicedPreTaxCents += invoicedPreTaxCents([row])
       invoiceRows.push({ id: r.id, job_id: r.job_id, draft: r.status === 'draft', total: row.total_cents, tax: row.tax_cents })
-      if (r.status === 'draft') {
-        drafts.add(r.job_id)
+      if (!invoiceIsIssued(r.status)) {
+        drafts.add(r.job_id) // void rows were skipped above, so this is a draft
         continue
       }
       // Tax counts toward what must be collected only once the invoice is issued: a taxed DRAFT must not hold a job open.

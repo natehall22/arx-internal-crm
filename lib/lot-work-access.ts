@@ -9,6 +9,18 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { NextResponse } from 'next/server'
 
+type Perms = Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
+
+/**
+ * THE lot money rule (pure): may change a lot price = money:record or reports:financials (not switched off); may SEE lot dollars =
+ * that or job financials. Used by the lot work lines and the builder PO budget (lib/lot-budget-db.ts). Field roles hold none of
+ * these (resolveEffectivePermissionNames strips them first).
+ */
+export function lotMoneyAccess(perms: Perms, canViewJobFinancials: boolean): { mayChangePrice: boolean; withMoney: boolean } {
+  const mayChangePrice = !perms.denied?.has('money:record') && (hasMoneyRecord(perms) || hasFinancials(perms))
+  return { mayChangePrice, withMoney: mayChangePrice || canViewJobFinancials }
+}
+
 export type LotWorkCaller = { admin: SupabaseClient; orgId: string; userId: string; canEdit: boolean; canSeeBoard: boolean; withMoney: boolean; mayChangePrice: boolean }
 
 export async function lotWorkGate(jobId: string): Promise<{ ok: true; c: LotWorkCaller } | { ok: false; res: NextResponse }> {
@@ -22,6 +34,6 @@ export async function lotWorkGate(jobId: string): Promise<{ ok: true; c: LotWork
   if (await jobHiddenFrom(admin, profile, jobId)) return { ok: false, res: NextResponse.json({ error: 'Job not found' }, { status: 404 }) }
   const access = await resolveOpsAccess(admin, authUser.id, profile)
   const perms = await resolveEffectivePermissionNames(admin, authUser.id, profile)
-  const mayChangePrice = !perms.denied?.has('money:record') && (hasMoneyRecord(perms) || hasFinancials(perms))
-  return { ok: true, c: { admin, orgId: profile.org_id as string, userId: authUser.id, canEdit: access.canEditJobs, canSeeBoard: access.canJobBoard || access.canEditJobs, withMoney: mayChangePrice || access.canViewJobFinancials, mayChangePrice } }
+  const { mayChangePrice, withMoney } = lotMoneyAccess(perms, access.canViewJobFinancials)
+  return { ok: true, c: { admin, orgId: profile.org_id as string, userId: authUser.id, canEdit: access.canEditJobs, canSeeBoard: access.canJobBoard || access.canEditJobs, withMoney, mayChangePrice } }
 }

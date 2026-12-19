@@ -10,6 +10,7 @@ import AgreementLine from '@/components/ops/AgreementLine'
 import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
 import MakeLotJobsSheet from '@/components/ops/MakeLotJobsSheet'
 import DevelopmentPriceListPicker from '@/components/ops/DevelopmentPriceListPicker'
+import { BudgetCountChip, BudgetDialog, LotBudgetText } from '@/components/ops/LotBudget'
 import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, type AgreementStatus } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import {
@@ -309,6 +310,7 @@ function DevelopmentCard({ group: g, board, chip, only }: { group: GroupSummary;
         {board.withMoney && g.invoicedCents ? <Chip tone={CHIP_GREEN} testId="invoiced-total">{money(g.invoicedCents)} invoiced</Chip> : null}
         {agreement.state !== 'signed' ? <AgreementLine status={agreement} /> : null}
         {g.poMissing > 0 ? <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip> : null}
+        <BudgetCountChip text={g.budgetText} lots={g.lots} />
       </span>
     </Link>
   )
@@ -321,6 +323,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
   const [chip, setChip] = React.useState<LandingChipId | ''>(show)
   const [poOpen, setPoOpen] = React.useState(false)
   const [makeOpen, setMakeOpen] = React.useState(false)
+  const [budgetOpen, setBudgetOpen] = React.useState(false)
   const [scheduling, setScheduling] = React.useState<ScheduleTarget | null>(null)
   const used = React.useMemo(() => tradesUsed(g.lots, board.trades), [g.lots, board.trades])
   // Tap a crew: the existing schedule modal, for owners, admins and operations only (board.canSchedule; the assign route checks again). Everyone else: the cell links to the job.
@@ -374,6 +377,12 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
           // The builder does not require a PO: no warning, but the bulk door to fill one stays (neutral, never amber).
           <button type="button" onClick={() => setPoOpen(true)} className="inline-flex min-h-tap items-center rounded-full border border-surface-line bg-surface px-4 text-ui-sm font-semibold text-ink underline" data-testid="bulk-po" data-tone="neutral">
             Add PO #
+          </button>
+        ) : null}
+        <BudgetCountChip text={g.budgetText} lots={g.lots} />
+        {board.budget?.canEdit && g.lots.some((l) => l.jobId) ? (
+          <button type="button" onClick={() => setBudgetOpen(true)} className="inline-flex min-h-tap items-center rounded-full border border-surface-line bg-surface px-4 text-ui-sm font-semibold text-ink underline" data-testid="set-budget">
+            Set budget
           </button>
         ) : null}
       </div>
@@ -437,6 +446,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
               </div>
               {l.lot ? <span className="break-words text-ui-sm text-ink">{l.address}</span> : null}
               <PoText lot={l} />
+              <LotBudgetText budget={l.budget} />
               {used.length === 0 ? <span className="text-ui-base text-ink">No crews yet</span> : null}
               {used.filter((t) => l.cells[t.slug].state !== 'none').map((t) => (
                 <div key={t.slug} className="flex min-h-tap items-center justify-between gap-2">
@@ -478,6 +488,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
                     <span className="block">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                     {l.lot ? <span className="block max-w-[10rem] break-words text-ui-sm font-normal">{l.address}</span> : null}
                     <PoText lot={l} />
+                    <LotBudgetText budget={l.budget} />
                   </th>
                   <td className="px-2 py-1"><StageChip stage={l.stage} /></td>
                   {used.length === 0 ? <td className="px-3 py-1">No crews yet</td> : null}
@@ -494,6 +505,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
         </>
       ) : null}
 
+      {board.budget?.canEdit ? <BudgetDialog open={budgetOpen} onOpenChange={setBudgetOpen} development={g.development} lots={g.lots} onDone={() => router.refresh()} /> : null}
       <PoDialog open={poOpen} onOpenChange={setPoOpen} group={g} onDone={() => router.refresh()} />
       {board.canMakeJobs ? <MakeLotJobsSheet open={makeOpen} onOpenChange={setMakeOpen} customerId={g.customerId} development={g.development} lots={g.lots} trades={board.trades} onDone={() => router.refresh()} /> : null}
       {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); router.refresh() }} /> : null}
