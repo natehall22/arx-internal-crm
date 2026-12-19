@@ -51,7 +51,7 @@ export default function Nav() {
   // Before that only Today and Dashboard can show, which every profile keeps first/last with the same names
   // (lib/__tests__/industry-profiles.test.ts locks this).
   const [orgProfile, setOrgProfile] = useState<ClientOrgProfile>(() => firstOrgProfile(orgBoot))
-  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(new Set())
+  const [effectivePermissionNames, setEffectivePermissionNames] = useState<Set<string>>(() => new Set(activeId ? [activeId] : []))
   const [loading, setLoading] = useState(true)
   // The company's own name + logo from /api/me/effective-permissions. null = not loaded yet: the header shows nothing (no other company's mark).
   const [branding, setBranding] = useState<NavBranding | null>(null)
@@ -300,8 +300,8 @@ export default function Nav() {
                     {s.label}
                   </Link>
                 )}
-                {sectionHasSubNav(s) && openGroups.has(s.id) && (
-                  <div id={`nav-group-${s.id}`} className="ml-8 mt-1 flex flex-col gap-0.5 border-l border-gray-700 pl-2">
+                {sectionHasSubNav(s) && (
+                  <div id={`nav-group-${s.id}`} className={`ml-8 mt-1 flex-col gap-0.5 border-l border-gray-700 pl-2 ${openGroups.has(s.id) ? 'flex' : 'hidden'}`}>
                     {[...(s.home ? [s.home] : []), ...s.children].map((c) => (
                       <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] items-center rounded-md px-2 text-sm ${isActive(c.href) ? 'font-semibold text-white' : 'text-gray-300 hover:text-white'}`}>
                         {c.label}
