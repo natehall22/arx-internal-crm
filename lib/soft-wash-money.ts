@@ -87,34 +87,49 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   const charge = ch as { price: number | string | null; sub_cost_cents: number | null } | null
   const priceCents = charge?.price == null ? 0 : Math.round(Number(charge.price) * 100)
   if (!(priceCents > 0)) return { done: false, reason: 'no_price' }
-  if (charge?.sub_cost_cents != null) return { done: false, reason: 'already' }
-  const { data: claimed, error: claimErr } = await db
-    .from('service_visit_charges')
-    .update({ sub_cost_cents: softWashShareCents(priceCents, 'sub') })
-    .eq('work_order_id', visitId)
-    .is('sub_cost_cents', null)
-    .select('work_order_id')
-  if (claimErr) throw new Error(`soft wash: write sub cost: ${claimErr.message}`)
-  if (!claimed || (claimed as unknown[]).length !== 1) return { done: false, reason: 'already' }
-
-  // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now.
   const billing = await import('@/lib/service-billing-db')
-  let live = await billing.visitLiveInvoice(admin, orgId, visitId)
-  if (!live) {
-    const made = await billing.autoDraftInvoiceForVisit(admin, orgId, visitId, userId, now, { evenIfOff: true })
-    live = made.made ? { id: made.invoiceId, number: null, status: 'draft' } : await billing.visitLiveInvoice(admin, orgId, visitId)
+  if (charge?.sub_cost_cents == null) {
+    const { data: claimed, error: claimErr } = await db
+      .from('service_visit_charges')
+      .update({ sub_cost_cents: softWashShareCents(priceCents, 'sub') })
+      .eq('work_order_id', visitId)
+      .is('sub_cost_cents', null)
+      .select('work_order_id')
+    if (claimErr) throw new Error(`soft wash: write sub cost: ${claimErr.message}`)
+    if (!claimed || (claimed as unknown[]).length !== 1) return { done: false, reason: 'already' }
+  } else {
+    // Claimed before (a double tap, or done → reopened → done again). Bill again only when the visit has NO live invoice (its draft was
+    // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. The sub's share stays
+    // as first written. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
+    if (await billing.visitLiveInvoice(admin, orgId, visitId)) return { done: false, reason: 'already' }
   }
-  if (!live) {
+
+  // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now. Any failure
+  // here leaves an office note (never silent); the completion and the sub's share stand.
+  let invoice: JobInvoice | null = null
+  try {
+    let live = await billing.visitLiveInvoice(admin, orgId, visitId)
+    if (!live) {
+      const made = await billing.autoDraftInvoiceForVisit(admin, orgId, visitId, userId, now, { evenIfOff: true })
+      live = made.made ? { id: made.invoiceId, number: null, status: 'draft' } : await billing.visitLiveInvoice(admin, orgId, visitId)
+    }
+    if (live) {
+      // Somebody already sent or settled it by hand: never a second email.
+      if (live.status !== 'draft') return { done: false, reason: 'already' }
+      const { data: invRow, error: invErr } = await db.from('job_invoices').select('*').eq('id', live.id).maybeSingle()
+      if (invErr) throw new Error(invErr.message)
+      invoice = (invRow as JobInvoice | null) ?? null
+    }
+  } catch (e) {
+    console.error('[soft wash] invoice could not be made', { orgId, visitId, error: e })
+    invoice = null
+  }
+  if (!invoice) {
     await officeNote(admin, orgId, customerId, 'Soft wash done, but its invoice could not be made automatically. Make it from Ready to bill and send the pay link.')
     return { done: false, reason: 'no_invoice' }
   }
-  // Somebody already sent or settled it by hand: never a second email.
-  if (live.status !== 'draft') return { done: false, reason: 'already' }
 
   // 3. Email it with the pay link (the existing sender issues the draft).
-  const { data: invRow } = await db.from('job_invoices').select('*').eq('id', live.id).maybeSingle()
-  const invoice = invRow as JobInvoice | null
-  if (!invoice) return { done: false, reason: 'no_invoice' }
   const { data: cust } = customerId ? await db.from('customers').select('email').eq('id', customerId).maybeSingle() : { data: null }
   const { isUsableCustomerEmail } = await import('@/lib/invoice-document')
   const email = String((cust as { email?: string | null } | null)?.email ?? '').trim()
@@ -134,7 +149,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
     await officeNote(admin, orgId, customerId, 'Soft wash done, but the pay link email did not go out. Send the invoice from the customer\'s file.')
     return { done: false, reason: 'send_failed' }
   }
-  return { done: true, invoiceId: live.id, emailed: true }
+  return { done: true, invoiceId: invoice.id, emailed: true }
 }
 
 /* ---------- Soft wash sub owed (owners) ---------- */

@@ -78,9 +78,10 @@ export function payTypeKey(l: PayWeekLine): string {
 
 export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): string {
   const key = payTypeKey(l)
-  if (labels[key]) return labels[key]
-  // A recurring line that takes money back (a refund) reads "Commission adjustment" (rep-facing wording rule, 2026-12-17).
+  // A recurring line that takes money back (a refund) reads "Commission adjustment" (rep-facing wording rule, 2026-12-17), even when the company renamed
+  // "Recurring Commission"; the company's own 'commission_adjustment' word still wins (payWord).
   if (l.kind === 'Adjustment' && l.adjustmentKind === 'recurring_commission' && l.amount < 0) return payWord('commission_adjustment', labels)
+  if (labels[key]) return labels[key]
   if (l.kind === 'Adjustment' && l.adjustmentKind === 'recurring_commission' && l.recurringRole === 'setter') return labels.recurring_commission_setter ?? 'Recurring Setter Commission' // roofing-ok: setter is a sales role in every industry
   if (l.kind === 'Adjustment') return adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, labels)
   if (l.kind === 'Bonus' && l.what && l.what !== 'Bonus') return titleCase(l.what)

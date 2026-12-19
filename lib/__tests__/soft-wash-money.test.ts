@@ -150,6 +150,35 @@ describe('sub taps Done', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('invoice writer throws: an office note (no amount), nothing sent, the completion and the sub share stand', async () => {
+    const d = seed()
+    const client = d.client as unknown as { rpc: (...a: unknown[]) => unknown }
+    client.rpc = async () => { throw new Error('db down') }
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(sent).toHaveLength(0)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+    expect(d.tables.activities).toHaveLength(1)
+    expect(String(d.tables.activities[0].body)).toMatch(/invoice could not be made/)
+    expect(String(d.tables.activities[0].body)).not.toMatch(/\$/)
+  })
+
+  it('done → reopen (draft voided) → done again: billed and emailed once more; with a live invoice, never twice', async () => {
+    const d = seed({ email: null }) // first Done: no email, the draft stays a draft
+    await done(d, 'v1')
+    expect(d.tables.job_invoices).toHaveLength(1)
+    // The reopen voids the unsent draft; the customer's email is added meanwhile.
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'reopen' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    expect(d.tables.job_invoices[0].status).toBe('void')
+    d.tables.customers[0].email = 'pat@example.com'
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.job_invoices.filter((i) => i.status !== 'void')).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+    // A retry with that live invoice still on the visit does nothing.
+    expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
+    expect(sent).toHaveLength(1)
+  })
+
   it('migration not applied (no sub_cost_cents column): no automatic email, completion stands', async () => {
     const d = seed()
     const client = d.client as unknown as { from: (t: string) => Record<string, unknown> }

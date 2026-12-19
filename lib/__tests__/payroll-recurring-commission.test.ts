@@ -758,6 +758,10 @@ describe('door soft wash: the rep earns 25% only once paid in full (no pay-plan 
     const { payTypeLabel } = jest.requireActual('@/lib/payroll-pay-sheet')
     expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: -75 }, {})).toBe('Commission adjustment')
     expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: 75 }, {})).toBe('Recurring Commission')
+    // A company that renamed "Recurring Commission" still shows the takeback as a commission adjustment (its own word for that wins).
+    expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: -75 }, { recurring_commission: 'Plan Commission' })).toBe('Commission adjustment')
+    expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: 75 }, { recurring_commission: 'Plan Commission' })).toBe('Plan Commission')
+    expect(payTypeLabel({ kind: 'Adjustment', adjustmentKind: 'recurring_commission', amount: -75 }, { recurring_commission: 'Plan Commission', commission_adjustment: 'Pay correction' })).toBe('Pay correction')
   })
   it('switch off: a soft wash sale pays nothing; the seller\'s pay-plan rule never applies to it', async () => {
     const db = softWash({ total: 30000, on: false, rule: { mode: 'percent', amount: 5 } })
