@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import * as React from 'react'
 
+import { Button } from '@/components/ui'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import type { LotPallets } from '@/lib/lot-pallets'
@@ -153,9 +154,9 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                   <input className={field} maxLength={300} value={pal.note} onChange={(e) => setPal({ ...pal, note: e.target.value })} />
                 </label>
                 <div className="flex gap-2">
-                  <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || pal.used.trim() === ''} onClick={() => void savePallets()}>
+                  <Button type="button" disabled={busy || pal.used.trim() === ''} onClick={() => void savePallets()}>
                     Save pallets
-                  </button>
+                  </Button>
                   <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setPal(null)}>Cancel</button>
                 </div>
               </div>
