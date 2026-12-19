@@ -159,6 +159,8 @@
   {
     "old": "Review page has no `e2e/mobile.spec.ts` case yet.",
     "reason": "The review page now has its phone case (ai-change-review, 2026-12-18)."
+  },
+  {
     "old": "no `schedule_visit`.",
     "reason": "Reversed by owner decision 2026-12-18 (Nathan): the AI may prepare one-off visits, job crew scheduling and visit crew changes (docs/rules/ai-connector.md, Scheduling tools)."
   }
