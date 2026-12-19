@@ -582,7 +582,7 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
                 <li key={l.jobId as string} className="border-b border-surface-line last:border-b-0">
                   <label className="flex min-h-tap items-center gap-3 px-3 text-ui-base text-ink" data-testid="po-lot">
                     <input type="checkbox" className="h-5 w-5" checked={!unticked.has(l.jobId as string)} onChange={(e) => setUnticked((prev) => { const n = new Set(prev); if (e.target.checked) n.delete(l.jobId as string); else n.add(l.jobId as string); return n })} />
-                    <span className="min-w-0 break-words">{lotLabel({ lot: l.lot }) ?? l.address}</span>
+                    <span className="min-w-0 break-words text-ink">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                   </label>
                 </li>
               ))}
