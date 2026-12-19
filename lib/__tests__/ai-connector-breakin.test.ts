@@ -161,6 +161,10 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['draft_purchase_order', { job_id: VICTIM_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
   ['draft_purchase_order', { job_id: BRAVO_ROW_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
   ['make_lot_jobs', { customer_id: VICTIM_ID, development: 'Oak Ridge', work_types: ['grading'] }],
+  ['draft_quote', { deal_id: VICTIM_ID, lines: [{ item_id: VICTIM_ID, qty: 1 }] }],
+  ['draft_quote', { customer_id: VICTIM_ID, lines: [{ item_name: 'Shingles', qty: 1 }] }],
+  ['draft_quote', { deal_id: BRAVO_ROW_ID, lines: [{ item_id: VICTIM_ID, qty: 1 }] }],
+  ['draft_quote', { deal_id: BRAVO_ROW_ID, plans: [{ template_id: VICTIM_ID }] }],
   ['create_contest', { name: 'Blitz', format: 'h2h', metric: 'doors', starts_at: '2030-01-01T16:00', ends_at: '2030-01-01T19:00', entrant_ids: [VICTIM_ID, ATTACKER_ID] }],
   ['approve_prize_request', { request_id: VICTIM_ID }],
   // A's person's email (alpha_secret@alpha.test) and A's custom role name: never looked up in A, never named.
@@ -177,7 +181,7 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'add_team_member', 'approve_prize_request', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'add_team_member', 'approve_prize_request', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'draft_quote', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
     expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['change_price_book_item', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template'])
@@ -227,6 +231,8 @@ describe('phase 2: field roles cannot make money / production / customer-record 
       ['create_customer', { name: 'New Person', phone: '7045550123' }],
       ['make_lot_jobs', { customer_id: BRAVO_ROW_ID, development: 'Oak Ridge', work_types: ['grading'] }],
       ['add_team_member', { full_name: 'New Hire', email: 'new@bravo.test', role: 'Sales Rep' }],
+      ['draft_quote', { deal_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
+      ['draft_quote', { customer_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
     ] as Array<[string, unknown]>) {
       const res = await run(byName(name), ctx, args)
       expect(`${name}: ${res.error}`).toBe(`${name}: true`)

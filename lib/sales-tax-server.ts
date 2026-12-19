@@ -160,6 +160,9 @@ export async function proposalSalesTaxFields(
   if (opportunityId) {
     const { data } = await orgDb(client, orgId).from('opportunities').select('customer_id').eq('id', opportunityId).maybeSingle()
     customerId = (data as { customer_id?: string | null } | null)?.customer_id ?? null
+  } else if (typeof proposal.customer_id === 'string' && proposal.customer_id) {
+    // No deal yet (the AI draft_quote preview for a customer whose deal is made at approval): the customer's own exemption, read in this company only. Never stored on the proposal.
+    customerId = proposal.customer_id
   }
   const exemption = await loadCustomerTaxExemption(client, orgId, customerId)
   const rates = taxRatesByIds(settings, rateIds)

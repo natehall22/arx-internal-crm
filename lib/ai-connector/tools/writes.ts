@@ -69,7 +69,7 @@ const dollars = (max: number) => z.number().finite().min(0).max(max)
 const link = (label: string, path: string) => ({ label, path })
 
 /** Field roles (setters, canvassers, inside sales) never get money, production or customer-record edits through the AI either. */
-async function notFieldRole(ctx: ToolContext) {
+export async function notFieldRole(ctx: ToolContext) {
   const viewer = await resolveThreadViewer(ctx.admin, ctx.profile)
   if (isFieldRole(viewer)) throw new ToolError('denied', 'Your role cannot make this change in the app, so the AI cannot either.', 'field_role')
   return viewer

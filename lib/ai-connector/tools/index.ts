@@ -7,6 +7,7 @@ import { getThread } from '@/lib/ai-connector/tools/thread'
 import { listReports, runReportTool } from '@/lib/ai-connector/tools/reports'
 import { confirmChangeTool } from '@/lib/ai-connector/tools/confirm'
 import { WRITE_TOOLS } from '@/lib/ai-connector/tools/writes'
+import { draftQuote } from '@/lib/ai-connector/tools/quote'
 import { approvePrizeRequestTool, createContestTool } from '@/lib/ai-connector/tools/sisu'
 import { addTeamMemberTool } from '@/lib/ai-connector/tools/team'
 import { PRICING_READ_TOOLS, PRICING_WRITE_TOOLS } from '@/lib/ai-connector/tools/pricing'
@@ -19,7 +20,7 @@ export const READ_TOOLS: readonly McpTool[] = [findCustomer, getCustomer, findJo
  * are hidden from tools/list and refused unless the connection carries `crm:write` AND the company's "AI can make changes"
  * switch is on. Adding a tool here puts it in tools/list, under the same checks and audit as the rest.
  */
-export const MCP_TOOLS: readonly McpTool[] = [...READ_TOOLS, ...WRITE_TOOLS, createContestTool, approvePrizeRequestTool, addTeamMemberTool, ...PRICING_READ_TOOLS, ...PRICING_WRITE_TOOLS, confirmChangeTool] as readonly McpTool[]
+export const MCP_TOOLS: readonly McpTool[] = [...READ_TOOLS, ...WRITE_TOOLS, createContestTool, approvePrizeRequestTool, addTeamMemberTool, ...PRICING_READ_TOOLS, ...PRICING_WRITE_TOOLS, draftQuote, confirmChangeTool] as readonly McpTool[]
 
 export function toolByName(name: string): McpTool | undefined {
   return MCP_TOOLS.find((t) => t.name === name)
