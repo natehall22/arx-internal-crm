@@ -39,7 +39,8 @@ export default async function PrintInvoicePage({
   const legalName = doc.company.legalName
   const resolvedCustomer = doc.billTo
   const balanceCents = doc.balanceCents
-  const isPaid = doc.isPaid
+  const isVoid = invoice.status === 'void'
+  const isPaid = doc.isPaid && !isVoid
   const companyContact = doc.company
 
   return (
@@ -78,6 +79,7 @@ export default async function PrintInvoicePage({
           .total-label { font-weight: bold; }
           .total-final { background: #1a365d; color: white; font-size: 16px; }
           .balance-due { background: #c53030; color: white; font-size: 16px; }
+          .balance-void { background: #1a202c; color: white; font-size: 16px; }
           .balance-paid { background: #2f855a; color: white; font-size: 16px; }
           .terms { background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 30px; }
           .terms-label { font-size: 11px; font-weight: bold; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
@@ -198,10 +200,17 @@ export default async function PrintInvoicePage({
                   <span>({formatCurrency(appliedCents)})</span>
                 </div>
               )}
-              <div className={`total-row ${isPaid ? 'balance-paid' : 'balance-due'}`}>
-                <span className="total-label">Balance Due</span>
-                <span>{isPaid ? 'PAID' : formatCurrency(balanceCents)}</span>
-              </div>
+              {isVoid ? (
+                <div className="total-row balance-void" data-testid="invoice-void">
+                  <span className="total-label">Status</span>
+                  <span>VOID</span>
+                </div>
+              ) : (
+                <div className={`total-row ${isPaid ? 'balance-paid' : 'balance-due'}`}>
+                  <span className="total-label">Balance Due</span>
+                  <span>{isPaid ? 'PAID' : formatCurrency(balanceCents)}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -221,7 +230,7 @@ export default async function PrintInvoicePage({
             </div>
           )}
 
-          {!isPaid && (
+          {!isPaid && !isVoid && (
             <div className="payment-info">
               <div className="payment-title">Payment Instructions</div>
               <div className="payment-text">

@@ -512,6 +512,9 @@ function PoText({ lot }: { lot: BoardLot }) {
 function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; group: GroupSummary; onDone: () => void }) {
   const missing = group.lots.filter((l) => l.jobId && !l.po)
   const [po, setPo] = React.useState('')
+  // Which lots get the PO: all blank lots start ticked; untick the ones on a different PO.
+  const [unticked, setUnticked] = React.useState<Set<string>>(new Set())
+  const picked = missing.filter((l) => !unticked.has(l.jobId as string))
   const [busy, setBusy] = React.useState(false)
   const [msg, setMsg] = React.useState<string | null>(null)
   const [saved, setSaved] = React.useState<string | null>(null)
@@ -530,13 +533,14 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
       setMsg(null)
       setSaved(null)
       setPo('')
+      setUnticked(new Set())
     }
   }, [open])
   const save = async () => {
     setBusy(true)
     setMsg(null)
     try {
-      const res = await fetch('/api/ops/developments/po', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: group.customerId, development: group.development, po, jobIds: missing.map((l) => l.jobId) }) })
+      const res = await fetch('/api/ops/developments/po', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: group.customerId, development: group.development, po, jobIds: picked.map((l) => l.jobId) }) })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) setMsg(d.error ?? 'Could not save')
       else {
@@ -553,7 +557,7 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Builder PO #" description={saved ? undefined : `For the ${lots(missing.length)} in ${group.development} without one. Lots that already have a PO are not changed.`}>
+      <DialogContent title="Builder PO #" description={saved ? undefined : `Tick the lots this PO covers in ${group.development}. Lots that already have a PO are not changed.`}>
         {saved ? (
           <>
             <p className="text-ui-base font-semibold text-ink" role="status" data-testid="po-saved">{saved}</p>
@@ -567,10 +571,26 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
               PO #
               <input value={po} onChange={(e) => setPo(e.target.value)} maxLength={60} inputMode="text" autoFocus className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" data-testid="po-input" />
             </label>
+            <div className="flex items-center justify-between gap-2 text-ui-sm font-semibold text-ink">
+              <span>{picked.length} of {missing.length} lots ticked</span>
+              <button type="button" className="min-h-tap px-2 underline" data-testid="po-toggle-all" onClick={() => setUnticked(picked.length === missing.length ? new Set(missing.map((l) => l.jobId as string)) : new Set())}>
+                {picked.length === missing.length ? 'Untick all' : 'Tick all'}
+              </button>
+            </div>
+            <ul className="max-h-64 overflow-y-auto rounded-ui border border-surface-line" data-testid="po-lots">
+              {missing.map((l) => (
+                <li key={l.jobId as string} className="border-b border-surface-line last:border-b-0">
+                  <label className="flex min-h-tap items-center gap-3 px-3 text-ui-base text-ink">
+                    <input type="checkbox" className="h-5 w-5" checked={!unticked.has(l.jobId as string)} onChange={(e) => setUnticked((prev) => { const n = new Set(prev); if (e.target.checked) n.delete(l.jobId as string); else n.add(l.jobId as string); return n })} />
+                    <span className="min-w-0 break-words">{lotLabel({ lot: l.lot }) ?? l.address}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
             {msg ? <p className="text-ui-sm font-semibold text-red-800" role="alert">{msg}</p> : null}
             <DialogFooter>
-              <Button type="button" onClick={() => void save()} disabled={busy || !po.trim() || missing.length === 0}>
-                {busy ? 'Saving…' : 'Set PO'}
+              <Button type="button" onClick={() => void save()} disabled={busy || !po.trim() || picked.length === 0}>
+                {busy ? 'Saving…' : `Set PO on ${lots(picked.length)}`}
               </Button>
             </DialogFooter>
           </>
