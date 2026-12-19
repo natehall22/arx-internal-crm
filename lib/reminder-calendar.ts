@@ -74,10 +74,15 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
     const owner = existingUser ? await getCalendarClient(admin, existingUser) : null
     // No client but a token row still exists (a refresh failed): the event is still there — keep the id and try next time.
     if (!owner && existingUser && (await calendarConnectedUserIds(admin, [existingUser])).has(existingUser)) {
-      console.error('[reminder-calendar] calendar unreachable, event kept for retry', { reminderId })
-      return 'failed'
-    }
-    if (owner) {
+      // Handed to someone else while the old calendar can't be reached: the new assignee still gets their event. The old one is
+      // left behind; its id and owner go to the server log for clean-up (no column holds a second id).
+      if (wanted && existingUser !== r.assignee_user_id) {
+        console.error('[reminder-calendar] old calendar unreachable on hand-off; event left there for clean-up', { reminderId, orphanEventId: existingId, orphanUserId: existingUser })
+      } else {
+        console.error('[reminder-calendar] calendar unreachable, event kept for retry', { reminderId })
+        return 'failed'
+      }
+    } else if (owner) {
       try {
         await owner.deleteEvent(existingId, CALENDAR, 'none')
       } catch (e) {
@@ -128,6 +133,8 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
     .eq('id', reminderId)
     .is('calendar_event_id', null)
     .is('done_at', null)
+    // Still this assignee: a quick A → B → C hand-off must not leave the event on B's calendar.
+    .eq('assignee_user_id', r.assignee_user_id)
     .select('id')
   if (!claimed || (claimed as unknown[]).length === 0) {
     await client.deleteEvent(created.id, CALENDAR, 'none').catch(() => undefined)

@@ -13,14 +13,16 @@ const calendar = {
   deleteEvent: jest.fn(async () => undefined),
 }
 const connected = new Set<string>()
+/** Has a token row but its refresh fails (getCalendarClient answers null). */
+const refreshBroken = new Set<string>()
 const getCalendarClient = jest.fn(async (_admin: unknown, userId: string) => (connected.has(userId) ? { ...calendar, owner: userId } : null))
 jest.mock('@/lib/calendar/connection', () => ({
   getCalendarClient: (...a: unknown[]) => (getCalendarClient as (...x: unknown[]) => unknown)(...a),
-  calendarConnectedUserIds: async (_admin: unknown, ids: string[]) => new Set(ids.filter((x) => connected.has(x))),
+  calendarConnectedUserIds: async (_admin: unknown, ids: string[]) => new Set(ids.filter((x) => connected.has(x) || refreshBroken.has(x))),
 }))
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { canMakeReminderPrivate, createReminder, isReminderEdit, parseReminderEdit, reminderHref, setReminderPrivacy, updateReminder } from '@/lib/reminders'
+import { canMakeReminderPrivate, createReminder, notifyDueReminders, isReminderEdit, parseReminderEdit, reminderHref, setReminderPrivacy, updateReminder } from '@/lib/reminders'
 import { loadRemindersQueue } from '@/lib/today'
 import { taskEditBody } from '@/components/reminders/RemindButton'
 
@@ -54,6 +56,7 @@ const make = () =>
 
 beforeEach(() => {
   connected.clear()
+  refreshBroken.clear()
   created = 0
   calendar.createEvent.mockClear()
   calendar.updateEvent.mockClear()
@@ -105,7 +108,7 @@ describe('quick add: just text', () => {
 describe('edit', () => {
   const seed = async (o: { time?: boolean; private?: boolean } = {}) => {
     const db = make()
-    const r = await createReminder(db.client as never, ORG, maker(SARAH, true), { assigneeId: EVAN, dueOn: TODAY, body: 'Call Pat', customerId: C1, ...(o.time ? { dueTime: '14:00', durationMinutes: 60 } : {}), ...(o.private ? { isPrivate: true } : {}) }, NOW)
+    const r = await createReminder(db.client as never, ORG, maker(SARAH, true), { assigneeId: EVAN, dueOn: TODAY, body: 'Call Pat', customerId: C1, ...(o.time ? { dueTime: '14:00', durationMinutes: 60 } : {}), ...(o.private ? { isPrivate: true, visibleUserIds: [TOM] } : {}) }, NOW)
     if (!r.ok) throw new Error(r.error)
     return { db, rid: r.reminder.id }
   }
@@ -218,6 +221,81 @@ describe('edit', () => {
     }
     expect(await updateReminder(db.client as never, ORG, editor(SARAH), rid, { assigneeId: BOSS }, NOW)).toMatchObject({ ok: false, status: 409 })
     expect(rows(db)[0]).toMatchObject({ assignee_user_id: TOM })
+  })
+})
+
+describe('review fixes', () => {
+  const seedPrivate = async (viewers: string[]) => {
+    const db = make()
+    const r = await createReminder(db.client as never, ORG, maker(SARAH, true), { assigneeId: EVAN, dueOn: TODAY, body: 'Raise for Evan', customerId: C1, isPrivate: true, visibleUserIds: viewers }, NOW)
+    if (!r.ok) throw new Error(r.error)
+    return { db, rid: r.reminder.id }
+  }
+  test('M1: a private task is handed off only by its maker or an admin, and only to someone who can already read it', async () => {
+    const { db, rid } = await seedPrivate([BOSS, ADMIN])
+    // The assignee may edit the text but may not pass it on.
+    expect(await updateReminder(db.client as never, ORG, editor(EVAN), rid, { assigneeId: BOSS }, NOW)).toMatchObject({ ok: false, status: 403 })
+    // The maker may not hand it to someone who is not on it.
+    expect(await updateReminder(db.client as never, ORG, editor(SARAH), rid, { assigneeId: TOM }, NOW)).toMatchObject({ ok: false, status: 403 })
+    expect(rows(db)[0]).toMatchObject({ assignee_user_id: EVAN })
+    expect((db.tables.notifications as Array<{ recipient_user_id: string }>).some((n) => n.recipient_user_id === TOM)).toBe(false)
+    // A listed person is fine; the list never repeats the assignee.
+    expect(await updateReminder(db.client as never, ORG, editor(SARAH), rid, { assigneeId: BOSS }, NOW)).toMatchObject({ ok: true, reminder: { assigneeId: BOSS } })
+    expect(rows(db)[0]).toMatchObject({ visible_user_ids: [ADMIN] })
+    // An admin on it may add a new person in the same edit (additions only), then hand it to them.
+    expect(await updateReminder(db.client as never, ORG, editor(ADMIN, { seesAll: true, mayEditAll: true }), rid, { assigneeId: TOM, visibleUserIds: [] }, NOW)).toMatchObject({ ok: false, status: 400 })
+    expect(await updateReminder(db.client as never, ORG, editor(ADMIN, { seesAll: true, mayEditAll: true }), rid, { assigneeId: ZED, visibleUserIds: [ADMIN, ZED] }, NOW)).toMatchObject({ ok: false, status: 400 })
+    expect(await updateReminder(db.client as never, ORG, editor(ADMIN, { seesAll: true, mayEditAll: true }), rid, { assigneeId: TOM, visibleUserIds: [ADMIN, TOM] }, NOW)).toMatchObject({ ok: true, reminder: { assigneeId: TOM, isPrivate: true } })
+    expect(rows(db)[0]).toMatchObject({ assignee_user_id: TOM, visible_user_ids: [ADMIN] })
+    // A non-admin cannot use the list to widen it.
+    const other = await seedPrivate([])
+    expect(await updateReminder(other.db.client as never, ORG, editor(SARAH), other.rid, { assigneeId: TOM, visibleUserIds: [TOM] }, NOW)).toMatchObject({ ok: false, status: 403 })
+    // A normal task: anyone who may edit can hand it off (unchanged).
+    const plain = make()
+    const n = await createReminder(plain.client as never, ORG, maker(SARAH), { assigneeId: EVAN, dueOn: TODAY, body: 'Open one', customerId: C1 }, NOW)
+    expect(n.ok && (await updateReminder(plain.client as never, ORG, editor(EVAN), n.reminder.id, { assigneeId: TOM }, NOW))).toMatchObject({ ok: true })
+  })
+
+  test('M2: moved to a later day after its due bell, it rings again on the new day — once; not moved = once (unchanged)', async () => {
+    const db = make()
+    const r = await createReminder(db.client as never, ORG, maker(SARAH), { assigneeId: EVAN, dueOn: TODAY, body: 'Call Pat', customerId: C1 }, NOW)
+    if (!r.ok) throw new Error(r.error)
+    const due = () => (db.tables.notifications as Array<{ type: string; body: string; data: Record<string, unknown> }>).filter((n) => n.type.startsWith('reminder_due'))
+    expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(1)
+    expect(due()).toEqual([expect.objectContaining({ type: 'reminder_due', body: 'Due today: Call Pat', data: { reminder_id: r.reminder.id, due_on: TODAY } })])
+    expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
+    // Moved to Monday: nothing until Monday, then one bell, then no more.
+    await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { dueOn: '2026-11-23' }, NOW)
+    expect(rows(db)[0].due_notified_at).toBeNull()
+    expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
+    const MONDAY = new Date('2026-11-23T13:00:00Z')
+    expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(1)
+    expect(due().map((n) => [n.type, n.body, n.data.due_on])).toEqual([['reminder_due', 'Due today: Call Pat', TODAY], ['reminder_due_again', 'Due today: Call Pat', '2026-11-23']])
+    expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(0)
+    // Moved EARLIER (or only the text changed): no second bell.
+    await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { body: 'Call Pat now' }, MONDAY)
+    expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(0)
+  })
+
+  test('M2: a bell already written for this day but not yet claimed (crash between) is not rung twice', async () => {
+    const db = make()
+    rows(db).push({ id: id(80), org_id: ORG, assignee_user_id: EVAN, created_by: SARAH, body: 'Half rung', due_on: TODAY, done_at: null, due_notified_at: null, customer_id: C1 })
+    ;(db.tables.notifications as Array<Record<string, unknown>>).push({ id: id(81), org_id: ORG, recipient_user_id: EVAN, type: 'reminder_due', data: { reminder_id: id(80), due_on: TODAY }, created_at: '2026-11-20T13:00:00Z' })
+    expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
+    expect(rows(db)[0].due_notified_at).toBeTruthy()
+    expect((db.tables.notifications as unknown[]).length).toBe(1)
+  })
+
+  test('L4: old calendar unreachable on a hand-off: the new assignee still gets the event', async () => {
+    connected.add(EVAN)
+    connected.add(TOM)
+    const db = make()
+    const r = await createReminder(db.client as never, ORG, maker(SARAH), { assigneeId: EVAN, dueOn: TODAY, body: 'Call Pat', customerId: C1, dueTime: '14:00' }, NOW)
+    if (!r.ok) throw new Error(r.error)
+    connected.delete(EVAN)
+    refreshBroken.add(EVAN)
+    await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { assigneeId: TOM }, NOW)
+    expect(rows(db)[0]).toMatchObject({ calendar_event_id: 'ev2', calendar_event_user_id: TOM })
   })
 })
 

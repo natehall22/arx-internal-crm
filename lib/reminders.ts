@@ -393,6 +393,12 @@ async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assig
     return true
   }
   const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
+  // A task moved to a later day after its due bell rang: the once-index (reminder id + type) would swallow a second
+  // 'reminder_due', so the new day's bell is its own type, claimed FIRST (conditional update) so it rings once per day.
+  if (kind === 'due') {
+    const again = await dueBellAgain(admin, orgId, r, today)
+    if (again !== 'first') return again === 'rang' ? (await pushBell(r.assigneeId, title, bellText(r, r.dueOn, today), 'reminder_due', link), true) : false
+  }
   const { error } = await db.from('notifications').insert({
     recipient_user_id: r.assigneeId,
     actor_user_id: actor?.id ?? null,
@@ -400,7 +406,8 @@ async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assig
     title,
     body: bellText(r, r.dueOn, today),
     link_url: link,
-    data: { reminder_id: r.id },
+    // `due_on`: which day this bell was for (a task moved later rings again on its new day).
+    data: kind === 'due' ? { reminder_id: r.id, due_on: r.dueOn } : { reminder_id: r.id },
   })
   const alreadyRung = error?.code === '23505'
   if (error && !alreadyRung) {
@@ -410,10 +417,47 @@ async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assig
   const { error: claimError } = await db.from('reminders').update({ [column]: new Date().toISOString() }).eq('id', r.id).is(column, null)
   if (claimError) console.error('[reminders] bell claim failed', { reminderId: r.id, message: claimError.message })
   if (alreadyRung) return false
+  await pushBell(r.assigneeId, title, bellText(r, r.dueOn, today), `reminder_${kind}`, link)
+  return true
+}
+
+async function pushBell(userId: string, title: string, body: string, type: string, url: string): Promise<void> {
   // Loaded when needed: the push module pulls in a JWT library that lib/today.ts (which imports this file) must not drag into every page and test.
   const { sendPushToUserBackground } = await import('@/lib/push-apns')
-  sendPushToUserBackground(r.assigneeId, title, bellText(r, r.dueOn, today), { type: `reminder_${kind}`, url: link })
-  return true
+  sendPushToUserBackground(userId, title, body, { type, url })
+}
+
+/**
+ * The due bell when one already rang for this task. 'first' = none yet (the normal path, unchanged). A bell for this day or a
+ * later one = already rung (just set the claim): 'skip'. Only bells for an EARLIER day (the task was moved later) ring again,
+ * as 'reminder_due_again' with the day in its data, claimed before the insert (a failed insert releases the claim): 'rang'.
+ * A bell written before the day was stored counts as the company day it was created on.
+ */
+async function dueBellAgain(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, today: string): Promise<'first' | 'skip' | 'rang'> {
+  const db = orgDb(admin, orgId)
+  const { data: prior, error } = await db.from('notifications').select('data, created_at').in('type', ['reminder_due', 'reminder_due_again']).contains('data', { reminder_id: r.id }).limit(50)
+  if (error) {
+    console.error('[reminders] due bell lookup failed', { reminderId: r.id, message: error.message })
+    return 'skip'
+  }
+  const bells = (prior ?? []) as Array<{ data: { due_on?: string } | null; created_at: string | null }>
+  if (bells.length === 0) return 'first'
+  let lastDay = ''
+  for (const b of bells) {
+    const day = b.data?.due_on ?? (b.created_at ? await orgTodayYmd(admin, orgId, new Date(b.created_at)) : '')
+    if (day > lastDay) lastDay = day
+  }
+  const stamp = new Date().toISOString()
+  const { data: claimed } = await db.from('reminders').update({ due_notified_at: stamp }).eq('id', r.id).is('due_notified_at', null).select('id')
+  if (!claimed || (claimed as unknown[]).length === 0 || lastDay >= r.dueOn) return 'skip'
+  const title = r.dueOn < today ? 'Reminder overdue' : 'Reminder due today'
+  const { error: insertError } = await db.from('notifications').insert({ recipient_user_id: r.assigneeId, actor_user_id: null, type: 'reminder_due_again', title, body: bellText(r, r.dueOn, today), link_url: reminderHref(r) ?? '/today', data: { reminder_id: r.id, due_on: r.dueOn } })
+  if (insertError) {
+    console.error('[reminders] bell failed', { reminderId: r.id, message: insertError.message })
+    await db.from('reminders').update({ due_notified_at: null }).eq('id', r.id).eq('due_notified_at', stamp)
+    return 'skip'
+  }
+  return 'rang'
 }
 
 /** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
@@ -657,6 +701,27 @@ export async function updateReminder(
   if (parsed.dueTime && !wallClockExists(dueOn, parsed.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
   const oldAssignee = row.assignee_user_id
   if (e.assigneeId && e.assigneeId !== oldAssignee && !(await activeMember(admin, orgId, e.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
+  // A PRIVATE task is handed off only by its maker or an admin / owner, and only to someone already allowed to read it (the maker
+  // or a listed person) — or an admin / owner adds the new person to the list in the same edit (`visibleUserIds`, additions only).
+  // Otherwise a hand-off would quietly show private text to someone the maker never chose.
+  let addViewers: string[] | null = null
+  if (row.is_private === true && e.assigneeId && e.assigneeId !== oldAssignee) {
+    if (row.created_by !== actor.id && !actor.mayEditAll) return { ok: false, status: 403, error: 'Only the person who made a private task, or an admin, can hand it to someone else' }
+    const listed = Array.isArray(row.visible_user_ids) ? row.visible_user_ids : []
+    const rawViewers = (raw as Record<string, unknown> | null)?.visibleUserIds
+    if (rawViewers !== undefined && actor.mayEditAll) {
+      if (!Array.isArray(rawViewers) || !rawViewers.every(isReminderId)) return { ok: false, status: 400, error: 'Pick people from your company' }
+      const wanted = Array.from(new Set(rawViewers as string[]))
+      if (listed.some((x) => !wanted.includes(x))) return { ok: false, status: 400, error: 'A hand-off can add people to a private task, not remove them' }
+      const added = wanted.filter((x) => !listed.includes(x))
+      const cleaned = await cleanViewerIds(admin, orgId, added, '', '')
+      if (!cleaned.ok) return cleaned
+      addViewers = cleaned.ids
+    }
+    const allowed = e.assigneeId === row.created_by || listed.includes(e.assigneeId) || (addViewers ?? []).includes(e.assigneeId)
+    if (!allowed) return { ok: false, status: 403, error: 'This task is private. Hand it only to someone who can already see it (or an admin adds them first).' }
+    if (listed.length + (addViewers?.length ?? 0) > REMINDER_VIEWERS_MAX) return { ok: false, status: 400, error: `Pick at most ${REMINDER_VIEWERS_MAX} people` }
+  }
 
   const before: Record<string, unknown> = { body: row.body, due_on: current.dueOn, assignee_user_id: oldAssignee, ...(timeCols ? { due_time: current.dueTime, duration_minutes: current.durationMinutes } : {}) }
   const after: Record<string, unknown> = {
@@ -678,13 +743,17 @@ export async function updateReminder(
   update.updated_at = now.toISOString()
   const newAssignee = reassigned ? String(update.assignee_user_id) : oldAssignee
   if (reassigned) {
-    // Handed to yourself needs no bell; anyone else gets one below. A private task's list never repeats its assignee.
+    // Handed to yourself needs no bell; anyone else gets one below.
     update.assigned_notified_at = now.toISOString()
-    if (row.is_private === true && Array.isArray(row.visible_user_ids) && row.visible_user_ids.includes(newAssignee)) {
-      const rest = row.visible_user_ids.filter((x) => x !== newAssignee)
-      update.visible_user_ids = rest.length ? rest : null
+    // A private task's list: as it was plus any people an admin added; the new assignee and the maker are not repeated on it.
+    // The old assignee is NOT added (the maker chose the list; they can add them back).
+    if (row.is_private === true) {
+      const list = Array.from(new Set([...(Array.isArray(row.visible_user_ids) ? row.visible_user_ids : []), ...(addViewers ?? [])])).filter((x) => x !== newAssignee && x !== row.created_by)
+      update.visible_user_ids = list.length ? list : null
     }
   }
+  // Moved to a later day: the due bell rings again on the new day (see `dueBellAgain`).
+  if (changes.some((c) => c.field === 'due_on') && dueOn > current.dueOn) update.due_notified_at = null
   const { data: saved, error: saveError } = await db.from('reminders').update(update).eq('id', reminderId).is('done_at', null).eq('assignee_user_id', oldAssignee).select('id')
   if (saveError) {
     if (timesMissing(saveError)) return TIMES_NOT_READY
