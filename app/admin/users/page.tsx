@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import Link from 'next/link'
-import { offeredPresets, presetDescription, roleOffered } from '@/lib/role-presets'
+import { offeredPresets, presetDescription, roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
 import { getRoleDisplayName, isOrgSuperuserRoleSlug, permissionCategories } from '@/lib/permissions'
 import type { User, Team, Region, UserRole, CustomRole } from '@/lib/types/database'
 import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgreementPanel'
@@ -36,21 +36,7 @@ type UserWithDetails = User & {
   manager?: User | null
 }
 
-const legacyRoleOptions: UserRole[] = [
-  'admin',
-  'regional_manager',
-  'regional_setter_manager',
-  'sales_manager',
-  'setter_manager',
-  'inside_sales',
-  'sales_rep',
-  'setter',
-  'call_center',
-  'canvasser',
-  'field_tech',
-  'operations',
-  'custom',
-]
+const legacyRoleOptions: UserRole[] = [...USER_ROLE_CHOICES]
 
 
 // Permission preset type from database

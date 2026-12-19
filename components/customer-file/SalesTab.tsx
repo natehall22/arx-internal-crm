@@ -51,7 +51,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const [{ data: opp, error: oppError }, { data: proposals }, { data: contracts }] = await Promise.all([
     admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
     admin.from('proposals').select('id, proposal_number, title, status, total, created_at, created_by').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
-    admin.from('order_form_contracts').select('id, status, signing_token, customer_signed_at, pdf_url, created_at, agreement_type').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
+    admin.from('order_form_contracts').select('id, status, customer_signed_at, pdf_url, created_at, agreement_type').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
   ])
   if (oppError) console.error('[sales-tab] deal read failed', oppError)
   if (!opp) return <p className="text-ink-muted">{oppError ? 'Couldn’t load this deal. Refresh to try again.' : 'Deal not found.'}</p>

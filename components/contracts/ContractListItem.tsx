@@ -1,7 +1,6 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { clientLinkBase } from '@/lib/app-url'
 import { toast } from '@/components/ui/toast'
 import { filesDocHref } from '@/lib/files/files-object'
 import SigningStatus from '@/components/signing/SigningStatus'
@@ -10,8 +9,6 @@ interface ContractListItemProps {
   contract: {
     id: string
     status: string
-    /** Old links keep their plaintext token here; links made since hashing have none (see /api/signing-link). */
-    signing_token?: string | null
     customer_signed_at: string | null
     pdf_url: string | null
     created_at: string
@@ -35,22 +32,6 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
       toast.error(e instanceof Error ? e.message : 'Failed to generate PDF')
     } finally {
       setPdfBusy(false)
-    }
-  }
-
-  const handleCopyLink = async () => {
-    try {
-      let path = contract.signing_token ? `/contracts/sign/${contract.signing_token}` : null
-      if (!path) {
-        const res = await fetch(`/api/signing-link/contract/${contract.id}`)
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok || typeof data.path !== 'string') throw new Error('This link is no longer available')
-        path = data.path
-      }
-      await navigator.clipboard.writeText(`${clientLinkBase()}${path}`)
-      toast.success('Signing link copied to clipboard!')
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not copy the link')
     }
   }
 
@@ -87,17 +68,6 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
           )}
         </div>
         <div className="flex items-center gap-3">
-          {contract.status === 'pending_customer' && (
-            <button
-              onClick={handleCopyLink}
-              className="text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-              </svg>
-              Copy Link
-            </button>
-          )}
           {isCompleted && contract.pdf_url ? (
             <a
               href={pdfHref}

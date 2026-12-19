@@ -56,20 +56,20 @@ export function cleanText(s: string): string {
       .trim()
   )
 }
-const plain = (max: number, min = 1) =>
+export const plain = (max: number, min = 1) =>
   z
     .string()
     .max(max * 4)
     .transform(cleanText)
     .pipe(z.string().min(min).max(max))
-const optPlain = (max: number) => plain(max, 0).optional()
+export const optPlain = (max: number) => plain(max, 0).optional()
 const ymd = z.string().refine(isYmd, 'Use YYYY-MM-DD')
 const dollars = (max: number) => z.number().finite().min(0).max(max)
 
 const link = (label: string, path: string) => ({ label, path })
 
 /** Field roles (setters, canvassers, inside sales) never get money, production or customer-record edits through the AI either. */
-async function notFieldRole(ctx: ToolContext) {
+export async function notFieldRole(ctx: ToolContext) {
   const viewer = await resolveThreadViewer(ctx.admin, ctx.profile)
   if (isFieldRole(viewer)) throw new ToolError('denied', 'Your role cannot make this change in the app, so the AI cannot either.', 'field_role')
   return viewer
@@ -361,7 +361,7 @@ async function visitGate(ctx: ToolContext, visitId: string, date: string) {
 export const rescheduleVisit = writeTool({
   name: 'reschedule_visit',
   title: 'Move a service visit to another day',
-  description: 'Moves one scheduled recurring-service visit (mowing, cleaning, care plan) to another day. Only the day changes; the crew stays. Visits that are done, skipped or billed cannot be moved. Install-crew scheduling is not available here.',
+  description: 'Moves one scheduled recurring-service visit (mowing, cleaning, care plan) to another day. Only the day changes; the crew stays. Visits that are done, skipped or billed cannot be moved. To put a job crew on a day use schedule_job_crew; to change the crew on a visit use assign_visit_crew.',
   inputSchema: {
     type: 'object',
     properties: { visit_id: { type: 'string', description: 'Visit id from list_visits' }, date: { type: 'string', description: 'New day, YYYY-MM-DD (today or later, within a year)' } },

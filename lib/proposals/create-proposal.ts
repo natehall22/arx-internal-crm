@@ -241,11 +241,16 @@ export async function nextProposalNumber(adminClient: SupabaseClient, orgId: str
   return `P-${next < 100000 ? String(next).padStart(5, '0') : String(next)}`
 }
 
-export async function createProposal(
+export type CreateProposalInput = { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null }
+
+/** What `createProposal` would write, worked out WITHOUT writing (no proposal number taken): the AI connector's draft_quote preview reads this, so its preview and the save are the same code. */
+export type ProposalPlan = { cleanProposal: Record<string, unknown>; savedLines: Record<string, unknown>[]; priceAdjusted: boolean; lock: PriceLock }
+
+export async function planProposal(
   adminClient: SupabaseClient,
   caller: { userId: string; orgId: string; actor: Actor },
-  input: { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null }
-): Promise<CreateProposalResult> {
+  input: CreateProposalInput
+): Promise<{ ok: true; plan: ProposalPlan } | { ok: false; status: number; error: string; code?: string }> {
   const { userId, orgId, actor } = caller
   const { proposal, lineItems } = input
   const smallOrderEdits = input.smallOrderEdits ?? null
@@ -261,13 +266,10 @@ export async function createProposal(
     return { ok: false, status: 400, error: 'Customer address is required' }
   }
 
-  const proposalNumber = await nextProposalNumber(adminClient, orgId)
-
-  // Clean up proposal data - ensure required fields are not empty
+  // Clean up proposal data - ensure required fields are not empty. (The proposal number is taken by createProposal, only when it writes.)
   const cleanProposal: Record<string, unknown> = {
     org_id: orgId,
     created_by: userId,
-    proposal_number: proposalNumber,
     customer_name: proposal.customer_name.trim(),
     customer_email: proposal.customer_email?.trim() || null,
     customer_phone: proposal.customer_phone?.trim() || null,
@@ -355,6 +357,21 @@ export async function createProposal(
   if (sourceKey) cleanProposal.estimate_source_key = sourceKey
   if (roofMeasurementId) cleanProposal.roof_measurement_id = roofMeasurementId
 
+  return { ok: true, plan: { cleanProposal, savedLines: (Array.isArray(savedLines) ? savedLines : []) as Record<string, unknown>[], priceAdjusted: priced?.adjusted === true, lock } }
+}
+
+export async function createProposal(
+  adminClient: SupabaseClient,
+  caller: { userId: string; orgId: string; actor: Actor },
+  input: CreateProposalInput
+): Promise<CreateProposalResult> {
+  const { orgId, actor } = caller
+  const sourceKey = input.sourceKey || null
+  const planned = await planProposal(adminClient, caller, input)
+  if (!planned.ok) return planned
+  const { cleanProposal, savedLines, lock } = planned.plan
+  cleanProposal.proposal_number = await nextProposalNumber(adminClient, orgId)
+
   // Create the proposal
   let { data: newProposal, error: proposalError } = await adminClient
     .from('proposals')
@@ -404,5 +421,5 @@ export async function createProposal(
   }
   const gate = lock.on ? await settleAndGate(adminClient, orgId, newProposal.id, actor, lock.free, lock.settings.repBandPercent, null) : null
   if (gate?.failed) console.error('[builder] price check after create failed', gate.error) // the quote is a draft: nothing went out, and the send gate recomputes on its own
-  return { ok: true, proposal: newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) }
+  return { ok: true, proposal: newProposal, ...(planned.plan.priceAdjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) }
 }

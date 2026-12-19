@@ -36,6 +36,7 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import {
   getInspectionOutcomeConfig,
+  inspectionOutcomeDisplayLabel,
   normalizeInspectionOutcomeRows,
 } from '@/lib/inspection-outcomes'
 import OpportunityQueueSidebar from '@/components/opportunities/OpportunityQueueSidebar'
@@ -362,7 +363,7 @@ export default async function OpportunityView({
     try {
       const { data } = await supabase
         .from('order_form_contracts')
-        .select('id, status, signing_token, customer_signed_at, pdf_url, created_at, agreement_type')
+        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
       orderFormContracts = data
@@ -1160,7 +1161,7 @@ export default async function OpportunityView({
                      opportunityForInspectionUi.inspection_outcome === 'not_home' ? 'Not Home' :
                      opportunityForInspectionUi.inspection_outcome === 'needs_repair' ? outcomeLabel(orgProfile, 'needs_repair', 'Needs Repair') :
                      opportunityForInspectionUi.inspection_outcome === 'rescheduled' ? 'Rescheduled' :
-                     opportunityForInspectionUi.inspection_outcome}
+                     inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, opportunityForInspectionUi.inspection_outcome, outcomeLabel(orgProfile, opportunityForInspectionUi.inspection_outcome, ''))}
                   </span>
                   {opportunityForInspectionUi.inspection_outcome_at && (
                     <span className="text-xs text-gray-700">
@@ -1187,7 +1188,7 @@ export default async function OpportunityView({
                         update.outcome === 'needs_repair' ? 'bg-orange-100 text-orange-700' :
                         'bg-gray-100 text-gray-700'
                       }`}>
-                        {outcomeLabel(orgProfile, update.outcome, update.outcome)}
+                        {inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, update.outcome, outcomeLabel(orgProfile, update.outcome, ''))}
                       </span>
                       <span className="text-xs text-gray-700">
                         {new Date(update.created_at).toLocaleString()}

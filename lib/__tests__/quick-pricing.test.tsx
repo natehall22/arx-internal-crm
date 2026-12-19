@@ -66,15 +66,16 @@ describe('quick pricing (staff Items step)', () => {
     expect(choose).toHaveBeenCalledWith(expect.objectContaining({ id: 'sod' }))
   })
 
-  it('Fix jumps to what is missing; Collapse / Expand all', () => {
+  it('Fix jumps to what is missing; no loose Collapse / Expand links', () => {
     const fix = jest.fn()
     render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[{ key: 'phone', label: 'Phone number is missing', onFix: fix }]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
     expect(fix).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse sections' }))
-    expect(screen.queryAllByTestId('calc-row')).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Expand sections' }))
-    expect(screen.queryAllByTestId('calc-row').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Collapse sections' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Expand sections' })).toBeNull()
+    const toggle = screen.getAllByRole('button', { expanded: true })[0]
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
   })
 })
 

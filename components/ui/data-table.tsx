@@ -149,6 +149,8 @@ type Props<T> = {
   onStateChange?: (s: ViewState) => void
   /** Filter keys that are scope, not part of a view (dates, status, source): picking a view keeps what the person chose for these. */
   keepFilterKeys?: string[]
+  /** Long tables: the header row stays visible while scrolling. The table box scrolls (both ways) inside the page, so the header sticks to its top. */
+  stickyHeader?: boolean
 }
 
 /**
@@ -160,7 +162,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -335,9 +337,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       ) : (
         <>
           {/* Desktop / tablet: a real table */}
-          <div className="hidden overflow-x-auto rounded-ui border border-surface-line sm:block">
+          <div className={cn('hidden overflow-x-auto rounded-ui border border-surface-line sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
             <table className="w-full border-collapse text-ui-base text-ink">
-              <thead className="bg-surface-subtle">
+              <thead className={cn('bg-surface-subtle', stickyHeader && 'sticky top-0 z-20 shadow-[0_1px_0_0_#d1d5db]')}>
                 <tr>
                   {headers.map((h) => {
                     const m = meta(h.column)

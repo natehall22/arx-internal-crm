@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { dealHiddenFrom, proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { createClient } from '@supabase/supabase-js'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
-import { tabsFor } from '@/lib/customer-file/access'
-import { mayQuote } from '@/lib/customer-file/quote-href'
-import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { builderItemVisible, builderRefused } from '@/lib/proposals/builder-access'
 import { loadBuilderMeasurement, loadQuoteMeasurements } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingColumn } from '@/lib/supabase/errors'
@@ -76,16 +74,6 @@ function getAuthClient(req: NextRequest) {
     }),
     accessToken: sessionData?.access_token,
   }
-}
-
-/**
- * The builder (GET and every write) is for people who may quote: THE rule `mayQuote` (field roles refused first, by role slug or
- * custom-role name, then the Sales tab, not pricing-barred / sales-document barred, not setter-like). Same answer as the Customer
- * File's quote links, so a link a person cannot see is also a door they cannot open.
- */
-async function builderRefused(admin: ReturnType<typeof createServiceClient>, userId: string, profile: { org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }): Promise<boolean> {
-  const viewer = await resolveThreadViewer(admin, { id: userId, org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id ?? null, is_super_admin: profile.is_super_admin ?? null })
-  return !mayQuote(tabsFor(viewer, { hasJob: false }), viewer)
 }
 
 // GET - Load builder data (pricebook items, templates, opportunity, measurement)
@@ -182,12 +170,7 @@ export async function GET(request: NextRequest) {
     // Filter based on visibility
     const costsOk = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: profile.custom_role_id })
     const itemsForRole = stripPricebookCosts(items as Array<Record<string, unknown>> | null, costsOk)
-    const visibleItems = (itemsForRole as any[]).filter((item: any) => {
-      if (!item.visibility || item.visibility === 'all' || item.visibility === 'sales_reps') return true
-      if (item.visibility === 'managers' && ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)) return true
-      if (item.visibility === 'admin_only' && profile.role === 'admin') return true
-      return false
-    })
+    const visibleItems = (itemsForRole as any[]).filter((item: any) => builderItemVisible(item, profile.role))
 
     // The rep switched the quote's price list: only the items change (the rest of the page keeps what was typed).
     if (listOverride) {

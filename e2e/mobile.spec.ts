@@ -1223,6 +1223,10 @@ const SCREENS: Screen[] = [
       { name: 'push-preview', run: async (p) => { await p.getByRole('button', { name: 'Plans & history' }).first().click(); await p.waitForSelector('text=New prices start on (optional)'); await p.getByRole('button', { name: /Update plans/ }).click(); await p.waitForSelector('text=4 plans: 8 upcoming visits removed') } },
     ] },
   { name: 'connect-ai', path: '/dev-harness/connect-ai', ready: 'text=Connect your AI' },
+  // One-tap approve page (2026-12-18): big Approve in the thumb bar, then Saved with a way back to the AI app.
+  { name: 'ai-change-review', path: '/dev-harness/ai-change', ready: 'text=Approve this change?',
+    mock: async (p) => { await p.route('**/api/ai-changes/*', (route) => route.fulfill(json({ ok: true, status: 'saved', summary: 'Note added to Smith, John.', records: [{ label: 'Open Smith, John', path: '/customers/1' }] }))) },
+    states: [{ name: 'saved', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).click(); await p.waitForSelector('text=You can go back to Claude now.') } }] },
   { name: 'settings-hub', path: '/dev-harness/settings-hub', ready: 'text=People & access',
     states: [{ name: 'searching', run: async (p) => { await p.getByRole('searchbox').fill('commission'); await p.waitForTimeout(200) } }] },
   // Tickers on top (with the vs-last-week change), then the one ranked Needs doing list.

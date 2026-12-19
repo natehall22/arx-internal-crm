@@ -90,6 +90,10 @@ export function formatWallClock12h(time: string | null | undefined): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`
 }
 
+/** The ½-day start times a person may pick (the schedule modal and the AI connector's schedule_job_crew): the ONE list. */
+export const HALF_DAY_START_VALUES = ['07:00', '08:00', '09:00', '10:00', '12:00', '13:00'] as const
+export const HALF_DAY_STARTS: ReadonlyArray<{ value: (typeof HALF_DAY_START_VALUES)[number]; label: string }> = HALF_DAY_START_VALUES.map((value) => ({ value, label: formatWallClock12h(value) }))
+
 /* ------------------------------------------------------------------------ *
  * Crew photo link
  * ------------------------------------------------------------------------ */

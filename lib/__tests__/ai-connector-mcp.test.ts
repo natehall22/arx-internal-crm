@@ -143,6 +143,8 @@ describe('protocol', () => {
     const s = await setup()
     const init = await (await handleMcpPost(rpc(s.token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }), s.deps)).json()
     expect(init.result.protocolVersion).toBe('2025-06-18')
+    expect(init.result.instructions).toContain('"Tap to approve: <review_link>"')
+    expect(init.result.instructions).toMatch(/nothing is saved until they tap Approve/)
     const odd = await (await handleMcpPost(rpc(s.token, { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } }), s.deps)).json()
     expect(odd.result.protocolVersion).toBe('2025-11-25')
     const list = await (await handleMcpPost(rpc(s.token, { jsonrpc: '2.0', id: 3, method: 'tools/list' }), s.deps)).json()

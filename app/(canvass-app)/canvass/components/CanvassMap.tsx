@@ -53,9 +53,11 @@ import {
 } from '../lib/solar-overlay'
 import { useCanvassOverlay } from '../lib/useCanvassOverlay'
 import {
+  CANVASS_TIME_FILTERS,
   excludeDispositionFilter,
   findSolarHomeDispositionId,
   parseExcludedDisposition,
+  type CanvassTimeFilter,
 } from '@/lib/canvass-pin-filter'
 
 export type { WeatherContext }
@@ -94,6 +96,9 @@ interface Props {
   // Disposition filter
   dispositionFilter?: string | null
   onDispositionFilterChange?: (d: string | null) => void
+  /** Last 7 / 30 / 90 days / All time (page owns the value and remembers it). */
+  timeFilter?: CanvassTimeFilter
+  onTimeFilterChange?: (f: CanvassTimeFilter) => void
   // Disposition config from admin settings
   dispositions?: DispositionConfig[]
   /** Work areas assigned to this user (directly or via team) — shown as tinted polygons under pins */
@@ -235,6 +240,8 @@ export default function CanvassMap({
   refetchTrigger,
   dispositionFilter,
   onDispositionFilterChange,
+  timeFilter = 'all',
+  onTimeFilterChange,
   dispositions = [],
   assignedTerritories,
   weatherOverlayEnabled = false,
@@ -2220,6 +2227,7 @@ export default function CanvassMap({
                 {excludedFilterLabel
                   ? `All except ${excludedFilterLabel}`
                   : filterOptions.find(d => d.value === dispositionFilter)?.label || 'All Pins'}
+                {timeFilter !== 'all' ? ` · ${timeFilter}` : ''}
               </span>
               <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -2246,6 +2254,29 @@ export default function CanvassMap({
                     <span className="text-sm text-gray-900">{d.label}</span>
                   </button>
                 ))}
+                {onTimeFilterChange && (
+                  <div className="mt-1 border-t px-3 pt-2 pb-2" role="group" aria-label="Pins knocked">
+                    <p className="text-xs font-semibold text-gray-900 mb-1.5">Pins knocked</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CANVASS_TIME_FILTERS.map((f) => (
+                        <button
+                          key={f.value}
+                          type="button"
+                          aria-pressed={timeFilter === f.value}
+                          onClick={() => {
+                            onTimeFilterChange(f.value)
+                            setShowFilterMenu(false)
+                          }}
+                          className={`min-h-[44px] px-3 rounded-lg border text-sm font-medium text-gray-900 ${
+                            timeFilter === f.value ? 'bg-indigo-100 border-indigo-500' : 'bg-white border-gray-300'
+                          }`}
+                        >
+                          {f.value === 'all' ? 'All time' : f.value}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {solarHomeDispositionId && (
                   <button
                     type="button"

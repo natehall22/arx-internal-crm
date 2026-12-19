@@ -1,6 +1,8 @@
 import { type Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+
+import { safeNextPath } from '@/lib/safe-next-path'
 import AuthShell, {
   authButtonClass,
   authInputClass,
@@ -23,8 +25,7 @@ export default async function LoginPage({
 }: {
   searchParams?: { next?: string; error?: string; inactive?: string }
 }) {
-  const nextParam = searchParams?.next || '/today'
-  const nextPath = nextParam.startsWith('/') ? nextParam : '/today'
+  const nextPath = safeNextPath(searchParams?.next, '/today')
   const errorMessage = searchParams?.error || ''
   const inactiveSession =
     searchParams?.inactive === '1' || searchParams?.inactive === 'true'

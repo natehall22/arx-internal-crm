@@ -16,6 +16,22 @@
 import { resolveOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
 export const FIELD_TECH_ROLE = 'field_tech'
+/** The Users screen's Role dropdown, in order (filtered per company by `roleOffered`). The AI connector's add_team_member reads it too. */
+export const USER_ROLE_CHOICES = [
+  'admin',
+  'regional_manager',
+  'regional_setter_manager',
+  'sales_manager',
+  'setter_manager',
+  'inside_sales',
+  'sales_rep',
+  'setter',
+  'call_center',
+  'canvasser',
+  'field_tech',
+  'operations',
+  'custom',
+] as const
 /** Door-knocking base roles: meaningless when canvassing is off. */
 const CANVASS_ROLES: readonly string[] = ['setter', 'canvasser', 'call_center', 'regional_setter_manager', 'setter_manager']
 /** Door-knocking BASE roles of presets (the setter-lane ones). */

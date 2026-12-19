@@ -30,7 +30,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   } catch (e) {
     if (e instanceof ToolError) {
       const status = e.code === 'not_found' ? 404 : e.code === 'denied' ? 403 : e.code === 'unavailable' ? 503 : 409
-      return NextResponse.json({ error: e.message }, { status })
+      // `final`: the engine's own answer about this change (expired, changed, not yours), so the page drops the buttons.
+      return NextResponse.json({ error: e.message, final: true }, { status })
     }
     console.error('[ai-changes] approve failed', e)
     return NextResponse.json({ error: 'Something went wrong. Nothing was saved.' }, { status: 500 })

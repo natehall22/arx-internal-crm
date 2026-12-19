@@ -44,6 +44,7 @@ import WhatsNewView from '@/components/WhatsNewView'
 import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
+import AiChangeReview from '@/app/ai-changes/[id]/ReviewClient'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
@@ -919,6 +920,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <Nav />
           <main className="p-4"><h1 className="text-ui-xl font-bold text-ink">Page content</h1></main>
         </div>
+      )
+    case 'ai-change':
+      return (
+        <main className="mx-auto max-w-xl px-4 py-6 text-ink">
+          <AiChangeReview id="c1" appName="Claude" personName="Dana Whitfield" ttlMinutes={30} title="Add a note to Smith, John" lines={[{ label: 'Customer', value: 'Smith, John · 12 Oak Street' }, { label: 'Note', value: 'Called back. Wants the inspection moved to Thursday afternoon after 3 pm.' }]} links={[{ label: 'Open customer', path: '/customers/1' }]} warnings={[]} status="pending" result={null} writesOn />
+        </main>
       )
     case 'connect-ai':
       return <div className="mx-auto max-w-3xl p-4"><ConnectAiCard address="https://crm.example.com/mcp" companyName="Example Roofing" /></div>

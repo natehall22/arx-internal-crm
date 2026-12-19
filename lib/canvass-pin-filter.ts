@@ -69,3 +69,34 @@ export function matchesCanvassDispositionFilter(
 
   return disp === filter
 }
+
+/**
+ * Canvass map time filter: show only pins knocked in the last N days. Same four options and same rule as the iPhone app's
+ * PinTimeFilter (7d / 30d / 90d / All), judged on the pin's created time (`t` on viewport pins, `created_at` on offline ones).
+ * A pin with no readable time stays visible (never hide a pin because of missing data).
+ */
+export const CANVASS_TIME_FILTERS = [
+  { value: 'all', label: 'All time', days: null },
+  { value: '7d', label: 'Last 7 days', days: 7 },
+  { value: '30d', label: 'Last 30 days', days: 30 },
+  { value: '90d', label: 'Last 90 days', days: 90 },
+] as const
+
+export type CanvassTimeFilter = (typeof CANVASS_TIME_FILTERS)[number]['value']
+
+export function parseCanvassTimeFilter(raw: string | null | undefined): CanvassTimeFilter {
+  return CANVASS_TIME_FILTERS.find((f) => f.value === raw)?.value ?? 'all'
+}
+
+export function matchesCanvassTimeFilter(
+  pin: { t?: string | null; created_at?: string | null },
+  filter: CanvassTimeFilter,
+  now: number = Date.now()
+): boolean {
+  const days = CANVASS_TIME_FILTERS.find((f) => f.value === filter)?.days ?? null
+  if (days == null) return true
+  const raw = pin.t ?? pin.created_at
+  const ms = raw ? Date.parse(raw) : NaN
+  if (!Number.isFinite(ms)) return true
+  return ms >= now - days * 86_400_000
+}

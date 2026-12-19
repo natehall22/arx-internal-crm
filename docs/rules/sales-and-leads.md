@@ -28,6 +28,8 @@ Migration `202611230020_lead_intake.sql` (additive; safe before or after the cod
 
 - **Price lists:** Retire (`pricebooks.retired_at`, migration 202612010140) hides a list from new quotes; Delete only when nothing references it (`loadPriceListUse`: customers, quotes, quote lines, hourly-rate pointers, time entries, lot work lines, estimate lines, the trip-charge setting).
 
+- **Price book items: ONE writer `lib/pricebook-item-save.ts` (2026-12-18)** for add / edit (the editor route and the AI connector both call it). An item is retired with `active=false` (`setPricebookItemActive`, AI tool `retire_price_book_item`); the editor's DELETE still hard-deletes.
+
 - **Add Payment options** come from the server (`lib/payment-options-server.ts`): the extra types (payment, draw, builder payer) are offered only once migration 202612010150 is applied (`payment_types_ready()`), and the payments route refuses values not offered.
 
 ## Pipeline stage tabs + one deal scope (2026-12-03)

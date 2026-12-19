@@ -1,4 +1,4 @@
-import { activeSectionId, sectionHasSubNav, visibleNav, type NavContext } from '@/lib/nav-config'
+import { phoneTabSections, activeSectionId, sectionHasSubNav, visibleNav, type NavContext } from '@/lib/nav-config'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: false, canSeeJobBoard: false, canSeeInsideSales: false, projectsBarred: false, salesDocBarred: false, customerRecords: false, reports: false, isPayrollAdmin: false, earnsPay: false, payWeek: true }
 const ctx = (o: Partial<Omit<NavContext, 'flags'>> & { flags?: Partial<NavContext['flags']> } = {}): NavContext => ({
@@ -148,5 +148,49 @@ describe('nav config', () => {
     const p = visibleNav(ctx({ role: 'owner', fullAccess: true, profile })).sections.find((s) => s.id === 'pipeline')!
     expect(p.href).toBe('/leads')
     expect(p.pages).not.toContain('/opportunities')
+  })
+  describe('Quotes as a main-menu item (service profiles)', () => {
+    const terms = { jobs: 'Jobs', jobBoard: 'Job Board', proposal: 'Quote' }
+    const lawn = { nav: { order: ['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports', 'sisu'] as never, hidden: [] as string[] }, terms }
+    const roofing = { nav: { order: ['today', 'dashboard', 'pipeline', 'jobs', 'customers', 'money', 'reports', 'sisu'] as never, hidden: [] as string[] }, terms: { jobs: 'Jobs', jobBoard: 'Job Board', proposal: 'Proposal' } }
+    const perms = new Set(['leads:view', 'proposals:view', 'customers:view', 'referral_partners:view', 'scheduling:view'])
+    const base = { permissionNames: perms, features: { quoteApproval: true } }
+    it('lawn: Quotes sits between Pipeline and Customers, not under Pipeline, and lights up on /proposals and the builder', () => {
+      const n = visibleNav(ctx({ ...base, profile: lawn }))
+      expect(n.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'sisu'])
+      const q = n.sections.find((s) => s.id === 'quotes')!
+      expect([q.label, q.href]).toEqual(['Quotes', '/proposals'])
+      expect(n.sections.find((s) => s.id === 'pipeline')!.children.map((l) => l.href)).not.toContain('/proposals')
+      expect(activeSectionId('/proposals', n)).toBe('quotes')
+      expect(activeSectionId('/proposals/abc/builder', n)).toBe('quotes')
+    })
+    it('lawn: the permission gate and the quote-approval switch are the same as before', () => {
+      expect(ids(ctx({ ...base, permissionNames: new Set(['leads:view', 'customers:view']), profile: lawn }))).not.toContain('quotes')
+      expect(ids(ctx({ ...base, flags: { salesDocBarred: true }, profile: lawn }))).not.toContain('quotes')
+      expect(ids(ctx({ ...base, features: {}, profile: lawn }))).not.toContain('quotes')
+      expect(ids(ctx({ ...base, permsReady: false, profile: lawn }))).not.toContain('quotes')
+    })
+    it('roofing / no profile: Quotes stays under Pipeline, no top-level section', () => {
+      for (const profile of [roofing, undefined]) {
+        const n = visibleNav(ctx({ ...base, profile }))
+        expect(n.sections.map((s) => s.id)).not.toContain('quotes')
+        expect(n.sections.find((s) => s.id === 'pipeline')!.children.map((l) => l.href)).toContain('/proposals')
+        expect(activeSectionId('/proposals', n)).toBe('pipeline')
+      }
+    })
+    it('phone bar: profile phoneTabs first (Today / Quotes / Customers / Work), skipping hidden ones; no phoneTabs = first four', () => {
+      const secs = [
+        { id: 'today', moreOnly: false }, { id: 'dashboard', moreOnly: true }, { id: 'pipeline', moreOnly: false }, { id: 'quotes', moreOnly: false },
+        { id: 'customers', moreOnly: false }, { id: 'jobs', moreOnly: false }, { id: 'money', moreOnly: false },
+      ]
+      const tabs = ['today', 'quotes', 'customers', 'jobs']
+      expect(phoneTabSections(secs, tabs).map((s) => s.id)).toEqual(tabs)
+      expect(phoneTabSections(secs.filter((s) => s.id !== 'quotes'), tabs).map((s) => s.id)).toEqual(['today', 'customers', 'jobs', 'pipeline'])
+      expect(phoneTabSections(secs, undefined).map((s) => s.id)).toEqual(['today', 'pipeline', 'quotes', 'customers'])
+    })
+    it('pipeline opens Leads: the dropdown gets a home entry, other sections do not', () => {
+      const n = visibleNav(ctx({ ...base, profile: lawn }))
+      expect(n.sections.find((s) => s.id === 'pipeline')!.home).toEqual({ href: '/leads', label: 'Leads' })
+    })
   })
 })
