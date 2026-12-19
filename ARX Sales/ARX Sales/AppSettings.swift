@@ -196,6 +196,8 @@ enum CanvassPinFilters {
     /// Show ONLY this disposition (the "Show only" picker in Layers); nil or empty = show all. Same rule as the web map's "only X" filter.
     static func matchesOnlyDisposition(_ pin: CanvassPin, only: String?) -> Bool {
         guard let only, !only.isEmpty else { return true }
+        // The rep's own not-yet-synced knocks stay visible, like the web map and the time filter.
+        if pin.isPending || pin.isPendingEdit { return true }
         return pin.d == only
     }
 

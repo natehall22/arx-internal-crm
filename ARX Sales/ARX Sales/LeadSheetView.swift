@@ -288,7 +288,8 @@ struct LeadSheetView: View {
                     if !outcomeLines.isEmpty {
                         Section {
                             HStack(alignment: .top, spacing: 10) {
-                                Text("📋")
+                                Image(systemName: "checklist")
+                                    .foregroundColor(Color(hex: "#065F46"))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("APPOINTMENT OUTCOME")
                                         .font(.caption2.weight(.semibold))
@@ -675,24 +676,25 @@ struct LeadSheetView: View {
         var lines: [String] = []
         if let label = trimmedNonEmpty(lead.inspection_outcome_label) {
             let parts = [label,
-                         lead.inspection_outcome_at.flatMap { formatDay($0) },
+                         lead.inspection_outcome_at.flatMap { formatDay($0, zone: lead.outcome_time_zone) },
                          trimmedNonEmpty(lead.inspection_outcome_by)].compactMap { $0 }
             lines.append(parts.joined(separator: " · "))
         }
         if let label = trimmedNonEmpty(lead.close_outcome_label) {
-            let parts = ["Close: \(label)", lead.close_outcome_at.flatMap { formatDay($0) }].compactMap { $0 }
+            let parts = ["Close: \(label)", lead.close_outcome_at.flatMap { formatDay($0, zone: lead.outcome_time_zone) }].compactMap { $0 }
             lines.append(parts.joined(separator: " · "))
         }
         outcomeLines = lines
     }
 
-    private func formatDay(_ iso: String) -> String? {
+    private func formatDay(_ iso: String, zone: String?) -> String? {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
         let fmt = DateFormatter()
         fmt.dateStyle = .medium
         fmt.timeStyle = .none
+        if let zone, let tz = TimeZone(identifier: zone) { fmt.timeZone = tz }
         return fmt.string(from: date)
     }
 

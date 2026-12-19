@@ -25,6 +25,7 @@ import { isExcludeDispositionFilter, parseExcludedDisposition } from '@/lib/canv
 import { createServiceClient } from '@/lib/supabase/service'
 import { redactLeadsForViewer } from '@/lib/contact-scope'
 import { loadCanvassLeadOutcomes, type CanvassLeadOutcome } from '@/lib/canvass-lead-outcome'
+import { orgTimeZone } from '@/lib/timezone'
 import { loadOrgProfile } from '@/lib/org-profile'
 
 export const dynamic = 'force-dynamic'
@@ -480,10 +481,10 @@ export async function POST(request: NextRequest) {
     let outcomes = new Map<string, CanvassLeadOutcome>()
     if (readable.length > 0) {
       const [{ data: orgRow }, orgProfile] = await Promise.all([
-        adminClient.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle(),
+        adminClient.from('orgs').select('settings, timezone').eq('id', profile.org_id).maybeSingle(),
         loadOrgProfile(adminClient, profile.org_id),
       ])
-      outcomes = await loadCanvassLeadOutcomes(adminClient, profile.org_id, readable, orgRow?.settings, orgProfile.outcomeText)
+      outcomes = await loadCanvassLeadOutcomes(adminClient, profile.org_id, readable, orgRow?.settings, orgProfile.outcomeText, orgTimeZone(orgRow?.timezone))
     }
     const withOutcome = out.map((l) => (outcomes.has(l.id as string) ? { ...l, ...outcomes.get(l.id as string) } : l))
 

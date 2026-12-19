@@ -8,6 +8,15 @@ import StormCard from './StormCard'
 import { useBackToClose } from '../lib/useBackToClose'
 import { timeZoneLabel } from '@/lib/timezone'
 
+/** Outcome date in the company's time zone (the API sends it), never the phone's. */
+function outcomeDay(iso: string, zone: string | null | undefined): string {
+  try {
+    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: zone || undefined })
+  } catch {
+    return ''
+  }
+}
+
 // Disposition config from admin settings
 interface DispositionConfig {
   id: string
@@ -373,14 +382,14 @@ export default function LeadModal({
                 {pin.inspection_outcome_label && (
                   <p className="text-sm text-gray-900">
                     <span className="font-semibold">{pin.inspection_outcome_label}</span>
-                    {pin.inspection_outcome_at && ` · ${new Date(pin.inspection_outcome_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                    {pin.inspection_outcome_at && ` · ${outcomeDay(pin.inspection_outcome_at, pin.outcome_time_zone)}`}
                     {pin.inspection_outcome_by && ` · ${pin.inspection_outcome_by}`}
                   </p>
                 )}
                 {pin.close_outcome_label && (
                   <p className="text-sm text-gray-900">
                     Close: <span className="font-semibold">{pin.close_outcome_label}</span>
-                    {pin.close_outcome_at && ` · ${new Date(pin.close_outcome_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                    {pin.close_outcome_at && ` · ${outcomeDay(pin.close_outcome_at, pin.outcome_time_zone)}`}
                   </p>
                 )}
               </div>

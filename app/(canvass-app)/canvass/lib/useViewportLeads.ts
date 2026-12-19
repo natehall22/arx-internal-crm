@@ -54,6 +54,7 @@ export interface FullPinData {
   inspection_outcome_by?: string | null
   close_outcome_label?: string | null
   close_outcome_at?: string | null
+  outcome_time_zone?: string | null
 }
 
 // Cache configuration

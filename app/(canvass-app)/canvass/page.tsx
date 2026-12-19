@@ -60,6 +60,7 @@ export type CanvassPin = {
   inspection_outcome_by?: string | null
   close_outcome_label?: string | null
   close_outcome_at?: string | null
+  outcome_time_zone?: string | null
   rep_lat?:             number | null
   rep_lng?:             number | null
   rep_geo_accuracy?:    number | null
@@ -394,6 +395,7 @@ export default function CanvassPage() {
           inspection_outcome_by: details.inspection_outcome_by,
           close_outcome_label: details.close_outcome_label,
           close_outcome_at: details.close_outcome_at,
+          outcome_time_zone: details.outcome_time_zone,
         }
         setSelectedPin(fullPin)
         setShowLeadModal(true)
