@@ -274,6 +274,7 @@ export default async function AdminJobProfitTrackerPage({
           month={month}
           oldestLoaded={oldestLoaded}
           capped={capped}
+          canApprove={isPayrollAdminRole(profile.role)}
           commissionError={commissionError}
           initialFilters={initial.filters}
           initialSearch={initial.search}
