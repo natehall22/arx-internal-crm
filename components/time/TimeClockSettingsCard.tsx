@@ -11,6 +11,7 @@ const inputCls = 'min-h-[48px] w-28 rounded-lg border-2 border-[#2c2c2a] bg-whit
 export default function TimeClockSettingsCard({ canvassing = true }: { canvassing?: boolean } = {}) {
   const [s, setS] = useState<TimeTrackingSettings | null>(null)
   const [roles, setRoles] = useState<string[]>([])
+  const [crewAddDefault, setCrewAddDefault] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -20,6 +21,7 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
         if (!d) return
         setS((d as { settings: TimeTrackingSettings }).settings)
         setRoles((d as { roles?: string[] }).roles ?? [])
+        setCrewAddDefault((d as { crewAddItemsDefault?: boolean }).crewAddItemsDefault === true)
       })
   }, [])
   if (!s) return null
@@ -50,6 +52,13 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
         <span>
           <span className="font-semibold">Save the phone’s location at each tap</span>
           <span className="block text-sm">Only at the tap, never in between. Check your state’s rules and tell your crew first.</span>
+        </span>
+      </label>
+      <label className="flex min-h-[48px] items-center gap-3 text-base">
+        <input type="checkbox" className="h-6 w-6" checked={s.crewAddItems ?? crewAddDefault} onChange={(e) => setS({ ...s, crewAddItems: e.target.checked })} />
+        <span>
+          <span className="font-semibold">Crew leads can add items in the field</span>
+          <span className="block text-sm">On a builder’s lot, the crew phone page can add extra items from that lot’s price list (more plants, another pallet). Counts only, never prices. The office sees “Added by crew” and bills it with the lot.</span>
         </span>
       </label>
       {roles.length ? (

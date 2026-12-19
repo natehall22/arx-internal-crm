@@ -10,6 +10,9 @@ import { loadCustomerCatalog } from '@/lib/one-off-invoice'
 
 export const dynamic = 'force-dynamic'
 
+/** "Dec 19, 2:40 PM" in the company zone (pallets entered, crew-added items). */
+const atText = (tz: string, iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+
 /** GET — the lot's work lines, "Work to bill" and the builder's PO budget (money only for people with money access), the builder's PO # and, for editors, the price-list items to pick from. */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const g = await lotWorkGate(params.id)
@@ -24,12 +27,14 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   // A count only (never a price). Absent before migration 202612190030: the card then hides the field.
   const found = (await loadLotPallets(c.admin, c.orgId, [params.id]).catch(() => new Map())).get(params.id) ?? null
   const tz = found?.at ? await loadOrgTimeZone(c.admin, c.orgId).catch(() => null) : null
-  const atText = found?.at && tz ? new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(found.at)) : null
-  const pallets = found ? { ...found, atText } : null
+  const pallets = found ? { ...found, atText: found.at && tz ? atText(tz, found.at) : null } : null
   // The builder's PO budget: money access only; `budget` null = not known. Hidden entirely before migration 202612190040.
   const budgets = c.withMoney ? await loadLotBudgetsSafe(c.admin, c.orgId, [params.id]) : null
   const budget = budgets?.ready ? { value: budgets.byJob.get(params.id) ?? null, canEdit: c.canEdit } : null
-  return NextResponse.json({ pallets, lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog, budget })
+  // "Added by crew · <name> · <time>": the time in the company zone (never raw ISO), the crew id stays on the server.
+  const crewTz = work.lines.some((l) => l.crewLabel) ? await loadOrgTimeZone(c.admin, c.orgId).catch(() => null) : null
+  const lines = work.lines.map((l) => ({ ...l, crewSubId: undefined, crewAtText: l.crewLabel && l.createdAt && crewTz ? atText(crewTz, l.createdAt) : null }))
+  return NextResponse.json({ pallets, lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog, budget })
 }
 
 /** POST — add a priced line from the builder's price list (jobs:edit). The price is read from the list here; a different price needs money access and a reason. */

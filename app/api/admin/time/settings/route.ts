@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 
+import { crewAddsLotItemsOn } from '@/lib/lot-work'
+import { loadOrgProfile } from '@/lib/org-profile'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { TIME_TRACKING_SETTINGS_KEY, parseTimeTrackingSettingsPatch } from '@/lib/time-tracking'
 import { requireTimeOfficeApi } from '@/lib/time-tracking-access'
@@ -11,7 +13,9 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   const a = await requireTimeOfficeApi({ owner: true })
   if (a.error) return a.error
-  return NextResponse.json({ settings: (await loadClockConfig(a.admin, a.profile.org_id)).settings, roles: await loadSelfClockRoleChoices(a.admin, a.profile.org_id) })
+  // What "Crew leads can add items in the field" is when the owner never set it (ON for lawn & landscape, OFF otherwise).
+  const crewAddItemsDefault = crewAddsLotItemsOn(null, (await loadOrgProfile(a.admin, a.profile.org_id)).id)
+  return NextResponse.json({ settings: (await loadClockConfig(a.admin, a.profile.org_id)).settings, roles: await loadSelfClockRoleChoices(a.admin, a.profile.org_id), crewAddItemsDefault })
 }
 
 /** PATCH { timeTracking: { autoCloseHours?, captureLocation?, overtimeAfterHours?, breakWarningAfterHours? } } — owners only. */

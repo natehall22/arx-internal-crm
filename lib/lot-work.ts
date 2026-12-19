@@ -31,6 +31,48 @@ export type LotWorkLine = {
   locked: boolean
   /** An automatic small-order charge: not edited or removed by hand, it follows the item's quantity. */
   auto?: boolean
+  /** Added on a crew phone link: the crew's name ("Added by crew · <name>"); null = added in the office (or the migration is not applied). */
+  crewLabel?: string | null
+  /** The crew that added it (who may still change it today). Never sent to anyone but the office. */
+  crewSubId?: string | null
+  /** The crew's short note, if any. */
+  note?: string | null
+  /** When the line was added (ISO instant; the screen formats it in the company zone). */
+  createdAt?: string | null
+}
+
+/** The crew phone link that adds / changes a line: which crew, its name, and the company's today. */
+export type LotCrewActor = { subId: string; label: string; today: string }
+
+export const MAX_LOT_NOTE = 300
+
+/** "Crew leads can add items in the field": the owner's switch when set, else ON for lawn & landscape and OFF for every other company. */
+export const CREW_ADD_ITEMS_DEFAULT_PROFILE = 'lawn_landscape'
+export function crewAddsLotItemsOn(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
+  return typeof setting === 'boolean' ? setting : profileId === CREW_ADD_ITEMS_DEFAULT_PROFILE
+}
+
+/**
+ * Pure: may THIS crew still change / remove a line? Only its own line, added on the company's today, not on an invoice and not an
+ * automatic charge. Office-added lines (no crew) and billed lines never.
+ */
+export function crewMayChangeLine(line: { crewSubId?: string | null; invoiceId: string | null; lineDate: string; auto?: boolean }, crew: { subId: string; today: string }): boolean {
+  return !!line.crewSubId && line.crewSubId === crew.subId && !line.invoiceId && !line.auto && line.lineDate === crew.today
+}
+
+/** A crew's note: trimmed, at most MAX_LOT_NOTE letters; '' = none. */
+export function cleanLotNote(v: unknown): { ok: true; note: string | null } | { ok: false; error: string } {
+  if (v == null) return { ok: true, note: null }
+  if (typeof v !== 'string') return { ok: false, error: 'The note is not valid' }
+  const t = v.trim()
+  if (t.length > MAX_LOT_NOTE) return { ok: false, error: `Keep the note under ${MAX_LOT_NOTE} letters` }
+  return { ok: true, note: t || null }
+}
+
+/** What the crew phone page gets for one lot stop: names, units and sizes to pick from, and the lines THIS crew added. Never a price. */
+export type CrewLotItems = {
+  catalog: Array<{ id: string; name: string; unit: string; fraction: boolean; options: Array<{ key: string; label: string }> }>
+  mine: Array<{ id: string; description: string; unit: string | null; qty: number; note: string | null; fraction: boolean; canChange: boolean }>
 }
 
 export const MAX_LOT_LINE_QTY = 100_000

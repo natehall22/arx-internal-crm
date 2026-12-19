@@ -14,7 +14,7 @@ import type { LotWorkLine } from '@/lib/lot-work'
 import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
 
 type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
-type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null }
+type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: Array<LotWorkLine & { crewAtText?: string | null }>; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null }
 
 const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -39,6 +39,8 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
   /** The automatic small-order charge being re-priced: line id + the amount and reason typed. */
   const [chargeEdit, setChargeEdit] = React.useState<{ id: string; price: string; reason: string } | null>(null)
   const [budgetInput, setBudgetInput] = React.useState('')
+  /** A line's quantity being changed (office; before it is billed). */
+  const [qtyEdit, setQtyEdit] = React.useState<{ id: string; qty: string } | null>(null)
   const [form, setForm] = React.useState({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
 
   const load = React.useCallback(async () => {
@@ -218,6 +220,12 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                 {l.addedByName ? ` · ${l.addedByName}` : ''}
                 {l.totalCents != null ? ` · ${money(l.unitPriceCents)} each · ${money(l.totalCents)}` : ''}
               </p>
+              {l.crewLabel ? (
+                <p className="self-start rounded-ui border border-amber-600 bg-amber-50 px-2 py-0.5 text-sm font-semibold text-gray-900" data-testid="lot-crew-tag">
+                  {['Added by crew', l.crewLabel, l.crewAtText].filter(Boolean).join(' · ')}
+                </p>
+              ) : null}
+              {l.note ? <p className="break-words text-sm text-gray-900">Note: {l.note}</p> : null}
               {l.priceReason ? <p className="text-sm text-gray-900">Price changed: {l.priceReason}</p> : null}
               {l.auto && !l.invoiceId ? (
                 <>
@@ -250,9 +258,27 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
               ) : l.locked ? (
                 <p className="text-sm font-semibold text-gray-900">On an invoice</p>
               ) : canEdit ? (
-                <button type="button" className="min-h-[44px] self-start rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'DELETE').then((ok) => { if (ok) void load() })}>
-                  Remove
-                </button>
+                qtyEdit?.id === l.id ? (
+                  <div className="flex flex-wrap items-end gap-2" data-testid="lot-qty-edit">
+                    <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                      Quantity
+                      <input className="min-h-[44px] w-28 rounded-ui border border-gray-300 bg-white px-3 text-base text-gray-900" inputMode="decimal" value={qtyEdit.qty} onChange={(e) => setQtyEdit({ ...qtyEdit, qty: e.target.value })} />
+                    </label>
+                    <Button type="button" disabled={busy || !(Number(qtyEdit.qty) > 0)} onClick={async () => { if (await call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'PATCH', { qty: Number(qtyEdit.qty) })) { setQtyEdit(null); await load() } }}>
+                      Save
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => setQtyEdit(null)}>Cancel</Button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setQtyEdit({ id: l.id, qty: String(l.qty) })}>
+                      Change quantity
+                    </Button>
+                    <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'DELETE').then((ok) => { if (ok) void load() })}>
+                      Remove
+                    </button>
+                  </div>
+                )
               ) : null}
             </li>
           ))}
