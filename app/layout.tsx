@@ -5,6 +5,7 @@ import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
 import InAppHistoryTracker from '@/components/InAppHistoryTracker'
 import AppointmentFeedbackPrompt from '@/components/AppointmentFeedbackPrompt'
 import SetterFeedbackPrompt from '@/components/SetterFeedbackPrompt'
+import DailyWelcome from '@/components/DailyWelcome'
 import { AIAssistantProvider } from '@/components/AIAssistantProvider'
 import AIAssistantWrapper from '@/components/AIAssistantWrapper'
 import SessionKeepalive from '@/components/SessionKeepalive'
@@ -100,6 +101,7 @@ export default async function RootLayout({
             <SessionKeepalive />
             <AppointmentFeedbackPrompt />
             <SetterFeedbackPrompt />
+            <DailyWelcome />
             <AIAssistantWrapper />
           </SessionOnly>
         </AIAssistantProvider>
