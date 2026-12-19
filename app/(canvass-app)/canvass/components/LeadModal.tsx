@@ -117,6 +117,7 @@ export default function LeadModal({
     notes: '',
   })
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [geocodeFailed, setGeocodeFailed] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   /** Synchronous guard — React state can lag one frame and allow double submit. */
@@ -168,6 +169,8 @@ export default function LeadModal({
             ...prev,
             address_text: results[0].formatted_address,
           }))
+        } else {
+          setGeocodeFailed(true)
         }
       })
     }
@@ -335,6 +338,38 @@ export default function LeadModal({
             </svg>
           </button>
         </div>
+
+        {/* Pinned address: reps confirm the house number against the pin */}
+        {(() => {
+          const full = (formData.address_text || '').trim()
+          const comma = full.indexOf(',')
+          const street = comma === -1 ? full : full.slice(0, comma).trim()
+          const rest = comma === -1 ? '' : full.slice(comma + 1).trim()
+          const m = street.match(/^(\d+\S*)\s+(.+)$/)
+          return (
+            <div className="px-4 py-2 border-b bg-white text-gray-900">
+              {street ? (
+                <>
+                  <p className="leading-tight break-words">
+                    {m ? (
+                      <>
+                        <span className="text-3xl font-extrabold mr-2">{m[1]}</span>
+                        <span className="text-lg font-semibold">{m[2]}</span>
+                      </>
+                    ) : (
+                      <span className="text-lg font-bold">{street}</span>
+                    )}
+                  </p>
+                  {rest && <p className="text-xs text-gray-900">{rest}</p>}
+                </>
+              ) : (
+                <p className="text-base font-semibold">
+                  {pin || geocodeFailed ? 'No address' : 'Finding address…'}
+                </p>
+              )}
+            </div>
+          )
+        })()}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
