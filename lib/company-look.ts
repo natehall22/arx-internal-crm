@@ -261,8 +261,8 @@ export const THEME_TOKENS = {
 /** The class sets a themed screen uses (plain screens keep their own classes). */
 export const LOOK_CLASS = {
   page: 'bg-theme-page',
-  /** Cream card, gold edge, a main-color top edge (the colored dimension). */
-  card: 'border-theme-accent border-t-4 border-t-theme-heading bg-theme-card',
+  /** Cream card with a gold edge and a thicker gold top edge (the colored dimension). */
+  card: 'border-theme-accent border-t-4 border-t-theme-accent bg-theme-card',
   /** A section heading in the main color (dark on light). */
   heading: 'text-theme-heading',
   /** The builder's step bar: a main-color (navy) header with a gold edge; its text is `on-primary` (checked at 4.5:1). */

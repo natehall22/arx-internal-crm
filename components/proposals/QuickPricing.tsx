@@ -109,7 +109,7 @@ export default function QuickPricing({
               title={locked ? 'Remove its lines to take it off' : undefined}
               onClick={() => setIncluded((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else { n.add(k); setOpen((o) => new Set(o).add(k)) } return n })}
               className={tone === 'themed'
-                ? `min-h-[44px] rounded-ui border border-theme-accent px-4 text-base font-semibold ${on ? 'bg-theme-primary text-theme-on-primary disabled:bg-theme-primary disabled:text-theme-on-primary' : 'bg-theme-card text-[#2c2c2a] disabled:bg-theme-card disabled:text-[#2c2c2a]'}` /* contrast-ok: lib/company-look.ts picks on-primary at 4.5:1+ */
+                ? `min-h-[44px] rounded-ui border border-theme-accent px-4 text-base font-semibold ${on ? 'bg-theme-accent-fill text-theme-on-accent disabled:bg-theme-accent-fill disabled:text-theme-on-accent' : 'bg-theme-card text-[#2c2c2a] disabled:bg-theme-card disabled:text-[#2c2c2a]'}` /* contrast-ok: lib/company-look.ts picks on-accent at 4.5:1+ */
                 : `min-h-[44px] rounded-ui border px-4 text-base font-semibold ${on ? 'border-brand-700 bg-brand-50 text-[#2c2c2a]' : 'border-gray-300 bg-white text-[#2c2c2a]'} disabled:bg-brand-50 disabled:text-[#2c2c2a]`}
             >
               {on ? '✓ ' : '+ '}{k}
