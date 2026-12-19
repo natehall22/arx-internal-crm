@@ -53,6 +53,8 @@ struct LeadSheetView: View {
     @State private var previousNotes = ""
     @State private var lastKnockedAt: String? = nil
     @State private var lastKnockedBy: String? = nil
+    /// Latest appointment outcome lines ("Sale · Dec 10, 2026 · Sam", "Close: Sold · Dec 12, 2026"); empty = nothing recorded.
+    @State private var outcomeLines: [String] = []
     @State private var isSaving    = false
     @State private var error: String? = nil
     @State private var showScheduleSheet = false
@@ -281,6 +283,27 @@ struct LeadSheetView: View {
                         }
                     }
                     .listRowBackground(Color(hex: "#1E40AF"))
+
+                    // Appointment / inspection outcome, so a rep at the door sees what happened last time
+                    if !outcomeLines.isEmpty {
+                        Section {
+                            HStack(alignment: .top, spacing: 10) {
+                                Text("📋")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("APPOINTMENT OUTCOME")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundColor(Color(hex: "#065F46"))
+                                    ForEach(outcomeLines, id: \.self) { line in
+                                        Text(line)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundColor(Color(hex: "#1C1917"))
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .listRowBackground(Color(hex: "#D1FAE5"))
+                    }
 
                     // Previous notes callout
                     if !previousNotes.isEmpty {
@@ -649,6 +672,28 @@ struct LeadSheetView: View {
         if let ownerName = lead.owner_name, !ownerName.isEmpty {
             lastKnockedBy = ownerName
         }
+        var lines: [String] = []
+        if let label = trimmedNonEmpty(lead.inspection_outcome_label) {
+            let parts = [label,
+                         lead.inspection_outcome_at.flatMap { formatDay($0) },
+                         trimmedNonEmpty(lead.inspection_outcome_by)].compactMap { $0 }
+            lines.append(parts.joined(separator: " · "))
+        }
+        if let label = trimmedNonEmpty(lead.close_outcome_label) {
+            let parts = ["Close: \(label)", lead.close_outcome_at.flatMap { formatDay($0) }].compactMap { $0 }
+            lines.append(parts.joined(separator: " · "))
+        }
+        outcomeLines = lines
+    }
+
+    private func formatDay(_ iso: String) -> String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
+        let fmt = DateFormatter()
+        fmt.dateStyle = .medium
+        fmt.timeStyle = .none
+        return fmt.string(from: date)
     }
 
     // MARK: - Save

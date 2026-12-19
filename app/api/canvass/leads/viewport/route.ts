@@ -24,6 +24,8 @@ import { ensureLeadHasMapPin } from '@/lib/lead-map-pin'
 import { isExcludeDispositionFilter, parseExcludedDisposition } from '@/lib/canvass-pin-filter'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redactLeadsForViewer } from '@/lib/contact-scope'
+import { loadCanvassLeadOutcomes, type CanvassLeadOutcome } from '@/lib/canvass-lead-outcome'
+import { loadOrgProfile } from '@/lib/org-profile'
 
 export const dynamic = 'force-dynamic'
 
@@ -468,9 +470,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const beforeRedact = new Set<unknown>(out)
     out = await redactLeadsForViewer(adminClient, { id: user.id, role: profile.role, custom_role_id: profile.custom_role_id, is_super_admin: profile.is_super_admin }, out)
 
-    return NextResponse.json({ leads: out })
+    // Latest appointment outcome (labels + date + who only; no notes, no money) so a rep sees it at the door.
+    // redactLeadsForViewer returns the SAME object for leads the viewer may read in full: a field role gets the
+    // outcome only for those, the same rule as the contact fields.
+    const readable = out.filter((l) => beforeRedact.has(l)).map((l) => l.id as string)
+    let outcomes = new Map<string, CanvassLeadOutcome>()
+    if (readable.length > 0) {
+      const [{ data: orgRow }, orgProfile] = await Promise.all([
+        adminClient.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle(),
+        loadOrgProfile(adminClient, profile.org_id),
+      ])
+      outcomes = await loadCanvassLeadOutcomes(adminClient, profile.org_id, readable, orgRow?.settings, orgProfile.outcomeText)
+    }
+    const withOutcome = out.map((l) => (outcomes.has(l.id as string) ? { ...l, ...outcomes.get(l.id as string) } : l))
+
+    return NextResponse.json({ leads: withOutcome })
 
   } catch (err) {
     console.error('Lead details error:', err)

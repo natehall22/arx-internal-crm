@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { matchesCanvassDispositionFilter } from '@/lib/canvass-pin-filter'
+import { matchesCanvassDispositionFilter, matchesCanvassTimeFilter, parseCanvassTimeFilter, type CanvassTimeFilter } from '@/lib/canvass-pin-filter'
 import { CanvassTerritoriesEditor } from '@/components/canvass-territories/CanvassTerritoriesEditor'
 import CanvassMap, { type WeatherContext } from './components/CanvassMap'
 import CanvassNav from './components/CanvassNav'
@@ -55,6 +55,11 @@ export type CanvassPin = {
   owner_user_id?: string
   owner_name?: string
   installation_agreement_signed_at?: string | null
+  inspection_outcome_label?: string | null
+  inspection_outcome_at?: string | null
+  inspection_outcome_by?: string | null
+  close_outcome_label?: string | null
+  close_outcome_at?: string | null
   rep_lat?:             number | null
   rep_lng?:             number | null
   rep_geo_accuracy?:    number | null
@@ -329,16 +334,30 @@ export default function CanvassPage() {
     setShowLeadModal(true)
   }, [])
 
+  // Time filter (7d / 30d / 90d / All time), same options as the iPhone app. A standing preference: remembered on this device.
+  const [timeFilter, setTimeFilter] = useState<CanvassTimeFilter>('all')
+  useEffect(() => {
+    try { setTimeFilter(parseCanvassTimeFilter(localStorage.getItem('canvass:pin-time-filter'))) } catch { /* storage blocked */ }
+  }, [])
+  const changeTimeFilter = useCallback((next: CanvassTimeFilter) => {
+    setTimeFilter(next)
+    try { localStorage.setItem('canvass:pin-time-filter', next) } catch { /* storage blocked */ }
+  }, [])
+
   const displayPins: DisplayPin[] = useMemo(() => {
     const merged: DisplayPin[] = [
       ...pendingLeads.map((lead) => ({ ...lead, synced: false } as CanvassPin)),
       ...viewportPins,
     ]
-    if (dispositionFilter == null || dispositionFilter === '') {
-      return merged
-    }
-    return merged.filter((p) => matchesCanvassDispositionFilter(p, dispositionFilter))
-  }, [pendingLeads, viewportPins, dispositionFilter])
+    const byDisposition =
+      dispositionFilter == null || dispositionFilter === ''
+        ? merged
+        : merged.filter((p) => matchesCanvassDispositionFilter(p, dispositionFilter))
+    if (timeFilter === 'all') return byDisposition
+    const now = Date.now()
+    // Unsynced (offline) pins are the rep's own fresh knocks: a time filter never hides them.
+    return byDisposition.filter((p) => ('synced' in p && p.synced === false) || matchesCanvassTimeFilter(p as { t?: string; created_at?: string }, timeFilter, now))
+  }, [pendingLeads, viewportPins, dispositionFilter, timeFilter])
 
   const handlePinClick = useCallback(async (pin: DisplayPin) => {
     setPeekLocation(null)
@@ -370,6 +389,11 @@ export default function CanvassPage() {
           owner_user_id: details.owner_user_id,
           owner_name: details.owner?.full_name,
           installation_agreement_signed_at: details.installation_agreement_signed_at,
+          inspection_outcome_label: details.inspection_outcome_label,
+          inspection_outcome_at: details.inspection_outcome_at,
+          inspection_outcome_by: details.inspection_outcome_by,
+          close_outcome_label: details.close_outcome_label,
+          close_outcome_at: details.close_outcome_at,
         }
         setSelectedPin(fullPin)
         setShowLeadModal(true)
@@ -744,6 +768,8 @@ export default function CanvassPage() {
             refetchTrigger={refetchTrigger}
             dispositionFilter={dispositionFilter}
             onDispositionFilterChange={setDispositionFilter}
+            timeFilter={timeFilter}
+            onTimeFilterChange={changeTimeFilter}
             dispositions={dispositions}
             assignedTerritories={assignedTerritories}
             weatherOverlayEnabled={weatherOverlayEnabled}

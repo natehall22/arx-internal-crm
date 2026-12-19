@@ -366,6 +366,26 @@ export default function LeadModal({
               </div>
             )}
 
+            {/* What happened at the appointment (inspection / close), so a rep at the door sees it at a glance */}
+            {pin && (pin.inspection_outcome_label || pin.close_outcome_label) && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl" data-testid="canvass-appointment-outcome">
+                <p className="text-xs font-medium text-emerald-900 uppercase tracking-wide mb-1">Appointment outcome</p>
+                {pin.inspection_outcome_label && (
+                  <p className="text-sm text-gray-900">
+                    <span className="font-semibold">{pin.inspection_outcome_label}</span>
+                    {pin.inspection_outcome_at && ` · ${new Date(pin.inspection_outcome_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                    {pin.inspection_outcome_by && ` · ${pin.inspection_outcome_by}`}
+                  </p>
+                )}
+                {pin.close_outcome_label && (
+                  <p className="text-sm text-gray-900">
+                    Close: <span className="font-semibold">{pin.close_outcome_label}</span>
+                    {pin.close_outcome_at && ` · ${new Date(pin.close_outcome_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Show existing notes prominently when editing */}
             {pin && pin.notes && (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl">
