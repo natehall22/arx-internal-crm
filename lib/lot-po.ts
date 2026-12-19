@@ -24,7 +24,7 @@ export async function setDevelopmentPo(admin: SupabaseClient, orgId: string, use
   const eligible = mine.filter((j) => inDevelopment.has(j.property_id as string))
   const blank = eligible.filter((j) => !(j.customer_po ?? '').trim())
   if (blank.length === 0) return { ok: true, updated: 0, skipped: ids.length }
-  const { data: done, error } = await db.from('production_jobs').update({ customer_po: po.value }).in('id', blank.map((j) => j.id)).is('customer_po', null).select('id')
+  const { data: done, error } = await db.from('production_jobs').update({ customer_po: po.value }).in('id', blank.map((j) => j.id)).or('customer_po.is.null,customer_po.eq.').select('id')
   if (error) return { ok: false, status: 500, error: 'Could not save the PO numbers' }
   const updated = asRows<{ id: string }>(done).map((r) => r.id)
   for (const id of updated) await recordJobChanges(admin, orgId, id, userId, 'job_edit', [{ field: 'customer_po', label: 'Customer PO', old: null, new: po.value }])
