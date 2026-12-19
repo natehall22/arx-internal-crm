@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady } from '@/lib/reminders'
+import { canMakeReminderPrivate, canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady } from '@/lib/reminders'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -46,14 +46,18 @@ export async function GET(request: Request) {
     ])
     // "Make a visit" is offered only to people who may edit visits in a company with service plans on.
     const canMakeVisit = (await resolveServicePlanAccess(admin, profile.id, profile).catch(() => null))?.edit === true
-    return NextResponse.json({ reminders, today, seesAll, meId: profile.id, canMakeVisit, timesReady })
+    // `mayPrivate`: admin / owner only — the Private toggle and editing anyone's task they can read.
+    return NextResponse.json({ reminders, today, seesAll, meId: profile.id, canMakeVisit, timesReady, mayPrivate: canMakeReminderPrivate(profile) })
   } catch (e) {
     console.error('[reminders] list failed', e)
     return NextResponse.json({ error: 'Could not load reminders' }, { status: 500 })
   }
 }
 
-/** POST /api/reminders { assigneeId, dueOn, body, jobId? | customerId? | partnerId? | propertyId?, dueTime? ('HH:MM'), durationMinutes? } */
+/**
+ * POST /api/reminders { assigneeId, dueOn, body, jobId? | customerId? | partnerId? | propertyId? (none = a plain task), dueTime? ('HH:MM'),
+ * durationMinutes?, isPrivate? (admin / owner only, else 403), visibleUserIds? }
+ */
 export async function POST(request: Request) {
   const who = await signedIn()
   if (who instanceof Response) return who
@@ -63,7 +67,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
   const admin = createServiceClient()
   const viewer = await resolveThreadViewer(admin, profile)
-  const result = await createReminder(admin, profile.org_id, { id: profile.id, name: profile.full_name, viewer }, body)
+  const result = await createReminder(admin, profile.org_id, { id: profile.id, name: profile.full_name, viewer, mayPrivate: canMakeReminderPrivate(profile) }, body)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
   return NextResponse.json({ reminder: result.reminder }, { status: 201 })
 }

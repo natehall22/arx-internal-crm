@@ -14,7 +14,8 @@ const [ME, JAKE, GONE, ZED, C1, CX, J1, BOSS] = [1, 2, 3, 4, 5, 6, 7, 8].map(id)
 // The person making the reminder: owner-like sees every record; "field" is a setter-type who sees no job board and no customers.
 const NOBODY = { ownerLike: false, jobBoard: false, managerLike: false, closerLike: false, setterLike: true }
 const viewer = (over: Record<string, unknown> = {}) => ({ userId: ME, orgId: ORG, ownerLike: true, jobBoard: true, managerLike: false, pricingBarred: false, ...over }) as never
-const actor = (over: Record<string, unknown> = {}) => ({ id: ME, name: 'Me', viewer: viewer(over) })
+// ME is the owner here: may make a task private (admin / owner only).
+const actor = (over: Record<string, unknown> = {}) => ({ id: ME, name: 'Me', viewer: viewer(over), mayPrivate: true })
 // 03:30 UTC Nov 21 is still Nov 20 in New York: "today" is the company's day, not the UTC one.
 const NOW = new Date('2026-11-21T03:30:00Z')
 
@@ -39,7 +40,7 @@ const make = () =>
   }, { idFactory: () => id(seq++) })
 
 describe('parseReminderInput', () => {
-  test('needs text, a day not in the past, a person and a record', () => {
+  test('needs text, a day not in the past and a person; a record is optional (plain task from Today)', () => {
     const base = { body: 'Call back', dueOn: '2026-11-20', assigneeId: JAKE, customerId: C1 }
     expect(parseReminderInput(base, '2026-11-20').ok).toBe(true)
     expect(parseReminderInput({ ...base, body: '  ' }, '2026-11-20')).toMatchObject({ ok: false })
@@ -47,7 +48,7 @@ describe('parseReminderInput', () => {
     expect(parseReminderInput({ ...base, dueOn: '2026-11-19' }, '2026-11-20')).toMatchObject({ ok: false, error: 'Pick today or a day after' })
     expect(parseReminderInput({ ...base, dueOn: 'soon' }, '2026-11-20')).toMatchObject({ ok: false })
     expect(parseReminderInput({ ...base, assigneeId: '' }, '2026-11-20')).toMatchObject({ ok: false })
-    expect(parseReminderInput({ ...base, customerId: undefined }, '2026-11-20')).toMatchObject({ ok: false })
+    expect(parseReminderInput({ ...base, customerId: undefined }, '2026-11-20')).toMatchObject({ ok: true, input: { customerId: null, jobId: null } })
   })
 })
 
@@ -244,7 +245,7 @@ describe('private reminders (Precision: only Evan and Sarah)', () => {
     const { db, rid } = await seed()
     expect(await setReminderPrivacy(db.client as never, ORG, { id: JAKE, seesAll: false }, rid, { isPrivate: false })).toMatchObject({ ok: false, status: 403 })
     expect(await setReminderPrivacy(db.client as never, ORG, { id: BOSS, seesAll: true }, rid, { isPrivate: false })).toMatchObject({ ok: false, status: 404 })
-    expect(await setReminderPrivacy(db.client as never, ORG, { id: ME, seesAll: false }, rid, { isPrivate: true, visibleUserIds: [ZED] })).toMatchObject({ ok: false, status: 400 })
+    expect(await setReminderPrivacy(db.client as never, ORG, { id: ME, seesAll: false, mayPrivate: true }, rid, { isPrivate: true, visibleUserIds: [ZED] })).toMatchObject({ ok: false, status: 400 })
     expect(await setReminderPrivacy(db.client as never, ORG, { id: ME, seesAll: false }, rid, { isPrivate: false, visibleUserIds: [SARAH] })).toEqual({ ok: true, isPrivate: false, visibleUserIds: [] })
     expect((db.tables.reminders as Array<Record<string, unknown>>).find((x) => x.id === rid)).toMatchObject({ is_private: null, visible_user_ids: null })
     expect((await listReminders(db.client as never, ORG, { viewerId: BOSS, all: true })).length).toBe(2)

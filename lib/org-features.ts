@@ -142,7 +142,7 @@ export const ORG_FEATURE_DEFS = {
   },
   reminders: {
     label: 'Reminders (assign a follow-up)',
-    description: 'A “Remind…” button on jobs, customers and referral partners: pick a person and a day, and they get a bell, a line on their Today screen, and another bell that morning. Owners and office see everyone’s.',
+    description: 'Tasks: a “New task” button on Today and a “Tasks” button on jobs, customers and referral partners — type it, pick a person and a day, and they get a bell, a line on their Today screen, and another bell that morning. Owners and office see everyone’s.',
     defaultOn: false,
   },
   materialOrdering: {

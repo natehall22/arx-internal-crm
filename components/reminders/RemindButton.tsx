@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import { Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, Select, toast } from '@/components/ui'
@@ -13,8 +14,11 @@ import { TASK_DURATIONS, durationLabel, taskTimeLabel } from '@/lib/reminder-tim
 
 type Target = { jobId?: string; customerId?: string; partnerId?: string }
 type Item = { id: string; body: string; dueOn: string; assigneeId: string; assigneeName: string | null; createdById: string | null; createdByName: string | null; jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null; isPrivate?: boolean; visibleUserIds?: string[]; visibleNames?: string[]; dueTime?: string | null; durationMinutes?: number | null }
-/** `timesReady`: task times exist (migration 202612190060); until then the composer has no time fields. */
-type Load = { reminders: Item[]; today: string; seesAll: boolean; meId: string; canMakeVisit?: boolean; timesReady?: boolean }
+/**
+ * `timesReady`: task times exist (migration 202612190060); until then there are no time fields.
+ * `mayPrivate`: admin / owner — the Private toggle, and Edit on anyone's task they can read.
+ */
+type Load = { reminders: Item[]; today: string; seesAll: boolean; meId: string; canMakeVisit?: boolean; timesReady?: boolean; mayPrivate?: boolean }
 
 /** Next Monday after `today` (the "Next week" chip). */
 export function nextWeekYmd(today: string): string {
@@ -24,9 +28,90 @@ export function nextWeekYmd(today: string): string {
 
 type Person = { id: string; full_name: string | null }
 
+/** The PATCH body for an edit: only the fields that changed ('' time = remove it). Pure, exported for tests. */
+export function taskEditBody(before: Pick<Item, 'body' | 'dueOn' | 'assigneeId' | 'dueTime' | 'durationMinutes'>, after: { body: string; dueOn: string; assigneeId: string; dueTime: string; duration: string }): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (after.body.trim() !== before.body) out.body = after.body.trim()
+  if (after.dueOn !== before.dueOn) out.dueOn = after.dueOn
+  if (after.assigneeId !== before.assigneeId) out.assigneeId = after.assigneeId
+  const t = after.dueTime || null
+  const d = t && after.duration ? Number(after.duration) : null
+  if (t !== (before.dueTime ?? null)) out.dueTime = t
+  if (t !== (before.dueTime ?? null) || d !== (before.durationMinutes ?? null)) out.durationMinutes = d
+  return out
+}
+
+/** Today · Tomorrow · Next week · Pick a day — big chips, two per row on a phone. */
+function DayChips({ today, due, onDue, label }: { today: string; due: string; onDue: (d: string) => void; label: string }) {
+  const [pick, setPick] = React.useState(false)
+  const chips = today
+    ? [
+        { key: 'today', label: 'Today', day: today },
+        { key: 'tomorrow', label: 'Tomorrow', day: addDaysYmd(today, 1) },
+        { key: 'next', label: 'Next week', day: nextWeekYmd(today) },
+      ]
+    : []
+  const hit = pick ? undefined : chips.find((c) => c.day === due)
+  const showPicker = pick || (!hit && !!due)
+  return (
+    <div className="flex flex-col gap-2">
+      <div role="group" aria-label={label} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {chips.map((c) => (
+          <Button key={c.key} type="button" size="md" variant={hit?.key === c.key ? 'primary' : 'secondary'} aria-pressed={hit?.key === c.key} onClick={() => { onDue(c.day); setPick(false) }}>{c.label}</Button>
+        ))}
+        <Button type="button" size="md" variant={showPicker ? 'primary' : 'secondary'} aria-pressed={showPicker} onClick={() => setPick(true)}>Pick a day</Button>
+      </div>
+      {showPicker ? <Field label="Day">{(a) => <Input {...a} type="date" className="min-h-tap text-base" min={today} value={due} onChange={(e) => onDue(e.target.value)} />}</Field> : null}
+    </div>
+  )
+}
+
+/** Optional time + length (only once task times exist). No time = any time that day. */
+function TimeFields({ dueTime, onTime, duration, onDuration }: { dueTime: string; onTime: (v: string) => void; duration: string; onDuration: (v: string) => void }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Field label="Time (optional)" hint="No time = any time that day">
+        {(a) => (
+          <div className="flex items-center gap-2">
+            <Input {...a} type="time" step={300} className="min-h-tap text-base" value={dueTime} onChange={(e) => { onTime(e.target.value); if (!e.target.value) onDuration('') }} />
+            {dueTime ? <Button type="button" size="sm" variant="secondary" onClick={() => { onTime(''); onDuration('') }}>Clear</Button> : null}
+          </div>
+        )}
+      </Field>
+      <Field label="How long (optional)">
+        {(a) => (
+          <Select {...a} className="min-h-tap text-base" value={duration} disabled={!dueTime} onChange={(e) => onDuration(e.target.value)}>
+            <option value="">{dueTime ? 'Not set' : 'Pick a time first'}</option>
+            {TASK_DURATIONS.map((m) => (
+              <option key={m} value={String(m)}>{durationLabel(m)}</option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    </div>
+  )
+}
+
+/** "For" — anyone active in the company; me first. */
+function WhoSelect({ value, onChange, people, meId, label = 'For' }: { value: string; onChange: (v: string) => void; people: Person[]; meId: string; label?: string }) {
+  const sorted = [...people].sort((a, b) => Number(b.id === meId) - Number(a.id === meId))
+  return (
+    <Field label={label}>
+      {(a) => (
+        <Select {...a} className="min-h-tap text-base" value={value} onChange={(e) => onChange(e.target.value)}>
+          {people.length === 0 ? <option value={meId}>Me</option> : null}
+          {sorted.map((p) => (
+            <option key={p.id} value={p.id}>{p.id === meId ? 'Me' : p.full_name ?? 'Unnamed'}</option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  )
+}
+
 /**
  * "Private" toggle + "Who else can see it" (active people of the company; the maker and the assignee always see it, so they are
- * not offered). Used by the composer and by "Who sees it" on a reminder you made.
+ * not offered). Admin / owner only. Used by the composer and by "Who sees it" on a task you made.
  */
 function PrivacyFields({ isPrivate, onPrivate, viewers, onViewers, people, meId, assigneeId, assigneeName, disabled }: { isPrivate: boolean; onPrivate: (v: boolean) => void; viewers: string[]; onViewers: (v: string[]) => void; people: Person[]; meId: string; assigneeId: string; assigneeName: string; disabled?: boolean }) {
   const offered = people.filter((p) => p.id !== meId && p.id !== assigneeId)
@@ -59,32 +144,42 @@ function PrivacyFields({ isPrivate, onPrivate, viewers, onViewers, people, meId,
   )
 }
 
+type EditDraft = { id: string; body: string; assigneeId: string; dueOn: string; dueTime: string; duration: string }
+
 /**
- * "Remind…" on a job, customer or partner: pick anyone in the company, a day (Today / Tomorrow / Next week / Pick) and what to
- * remember. Also lists the open reminders on this record (mine, or everyone's for owner / office) with a Done button.
- * Shows only when the company has turned reminders on. Saves through POST /api/reminders (lib/reminders.ts).
+ * New task — on a job, customer or partner (`target`), or a plain task from Today (no target). The default view is ONE text box
+ * ("What needs doing?"), For (me), a day chip (Today) and Save; Enter saves with those defaults. Time, length, Private (admin /
+ * owner) and the linked record sit behind "More options". Below: the open tasks here (on Today, yours, folded) with Edit, Done,
+ * Who sees it and Make a visit. Shows only when the company has turned reminders on. Saves through /api/reminders (lib/reminders.ts).
  */
-export default function RemindButton({ target, className }: { target: Target; className?: string }) {
+export default function RemindButton({ target, className }: { target?: Target; className?: string }) {
   const features = useOrgFeatures()
+  const router = useRouter()
+  const t: Target = React.useMemo(() => target ?? {}, [target])
+  const onRecord = !!(t.jobId || t.customerId || t.partnerId)
   const [open, setOpen] = React.useState(false)
   const [data, setData] = React.useState<Load | null>(null)
   const [people, setPeople] = React.useState<Person[]>([])
   const [assignee, setAssignee] = React.useState('')
   const [due, setDue] = React.useState('')
-  const [pick, setPick] = React.useState(false)
   const [body, setBody] = React.useState('')
   const [saving, setSaving] = React.useState(false)
+  const [more, setMore] = React.useState(false)
+  /** Bumped on reset so the day chips forget an open date picker. */
+  const [formKey, setFormKey] = React.useState(0)
   const [isPrivate, setIsPrivate] = React.useState(false)
   const [viewers, setViewers] = React.useState<string[]>([])
   /** Optional time ('HH:MM', '' = any time that day) and length in minutes ('' = none). */
   const [dueTime, setDueTime] = React.useState('')
   const [duration, setDuration] = React.useState('')
-  /** "Who sees it" open on one reminder you made: its draft privacy. */
+  /** "Who sees it" open on one task you made: its draft privacy. */
   const [editing, setEditing] = React.useState<{ id: string; isPrivate: boolean; viewers: string[]; assigneeId: string; assigneeName: string } | null>(null)
-  const qs = new URLSearchParams(target as Record<string, string>).toString()
+  /** Edit open on one task. */
+  const [draft, setDraft] = React.useState<EditDraft | null>(null)
+  const qs = new URLSearchParams(t as Record<string, string>).toString()
 
   const load = React.useCallback(async () => {
-    const res = await fetch(`/api/reminders?${qs}`, { cache: 'no-store' }).catch(() => null)
+    const res = await fetch(`/api/reminders${qs ? `?${qs}` : ''}`, { cache: 'no-store' }).catch(() => null)
     if (!res || !res.ok) return
     const next = (await res.json()) as Load
     setData(next)
@@ -98,18 +193,30 @@ export default function RemindButton({ target, className }: { target: Target; cl
 
   if (!features.reminders) return null
   const today = data?.today ?? ''
-  const open_ = data?.reminders ?? []
+  const tasks = data?.reminders ?? []
+  const meId = data?.meId ?? ''
+  const nameOf = (id: string) => (id === meId ? 'you' : people.find((p) => p.id === id)?.full_name ?? 'them')
 
-  async function openSheet() {
-    setOpen(true)
+  function reset() {
+    setFormKey((k) => k + 1)
     setBody('')
-    setPick(false)
+    setMore(false)
     setIsPrivate(false)
     setViewers([])
     setDueTime('')
     setDuration('')
+    if (data) {
+      setDue(data.today)
+      setAssignee(data.meId)
+    }
+  }
+
+  async function openSheet() {
+    setOpen(true)
+    reset()
     setEditing(null)
-    if (data) setDue(data.today)
+    setDraft(null)
+    if (!data) void load()
     if (people.length === 0) {
       const res = await fetch('/api/users', { cache: 'no-store' }).catch(() => null)
       const out = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { users?: Person[] }
@@ -118,145 +225,170 @@ export default function RemindButton({ target, className }: { target: Target; cl
   }
 
   async function save() {
-    if (!body.trim()) return toast.error('Say what to be reminded about')
+    if (!body.trim()) return toast.error('Say what needs doing')
     if (!assignee || !due) return toast.error('Pick who and when')
     if (saving) return
     setSaving(true)
-    const privacy = isPrivate ? { isPrivate: true, visibleUserIds: viewers.filter((id) => id !== assignee && id !== data?.meId) } : {}
+    const privacy = data?.mayPrivate && isPrivate ? { isPrivate: true, visibleUserIds: viewers.filter((id) => id !== assignee && id !== meId) } : {}
     // No time = an unscheduled task: the request is exactly what it was before times existed.
     const time = data?.timesReady && dueTime ? { dueTime, ...(duration ? { durationMinutes: Number(duration) } : {}) } : {}
-    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, assigneeId: assignee, dueOn: due, body, ...privacy, ...time }) }).catch(() => null)
+    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...t, assigneeId: assignee, dueOn: due, body, ...privacy, ...time }) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
     setSaving(false)
-    if (!res || !res.ok) return toast.error(out.error || 'Could not save the reminder')
-    toast.success(isPrivate ? 'Private reminder set' : 'Reminder set')
-    setBody('')
-    setIsPrivate(false)
-    setViewers([])
-    setDueTime('')
-    setDuration('')
+    if (!res || !res.ok) return toast.error(out.error || 'Could not save the task')
+    toast.success('Task saved')
+    reset()
     await load()
+    // Today (and a record's needs-doing panel) are server-rendered: show the new task there too.
+    router.refresh()
+  }
+
+  async function patch(id: string, payload: Record<string, unknown>): Promise<boolean> {
+    if (saving) return false
+    setSaving(true)
+    const res = await fetch(`/api/reminders/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    setSaving(false)
+    if (!res || !res.ok) {
+      toast.error(out.error || 'Could not save')
+      return false
+    }
+    await load()
+    router.refresh()
+    return true
   }
 
   async function savePrivacy() {
-    if (!editing || saving) return
-    setSaving(true)
-    const res = await fetch(`/api/reminders/${editing.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isPrivate: editing.isPrivate, visibleUserIds: editing.isPrivate ? editing.viewers : [] }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
-    setSaving(false)
-    if (!res || !res.ok) return toast.error(out.error || 'Could not save')
-    toast.success('Saved')
-    setEditing(null)
-    await load()
+    if (!editing) return
+    if (await patch(editing.id, { isPrivate: editing.isPrivate, visibleUserIds: editing.isPrivate ? editing.viewers : [] })) {
+      toast.success('Saved')
+      setEditing(null)
+    }
   }
 
-  async function done(id: string) {
-    const res = await fetch(`/api/reminders/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done: true }) }).catch(() => null)
-    if (!res || !res.ok) return toast.error('Could not save')
-    await load()
+  async function saveEdit(r: Item) {
+    if (!draft) return
+    if (!draft.body.trim()) return toast.error('Say what needs doing')
+    const payload = taskEditBody(r, draft)
+    if (Object.keys(payload).length === 0) return setDraft(null)
+    if (await patch(r.id, payload)) {
+      toast.success('Task updated')
+      setDraft(null)
+    }
   }
 
-  const chips: Array<{ key: string; label: string; day: string }> = today
-    ? [
-        { key: 'today', label: 'Today', day: today },
-        { key: 'tomorrow', label: 'Tomorrow', day: addDaysYmd(today, 1) },
-        { key: 'next', label: 'Next week', day: nextWeekYmd(today) },
-      ]
-    : []
-  const chipHit = chips.find((c) => c.day === due && !pick)
+  const mayEdit = (r: Item) => r.assigneeId === meId || r.createdById === meId || data?.mayPrivate === true
+  const linked = t.jobId ? 'Linked to this job' : t.customerId ? 'Linked to this customer' : t.partnerId ? 'Linked to this partner' : 'Not linked to a job or customer'
+
+  const list = (
+    <ul className="flex flex-col gap-2" aria-label={onRecord ? 'Open tasks here' : 'Your open tasks'}>
+      {tasks.map((r) => (
+        <li key={r.id} className="flex flex-col gap-2 rounded-ui border border-surface-line p-2">
+          <div className="min-w-0">
+            <p className="break-words text-ui-base text-ink">
+              <span className="font-semibold">{formatDateWeekday(r.dueOn)}{r.dueTime ? ` · ${taskTimeLabel(r.dueTime, r.durationMinutes)}` : ''}</span> · {r.assigneeId === meId ? 'You' : r.assigneeName ?? 'Someone'} — {r.body}
+            </p>
+            {r.isPrivate ? (
+              <p className="break-words text-ui-sm font-semibold text-ink" data-testid="reminder-private-badge">
+                Private — {[r.createdById === meId ? 'you' : (r.createdByName ?? 'maker'), r.assigneeId !== r.createdById ? (r.assigneeId === meId ? 'you' : (r.assigneeName ?? 'assignee')) : null, ...(r.visibleNames ?? [])].filter(Boolean).join(', ')}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {r.customerId && reminderCanBecomeVisit({ jobId: r.jobId ?? null, partnerId: r.partnerId ?? null, customerId: r.customerId, propertyId: r.propertyId ?? null }, data?.canMakeVisit === true) ? (
+              <OneOffVisit prefill={{ reminderId: r.id, customerId: r.customerId, propertyId: r.propertyId ?? null, date: visitDateForReminder(r.dueOn, today), today, text: r.body }} label="Make a visit" className="min-h-tap" onCreated={() => void load()} />
+            ) : null}
+            {mayEdit(r) ? (
+              <Button type="button" size="sm" variant="secondary" aria-expanded={draft?.id === r.id} onClick={() => { setEditing(null); setDraft(draft?.id === r.id ? null : { id: r.id, body: r.body, assigneeId: r.assigneeId, dueOn: r.dueOn, dueTime: r.dueTime ?? '', duration: r.durationMinutes ? String(r.durationMinutes) : '' }) }}>Edit</Button>
+            ) : null}
+            {r.createdById === meId && data?.mayPrivate ? (
+              <Button type="button" size="sm" variant="secondary" aria-expanded={editing?.id === r.id} onClick={() => { setDraft(null); setEditing(editing?.id === r.id ? null : { id: r.id, isPrivate: !!r.isPrivate, viewers: r.visibleUserIds ?? [], assigneeId: r.assigneeId, assigneeName: r.assigneeName ?? 'them' }) }}>Who sees it</Button>
+            ) : null}
+            {/* Not an admin: a private task you made can only be made public again. */}
+            {r.createdById === meId && !data?.mayPrivate && r.isPrivate ? (
+              <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => void patch(r.id, { isPrivate: false })}>Make public</Button>
+            ) : null}
+            {r.assigneeId === meId || r.createdById === meId || data?.seesAll ? <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => void patch(r.id, { done: true })}>Done</Button> : null}
+          </div>
+          {draft?.id === r.id && data ? (
+            <div className="flex flex-col gap-3 border-t border-surface-line pt-2" aria-label="Edit task">
+              <Field label="What needs doing?">{(a) => <Input {...a} className="min-h-tap text-base" maxLength={500} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />}</Field>
+              <WhoSelect value={draft.assigneeId} onChange={(v) => setDraft({ ...draft, assigneeId: v })} people={people} meId={meId} />
+              <DayChips label="Day" today={today} due={draft.dueOn} onDue={(d) => setDraft({ ...draft, dueOn: d })} />
+              {data.timesReady ? <TimeFields dueTime={draft.dueTime} onTime={(v) => setDraft((x) => (x ? { ...x, dueTime: v } : x))} duration={draft.duration} onDuration={(v) => setDraft((x) => (x ? { ...x, duration: v } : x))} /> : null}
+              <div className="flex justify-end gap-2">
+                <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
+                <Button type="button" size="sm" disabled={saving} onClick={() => void saveEdit(r)}>{saving ? 'Saving…' : 'Save changes'}</Button>
+              </div>
+            </div>
+          ) : null}
+          {editing?.id === r.id && data ? (
+            <div className="flex flex-col gap-2 border-t border-surface-line pt-2">
+              <PrivacyFields isPrivate={editing.isPrivate} onPrivate={(v) => setEditing({ ...editing, isPrivate: v })} viewers={editing.viewers} onViewers={(v) => setEditing({ ...editing, viewers: v })} people={people} meId={meId} assigneeId={editing.assigneeId} assigneeName={editing.assigneeName} disabled={saving} />
+              <div className="flex justify-end gap-2">
+                <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => setEditing(null)}>Cancel</Button>
+                <Button type="button" size="sm" disabled={saving} onClick={() => void savePrivacy()}>{saving ? 'Saving…' : 'Save'}</Button>
+              </div>
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
 
   return (
     <>
       <Button variant="secondary" size="md" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
-        Remind…{open_.length > 0 ? ` (${open_.length})` : ''}
+        {onRecord ? `Tasks${tasks.length > 0 ? ` (${tasks.length})` : ''}` : 'New task'}
       </Button>
       {open ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
-          <DialogContent title="Remind" description="Pick who, when, and what to remember. They get a bell now and another that morning.">
-            <div className="flex flex-col gap-3">
-              {open_.length > 0 ? (
-                <ul className="flex flex-col gap-1" aria-label="Open reminders on this record">
-                  {open_.map((r) => (
-                    <li key={r.id} className="flex flex-col gap-2 rounded-ui border border-surface-line p-2">
-                      <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="break-words text-ui-base text-ink">
-                          <span className="font-semibold">{formatDateWeekday(r.dueOn)}{r.dueTime ? ` · ${taskTimeLabel(r.dueTime, r.durationMinutes)}` : ''}</span> · {r.assigneeName ?? 'Someone'} — {r.body}
-                        </p>
-                        {r.isPrivate ? (
-                          <p className="break-words text-ui-sm font-semibold text-ink" data-testid="reminder-private-badge">
-                            Private — {[r.createdById === data?.meId ? 'you' : (r.createdByName ?? 'maker'), r.assigneeId !== r.createdById ? (r.assigneeId === data?.meId ? 'you' : (r.assigneeName ?? 'assignee')) : null, ...(r.visibleNames ?? [])].filter(Boolean).join(', ')}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {r.customerId && reminderCanBecomeVisit({ jobId: r.jobId ?? null, partnerId: r.partnerId ?? null, customerId: r.customerId, propertyId: r.propertyId ?? null }, data?.canMakeVisit === true) ? (
-                          <OneOffVisit prefill={{ reminderId: r.id, customerId: r.customerId, propertyId: r.propertyId ?? null, date: visitDateForReminder(r.dueOn, today), today, text: r.body }} label="Make a visit" className="min-h-tap" onCreated={() => void load()} />
-                        ) : null}
-                        {r.createdById === data?.meId ? (
-                          <Button size="sm" variant="secondary" className="min-h-tap" aria-expanded={editing?.id === r.id} onClick={() => setEditing(editing?.id === r.id ? null : { id: r.id, isPrivate: !!r.isPrivate, viewers: r.visibleUserIds ?? [], assigneeId: r.assigneeId, assigneeName: r.assigneeName ?? 'them' })}>Who sees it</Button>
-                        ) : null}
-                        {r.assigneeId === data?.meId || r.createdById === data?.meId || data?.seesAll ? <Button size="sm" variant="secondary" className="min-h-tap" onClick={() => void done(r.id)}>Done</Button> : null}
-                      </div>
-                      </div>
-                      {editing?.id === r.id && data ? (
-                        <div className="flex flex-col gap-2 border-t border-surface-line pt-2">
-                          <PrivacyFields isPrivate={editing.isPrivate} onPrivate={(v) => setEditing({ ...editing, isPrivate: v })} viewers={editing.viewers} onViewers={(v) => setEditing({ ...editing, viewers: v })} people={people} meId={data.meId} assigneeId={editing.assigneeId} assigneeName={editing.assigneeName} disabled={saving} />
-                          <div className="flex justify-end gap-2">
-                            <Button size="sm" variant="secondary" className="min-h-tap" disabled={saving} onClick={() => setEditing(null)}>Cancel</Button>
-                            <Button size="sm" className="min-h-tap" disabled={saving} onClick={() => void savePrivacy()}>{saving ? 'Saving…' : 'Save'}</Button>
-                          </div>
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <Field label="Remind">
+          <DialogContent title="New task" description="Type it, pick a day, save.">
+            <div className="flex flex-col gap-4">
+              <Field label="What needs doing?">
                 {(a) => (
-                  <Select {...a} className="min-h-tap text-base" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-                    {people.length === 0 && data ? <option value={data.meId}>Me</option> : null}
-                    {people.map((p) => (
-                      <option key={p.id} value={p.id}>{p.id === data?.meId ? 'Me' : p.full_name ?? 'Unnamed'}</option>
-                    ))}
-                  </Select>
+                  <Input
+                    {...a}
+                    autoFocus
+                    enterKeyHint="done"
+                    className="min-h-tap text-base"
+                    maxLength={500}
+                    placeholder="Call back about the quote"
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void save() } }}
+                  />
                 )}
               </Field>
-              <div role="group" aria-label="Day" className="flex flex-wrap gap-2">
-                {chips.map((c) => (
-                  <Button key={c.key} size="sm" variant={chipHit?.key === c.key ? 'primary' : 'secondary'} aria-pressed={chipHit?.key === c.key} onClick={() => { setDue(c.day); setPick(false) }}>{c.label}</Button>
-                ))}
-                <Button size="sm" variant={pick || (!chipHit && due) ? 'primary' : 'secondary'} aria-pressed={pick || !chipHit} onClick={() => setPick(true)}>Pick</Button>
-              </div>
-              {pick || !chipHit ? <Field label="Day">{(a) => <Input {...a} type="date" className="text-base" min={today} value={due} onChange={(e) => setDue(e.target.value)} />}</Field> : null}
-              {data?.timesReady ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="Time (optional)" hint="No time = any time that day">
-                    {(a) => (
-                      <div className="flex items-center gap-2">
-                        <Input {...a} type="time" step={300} className="min-h-tap text-base" value={dueTime} onChange={(e) => { setDueTime(e.target.value); if (!e.target.value) setDuration('') }} />
-                        {dueTime ? <Button size="sm" variant="secondary" className="min-h-tap" onClick={() => { setDueTime(''); setDuration('') }}>Clear</Button> : null}
-                      </div>
-                    )}
-                  </Field>
-                  <Field label="How long (optional)">
-                    {(a) => (
-                      <Select {...a} className="min-h-tap text-base" value={duration} disabled={!dueTime} onChange={(e) => setDuration(e.target.value)}>
-                        <option value="">{dueTime ? 'Not set' : 'Pick a time first'}</option>
-                        {TASK_DURATIONS.map((m) => (
-                          <option key={m} value={String(m)}>{durationLabel(m)}</option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
+              {data ? <WhoSelect value={assignee} onChange={setAssignee} people={people} meId={meId} /> : null}
+              <DayChips key={formKey} label="When" today={today} due={due} onDue={setDue} />
+              <Button type="button" variant="ghost" className="self-start px-0 font-semibold text-ink underline" aria-expanded={more} onClick={() => setMore(!more)}>
+                {more ? 'Fewer options' : 'More options'}
+              </Button>
+              {more ? (
+                <div className="flex flex-col gap-3 rounded-ui border border-surface-line p-3">
+                  {data?.timesReady ? <TimeFields dueTime={dueTime} onTime={setDueTime} duration={duration} onDuration={setDuration} /> : null}
+                  {data?.mayPrivate ? <PrivacyFields isPrivate={isPrivate} onPrivate={setIsPrivate} viewers={viewers} onViewers={setViewers} people={people} meId={meId} assigneeId={assignee} assigneeName={nameOf(assignee)} disabled={saving} /> : null}
+                  <p className="text-ui-sm text-ink">{linked}</p>
                 </div>
               ) : null}
-              <Field label="About">{(a) => <Input {...a} className="text-base" maxLength={500} placeholder="Call back about the sprinkler quote" value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
-              {data ? <PrivacyFields isPrivate={isPrivate} onPrivate={setIsPrivate} viewers={viewers} onViewers={setViewers} people={people} meId={data.meId} assigneeId={assignee} assigneeName={people.find((p) => p.id === assignee)?.full_name ?? 'them'} disabled={saving} /> : null}
+              {tasks.length > 0 ? (
+                onRecord ? (
+                  <section className="flex flex-col gap-2 border-t border-surface-line pt-3">
+                    <h3 className="text-ui-base font-semibold text-ink">Open tasks here ({tasks.length})</h3>
+                    {list}
+                  </section>
+                ) : (
+                  <details className="border-t border-surface-line pt-2">
+                    <summary className="min-h-tap cursor-pointer py-2 text-ui-base font-semibold text-ink">Your open tasks ({tasks.length})</summary>
+                    {list}
+                  </details>
+                )
+              ) : null}
             </div>
             <DialogFooter className="sticky bottom-0 bg-surface pt-2">
-              <Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>Close</Button>
-              <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Set reminder'}</Button>
+              <Button type="button" variant="secondary" disabled={saving} onClick={() => setOpen(false)}>Close</Button>
+              <Button type="button" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save task'}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

@@ -2606,8 +2606,9 @@ for (const screen of LAWN_CRAWL) {
 }
 
 
-// Remind sheet (switch `reminders`): opens as a full-height sheet on a phone; every control is a real tap target, inputs are 16px+,
-// the creator sees Done on their own reminder, and nothing scrolls sideways.
+// Task sheet (switch `reminders`): opens as a full-height sheet on a phone; the default view is one text box + For + day chips +
+// Save (time / private behind "More options"); every control is a real tap target, inputs are 16px+, the creator sees Done and Edit
+// on their own task, Enter saves with the defaults (me, today), and nothing scrolls sideways.
 test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets a reminder', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/me/effective-permissions', (route) => route.fulfill(json({
@@ -2623,13 +2624,17 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
     return route.fulfill(json({ today: '2026-11-10', seesAll: false, meId: 'u1', canMakeVisit: true, reminders: [{ id: 'r1', body: 'Call about the sprinkler quote', dueOn: '2026-11-11', assigneeId: 'u3', assigneeName: 'Riley Ops', createdById: 'u1', createdByName: 'Me', jobId: null, customerId: 'cust-1' }] }))
   })
   await page.goto('/dev-harness/remind')
-  const open = page.getByRole('button', { name: /^Remind…/ })
+  const open = page.getByRole('button', { name: /^Tasks/ })
   await open.waitFor()
   await open.click()
   const dialog = page.getByRole('dialog')
   await dialog.waitFor()
-  // The creator can finish a reminder they made for someone else.
+  // Simple by default: no time, length or Private until "More options".
+  await expect(dialog.getByLabel('Time (optional)')).toHaveCount(0)
+  await expect(dialog.getByText('Private', { exact: true })).toHaveCount(0)
+  // The creator can finish (and edit) a task they made for someone else.
   await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Edit' })).toBeVisible()
   // A customer reminder offers "Make a visit" (service plans on + may edit visits): a full-size tap target.
   await expect(dialog.getByRole('button', { name: 'Make a visit' })).toBeVisible()
   const vw = page.viewportSize()!.width
@@ -2643,10 +2648,14 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
   for (const input of await dialog.locator('input:visible, select:visible').all()) {
     expect(await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)), 'inputs >= 16px').toBeGreaterThanOrEqual(16)
   }
-  await dialog.getByLabel('About').fill('Check the gate latch')
-  await dialog.getByRole('button', { name: 'Set reminder' }).click()
+  // Just text + Enter: for me, due today.
+  await dialog.getByLabel('What needs doing?').fill('Check the gate latch')
+  await dialog.getByLabel('What needs doing?').press('Enter')
   await expect.poll(() => posted.length).toBe(1)
-  expect(posted[0]).toMatchObject({ body: 'Check the gate latch', customerId: 'cust-1' })
+  expect(posted[0]).toMatchObject({ body: 'Check the gate latch', customerId: 'cust-1', assigneeId: 'u1', dueOn: '2026-11-10' })
+  await dialog.getByLabel('What needs doing?').fill('Order parts')
+  await dialog.getByRole('button', { name: 'Save task' }).click()
+  await expect.poll(() => posted.length).toBe(2)
   await expectNoSidewaysScroll(page)
   // "Make a visit" opens the one-off visit sheet filled in from the reminder, and the save names the reminder.
   const visits: Array<Record<string, unknown>> = []

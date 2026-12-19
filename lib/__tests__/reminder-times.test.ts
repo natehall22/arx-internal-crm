@@ -189,7 +189,7 @@ describe('assignee calendar sync (reuses getCalendarClient)', () => {
     expect(calendar.createEvent.mock.calls[0][0]).toMatchObject({ summary: 'Task: Call Pat' })
     expect(db.tables.reminders[0]).toMatchObject({ calendar_event_id: 'ev1', calendar_event_user_id: EVAN })
 
-    await setReminderPrivacy(db.client as never, ORG, { id: SARAH, seesAll: false }, r.reminder.id, { isPrivate: true })
+    await setReminderPrivacy(db.client as never, ORG, { id: SARAH, seesAll: false, mayPrivate: true }, r.reminder.id, { isPrivate: true })
     expect(calendar.updateEvent).toHaveBeenCalledWith('ev1', expect.objectContaining({ summary: 'Private task' }), 'primary', 'none')
 
     await setReminderDone(db.client as never, ORG, { id: EVAN, seesAll: false }, r.reminder.id, true)

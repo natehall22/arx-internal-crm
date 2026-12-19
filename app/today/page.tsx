@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
+import RemindButton from '@/components/reminders/RemindButton'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
@@ -138,6 +139,8 @@ export default async function TodayPage() {
           actions={canvassOn || orgProfile.features.reminders ? (
             <>
               {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
+              {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
+              {orgProfile.features.reminders ? <RemindButton /> : null}
               {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
               {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
             </>
