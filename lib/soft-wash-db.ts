@@ -18,14 +18,13 @@ import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { resolveIsCrewFieldRole } from '@/lib/effective-permissions'
-import { chunks } from '@/lib/id-chunks'
+import { softWashBookedCounts } from '@/lib/soft-wash-capacity'
 import { insertOpportunityRow } from '@/lib/new-deal'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { createProposal } from '@/lib/proposals/create-proposal'
 import { createQuoteLink, reopenQuoteLink } from '@/lib/quotes/links'
-import { readQuoteApprovalSettings } from '@/lib/quotes/settings'
 import { loadTemplate } from '@/lib/service-plans-db'
-import { SERVICE_VISIT_TYPE, addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
+import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
 import {
   SOFT_WASH_HOLD_MS,
   SOFT_WASH_KEY_PREFIX,
@@ -48,7 +47,6 @@ export type SoftWashRefusal = { status: number; error: string }
 /** The note on a soft wash deal (also how a retry finds the empty deal it made). Nothing internal: field roles read deal notes. */
 export const SOFT_WASH_DEAL_NOTE = 'Soft wash sold at the door.'
 const REUSE_DEAL_MS = 10 * 60 * 1000
-const OPEN_QUOTE = ['draft', 'sent', 'viewed']
 
 /** The company's soft wash setup, or a refusal (switches off, crew, not set up). The route's 403/404 and the tool's own check are this ONE function. */
 export async function softWashGate(admin: SupabaseClient, actor: SoftWashActor): Promise<{ ok: true; settings: SoftWashSettings } | ({ ok: false } & SoftWashRefusal)> {
@@ -63,49 +61,7 @@ export async function softWashGate(admin: SupabaseClient, actor: SoftWashActor):
   return { ok: true, settings }
 }
 
-/**
- * Washes booked or held per day for the soft wash sub, `from`..`to` inclusive: the sub's visits that are not cancelled or skipped,
- * plus soft wash quotes still waiting for a signature (made in the last 24 hours), so two reps cannot sell the same last slot.
- * Any read error THROWS: a day is never offered unchecked.
- */
-export async function softWashBookedCounts(admin: SupabaseClient, orgId: string, s: SoftWashSettings, from: string, to: string, now = new Date()): Promise<Map<string, number>> {
-  const db = orgDb(admin, orgId)
-  const counts = new Map<string, number>()
-  const add = (d: string | null | undefined) => {
-    if (d) counts.set(d.slice(0, 10), (counts.get(d.slice(0, 10)) ?? 0) + 1)
-  }
-  const { data: visits, error: vErr } = await db
-    .from('work_orders')
-    .select('scheduled_date, status')
-    .eq('work_order_type', SERVICE_VISIT_TYPE)
-    .eq('assigned_sub_id', s.subId as string)
-    .gte('scheduled_date', from)
-    .lte('scheduled_date', to)
-  if (vErr) throw new Error(`soft wash: visits: ${vErr.message}`)
-  for (const v of (visits ?? []) as Array<{ scheduled_date: string | null; status: string | null }>) if (v.status !== 'cancelled' && v.status !== 'skipped') add(v.scheduled_date)
-
-  const { data: lines, error: lErr } = await db
-    .from('proposal_line_items')
-    .select('proposal_id, plan_start_date')
-    .eq('service_plan_template_id', s.templateId as string)
-    .gte('plan_start_date', from)
-    .lte('plan_start_date', to)
-  if (lErr) throw new Error(`soft wash: held quotes: ${lErr.message}`)
-  const rows = (lines ?? []) as Array<{ proposal_id: string; plan_start_date: string }>
-  if (rows.length === 0) return counts
-  const since = new Date(now.getTime() - SOFT_WASH_HOLD_MS).toISOString()
-  const open = new Set<string>()
-  const parts = await Promise.all(
-    chunks(Array.from(new Set(rows.map((r) => r.proposal_id)))).map((ids) => db.from('proposals').select('id').in('id', ids).in('status', OPEN_QUOTE).gte('created_at', since))
-  )
-  for (const p of parts) {
-    if (p.error) throw new Error(`soft wash: held quotes: ${p.error.message}`)
-    for (const r of (p.data ?? []) as Array<{ id: string }>) open.add(r.id)
-  }
-  // A signed quote is already a visit (counted above) and is no longer an open status, so nothing counts twice.
-  for (const r of rows) if (open.has(r.proposal_id)) add(r.plan_start_date)
-  return counts
-}
+export { softWashBookedCounts } from '@/lib/soft-wash-capacity'
 
 /** The days a rep may offer right now (company time zone; tomorrow through the visit window). */
 export async function loadSoftWashOpenDays(admin: SupabaseClient, orgId: string, s: SoftWashSettings, now = new Date()): Promise<{ today: string; days: string[] }> {
@@ -123,37 +79,44 @@ type LeadRow = { id: string; homeowner_name: string | null; phone: string | null
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The quote this request key already made (by this person), or null. */
-async function quoteForKey(admin: SupabaseClient, orgId: string, key: string): Promise<{ id: string; proposal_number: string | null; created_by: string | null } | null> {
-  const { data, error } = await orgDb(admin, orgId).from('proposals').select('id, proposal_number, created_by').eq('estimate_source_key', `${SOFT_WASH_KEY_PREFIX}${key}`).maybeSingle()
+async function quoteForKey(admin: SupabaseClient, orgId: string, key: string): Promise<{ id: string; proposal_number: string | null; created_by: string | null; created_at: string | null } | null> {
+  const { data, error } = await orgDb(admin, orgId).from('proposals').select('id, proposal_number, created_by, created_at').eq('estimate_source_key', `${SOFT_WASH_KEY_PREFIX}${key}`).maybeSingle()
   if (error) throw new Error(`soft wash: find quote: ${error.message}`)
-  return (data as { id: string; proposal_number: string | null; created_by: string | null } | null) ?? null
+  return (data as { id: string; proposal_number: string | null; created_by: string | null; created_at: string | null } | null) ?? null
 }
 
-/** The same sale again: the SAME link (never a new one, which would end the link already open on the customer's screen). */
+/**
+ * The same sale again: the SAME link. Never makes a link while another request may still be making the first one (a new link would
+ * revoke the one already open on the customer's screen): it waits briefly for it, then answers 503 "try again".
+ */
 async function answerExisting(
   admin: SupabaseClient,
   actor: SoftWashActor,
-  q: { id: string; proposal_number: string | null; created_by: string | null },
+  q: { id: string; proposal_number: string | null; created_by: string | null; created_at: string | null },
   input: SoftWashSaleInput,
   priceCents: number,
-  waitForWinner: boolean
+  now: Date,
+  raceLoser: boolean
 ): Promise<SoftWashSaleResult> {
   // Another person's key (only a forged request could collide): the same answer as "not found".
   if (q.created_by !== actor.id) return { ok: false, status: 404, error: 'Not found' }
-  for (let i = 0; i < (waitForWinner ? 6 : 1); i++) {
+  for (let i = 0; i < 6; i++) {
     const link = await reopenQuoteLink(admin, actor.org_id, q.id, actor.id)
     if (link) return { ok: true, url: link.url, proposalId: q.id, proposalNumber: q.proposal_number, date: input.date, priceCents, reused: true }
-    if (waitForWinner) await sleep(400)
+    await sleep(400)
   }
-  // The first request made the quote but died before its link: make it now (nothing open on a screen can be ended by this).
-  const days = await linkDays(admin, actor.org_id)
-  const link = await createQuoteLink(admin, actor.org_id, q.id, actor.id, days, new Date(), { keepToken: true })
+  // The race loser never makes a link. A plain retry makes one only when the first request is surely gone (its quote is over a minute
+  // old and has no live link), and never after the hold has ended (the day may be sold to someone else by now).
+  const madeAt = q.created_at ? Date.parse(q.created_at) : NaN
+  if (raceLoser || !(now.getTime() - madeAt > 60_000)) return { ok: false, status: 503, error: 'Still saving the first tap. Wait a moment and tap Sell again.' }
+  if (now.getTime() >= madeAt + SOFT_WASH_HOLD_MS) return { ok: false, status: 409, error: 'This sale has expired. Sell it again with a new day.' }
+  const link = await createQuoteLink(admin, actor.org_id, q.id, actor.id, 1, now, { keepToken: true, expiresAt: new Date(madeAt + SOFT_WASH_HOLD_MS).toISOString() })
   return { ok: true, url: link.url, proposalId: q.id, proposalNumber: q.proposal_number, date: input.date, priceCents, reused: true }
 }
 
-async function linkDays(admin: SupabaseClient, orgId: string): Promise<number> {
-  const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
-  return readQuoteApprovalSettings((data as { settings?: unknown } | null)?.settings).linkDays
+/** When a sale made now stops holding its day: the quote and its link end then (the customer signs at the door, or the rep sells again). */
+function holdEnd(now: Date): string {
+  return new Date(now.getTime() + SOFT_WASH_HOLD_MS).toISOString()
 }
 
 /**
@@ -181,7 +144,7 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
   // Same request again (double tap, a retry after a lost answer): the sale it already made.
   try {
     const have = await quoteForKey(admin, orgId, input.requestKey)
-    if (have) return await answerExisting(admin, actor, have, input, priceCents, false)
+    if (have) return await answerExisting(admin, actor, have, input, priceCents, now, false)
   } catch (e) {
     console.error('[soft-wash] key check failed', e)
     return { ok: false, status: 503, error: 'Could not check this sale. Try again.' }
@@ -259,7 +222,7 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
       // Two taps at the very same instant: the other request made the quote; hand back ITS link.
       try {
         const winner = await quoteForKey(admin, orgId, input.requestKey)
-        if (winner) return await answerExisting(admin, actor, winner, input, priceCents, true)
+        if (winner) return await answerExisting(admin, actor, winner, input, priceCents, now, true)
       } catch (e) {
         console.error('[soft-wash] winner lookup failed', e)
       }
@@ -269,14 +232,17 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
   }
   const proposal = created.proposal as { id: string; proposal_number?: string | null }
 
-  // The agreement's terms (the customer reads them on the signing page and in the signed copy). No cancel-before-scheduled clause.
-  const { error: tErr } = await db.from('proposals').update({ terms_conditions: s.terms }).eq('id', proposal.id)
-  if (tErr) console.error('[soft-wash] terms not saved (the company default terms show instead)', tErr)
+  // The agreement's terms (the customer reads them on the signing page and in the signed copy; no cancel-before-scheduled clause), and
+  // the hold: the quote ends when its day stops being held, so a late signature can never take a day sold to someone else since.
+  const { error: tErr } = await db.from('proposals').update({ terms_conditions: s.terms, expires_at: holdEnd(now) }).eq('id', proposal.id)
+  if (tErr) {
+    console.error('[soft-wash] terms / hold not saved', tErr)
+    return { ok: false, status: 503, error: 'Could not finish the sale. Tap Sell again.' }
+  }
 
   let url: string
   try {
-    const days = await linkDays(admin, orgId)
-    url = (await createQuoteLink(admin, orgId, proposal.id, actor.id, days, now, { keepToken: true })).url
+    url = (await createQuoteLink(admin, orgId, proposal.id, actor.id, 1, now, { keepToken: true, expiresAt: holdEnd(now) })).url
   } catch (e) {
     console.error('[soft-wash] link failed', e)
     return { ok: false, status: 503, error: 'The sale is saved but the signing page could not open. Tap Sell again.' }

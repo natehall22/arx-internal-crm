@@ -47,6 +47,7 @@ import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine }
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
+import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
 
 export const FINALIZE_LEASE_MS = 2 * 60_000
 const OPEN_STATUSES = ['draft', 'sent', 'viewed']
@@ -163,14 +164,12 @@ export type ApproveResult =
 export async function approveQuote(
   admin: SupabaseClient,
   link: QuoteLinkRow,
-  input: { typedName: unknown; selectedIds: unknown; fingerprint: unknown; agreed: unknown; ip: string; userAgent: string | null; pageUrl: string | null; signature?: unknown; softWashOnly?: boolean },
+  input: { typedName: unknown; selectedIds: unknown; fingerprint: unknown; agreed: unknown; ip: string; userAgent: string | null; pageUrl: string | null; signature?: unknown },
   now: Date = new Date()
 ): Promise<ApproveResult> {
   const orgId = link.org_id
   const ctx = await loadQuoteContext(admin, orgId, link.proposal_id)
   if (!ctx) return { ok: false, status: 404, error: 'This quote is not available' }
-  // Online quotes off but the door soft wash on: only a soft wash quote is served (the route passes softWashOnly).
-  if (input.softWashOnly && !ctx.softWash) return { ok: false, status: 404, error: 'This link is not active' }
   const existing = await loadApproval(admin, orgId, ctx.proposal.id)
   if (existing) {
     // Single use: a second tap (or a second device) gets the first approval back and, if it stopped half way, finishes it.
@@ -218,6 +217,20 @@ export async function approveQuote(
   const price = priceForSelection(ctx, sel.ids)
   const rec = recurringForSelection(ctx, sel.ids)
   if (rec.unsupported.length > 0) return { ok: false, status: 409, error: 'This quote can’t be approved online right now. Please contact us.' }
+  // A door soft wash: re-check the wash day at signing (lib/soft-wash-capacity.ts ranks every live quote of the day, so two signatures for
+  // the last slot cannot both pass). Before anything is recorded; a read error refuses.
+  if (ctx.softWash) {
+    for (const c of rec.chosen.filter((x) => x.info.template.oneVisit)) {
+      let room = false
+      try {
+        room = await softWashDayHasRoom(admin, orgId, { subId: ctx.softWash.subId, maxPerDay: ctx.softWash.maxPerDay ?? 1 }, String(c.line.plan_start_date), p.id, now)
+      } catch (e) {
+        console.error('soft wash day check failed', e)
+        return { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' }
+      }
+      if (!room) return { ok: false, status: 409, error: 'That wash day just filled up. Please contact us to pick another day.' }
+    }
+  }
   const estimateCents = rec.chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0)
   const planOnly = price.totalCents <= 0 && rec.chosen.length > 0
   if (price.totalCents <= 0 && estimateCents <= 0) return { ok: false, status: 400, error: 'The total must be more than $0' }

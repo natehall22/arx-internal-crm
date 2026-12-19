@@ -32,10 +32,12 @@ jest.mock('@/lib/new-deal', () => ({
 const createProposal = jest.fn()
 jest.mock('@/lib/proposals/create-proposal', () => ({ createProposal: (...a: unknown[]) => createProposal(...a) }))
 let linkSeq = 0
+const linkExpiries: string[] = []
 const links: Array<{ id: string; proposal_id: string; created_by: string; url: string; live: boolean }> = []
 jest.mock('@/lib/quotes/links', () => ({
-  createQuoteLink: async (_a: unknown, _o: string, proposalId: string, createdBy: string, _d: number, _n: Date, opts: { keepToken?: boolean }) => {
+  createQuoteLink: async (_a: unknown, _o: string, proposalId: string, createdBy: string, _d: number, _n: Date, opts: { keepToken?: boolean; expiresAt?: string }) => {
     expect(opts?.keepToken).toBe(true)
+    linkExpiries.push(opts.expiresAt ?? '')
     for (const l of links) if (l.proposal_id === proposalId) l.live = false
     const l = { id: `l${++linkSeq}`, proposal_id: proposalId, created_by: createdBy, url: `https://crm.example.test/q/tok${linkSeq}`, live: true }
     links.push(l)
@@ -48,7 +50,7 @@ jest.mock('@/lib/quotes/links', () => ({
 }))
 
 // eslint-disable-next-line import/first
-import { sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
+import { loadSoftWashOpenDays, sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
 // eslint-disable-next-line import/first
 import { readSoftWashSaleInput, readSoftWashSettings, softWashOpenDays } from '@/lib/soft-wash'
 // eslint-disable-next-line import/first
@@ -63,6 +65,7 @@ function seed(opts: { settings?: Record<string, unknown>; visits?: Array<Record<
   features = { [ORG_A]: ON, [ORG_B]: ON }
   links.length = 0
   linkSeq = 0
+  linkExpiries.length = 0
   fake = createFakeDb({
     orgs: [{ id: ORG_A, settings: opts.settings ?? { softWash } }, { id: ORG_B, settings: { softWash } }],
     leads: [
@@ -125,6 +128,26 @@ describe('door soft wash sale', () => {
     expect(fake.tables.opportunities).toHaveLength(1)
     expect(links.filter((l) => l.live)).toHaveLength(1)
   })
+
+  it('the quote and its link end when the 24-hour hold ends', async () => {
+    await sell(canvasser)
+    expect(fake.tables.proposals[0].expires_at).toBe('2027-03-23T15:00:00.000Z')
+    expect(linkExpiries).toEqual(['2027-03-23T15:00:00.000Z'])
+  })
+
+  it('a retry whose first request died before its link: 503 "try again" while it may still be running, a link only once it is surely gone', async () => {
+    fake.tables.proposals.push({ id: 'prop-x', org_id: ORG_A, proposal_number: 'P-x', status: 'draft', created_by: 'rep-1', created_at: new Date(NOW.getTime() - 5_000).toISOString(), estimate_source_key: 'softwash:key-abcdef12' })
+    expect(await sell(canvasser)).toMatchObject({ ok: false, status: 503 })
+    expect(links).toHaveLength(0)
+    fake.tables.proposals[0].created_at = new Date(NOW.getTime() - 120_000).toISOString()
+    expect(await sell(canvasser)).toMatchObject({ ok: true, reused: true })
+    expect(links).toHaveLength(1)
+    // ...and never once the hold has ended.
+    links.length = 0
+    fake.tables.proposals[0].created_at = new Date(NOW.getTime() - 25 * 3_600_000).toISOString()
+    expect(await sell(canvasser)).toMatchObject({ ok: false, status: 409 })
+    expect(links).toHaveLength(0)
+  }, 20_000)
 
   it('two taps at the same instant: the loser of the key race answers with the winner’s link', async () => {
     const both = await Promise.all([sell(canvasser), sell(canvasser)])
@@ -208,6 +231,31 @@ describe('door soft wash sale', () => {
   it('a pin with no address on the map cannot be sold from', async () => {
     fake.tables.leads[0].lat = null
     expect(await sell(canvasser)).toMatchObject({ ok: false, status: 409 })
+  })
+})
+
+describe('open days across daylight saving (company zone)', () => {
+  beforeEach(() => seed())
+  const s = readSoftWashSettings({ softWash: { ...softWash, weekdays: [0, 1, 2, 3, 4, 5, 6], maxPerDay: 2 } })
+
+  it('March: 11:30 pm the night before the clocks go forward is still that day; the days run on with none skipped or doubled', async () => {
+    const { today, days } = await loadSoftWashOpenDays(fake.client, ORG_A, s, new Date('2027-03-14T04:30:00Z')) // Sat Mar 13, 11:30 pm EST
+    expect(today).toBe('2027-03-13')
+    expect(days[0]).toBe('2027-03-14')
+    expect(days).toHaveLength(41)
+    expect(days.slice(0, 3)).toEqual(['2027-03-14', '2027-03-15', '2027-03-16'])
+    expect(new Set(days).size).toBe(days.length)
+    const { today: after } = await loadSoftWashOpenDays(fake.client, ORG_A, s, new Date('2027-03-14T07:30:00Z')) // 3:30 am EDT
+    expect(after).toBe('2027-03-14')
+  })
+
+  it('November: the repeated 1 am hour is still the same day; midnight local starts the next one', async () => {
+    const { today, days } = await loadSoftWashOpenDays(fake.client, ORG_A, s, new Date('2027-11-07T06:30:00Z')) // 1:30 am EST (second pass)
+    expect(today).toBe('2027-11-07')
+    expect(days.slice(0, 2)).toEqual(['2027-11-08', '2027-11-09'])
+    expect(new Set(days).size).toBe(41)
+    const { today: before } = await loadSoftWashOpenDays(fake.client, ORG_A, s, new Date('2027-11-07T03:59:00Z')) // Nov 6, 11:59 pm EDT
+    expect(before).toBe('2027-11-06')
   })
 })
 

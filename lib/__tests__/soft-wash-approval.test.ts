@@ -69,17 +69,21 @@ function makeCtx(lines: L[], withPlans = true): QuoteContext {
     softWash: softWashCtx,
   }
 }
-let softWashCtx: QuoteContext['softWash'] = { subId: 'sub-wash' }
+let softWashCtx: QuoteContext['softWash'] = { subId: 'sub-wash', maxPerDay: 2 }
+let extraProposals: Array<Record<string, unknown>> = []
+let extraVisits: Array<Record<string, unknown>> = []
+let extraLines: Array<Record<string, unknown>> = []
 
 const relations = { job_invoices: { job_invoice_items: { table: 'job_invoice_items', fk: 'invoice_id', many: true } } }
 function setup(lines: L[], withPlans = true) {
   ctxForTest = makeCtx(lines, withPlans)
   const db = createFakeDb(
     {
-      proposals: [{ id: 'p1', org_id: ORG, status: 'sent', opportunity_id: 'o1', proposal_number: 'P-1', customer_name: 'Pat Doe', customer_email: 'pat@x.test', customer_phone: null, customer_address: '12 Maple Ct', discount_percent: 0, created_by: 'u1' }],
-      proposal_line_items: lines.map((l) => ({ ...l, org_id: ORG, proposal_id: 'p1' })),
+      proposals: [{ id: 'p1', org_id: ORG, status: 'sent', opportunity_id: 'o1', proposal_number: 'P-1', customer_name: 'Pat Doe', customer_email: 'pat@x.test', customer_phone: null, customer_address: '12 Maple Ct', discount_percent: 0, created_by: 'u1', estimate_source_key: 'softwash:k1', created_at: '2027-03-20T14:00:00Z', expires_at: '2027-03-21T14:00:00Z' }, ...extraProposals],
+      proposal_line_items: [...lines.map((l) => ({ ...l, org_id: ORG, proposal_id: 'p1' })), ...extraLines],
       opportunities: [{ id: 'o1', org_id: ORG, owner_user_id: 'closer1', setter_user_id: null, customer_id: 'c1', status: 'open' }],
       users: [{ id: 'closer1', org_id: ORG, full_name: 'Casey Closer' }, { id: 'u1', org_id: ORG, full_name: 'Sender', role: 'admin', active: true }],
+      work_orders: extraVisits,
       activities: [],
       quote_links: [{ id: 'ql1', org_id: ORG, created_by: 'u1' }],
     },
@@ -95,8 +99,8 @@ function setup(lines: L[], withPlans = true) {
 }
 const link = { id: 'ql1', org_id: ORG, proposal_id: 'p1' } as never
 const PNG = `data:image/png;base64,iVBORw0KGgo${'A'.repeat(400)}`
-const approve = (db: ReturnType<typeof createFakeDb>, signature?: unknown, softWashOnly?: boolean) =>
-  approveQuote(db.client, link, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: 'https://crm.example.test/q/t', signature, softWashOnly }, NOW)
+const approve = (db: ReturnType<typeof createFakeDb>, signature?: unknown) =>
+  approveQuote(db.client, link, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: 'https://crm.example.test/q/t', signature }, NOW)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -116,7 +120,10 @@ beforeEach(() => {
 
 
 beforeEach(() => {
-  softWashCtx = { subId: 'sub-wash' }
+  softWashCtx = { subId: 'sub-wash', maxPerDay: 2 }
+  extraProposals = []
+  extraVisits = []
+  extraLines = []
 })
 
 describe('door soft wash: signing and the one-off visit', () => {
@@ -168,13 +175,26 @@ describe('door soft wash: signing and the one-off visit', () => {
     expect(recurringLineSellable(ctx, ctx.lines[0])).toBe(false)
   })
 
-  it('online quotes off, soft wash on: an ordinary quote link is not active; a soft wash one is', async () => {
-    softWashCtx = null
+  it('signing re-checks the wash day: the earlier open quote keeps the last slot, a later one is refused (no lock needed)', async () => {
+    // One visit already booked + an EARLIER open soft wash quote for the same day = full at 2.
+    extraVisits = [{ id: 'v1', org_id: ORG, work_order_type: 'service_visit', assigned_sub_id: 'sub-wash', scheduled_date: '2027-04-06', status: 'scheduled' }]
+    extraProposals = [{ id: 'p0', org_id: ORG, status: 'sent', estimate_source_key: 'softwash:k0', created_at: '2027-03-20T13:00:00Z', expires_at: '2027-03-21T13:00:00Z' }]
+    extraLines = [{ id: 'r0', org_id: ORG, proposal_id: 'p0', service_plan_template_id: 't1', plan_start_date: '2027-04-06' }]
     const db = setup([recurring('r1', 300)])
-    expect(await approve(db, undefined, true)).toMatchObject({ ok: false, status: 404 })
-    softWashCtx = { subId: 'sub-wash' }
+    expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    // The earlier quote's hold ended (not signed): the slot is free again.
+    extraProposals = [{ ...extraProposals[0], expires_at: '2027-03-20T14:30:00Z' }]
     const db2 = setup([recurring('r1', 300)])
-    expect(await approve(db2, PNG, true)).toMatchObject({ ok: true })
+    expect(await approve(db2, PNG)).toMatchObject({ ok: true })
+  })
+
+  it('a quote made LATER for the same day does not take the slot from this one', async () => {
+    extraVisits = [{ id: 'v1', org_id: ORG, work_order_type: 'service_visit', assigned_sub_id: 'sub-wash', scheduled_date: '2027-04-06', status: 'scheduled' }]
+    extraProposals = [{ id: 'p2', org_id: ORG, status: 'sent', estimate_source_key: 'softwash:k2', created_at: '2027-03-20T14:30:00Z', expires_at: '2027-03-21T14:30:00Z' }]
+    extraLines = [{ id: 'r2', org_id: ORG, proposal_id: 'p2', service_plan_template_id: 't1', plan_start_date: '2027-04-06' }]
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: true })
   })
 
   it('every other quote keeps typed-name approval (no signature asked for)', async () => {

@@ -13,7 +13,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { readSoftWashSettings } from '@/lib/soft-wash'
+import { SOFT_WASH_KEY_PREFIX, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
@@ -80,10 +80,10 @@ export type QuoteContext = {
   /** Recurring lines by line id. A recurring line with no entry here (plans switched off, template gone) cannot be approved. */
   recurring: Record<string, RecurringLineInfo>
   /**
-   * A door-sold soft wash quote (lib/soft-wash.ts): at least one line uses the company's soft-wash template while `softWash` is on.
+   * A door-sold soft wash quote (lib/soft-wash.ts): its `estimate_source_key` starts 'softwash:' and the `softWash` switch is on.
    * The customer then signs by DRAWING on the page, and approval assigns the one visit to `subId`. Null on every other quote.
    */
-  softWash?: { subId: string | null } | null
+  softWash?: { subId: string | null; maxPerDay?: number } | null
   /** Small-order rules of the price-book items on the quote (empty when none, or before migration 202612030010). `lines` holds no automatic line when this is non-empty: the charge is worked out for what the customer picks. */
   smallOrderRules?: SmallOrderRules
 }
@@ -92,6 +92,17 @@ const PROPOSAL_COLS =
   'id, org_id, opportunity_id, status, title, proposal_number, customer_name, customer_email, customer_phone, customer_address, discount_amount, discount_percent, tax_rate, tax_lines, tax_exempt, total, scope_of_work, terms_conditions, expires_at, deposit_mode, deposit_value, created_by'
 const LINE_COLS = 'id, pricebook_item_id, name, description, category, unit, quantity, unit_price, line_total, taxable, show_to_customer, sort_order, is_optional, optional_default_on'
 const RECURRING_LINE_COLS = `${LINE_COLS}, service_plan_template_id, plan_start_date, plan_weekday`
+
+/** Was this quote made by the door soft wash sale (its key)? A database without the key column (migration 202612020120) = no. */
+async function softWashKeyed(admin: SupabaseClient, orgId: string, proposalId: string): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('proposals').select('estimate_source_key').eq('id', proposalId).maybeSingle()
+  if (error) {
+    if (isMissingColumn(error, 'estimate_source_key')) return false
+    throw new Error(`quote: read key: ${error.message}`)
+  }
+  const key = (data as { estimate_source_key?: unknown } | null)?.estimate_source_key
+  return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)
+}
 
 /** Is quote approval on for this company? (the `quoteApproval` switch) */
 export async function quoteApprovalOn(admin: SupabaseClient, orgId: string): Promise<boolean> {
@@ -157,14 +168,17 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
   if (features?.servicePlans) {
     const { templates } = await loadTemplates(admin, orgId)
     const byId = new Map(templates.map((t) => [t.id, t]))
-    // The company's door soft wash template: its lines are ONE visit on their day, whether or not the switch is on now — with the switch
-    // off such a line is unsellable (recurringLineSellable), so an open soft wash quote can never be approved as a weekly plan.
+    // A door soft wash quote is known by its OWN key (`estimate_source_key` = 'softwash:<request key>', written only by
+    // sellSoftWashAtPin), never by its plan template, so an ordinary quote that uses the same template is untouched. Its recurring line is
+    // ONE visit on its day whether or not the switch is on now; with the switch off it is unsellable (recurringLineSellable), so an open
+    // soft wash quote can never be approved as a weekly plan.
+    const isSoftWashQuote = await softWashKeyed(admin, orgId, proposalId)
     const sw = readSoftWashSettings(orgSettings)
+    if (isSoftWashQuote && features.softWash) softWash = { subId: sw.subId, maxPerDay: sw.maxPerDay }
     for (const ln of lines) {
       const t = ln.service_plan_template_id ? byId.get(ln.service_plan_template_id) : null
       if (!t) continue
-      const oneVisit = !!sw.templateId && sw.templateId === t.id
-      if (oneVisit && features.softWash) softWash = { subId: sw.subId }
+      const oneVisit = isSoftWashQuote
       const template: RecurringTemplateFacts = { id: t.id, version: t.version, name: t.name, billing_basis: t.billing_basis, seasons: t.seasons, allowCustom: t.pricing.allowCustom, active: t.active, included_services: t.included_services ?? [], term_months: t.term_months ?? null, taxable: t.taxable === true, ...(oneVisit ? { oneVisit: true } : {}) }
       recurring[ln.id] = { template, facts: recurringFacts(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null }, today) }
       ln.recurring_key = recurringKey(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null })

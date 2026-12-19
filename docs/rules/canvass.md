@@ -85,3 +85,4 @@ Sisu 444 bonus retired 2026-12-02; tables left.
 
 ## Sell soft wash from a pin (2026-12-19)
 - The pin modal's "Sell soft wash" (web `SoftWashSell`, iPhone `SoftWashSellSheet`) is the door soft wash sale; full rules in `quotes-and-signing.md` → "Door soft wash". The button asks `GET /api/canvass/soft-wash` and shows nothing when the switch is off; it never reads contact info the pin does not already show.
+- **Open owner questions (not built, 2026-12-19):** (1) the quote price lock does not apply to the soft wash price beyond the $300 floor (a rep may type any higher price; nothing asks an owner). (2) A rep may sell a soft wash on another rep's pin (any pin they may open); the deal credits the selling rep, not the pin's owner. Decide both before launch.

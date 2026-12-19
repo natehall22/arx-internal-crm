@@ -4,7 +4,7 @@ import SafariServices
 /// "Sell soft wash" from a canvass pin — the iPhone twin of the web canvass sheet. It calls the SAME server tool
 /// (POST /api/canvass/soft-wash → sellSoftWashAtPin). The rep confirms name / email / phone, picks the wash day from the
 /// soft wash sub's open days, keeps the standard price or types a bigger one for a very large house, then the homeowner
-/// signs with a finger on the signing page, opened in an in-app browser.
+/// signs with a finger on the signing page, opened in an in-app browser. iOS 15 safe (NavigationView, no ShareLink).
 ///
 /// Double tap / retry: `isSelling` blocks a second tap, and the request key is kept for the same answers while the sheet
 /// is open, so a retry after a lost answer gets the same quote and link back (the server keys the sale on it).
@@ -24,6 +24,7 @@ struct SoftWashSellSheet: View {
     @State private var error: String?
     @State private var signingURL: URL?
     @State private var showSigning = false
+    @State private var linkCopied = false
     @State private var saleSummary: String?
     @State private var keyAnswers = ""
     @State private var requestKey = UUID().uuidString.lowercased()
@@ -48,7 +49,7 @@ struct SoftWashSellSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             Form {
                 if let saleSummary, let signingURL {
                     Section {
@@ -62,7 +63,12 @@ struct SoftWashSellSheet: View {
                         }
                         .foregroundColor(.white)
                         .listRowBackground(Color.blue)
-                        ShareLink(item: signingURL) { Text("Text or share the link") }
+                        Button {
+                            UIPasteboard.general.string = signingURL.absoluteString
+                            linkCopied = true
+                        } label: {
+                            Text(linkCopied ? "Link copied — paste it in a text" : "Copy link (to text it)")
+                        }
                     }
                 } else {
                     if !address.isEmpty {
@@ -123,6 +129,7 @@ struct SoftWashSellSheet: View {
                 if let signingURL { SafariView(url: signingURL).ignoresSafeArea() }
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private func sell() async {

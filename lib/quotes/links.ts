@@ -30,10 +30,11 @@ export async function createQuoteLink(
   createdBy: string | null,
   days: number,
   now: Date = new Date(),
-  opts: { keepToken?: boolean } = {}
+  opts: { keepToken?: boolean; expiresAt?: string } = {}
 ): Promise<{ id: string; url: string; expiresAt: string }> {
   const token = randomBytes(32).toString('base64url')
-  const expiresAt = new Date(now.getTime() + days * 86_400_000).toISOString()
+  // `expiresAt` (the door soft wash): the link ends with the sale's 24-hour hold instead of after `days`.
+  const expiresAt = opts.expiresAt ?? new Date(now.getTime() + days * 86_400_000).toISOString()
   // keepToken (the door soft wash): the token is also kept SEALED (the portal link's column) so a retry of the same sale can hand the
   // rep the SAME link (`reopenQuoteLink`) instead of making a new one that would kill the link already open on the customer's screen.
   const sealed = opts.keepToken ? sealSigningToken(token) : null

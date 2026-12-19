@@ -63,7 +63,7 @@ export default function SoftWashSettingsCard() {
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </label>
-        {templates.length === 0 ? <p className="text-sm">Add a plan type named “Soft wash” under Service plans first (billed per visit, “allow a custom price” on).</p> : null}
+        {templates.length === 0 ? <p className="text-sm">Add a plan type named “Soft wash” under Service plans first, used for nothing else (billed per visit, “allow a custom price” on).</p> : null}
         <label className="text-sm">Soft wash sub
           <select className={input} value={s.subId ?? ''} disabled={busy} onChange={(e) => void save({ subId: e.target.value || null })}>
             <option value="">Pick the sub</option>

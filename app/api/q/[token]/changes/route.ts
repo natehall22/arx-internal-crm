@@ -1,12 +1,9 @@
 import { NextResponse } from 'next/server'
 
-import { loadOrgFeatures } from '@/lib/org-features'
-import { customerQuotePagesOn } from '@/lib/soft-wash'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 import { takePortalAttempt } from '@/lib/portal/server'
 import { notifyCompanyOfPortalMessage } from '@/lib/portal/messages'
-import { resolvePublicQuoteLink } from '@/lib/quotes/links'
-import { loadQuoteContext } from '@/lib/quotes/load'
+import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import { createServiceClient } from '@/lib/supabase/service'
 import { postCustomerMessage } from '@/lib/threads/post-message'
 
@@ -23,15 +20,15 @@ export async function POST(request: Request, { params }: { params: { token: stri
     const admin = createServiceClient()
     // The database-backed limiter (shared by every server instance), per address and below per quote link.
     if (!(await takePortalAttempt(admin, `q-changes:${ip}`, { limit: 10, windowSeconds: 600 }))) return NextResponse.json({ error: 'Too many tries. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': '600' } })
-    const link = await resolvePublicQuoteLink(admin, params.token)
-    if (!link || !customerQuotePagesOn(await loadOrgFeatures(admin, link.org_id))) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    const opened = await openCustomerQuote(admin, params.token)
+    if (!opened) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    const { link, ctx } = opened
     if (!(await takePortalAttempt(admin, `q-changes-link:${link.proposal_id}`, { limit: 5, windowSeconds: 3600 }))) return NextResponse.json({ error: 'You have sent a few messages already. Please call us instead.' }, { status: 429, headers: { 'Retry-After': '3600' } })
     const raw = (await request.json().catch(() => ({}))) as { message?: unknown }
     const message = typeof raw.message === 'string' ? raw.message.trim() : ''
     if (!message) return NextResponse.json({ error: 'Write what you would like changed first.' }, { status: 400 })
     if (message.length > 1500) return NextResponse.json({ error: 'That message is too long. Please keep it under 1,500 characters.' }, { status: 400 })
-    const ctx = await loadQuoteContext(admin, link.org_id, link.proposal_id)
-    if (!ctx || !ctx.customerId) return NextResponse.json({ error: 'We could not send that. Please call us.' }, { status: 409 })
+    if (!ctx.customerId) return NextResponse.json({ error: 'We could not send that. Please call us.' }, { status: 409 })
     const body = `Change request on ${ctx.proposal.proposal_number ? `quote ${ctx.proposal.proposal_number}` : 'the quote'}: ${message}`
     const r = await postCustomerMessage(admin, { orgId: link.org_id, customerId: ctx.customerId, body, opportunityId: ctx.proposal.opportunity_id })
     if (!r.ok) {

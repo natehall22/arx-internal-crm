@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server'
 
 import { orgAppUrl } from '@/lib/company-links'
-import { loadOrgFeatures } from '@/lib/org-features'
 import { approveQuote } from '@/lib/quotes/approve'
-import { resolvePublicQuoteLink } from '@/lib/quotes/links'
+import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
-import { customerQuotePagesOn, softWashOnlyQuotes } from '@/lib/soft-wash'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -21,10 +19,9 @@ export async function POST(request: Request, { params }: { params: { token: stri
     const limited = consumePublicEstimateRateLimit({ key: `q-approve:${ip}`, limit: 20, windowMs: 10 * 60_000 })
     if (!limited.ok) return NextResponse.json({ error: 'Too many tries. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } })
     const admin = createServiceClient()
-    const link = await resolvePublicQuoteLink(admin, params.token)
-    if (!link) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
-    const features = await loadOrgFeatures(admin, link.org_id)
-    if (!customerQuotePagesOn(features)) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    const opened = await openCustomerQuote(admin, params.token)
+    if (!opened) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
+    const { link } = opened
     const perLink = consumePublicEstimateRateLimit({ key: `q-approve-link:${link.id}`, limit: 15, windowMs: 10 * 60_000 })
     if (!perLink.ok) return NextResponse.json({ error: 'Too many tries on this link. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': String(perLink.retryAfterSec) } })
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
@@ -38,7 +35,6 @@ export async function POST(request: Request, { params }: { params: { token: stri
       userAgent: request.headers.get('user-agent'),
       pageUrl,
       signature: body.signature,
-      softWashOnly: softWashOnlyQuotes(features),
     })
     if (!result.ok) return NextResponse.json({ error: result.error, changed: result.changed === true }, { status: result.status })
     return NextResponse.json({ ok: true, already: result.already, finalized: result.finalized })
