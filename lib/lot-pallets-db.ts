@@ -65,7 +65,10 @@ export async function writeLotPalletsUsed(admin: SupabaseClient, orgId: string, 
   const now = new Date().toISOString()
   // Conditional on what was read: two phones saving at once never silently overwrite each other's number unseen.
   let up = db.from('production_jobs').update({ pallets_used: input.used, pallets_used_note: input.note, pallets_used_by: actor.userId, pallets_used_by_label: actor.label.slice(0, 120), pallets_used_at: now }).eq('id', jobId)
+  // Every write stamps a fresh pallets_used_at, so matching it (and the count) catches a same-count, different-note save too.
   up = cur.pallets_used == null ? up.is('pallets_used', null) : up.eq('pallets_used', cur.pallets_used)
+  up = cur.pallets_used_at == null ? up.is('pallets_used_at', null) : up.eq('pallets_used_at', cur.pallets_used_at)
+  up = cur.pallets_used_note == null ? up.is('pallets_used_note', null) : up.eq('pallets_used_note', cur.pallets_used_note)
   const { data: done, error: upErr } = await up.select('id')
   if (upErr) return isMissingColumn(upErr, 'pallets_used') ? NOT_READY : { ok: false, status: 500, error: 'Could not save' }
   if (asRows(done).length === 0) return { ok: false, status: 409, error: 'Someone just changed this. Open it again, then save.' }

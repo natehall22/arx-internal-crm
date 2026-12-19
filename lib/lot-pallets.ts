@@ -11,11 +11,11 @@ export type PalletsParse = { ok: true; value: PalletsInput } | { ok: false; stat
 /** Validate a request body: a count of pallets (0 allowed, two decimals at most) and an optional short note. */
 export function parsePalletsUsed(body: unknown): PalletsParse {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
-  const raw = b.used
-  const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw
-  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > MAX_PALLETS_USED) return { ok: false, status: 400, error: 'Enter how many pallets were used (0 or more)' }
+  const raw = typeof b.used === 'number' && Number.isFinite(b.used) ? String(b.used) : b.used
+  if (typeof raw !== 'string' || !/^\d{1,5}(\.\d{1,2})?$/.test(raw.trim())) return { ok: false, status: 400, error: 'Enter how many pallets were used (0 or more, two decimals at most)' }
+  const n = Number(raw.trim())
+  if (n > MAX_PALLETS_USED) return { ok: false, status: 400, error: 'Enter how many pallets were used (0 or more, two decimals at most)' }
   const hundredths = Math.round(n * 100)
-  if (Math.abs(hundredths - n * 100) > 1e-6) return { ok: false, status: 400, error: 'Pallets can have two decimals at most' }
   if (b.note != null && typeof b.note !== 'string') return { ok: false, status: 400, error: 'The note is not valid' }
   const note = typeof b.note === 'string' ? b.note.trim() : ''
   if (note.length > MAX_PALLETS_NOTE) return { ok: false, status: 400, error: `Keep the note under ${MAX_PALLETS_NOTE} letters` }

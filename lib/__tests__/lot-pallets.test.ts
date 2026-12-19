@@ -52,7 +52,7 @@ describe('parsePalletsUsed', () => {
     expect(parsePalletsUsed({ used: '10.5', note: '  corner lot ' })).toEqual({ ok: true, value: { used: 10.5, note: 'corner lot' } })
     expect(parsePalletsUsed({ used: 0 })).toMatchObject({ ok: true })
   })
-  it.each([[-1], [NaN], [10001], ['abc'], [''], [null], [1.234], [{}]])('refuses %p', (used) => {
+  it.each([[-1], [NaN], [10001], ['abc'], [''], [null], [1.234], [{}], ['0x10'], ['1e3'], ['-1'], ['1,5'], [100000]])('refuses %p', (used) => {
     expect(parsePalletsUsed({ used })).toMatchObject({ ok: false, status: 400 })
   })
   it('refuses a long or non-text note', () => {
@@ -118,6 +118,15 @@ describe('writeLotPalletsUsed', () => {
     updateRows = 0
     expect(await writeLotPalletsUsed(admin, 'org1', 'j1', input, { userId: null, label: 'x' })).toMatchObject({ ok: false, status: 409 })
     expect(recorded).toHaveLength(0)
+  })
+  it('matches the note, count and stamp it read, so a same-count different-note save is refused', async () => {
+    job = { ...base, pallets_used: '12', pallets_used_note: 'old', pallets_used_at: '2026-12-19T10:00:00Z' }
+    await writeLotPalletsUsed(admin, 'org1', 'j1', { used: 12, note: 'new' }, { userId: null, label: 'x' })
+    const f = queries.find((q) => q.op === 'update')!.filters
+    expect(f).toContainEqual(['eq', 'pallets_used_note', 'old'])
+    expect(f).toContainEqual(['eq', 'pallets_used_at', '2026-12-19T10:00:00Z'])
+    updateRows = 0
+    expect(await writeLotPalletsUsed(admin, 'org1', 'j1', { used: 12, note: 'newer' }, { userId: null, label: 'x' })).toMatchObject({ ok: false, status: 409 })
   })
   it('before the migration it answers 503 and never throws', async () => {
     readError = { code: '42703', message: 'column production_jobs.pallets_used does not exist' }
