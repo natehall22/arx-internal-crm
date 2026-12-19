@@ -137,6 +137,9 @@ export type ThemeVars = {
   needle: string
   trackFrom: string
   trackTo: string
+  /** Whole gradients for boxes and buttons across the CRM (gold 115deg, navy 120deg). `none` in Plain: nothing draws. Text on gold is `onAccent`. */
+  goldGradient: string
+  panelGradient: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -161,6 +164,8 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   needle: '--theme-needle',
   trackFrom: '--theme-track-from',
   trackTo: '--theme-track-to',
+  goldGradient: '--theme-gold-gradient',
+  panelGradient: '--theme-panel-gradient',
 }
 
 /**
@@ -189,6 +194,8 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   needle: '#2c2c2a',
   trackFrom: '#f1f0ec',
   trackTo: '#e3e1db',
+  goldGradient: 'none',
+  panelGradient: 'none',
 })
 
 /**
@@ -264,8 +271,19 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     needle: mix(c.primary, '#000000', 0.1),
     trackFrom: mix(card, c.accent, 0.15),
     trackTo: mix(card, c.accent, 0.4),
+    goldGradient: 'none',
+    panelGradient: 'none',
   }
-  return guardVars(computed, c.vars ?? {})
+  return withGradients(guardVars(computed, c.vars ?? {}))
+}
+
+/** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */
+function withGradients(v: ThemeVars): ThemeVars {
+  return {
+    ...v,
+    goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
+    panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,
+  }
 }
 
 /**
