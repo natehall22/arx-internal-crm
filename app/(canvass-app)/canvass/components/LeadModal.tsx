@@ -108,6 +108,7 @@ export default function LeadModal({
     notes: '',
   })
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [geocodeFailed, setGeocodeFailed] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   /** Synchronous guard — React state can lag one frame and allow double submit. */
@@ -159,6 +160,8 @@ export default function LeadModal({
             ...prev,
             address_text: results[0].formatted_address,
           }))
+        } else {
+          setGeocodeFailed(true)
         }
       })
     }
@@ -351,7 +354,9 @@ export default function LeadModal({
                   {rest && <p className="text-xs text-gray-900">{rest}</p>}
                 </>
               ) : (
-                <p className="text-base font-semibold">Finding address…</p>
+                <p className="text-base font-semibold">
+                  {pin || geocodeFailed ? 'No address' : 'Finding address…'}
+                </p>
               )}
             </div>
           )

@@ -60,6 +60,7 @@ struct LeadSheetView: View {
     @State private var newClientLeadId: String?
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
+    @State private var geocodeFinished = false
 
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
 
@@ -499,12 +500,13 @@ struct LeadSheetView: View {
     /// so the rep can confirm the number on the house against the pin.
     @ViewBuilder
     private var addressHeader: some View {
-        let parts = addressParts
+        let realAddress = !address.isEmpty && !isCoordFallbackAddress(address, coord: effectiveCoordinate)
+        let parts = realAddress ? addressParts : (street: "", rest: "")
         let words = parts.street.split(separator: " ", maxSplits: 1).map(String.init)
         let hasNumber = words.count == 2 && words[0].first?.isNumber == true
         VStack(alignment: .leading, spacing: 2) {
             if parts.street.isEmpty {
-                Text("Finding address…")
+                Text(geocodeFinished ? "No address found – check the house number" : "Finding address…")
                     .font(.headline)
                     .foregroundColor(AppSettings.darkText)
             } else if hasNumber {
@@ -533,7 +535,8 @@ struct LeadSheetView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color.white)
-        .overlay(Divider(), alignment: .bottom)
+        .overlay(alignment: .bottom) { Divider() }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Address \(address)")
     }
@@ -605,6 +608,7 @@ struct LeadSheetView: View {
         if address.isEmpty, !coordFallback.isEmpty {
             address = coordFallback
         }
+        geocodeFinished = true
     }
 
     /// Fill empty form fields from pin-local contact data (My Leads list, offline pending pin).
