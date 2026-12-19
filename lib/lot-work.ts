@@ -45,6 +45,13 @@ export type LotWorkLine = {
 export type LotCrewActor = { subId: string; label: string; today: string }
 
 export const MAX_LOT_NOTE = 300
+/** A crew line holds at most this many (a typo guard for the field; the office keeps MAX_LOT_LINE_QTY). */
+export const MAX_CREW_LINE_QTY = 999
+
+/** The phone's key for one add attempt (a uuid; reused on a retry so a lost answer never makes a second line). Anything else = no key. */
+export function cleanClientKey(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : null
+}
 
 /** "Crew leads can add items in the field": the owner's switch when set, else ON for lawn & landscape and OFF for every other company. */
 export const CREW_ADD_ITEMS_DEFAULT_PROFILE = 'lawn_landscape'

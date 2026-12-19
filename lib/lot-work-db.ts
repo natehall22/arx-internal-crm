@@ -4,7 +4,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { lineTotalCents } from '@/lib/invoice-lines'
 import { addInvoiceItem, createInvoiceForJob, voidInvoice } from '@/lib/invoices'
 import { recordJobChanges } from '@/lib/job-changes'
-import { checkLotQty, crewAddsLotItemsOn, crewMayChangeLine, priceChangeRefusal, workToBillCents, type CrewLotItems, type LotCrewActor, type LotWorkLine } from '@/lib/lot-work'
+import { checkLotQty, crewAddsLotItemsOn, crewMayChangeLine, MAX_CREW_LINE_QTY, priceChangeRefusal, workToBillCents, type CrewLotItems, type LotCrewActor, type LotWorkLine } from '@/lib/lot-work'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { addDaysYmd } from '@/lib/service-plans'
 import { readTimeTrackingSettings } from '@/lib/time-tracking'
@@ -134,12 +135,19 @@ export function parseAddLotWork(body: unknown): { ok: true; value: AddLotWorkInp
  * `crew` = a crew phone link adding it in the field (the caller already checked the stop is that crew's): never a typed price or date
  * (the line is dated the company's today), the crew's name and note are saved with it, and nobody signs in (userId null).
  */
-export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, input: AddLotWorkInput, mayChangePrice: boolean, crew?: LotCrewActor & { note: string | null }): Promise<{ ok: true; id: string } | Fail> {
+export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, input: AddLotWorkInput, mayChangePrice: boolean, crew?: LotCrewActor & { note: string | null; clientKey?: string | null }): Promise<{ ok: true; id: string; existing?: boolean } | Fail> {
   if (crew) {
     // A crew never prices or back-dates anything: refuse rather than silently ignore what was sent.
     if (input.priceCents != null || input.reason) return { ok: false, status: 403, error: 'A crew cannot set a price' }
+    if (typeof input.qty === 'number' && input.qty > MAX_CREW_LINE_QTY) return { ok: false, status: 400, error: `At most ${MAX_CREW_LINE_QTY} at a time. Call the office for more.` }
     mayChangePrice = false
     input = { ...input, lineDate: crew.today }
+    // A retry of the same add attempt (the answer was lost on a weak signal) gets the line it already made.
+    if (crew.clientKey) {
+      const made = await crewLineByKey(admin, orgId, jobId, crew.subId, crew.clientKey)
+      if (made === 'not_ready') return NOT_READY_CREW
+      if (made) return { ok: true, id: made, existing: true }
+    }
   }
   const lot = await loadLotContext(admin, jobId, orgId)
   if (!lot || !lot.customerId) return { ok: false, status: 404, error: 'That is not a lot job' }
@@ -157,8 +165,13 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
   const description = lineNameWithOption(item.name, listed.line.optionName).slice(0, 200)
   const row: Record<string, unknown> = { job_id: jobId, item_id: item.id, description, unit: item.unit || null, qty: q.qty, unit_price_cents: changed ? (input.priceCents as number) : listCents, list_price_cents: listCents, taxable: item.taxable, line_date: lineDate, price_reason: changed ? input.reason : null, added_by: userId }
   // The crew columns are sent ONLY for a crew add: an office add keeps working before migration 202612190090.
-  if (crew) Object.assign(row, { crew_sub_id: crew.subId, crew_label: crew.label.slice(0, 120) || 'Crew', note: crew.note ? crew.note.slice(0, 300) : null })
+  if (crew) Object.assign(row, { crew_sub_id: crew.subId, crew_label: crew.label.slice(0, 120) || 'Crew', note: crew.note ? crew.note.slice(0, 300) : null, client_key: crew.clientKey ?? null })
   const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').insert(row).select('id').single()
+  // Two taps of the same attempt raced past the check above: the unique index (job, crew, key) kept one; return that one.
+  if (error && error.code === '23505' && crew?.clientKey) {
+    const made = await crewLineByKey(admin, orgId, jobId, crew.subId, crew.clientKey)
+    if (made && made !== 'not_ready') return { ok: true, id: made, existing: true }
+  }
   if (error || !data) return isMissingTable(error) ? NOT_READY : crew && isMissingColumn(error, 'crew_sub_id') ? NOT_READY_CREW : { ok: false, status: 500, error: 'Could not add the line' }
   await auditLotQty(admin, orgId, jobId, userId, description, '', qtyText(q.qty, item.unit || null), crew ? `Added in the field by crew ${crew.label}${crew.note ? `: ${crew.note}` : ''}` : 'Lot work added')
   await syncLotSmallOrder(admin, orgId, userId, jobId, item.id, lot)
@@ -176,6 +189,7 @@ export type LotWorkPatch = { qty?: number; lineDate?: string; priceCents?: numbe
 export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, lineId: string, patch: LotWorkPatch, mayChangePrice: boolean, crew?: LotCrewActor): Promise<{ ok: true } | Fail> {
   if (crew) {
     if (patch.qty === undefined || patch.lineDate !== undefined || patch.priceCents !== undefined) return { ok: false, status: 403, error: 'A crew can only change the quantity' }
+    if (patch.qty > MAX_CREW_LINE_QTY) return { ok: false, status: 400, error: `At most ${MAX_CREW_LINE_QTY} at a time. Call the office for more.` }
     mayChangePrice = false
   }
   const db = orgDb(admin, orgId)
@@ -235,11 +249,18 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   if (crew) up = up.eq('crew_sub_id', crew.subId).eq('line_date', crew.today)
   const { data: done, error: upErr } = await up.select('id')
   if (upErr) return { ok: false, status: 500, error: 'Could not save the line' }
-  if (asRows(done).length === 0) return { ok: false, status: 409, error: priceChange ? 'This line just changed. Open it again, then change the amount.' : 'This line is already on an invoice.' }
+  if (asRows(done).length === 0) return { ok: false, status: 409, error: priceChange ? 'This line just changed. Open it again, then change the amount.' : 'This item changed or was billed — refresh.' }
   if (priceChange) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${row.description}`, old: dollars(priceChange.from), new: dollars(priceChange.to) }], `Price changed on a lot work line: ${(patch.reason ?? '').trim()}`)
   if (set.qty !== undefined) await auditLotQty(admin, orgId, jobId, userId, row.description, qtyText(row.qty, row.unit), qtyText(set.qty as number, row.unit), crew ? `Changed in the field by crew ${crew.label}` : 'Lot work quantity changed')
   if (set.qty !== undefined && row.item_id) await syncLotSmallOrder(admin, orgId, userId, jobId, row.item_id, null)
   return { ok: true }
+}
+
+/** The line a crew add attempt already made (by its key), null = none, 'not_ready' = migration 202612190090 not applied. */
+async function crewLineByKey(admin: SupabaseClient, orgId: string, jobId: string, subId: string, key: string): Promise<string | null | 'not_ready'> {
+  const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select('id').eq('job_id', jobId).eq('crew_sub_id', subId).eq('client_key', key).limit(1)
+  if (error) return isMissingColumn(error, 'client_key') || isMissingColumn(error, 'crew_sub_id') ? 'not_ready' : null
+  return asRows<{ id: string }>(data)[0]?.id ?? null
 }
 
 /** Is this the crew's own line from today (and not automatic)? Reads the crew columns on their own; a failed read is "no" (fail closed). */
@@ -266,7 +287,7 @@ export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jo
   const { data, error } = await up.select('id, item_id, description, qty, unit')
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not remove the line' }
   const gone = asRows<{ id: string; item_id: string | null; description: string; qty: number | string; unit: string | null }>(data)
-  if (gone.length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice or gone.' }
+  if (gone.length === 0) return { ok: false, status: 409, error: 'This item changed or was billed — refresh.' }
   await auditLotQty(admin, orgId, jobId, userId, gone[0].description, qtyText(gone[0].qty, gone[0].unit), '', crew ? `Removed in the field by crew ${crew.label}` : 'Lot work removed')
   if (gone[0].item_id) await syncLotSmallOrder(admin, orgId, userId, jobId, gone[0].item_id, null)
   return { ok: true }
@@ -377,6 +398,8 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
  */
 export async function loadCrewAddItemsOn(admin: SupabaseClient, orgId: string): Promise<boolean> {
   try {
+    // The switch lives in Settings → Time clock: with the time clock module off there is no way to change it, so it is off.
+    if (!(await isOrgFeatureOn(orgId, 'timeTracking'))) return false
     const { data, error } = await admin.from('orgs').select('tt:settings->timeTracking').eq('id', orgId).maybeSingle()
     if (error) throw error
     const setting = readTimeTrackingSettings((data as { tt?: unknown } | null)?.tt ?? {}).crewAddItems

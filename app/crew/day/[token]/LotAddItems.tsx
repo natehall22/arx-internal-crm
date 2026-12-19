@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 
-import type { CrewLotItems } from '@/lib/lot-work'
+import { MAX_CREW_LINE_QTY, type CrewLotItems } from '@/lib/lot-work'
 import { lineNameWithOption, unitLabel } from '@/lib/price-list'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
@@ -10,6 +10,8 @@ const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a] disabled:border-[#e5e3dc] disabled:text-[#2c2c2a]`
 const solid = `${btn} bg-[#2c2c2a] text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]`
 const round2 = (n: number) => Math.round(n * 100) / 100
+/** One key per add attempt: a retry after a lost answer sends the same key, so the server never makes a second line. */
+const newKey = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`)
 const units = (unit: string | null) => (unit ? ` ${unitLabel(unit)}` : '')
 
 type Mine = CrewLotItems['mine'][number]
@@ -31,12 +33,14 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
   const [msg, setMsg] = useState<string | null>(null)
   /** Armed at the first tap: a double tap never adds the same item twice. */
   const inFlight = useRef(false)
+  /** The key of the add attempt in progress (kept across retries; a new one after a successful add or Cancel). */
+  const attemptKey = useRef<string>(newKey())
 
   const item = items.catalog.find((i) => i.id === itemId) ?? null
   const q = search.trim().toLowerCase()
   const shown = q ? items.catalog.filter((i) => i.name.toLowerCase().includes(q)) : items.catalog
   const qtyNum = Number(qty)
-  const qtyOk = Number.isFinite(qtyNum) && qtyNum > 0 && (item?.fraction || Number.isInteger(qtyNum))
+  const qtyOk = Number.isFinite(qtyNum) && qtyNum > 0 && qtyNum <= MAX_CREW_LINE_QTY && (item?.fraction || Number.isInteger(qtyNum))
 
   async function send(method: 'POST' | 'PATCH' | 'DELETE', body: Record<string, unknown>): Promise<{ ok: boolean; id?: string }> {
     if (inFlight.current) return { ok: false }
@@ -67,12 +71,18 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
     setOptionKey('')
     setQty('1')
     setNote('')
+    attemptKey.current = newKey()
   }
 
   async function add() {
     if (!item || !qtyOk) return
-    const r = await send('POST', { itemId: item.id, optionKey: optionKey || undefined, qty: round2(qtyNum), note: note.trim() || undefined })
+    const r = await send('POST', { itemId: item.id, optionKey: optionKey || undefined, qty: round2(qtyNum), note: note.trim() || undefined, clientKey: attemptKey.current })
     if (!r.ok || !r.id) return
+    // A retry that found the line already made: it is already in the list when the page was reloaded; never show it twice.
+    if (mine.some((x) => x.id === r.id)) {
+      reset()
+      return
+    }
     const opt = item.options.find((o) => o.key === optionKey)
     setMine((m) => [...m, { id: r.id as string, description: lineNameWithOption(item.name, opt?.label ?? null), unit: item.unit || null, qty: round2(qtyNum), note: note.trim() || null, fraction: item.fraction, canChange: true }])
     reset()
@@ -90,7 +100,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
     if (r.ok) setMine((m) => m.filter((x) => x.id !== l.id))
   }
 
-  const step = (by: number) => setQty(String(Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by))))
+  const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
 
   return (
     <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a]" data-testid="lot-add-items">
@@ -107,7 +117,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                   <button type="button" className={outline} aria-label={`One less ${l.description}`} disabled={busy || l.qty - 1 <= 0} onClick={() => void changeQty(l, l.qty - 1)}>
                     −
                   </button>
-                  <button type="button" className={outline} aria-label={`One more ${l.description}`} disabled={busy} onClick={() => void changeQty(l, l.qty + 1)}>
+                  <button type="button" className={outline} aria-label={`One more ${l.description}`} disabled={busy || l.qty + 1 > MAX_CREW_LINE_QTY} onClick={() => void changeQty(l, l.qty + 1)}>
                     +
                   </button>
                   <button type="button" className={outline} disabled={busy} onClick={() => void remove(l)}>
@@ -155,7 +165,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                   +
                 </button>
               </div>
-              <p className="text-base">{item.fraction ? 'Part amounts are fine (1.5).' : 'Whole numbers.'}</p>
+              <p className="text-base">{`${item.fraction ? 'Part amounts are fine (1.5).' : 'Whole numbers.'} Up to ${MAX_CREW_LINE_QTY}.`}</p>
               <label className="block text-base font-semibold">
                 Note (optional)
                 <input className={`${input} mt-1`} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="why this house needed more" />
@@ -174,7 +184,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
               <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto">
                 {shown.map((i) => (
                   <li key={i.id}>
-                    <button type="button" className={`${outline} w-full justify-start text-left`} onClick={() => { setItemId(i.id); setQty('1') }}>
+                    <button type="button" className={`${outline} w-full justify-start text-left`} onClick={() => { setItemId(i.id); setQty('1'); attemptKey.current = newKey() }}>
                       <span className="break-words">{`${i.name}${units(i.unit)}`}</span>
                     </button>
                   </li>

@@ -9,6 +9,8 @@ jest.mock('@/lib/one-off-invoice', () => ({ loadCustomerCatalog: (...a: unknown[
 jest.mock('@/lib/invoices', () => ({ createInvoiceForJob: jest.fn(), addInvoiceItem: jest.fn(), voidInvoice: jest.fn() }))
 const mockProfile = jest.fn(async (..._a: unknown[]) => ({ id: 'lawn_landscape' }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: (...a: unknown[]) => mockProfile(...a) }))
+const mockFeature = jest.fn(async (..._a: unknown[]) => true)
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: (...a: unknown[]) => mockFeature(...a) }))
 let mockDb: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.client }))
 const mockCrew = jest.fn()
@@ -54,6 +56,7 @@ const params = { params: { token: 'tok' } }
 beforeEach(() => {
   mockCatalog.mockReset().mockResolvedValue(catalog)
   mockProfile.mockReset().mockResolvedValue({ id: 'lawn_landscape' })
+  mockFeature.mockReset().mockResolvedValue(true)
   mockCrew.mockReset().mockResolvedValue({ orgId: O, subId: 's1', crewName: 'Smith Sod Crew' })
   // This link's own stops: only job j1 (j2 is another crew's, j9 another company's).
   mockStops.mockReset().mockResolvedValue([{ id: 'wo1', jobId: 'j1' }])
@@ -95,6 +98,14 @@ describe('setting loader', () => {
     mockDb.tables.orgs[0].settings = { timeTracking: { crewAddItems: false } }
     mockProfile.mockResolvedValue({ id: 'lawn_landscape' })
     expect(await loadCrewAddItemsOn(mockDb.client as never, O)).toBe(false)
+  })
+  it('is OFF whenever the time clock module is off (the switch lives on its settings card), even when set ON', async () => {
+    mockDb = createFakeDb(base())
+    mockFeature.mockResolvedValue(false)
+    expect(await loadCrewAddItemsOn(mockDb.client as never, O)).toBe(false)
+    mockDb.tables.orgs[0].settings = { timeTracking: { crewAddItems: true } }
+    expect(await loadCrewAddItemsOn(mockDb.client as never, O)).toBe(false)
+    expect(mockFeature).toHaveBeenCalledWith(O, 'timeTracking')
   })
 })
 
@@ -146,6 +157,71 @@ describe('writer with a crew actor', () => {
     expect(view.ok && view.lines[0]).toMatchObject({ crewLabel: 'Smith Sod Crew', note: 'needed more', unitPriceCents: null, totalCents: null })
     expect(await updateLotWorkLine(c, O, 'u1', 'j1', 'mine', { qty: 1 }, false)).toEqual({ ok: true })
     expect(await removeLotWorkLine(c, O, 'j1', 'mine', 'u1')).toEqual({ ok: true })
+  })
+})
+
+describe('retry-safe adds and the crew cap', () => {
+  const KEY = '11111111-2222-4333-8444-555555555555'
+  it('a retry with the same key answers 200 with the line already made: one row, one audit', async () => {
+    mockDb = createFakeDb(base(), { unique: { lot_work_lines: [{ name: 'lot_work_lines_crew_key', cols: ['job_id', 'crew_sub_id', 'client_key'] }] } })
+    const first = await POST(req({ id: 'wo1', itemId: 'i-plant', qty: 2, clientKey: KEY }), params)
+    expect(first.status).toBe(201)
+    const again = await POST(req({ id: 'wo1', itemId: 'i-plant', qty: 2, clientKey: KEY }), params)
+    expect(again.status).toBe(200)
+    expect((await again.json()).id).toBe((await first.json()).id)
+    expect(mockDb.tables.lot_work_lines).toHaveLength(1)
+    expect(mockDb.tables.lot_work_lines[0].client_key).toBe(KEY)
+    expect(mockDb.tables.production_job_changes).toHaveLength(1)
+    // a NEW attempt (new key) is a new line
+    expect((await POST(req({ id: 'wo1', itemId: 'i-plant', qty: 1, clientKey: KEY.replace('1111', '9999') }), params)).status).toBe(201)
+    expect(mockDb.tables.lot_work_lines).toHaveLength(2)
+  })
+  it('two taps racing past the look-up: the unique index keeps one and the loser returns it', async () => {
+    mockDb = createFakeDb(base({ lot_work_lines: [line('raced', { client_key: KEY })] }), { unique: { lot_work_lines: [{ name: 'lot_work_lines_crew_key', cols: ['job_id', 'crew_sub_id', 'client_key'] }] } })
+    // the look-up misses (the row lands between look-up and insert): simulate by hiding it from the first select only
+    const client = mockDb.client as unknown as { from: (t: string) => unknown }
+    const realFrom = client.from.bind(client)
+    let hidden = true
+    client.from = (t: string) => {
+      const q = realFrom(t) as Record<string, unknown>
+      if (t === 'lot_work_lines' && hidden) {
+        const sel = q.select as (...a: unknown[]) => Record<string, unknown>
+        q.select = (...a: unknown[]) => {
+          const chain = sel(...a)
+          if (String(a[0]) === 'id' && hidden) {
+            hidden = false
+            const eq = chain.eq as (...x: unknown[]) => Record<string, unknown>
+            chain.eq = (c: string, v: unknown) => (c === 'job_id' ? eq('job_id', 'nothing-here') : eq(c, v))
+          }
+          return chain
+        }
+      }
+      return q
+    }
+    const r = await addLotWorkLine(mockDb.client as never, O, null, 'j1', { itemId: 'i-plant', optionKey: null, qty: 2, lineDate: null, priceCents: null, reason: null }, false, { ...CREW, note: null, clientKey: KEY })
+    expect(r).toEqual({ ok: true, id: 'raced', existing: true })
+    expect(mockDb.tables.lot_work_lines).toHaveLength(1)
+  })
+  it('a crew line holds at most 999 (add and change); the office keeps its own cap', async () => {
+    mockDb = createFakeDb(base({ lot_work_lines: [line('mine')] }))
+    const c = mockDb.client as never
+    expect(await addLotWorkLine(c, O, null, 'j1', { itemId: 'i-plant', optionKey: null, qty: 1000, lineDate: null, priceCents: null, reason: null }, false, { ...CREW, note: null })).toMatchObject({ ok: false, status: 400 })
+    expect(await updateLotWorkLine(c, O, null, 'j1', 'mine', { qty: 1000 }, false, CREW)).toMatchObject({ ok: false, status: 400 })
+    expect(await addLotWorkLine(c, O, 'u1', 'j1', { itemId: 'i-plant', optionKey: null, qty: 1000, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: true })
+  })
+  it('a lost conditional write says the item changed or was billed', async () => {
+    mockDb = createFakeDb(base({ lot_work_lines: [line('mine')] }))
+    const c = mockDb.client as never
+    // billed between the read and the write: the conditional update finds 0 rows
+    const client = mockDb.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const realFrom = client.from.bind(client)
+    client.from = (t: string) => {
+      const q = realFrom(t)
+      const upd = q.update as ((...a: unknown[]) => unknown) | undefined
+      if (t === 'lot_work_lines' && upd) q.update = (...a: unknown[]) => { mockDb.tables.lot_work_lines[0].invoice_id = 'inv9'; return upd(...a) }
+      return q
+    }
+    expect(await updateLotWorkLine(c, O, null, 'j1', 'mine', { qty: 3 }, false, CREW)).toEqual({ ok: false, status: 409, error: 'This item changed or was billed — refresh.' })
   })
 })
 

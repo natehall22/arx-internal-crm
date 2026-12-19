@@ -117,6 +117,8 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
 
   // Only a builder whose "Requires a PO to invoice" is on asks for the PO (default off: it never blocks).
   const needPo = info.poRequired && !savedPo.trim()
+  // Items a crew added in the field that are not billed yet: the office checks them before billing (shown by "Bill this work").
+  const crewToCheck = (data?.lines ?? []).filter((l) => l.crewLabel && !l.invoiceId).length
   return (
     <section className="mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4" data-testid="lot-job-card" aria-label="Lot job">
       <div className="flex flex-wrap items-center gap-2" data-testid="lot-agreement">
@@ -371,6 +373,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
             <button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
               Bill this work
             </button>
+            {crewToCheck > 0 ? <span className="ml-2 text-sm font-semibold text-gray-900" data-testid="lot-crew-to-check">{`${crewToCheck} crew-added ${crewToCheck === 1 ? 'item' : 'items'} to check`}</span> : null}
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}
             {/* A note only: billing is never refused on the budget (the builder's own software has the real number). */}
             {budget?.value?.status === 'over' || budget?.value?.status === 'low' ? (
