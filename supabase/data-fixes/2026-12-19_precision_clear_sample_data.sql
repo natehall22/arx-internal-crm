@@ -435,7 +435,7 @@ BEGIN
                        release_backups.pc_pk_match(rec.tbl)) USING rec.pks;
         UPDATE release_backups.precision_clear_rows r SET undo_note = 'deleted' WHERE r.run_id = v_run AND r.tbl = rec.tbl AND r.pk = ANY (rec.pks);
         v_progress := true;
-      EXCEPTION WHEN foreign_key_violation OR restrict_violation THEN
+      EXCEPTION WHEN OTHERS THEN  -- a parent waiting on a child still in a later table (FK, set-null check or same-org trigger): retry next pass; v_left below refuses anything left
         v_err := rec.tbl || ': ' || SQLERRM;
       END;
     END LOOP;
