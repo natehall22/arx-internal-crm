@@ -33,7 +33,7 @@ import { readQuoteMarginSettings } from '@/lib/quote-margin'
 import { packageQuoteLine } from '@/lib/quotes/package-quote'
 import { isRecurringLine } from '@/lib/quotes/recurring'
 import { builderPlanTemplates, planStartDefaults } from '@/lib/quotes/recurring-lines'
-import { defaultTaxRates, LEGACY_MANUAL_DEFAULT_PERCENT } from '@/lib/sales-tax'
+import { defaultTaxRates } from '@/lib/sales-tax'
 import { legacyProposalMoneyFields, loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { isYmd, ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -118,7 +118,7 @@ function pickItem(items: readonly Item[], l: z.infer<typeof itemLine>): Item {
 }
 
 /** Everything both halves need: the doors, then the builder's own save input, then the writer's own plan (no write). */
-async function quoteGate(ctx: ToolContext, a: Args) {
+async function quoteGate(ctx: ToolContext, a: Args, opts: { plan: boolean } = { plan: true }) {
   await notFieldRole(ctx)
   if (await builderRefused(ctx.admin, ctx.userId, ctx.profile as never)) throw new ToolError('denied', 'You cannot make quotes in the app, so the AI cannot either.', 'no_permission')
   if (!(a.lines?.length || a.custom_lines?.length || a.plans?.length)) throw bad('Add at least one line (lines, custom_lines or plans).', 'no_lines')
@@ -220,11 +220,13 @@ async function quoteGate(ctx: ToolContext, a: Args) {
     }
   }
 
-  // The builder's new-quote input. Sales tax: a company with saved rates starts on its default rates (the writer computes them);
-  // otherwise the builder's starting single rate.
+  // The builder's new-quote input. Sales tax: a company with saved rates starts on its default rates (the writer computes them). With
+  // no rates set up the AI does NOT guess one (the builder screen's 8.25% starting rate is wrong for most companies): 0% + a warning.
   const proposal: Record<string, unknown> = {
     ...who,
     opportunity_id: dealId,
+    // No deal yet (Fast start path): the tax step reads this customer's exemption. createProposal never stores it.
+    ...(!dealId && customerId ? { customer_id: customerId } : {}),
     ...(a.title ? { title: a.title } : {}),
     scope_of_work: a.scope_of_work ?? null,
     discount_amount: 0,
@@ -234,18 +236,22 @@ async function quoteGate(ctx: ToolContext, a: Args) {
   }
   if (salesTax) proposal.tax_lines = defaultTaxRates(salesTax).map((r) => ({ id: r.id }))
   else {
-    proposal.tax_rate = LEGACY_MANUAL_DEFAULT_PERCENT
+    proposal.tax_rate = 0
     Object.assign(proposal, legacyProposalMoneyFields(proposal, lines.filter((l) => !isRecurringLine(l))))
   }
   const caller = { userId: ctx.userId, orgId: ctx.orgId, actor: { ...(ctx.profile as never as { role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }), id: ctx.userId } }
   const input = { proposal, lineItems: lines }
+  const trip = readQuoteMarginSettings(orgRow?.settings)
+  const base = { dealId, customerId, who, listName, listCount, caller, input, taxSetUp: !!salesTax, tripItemId: trip.tripItemId, tripMinMiles: trip.tripMinMiles }
+  // Apply skips this: createProposal runs the same plan itself (no second pass).
+  if (!opts.plan) return { ...base, plan: null }
   const planned = await planProposal(ctx.admin, caller, input)
   if (!planned.ok) throw planned.status >= 500 ? new ToolError('unavailable', planned.error, 'plan_failed') : bad(planned.error, planned.code ?? 'plan_refused')
-  const trip = readQuoteMarginSettings(orgRow?.settings)
-  return { dealId, customerId, who, listName, listCount, caller, input, plan: planned.plan, tripItemId: trip.tripItemId, tripMinMiles: trip.tripMinMiles }
+  return { ...base, plan: planned.plan }
 }
 
-function previewOf(g: Awaited<ReturnType<typeof quoteGate>>, a: Args): ChangePreview {
+function previewOf(gate: Awaited<ReturnType<typeof quoteGate>>, a: Args): ChangePreview {
+  const g = { ...gate, plan: gate.plan as NonNullable<typeof gate.plan> }
   const p = g.plan.cleanProposal
   const out: ChangePreview['lines'] = [
     { label: 'Customer', value: `${g.who.customer_name} — ${g.who.customer_address}` },
@@ -267,6 +273,7 @@ function previewOf(g: Awaited<ReturnType<typeof quoteGate>>, a: Args): ChangePre
   out.push({ label: g.plan.savedLines.some((l) => isRecurringLine(l as never)) ? 'Total (one-time work)' : 'Total', value: money(toCents(p.total)) })
   if (a.scope_of_work) out.push({ label: 'Scope of work', value: a.scope_of_work })
   const warnings = ['A DRAFT quote only. It is not sent, approved or signed; the person checks it and sends it from the CRM.']
+  if (!g.taxSetUp) warnings.push('Sales tax isn\'t set up for this company — add it in the quote builder before sending.')
   if (g.plan.lock.on && !g.plan.lock.free && g.plan.savedLines.some((l) => !l.pricebook_item_id && !isRecurringLine(l as never) && l.auto_kind !== 'small_order')) warnings.push('Typed lines may need an owner\'s price approval before the quote can be sent.')
   if (g.tripItemId && g.tripMinMiles != null && !g.plan.savedLines.some((l) => l.pricebook_item_id === g.tripItemId)) warnings.push(`No travel fee is on this quote. Jobs ${g.tripMinMiles}+ driving miles from the office get one: the builder shows the distance.`)
   return { title: 'Start a draft quote', lines: out, links: g.dealId && g.customerId ? [{ label: 'Open the deal', path: `/c/${g.customerId}/d/${g.dealId}/sales` }] : g.customerId ? [{ label: 'Open the customer', path: `/c/${g.customerId}` }] : [], recordIds: [g.dealId ?? g.customerId].filter((x): x is string => !!x), warnings }
@@ -324,14 +331,16 @@ export const draftQuote = writeTool({
     async apply(ctx, a) {
       let dealId = a.deal_id
       if (!dealId) {
-        // Fast start's own writer (customer checks, one deal; a retry within 10 minutes reuses its empty deal).
+        // Every check (and the whole plan) runs BEFORE a deal is made, so a refusal never leaves an empty deal behind.
+        await quoteGate(ctx, a)
+        // Fast start's own writer (customer checks, one deal; a retry within 10 minutes reuses its empty deal, so a later failure is not a stray).
         const viewer = await resolveThreadViewer(ctx.admin, ctx.profile)
         const r = await fastStartQuote(ctx.admin, { profile: { ...ctx.profile, id: ctx.userId } as never, viewer }, { kind: 'existing', customerId: a.customer_id as string, propertyId: null })
         if (!r.ok) throw new ToolError(r.status >= 500 ? 'unavailable' : 'bad_input', r.error, 'fast_start_failed')
         dealId = r.opportunityId
       }
       // The deal's own doors and the builder input again, then THE writer. Saved as a draft; nothing is sent.
-      const g = await quoteGate(ctx, { ...a, deal_id: dealId, customer_id: undefined })
+      const g = await quoteGate(ctx, { ...a, deal_id: dealId, customer_id: undefined }, { plan: false })
       const made = await createProposal(ctx.admin, g.caller, g.input)
       if (!made.ok) throw made.status >= 500 ? new ToolError('unavailable', made.error, 'create_failed') : bad(made.error, made.code ?? 'create_refused')
       const q = made.proposal as { id: string; proposal_number?: string | null; total?: number | null; status?: string | null }
