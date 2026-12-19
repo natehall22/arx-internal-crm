@@ -8,7 +8,7 @@
  *    customer's name, phone or address — so a person who cannot open the record still sees only that text, and the link opens
  *    the record through its own access rules.
  *  - A person sees reminders assigned to them or made by them; owner / admin / operations (`canSeeAllReminders`) see everyone's.
- *  - A PRIVATE reminder (`is_private`, migration 202612190030) is seen only by its maker, its assignee and `visible_user_ids`;
+ *  - A PRIVATE reminder (`is_private`, migration 202612190050) is seen only by its maker, its assignee and `visible_user_ids`;
  *    `canSeeAllReminders` does NOT override it. ONE rule: `canReadReminder`, applied by every reader in this file. Only the maker
  *    changes privacy / viewers. Before the migration the columns are missing: every reader falls back to "not private".
  *    Its bell and push say only that a private reminder is due, never the text (lock screens).
@@ -57,7 +57,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isReminderId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
 
 const COLUMNS = 'id, org_id, body, due_on, assignee_user_id, created_by, done_at, job_id, customer_id, partner_id, property_id'
-/** Added by migration 202612190030; every read that selects them falls back without them (`withPrivacyCols`). */
+/** Added by migration 202612190050; every read that selects them falls back without them (`withPrivacyCols`). */
 const PRIVACY_COLUMNS = 'is_private, visible_user_ids'
 
 /** What the read rule needs from a row. A row read without the privacy columns is a normal reminder. */

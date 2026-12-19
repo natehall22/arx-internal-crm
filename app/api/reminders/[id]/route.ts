@@ -22,7 +22,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   const off = await orgFeatureOffResponse(profile.org_id, 'reminders')
   if (off) return off
   const body = (await request.json().catch(() => null)) as { done?: unknown; isPrivate?: unknown; visibleUserIds?: unknown } | null
-  if (body && body.isPrivate !== undefined && body.done === undefined) {
+  if (body && body.isPrivate !== undefined && body.done !== undefined) return NextResponse.json({ error: 'One change at a time' }, { status: 400 })
+  if (body && body.isPrivate !== undefined) {
     const result = await setReminderPrivacy(createServiceClient(), profile.org_id, { id: profile.id, seesAll: canSeeAllReminders(profile) }, params.id, body)
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
     return NextResponse.json({ ok: true, isPrivate: result.isPrivate, visibleUserIds: result.visibleUserIds })
