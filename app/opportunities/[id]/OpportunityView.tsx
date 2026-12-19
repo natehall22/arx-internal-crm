@@ -362,7 +362,7 @@ export default async function OpportunityView({
     try {
       const { data } = await supabase
         .from('order_form_contracts')
-        .select('id, status, signing_token, customer_signed_at, pdf_url, created_at, agreement_type')
+        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
       orderFormContracts = data

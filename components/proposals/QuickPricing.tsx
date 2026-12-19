@@ -16,7 +16,7 @@ import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote
  * The original company and every company without the switch never render this.
  *
  * What it gives: service chips (one per price-list category, combinable), the Quote tile (people without cost access; everyone else reads the
- * margin bar), one-tap packages and kits, rows with Bill each / Our cost each / Qty, Collapse / Expand all, and Fix for what is missing before the quote can be saved.
+ * margin bar), one-tap packages and kits, rows with Bill each / Our cost each / Qty, a ▲/▼ toggle on each section, and Fix for what is missing before the quote can be saved.
  */
 export type CalcItem = CostedItem & {
   name: string
@@ -129,11 +129,6 @@ export default function QuickPricing({
           </ul>
         </div>
       )}
-
-      <div className="flex justify-end gap-4">
-        <button type="button" className="min-h-[44px] text-base font-semibold underline" onClick={() => setOpen(new Set())}>Collapse sections</button>
-        <button type="button" className="min-h-[44px] text-base font-semibold underline" onClick={() => setOpen(new Set(sections.map(([k]) => k)))}>Expand sections</button>
-      </div>
 
       {sections.filter(([k]) => included.has(k)).map(([k, list]) => {
         const isOpen = open.has(k)

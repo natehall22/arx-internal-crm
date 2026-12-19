@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import { clientLinkBase } from '@/lib/app-url'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 
 type Status = {
@@ -67,6 +69,20 @@ export default function SigningStatus({ kind, id, refreshKey = 0 }: { kind: 'con
     await load()
   }
 
+  // Same permission and same link as before: GET /api/signing-link/<kind>/<id> (only while the document is awaiting the customer).
+  // Change orders already carry their own Copy Signing Link button, so this one is for contracts.
+  async function copyLink() {
+    try {
+      const res = await fetch(`/api/signing-link/${kind}/${id}`, { cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || typeof data.path !== 'string') throw new Error('This link is no longer available')
+      await navigator.clipboard.writeText(`${clientLinkBase()}${data.path}`)
+      toast.success('Signing link copied to clipboard!')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not copy the link')
+    }
+  }
+
   if (!s?.ready || !s.status) return null
   const open = s.status === 'sent' || s.status === 'viewed' || s.status === 'expired'
   const btn = 'min-h-[44px] rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
@@ -86,6 +102,14 @@ export default function SigningStatus({ kind, id, refreshKey = 0 }: { kind: 'con
       <div className="mt-2 flex flex-wrap gap-2">
         {open && (
           <>
+            {kind === 'contract' && s.status !== 'expired' && (
+              <Button type="button" variant="secondary" size="md" className="gap-2 text-[#2c2c2a]" disabled={!!busy} onClick={() => void copyLink()}>
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                </svg>
+                Copy signing link
+              </Button>
+            )}
             <button type="button" className={btn} disabled={!!busy || !s.customerEmail} onClick={() => act('resend', {}, 'Sent again')}>
               {busy === 'resend' ? 'Sending…' : s.status === 'expired' ? 'Extend and resend' : 'Resend'}
             </button>

@@ -184,7 +184,7 @@ async function Files({ customerId, dealId }: { customerId: string; dealId: strin
   const canSendForm = await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id })
   const { data: contracts } = await admin
     .from('order_form_contracts')
-    .select('id, status, signing_token, customer_signed_at, pdf_url, created_at, agreement_type')
+    .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
     .eq('opportunity_id', dealId)
     .eq('org_id', ctx.viewer.orgId)
     .order('created_at', { ascending: false })

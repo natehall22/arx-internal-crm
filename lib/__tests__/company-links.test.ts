@@ -332,7 +332,7 @@ describe('wiring: each sent link is built on the record company address', () => 
     for (const f of [
       'components/inspection-report/CopyShareLinkButton.tsx',
       'components/inspection-report/ReportBuilder.tsx',
-      'components/contracts/ContractListItem.tsx',
+      'components/signing/SigningStatus.tsx',
       'components/change-orders/ChangeOrdersSection.tsx',
       'app/admin/campaigns/page.tsx',
     ]) {
