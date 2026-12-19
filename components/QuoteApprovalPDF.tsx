@@ -6,7 +6,7 @@
  * marketing document and is left untouched.
  */
 import React from 'react'
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
+import { Document, Image, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
 
 import { formatCents, formatDateTime } from '@/lib/format'
 import { quantityWithUnit } from '@/lib/price-list'
@@ -27,8 +27,10 @@ export type QuoteApprovalPdfData = {
   deposit: { cents: number; label: string }
   terms: string
   /** Recurring service lines (service plans) shown and approved; absent on a quote with none, so every other PDF is unchanged. */
-  recurring?: Array<{ name: string; description: string; detail: string; termsLine: string; optional: boolean; chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean } }>
+  recurring?: Array<{ name: string; description: string; detail: string; termsLine: string; optional: boolean; chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean }; oneVisit?: boolean }>
   approval: { typedName: string; approvedAt: string; ip: string | null }
+  /** A door soft wash: the signature the customer drew with a finger (PNG data URL). Absent = typed name only, as before. */
+  drawnSignature?: string
 }
 
 const ink = '#2c2c2a'
@@ -93,7 +95,7 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
 
         {data.recurring && data.recurring.some((r) => r.chosen) ? (
           <View wrap={false}>
-            <Text style={styles.h2}>Recurring service approved</Text>
+            <Text style={styles.h2}>{data.recurring.every((r) => r.oneVisit) ? 'Service approved' : 'Recurring service approved'}</Text>
             {data.recurring.filter((r) => r.chosen).map((r, i) => (
               <View key={i} style={styles.row}>
                 <View style={styles.name}>
@@ -120,7 +122,15 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
         <View style={styles.box} wrap={false}>
           <Text style={{ fontWeight: 'bold' }}>Approved online by {data.approval.typedName}</Text>
           <Text>{formatDateTime(data.approval.approvedAt)}{data.approval.ip ? `  |  IP ${data.approval.ip}` : ''}</Text>
-          <Text style={styles.small}>The customer typed their name and agreed to the terms above.</Text>
+          {data.drawnSignature ? (
+            <>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+              <Image src={data.drawnSignature} style={{ width: 200, height: 75, marginTop: 6, objectFit: 'contain' }} />
+              <Text style={styles.small}>The customer typed their name, signed with a finger on screen and agreed to the terms above.</Text>
+            </>
+          ) : (
+            <Text style={styles.small}>The customer typed their name and agreed to the terms above.</Text>
+          )}
         </View>
       </Page>
     </Document>

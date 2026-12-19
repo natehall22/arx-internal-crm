@@ -29,20 +29,49 @@ export async function createQuoteLink(
   proposalId: string,
   createdBy: string | null,
   days: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  opts: { keepToken?: boolean; expiresAt?: string } = {}
 ): Promise<{ id: string; url: string; expiresAt: string }> {
   const token = randomBytes(32).toString('base64url')
-  const expiresAt = new Date(now.getTime() + days * 86_400_000).toISOString()
+  // `expiresAt` (the door soft wash): the link ends with the sale's 24-hour hold instead of after `days`.
+  const expiresAt = opts.expiresAt ?? new Date(now.getTime() + days * 86_400_000).toISOString()
+  // keepToken (the door soft wash): the token is also kept SEALED (the portal link's column) so a retry of the same sale can hand the
+  // rep the SAME link (`reopenQuoteLink`) instead of making a new one that would kill the link already open on the customer's screen.
+  const sealed = opts.keepToken ? sealSigningToken(token) : null
+  if (opts.keepToken && !sealed) throw new Error('Could not make the link: no secret to keep it')
   // The older links stop working first, so there is never a moment with two live ones.
   await orgDb(admin, orgId).from('quote_links').update({ revoked_at: now.toISOString() }).eq('proposal_id', proposalId).is('revoked_at', null)
   const { data, error } = await orgDb(admin, orgId)
     .from('quote_links')
-    .insert({ proposal_id: proposalId, token_hash: hashLinkToken(token), created_by: createdBy, expires_at: expiresAt })
+    .insert({ proposal_id: proposalId, token_hash: hashLinkToken(token), created_by: createdBy, expires_at: expiresAt, ...(sealed ? { portal_token_enc: sealed } : {}) })
     .select('id')
     .single()
   if (error || !data) throw new Error(`Could not make the link: ${error?.message ?? 'unknown'}`)
   const base = await orgAppUrl(orgId)
   return { id: (data as { id: string }).id, url: `${base}/q/${token}`, expiresAt }
+}
+
+/**
+ * The live kept link (made with `keepToken`) for this quote by this person, or null. Never makes, rotates or revokes anything.
+ * A read error throws (the caller must not then make a second link blind).
+ */
+export async function reopenQuoteLink(admin: SupabaseClient, orgId: string, proposalId: string, createdBy: string, now: Date = new Date()): Promise<{ id: string; url: string; expiresAt: string } | null> {
+  const { data, error } = await orgDb(admin, orgId)
+    .from('quote_links')
+    .select('id, portal_token_enc, expires_at')
+    .eq('proposal_id', proposalId)
+    .eq('created_by', createdBy)
+    .is('revoked_at', null)
+    .not('portal_token_enc', 'is', null)
+    .gt('expires_at', now.toISOString())
+    .or(NOT_PORTAL_LINK)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) throw new Error(`quote link: ${error.message}`)
+  const row = ((data ?? []) as Array<{ id: string; portal_token_enc: string | null; expires_at: string }>)[0]
+  const token = openSigningToken(row?.portal_token_enc)
+  if (!row || !token) return null
+  return { id: row.id, url: `${await orgAppUrl(orgId)}/q/${token}`, expiresAt: row.expires_at }
 }
 
 /** The live link for a token (not revoked, not expired), or null. */

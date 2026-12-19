@@ -13,6 +13,7 @@
  * (`packageFacts`, the billing rule `memberMonths`), its detail lists what is included with counts and the term months.
  */
 import { formatCents } from '@/lib/format'
+import { SOFT_WASH_TERMS_LINE, softWashDetail } from '@/lib/soft-wash'
 import {
   BILLING_BASIS_LABELS,
   addDaysYmd,
@@ -51,6 +52,11 @@ export type RecurringTemplateFacts = {
   term_months?: number | null
   /** The plan bills sales tax on top (the template's `taxable`, what service billing reads): the price reads "+ tax". */
   taxable?: boolean
+  /**
+   * A door-sold soft wash (lib/soft-wash.ts): the company's soft-wash template. The line is ONE visit on its start date (no season,
+   * no "Cancel anytime"), its value is the price, and approval makes a one-off plan. Set only by `loadQuoteContext`.
+   */
+  oneVisit?: boolean
 }
 
 export type RecurringLineInput = {
@@ -148,10 +154,15 @@ function packageFacts(t: Pick<RecurringTemplateFacts, 'seasons' | 'included_serv
  * `today` (company-local day): visits are counted from max(line start, today), so a start date already past never counts visits
  * that cannot happen. The plan itself is started on the same day (lib/quotes/recurring-plans.ts).
  */
-export function recurringFacts(t: Pick<RecurringTemplateFacts, 'billing_basis' | 'seasons' | 'included_services' | 'term_months' | 'taxable'>, line: RecurringLineInput, today?: string): RecurringFacts {
+export function recurringFacts(t: Pick<RecurringTemplateFacts, 'billing_basis' | 'seasons' | 'included_services' | 'term_months' | 'taxable' | 'oneVisit'>, line: RecurringLineInput, today?: string): RecurringFacts {
   const priceCents = Math.round((Number(line.unit_price) || 0) * 100)
   const basis = t.billing_basis
   const rawStart = isYmd(line.plan_start_date) ? line.plan_start_date : null
+  // A door-sold soft wash: one visit on the day the customer agreed to (never moved to "today": a past day makes the line unsellable instead).
+  if (t.oneVisit) {
+    const n = rawStart ? 1 : 0
+    return { priceCents, basis: 'per_visit', basisLabel: BILLING_BASIS_LABELS.per_visit, termsLine: SOFT_WASH_TERMS_LINE, seasonLabel: '', visits: n, months: n, firstVisit: rawStart, firstSeasonEnd: rawStart, firstSeasonCents: n * priceCents, detail: rawStart ? softWashDetail(rawStart, priceCents) : money(priceCents) }
+  }
   const start = rawStart && today && isYmd(today) && today > rawStart ? today : rawStart
   const weekday = line.plan_weekday != null && Number.isInteger(Number(line.plan_weekday)) && Number(line.plan_weekday) >= 0 && Number(line.plan_weekday) <= 6 ? Number(line.plan_weekday) : null
   if (isPackageTemplate(t)) return packageFacts(t, priceCents, start, weekday)
@@ -188,7 +199,7 @@ export function recurringKey(t: Pick<RecurringTemplateFacts, 'id' | 'version'>, 
   return [t.id, t.version, line.plan_start_date ?? '', line.plan_weekday ?? ''].join(':')
 }
 
-type ValueLine = { chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean } | null }
+type ValueLine = { chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean } | null; oneVisit?: unknown }
 
 /**
  * The value lines printed under the approved recurring service (approval PDF): a package prints its TERM total
@@ -200,7 +211,8 @@ export function recurringValueLines(rec: readonly ValueLine[]): string[] {
     const p = r.package as NonNullable<ValueLine['package']>
     return `${p.termMonths}-month membership: ${p.months} × ${money(r.priceCents ?? 0)}/mo = ${money(r.firstSeasonCents)}${p.taxable ? ' + tax' : ''}`
   })
-  const plain = chosen.filter((r) => !r.package)
+  // A one-visit soft wash prints its price in its own detail line ("$300 · one wash on … · due after the wash"); it is not a first season.
+  const plain = chosen.filter((r) => !r.package && !r.oneVisit)
   if (plain.length) out.push(`Estimated first-season value of the recurring service (counted in the sale, billed as it is performed): ${formatCents(plain.reduce((n, r) => n + r.firstSeasonCents, 0))}`)
   return out
 }

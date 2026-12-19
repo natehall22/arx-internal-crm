@@ -811,6 +811,35 @@ struct APIClient {
         throw APIError.httpError(http.statusCode)
     }
 
+    // MARK: - Soft wash sold at the door (GET/POST /api/canvass/soft-wash; the same server tool as the web canvass app)
+
+    /// May this person sell a soft wash here, and the soft wash sub's open days. `enabled == false` = hide the button
+    /// (or show `reason`, e.g. "Ask the office to sell this one").
+    static func softWashSetup() async throws -> SoftWashSetup {
+        let data = try await request(path: "/api/canvass/soft-wash")
+        return try JSONDecoder().decode(SoftWashSetup.self, from: data)
+    }
+
+    /// The sale. Returns the `/q` signing link the homeowner signs on. The same `requestKey` always answers with the same
+    /// link (a retry never makes a second sale). Server refusals come back as `APIError.serverMessage` with the server's words.
+    static func sellSoftWash(_ body: SoftWashSaleRequest) async throws -> SoftWashSaleResponse {
+        guard let token = await bearerToken() else { throw APIError.unauthenticated }
+        var req = URLRequest(url: URL(string: baseURL + "/api/canvass/soft-wash")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        req.timeoutInterval = 25
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode < 400 { return try JSONDecoder().decode(SoftWashSaleResponse.self, from: data) }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let msg = obj["error"] as? String, !msg.isEmpty {
+            throw APIError.serverMessage(msg)
+        }
+        throw APIError.httpError(http.statusCode)
+    }
+
     static func delete(path: String, body: some Encodable) async throws {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
         var req = URLRequest(url: URL(string: baseURL + path)!)
@@ -1188,6 +1217,38 @@ private func compassDirection(_ degrees: Double) -> String {
     case 135..<225:          return "S"
     default:                 return "W"
     }
+}
+
+struct SoftWashSetup: Decodable {
+    struct Day: Decodable, Hashable {
+        let date: String
+        let label: String
+    }
+    let enabled: Bool
+    let reason: String?
+    let priceCents: Int?
+    let priceLabel: String?
+    let days: [Day]
+}
+
+struct SoftWashSaleRequest: Encodable {
+    let leadId: String
+    let name: String
+    let phone: String?
+    let email: String
+    let date: String
+    /// nil = the standard price; a very large house sends cents (at least the standard price).
+    let priceCents: Int?
+    let requestKey: String
+}
+
+struct SoftWashSaleResponse: Decodable {
+    let url: String
+    let proposalNumber: String?
+    let date: String
+    let dateLabel: String?
+    let priceCents: Int
+    let reused: Bool
 }
 
 enum APIError: Error, LocalizedError {

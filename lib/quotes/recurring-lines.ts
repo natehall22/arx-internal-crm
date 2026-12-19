@@ -90,9 +90,14 @@ export async function fillRecurringListPrices<T extends Record<string, unknown>>
 }
 
 /** Check + normalise the recurring lines of a builder save. Lines with no template pass through untouched. `withList` (price lock on) stamps the template's price. */
-export async function cleanRecurringLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { withList?: boolean } = {}): Promise<{ ok: true; lines: T[] } | { ok: false; error: string }> {
+export async function cleanRecurringLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { withList?: boolean; softWashTemplateId?: string } = {}): Promise<{ ok: true; lines: T[] } | { ok: false; error: string }> {
   if (!lines.some((l) => isRecurringLine(l as { service_plan_template_id?: string | null }))) return { ok: true, lines: [...lines] }
-  if (!(await recurringQuoteLinesOn(admin, orgId))) return { ok: false, error: 'Recurring service lines need Service plans and Online quote approval turned on.' }
+  if (opts.softWashTemplateId) {
+    // The door soft wash sale (lib/soft-wash-db.ts): its own switch instead of online quotes, and ONLY its own template.
+    const f = await loadOrgFeatures(admin, orgId)
+    if (!f.servicePlans || !f.softWash) return { ok: false, error: 'Soft wash is not turned on.' }
+    if (lines.some((l) => isRecurringLine(l as { service_plan_template_id?: string | null }) && l.service_plan_template_id !== opts.softWashTemplateId)) return { ok: false, error: 'That plan template is not offered on quotes.' }
+  } else if (!(await recurringQuoteLinesOn(admin, orgId))) return { ok: false, error: 'Recurring service lines need Service plans and Online quote approval turned on.' }
   const out: T[] = []
   for (const l of lines) {
     if (!isRecurringLine(l as { service_plan_template_id?: string | null })) {

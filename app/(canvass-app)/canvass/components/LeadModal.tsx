@@ -5,6 +5,7 @@ import { getInspectionSubmitCooldownRemainingMs } from '../lib/inspectionSubmitC
 import type { CanvassPin } from '../page'
 import { lookupPinStorm, type WeatherContext } from '../lib/weather-overlay'
 import StormCard from './StormCard'
+import SoftWashSell from './SoftWashSell'
 import { useBackToClose } from '../lib/useBackToClose'
 import { timeZoneLabel } from '@/lib/timezone'
 
@@ -734,6 +735,19 @@ export default function LeadModal({
               />
             </div>
           </div>
+
+          {/* Soft wash sold at the door (company switch; the component asks the server and shows nothing when it is off). Saved pins only. */}
+          {pin?.id && isOnline && /^[0-9a-f-]{36}$/i.test(pin.id) ? (
+            <div className="px-4 pb-4">
+              <SoftWashSell
+                leadId={pin.id}
+                name={`${formData.first_name} ${formData.last_name}`.trim()}
+                phone={formData.phone}
+                email={formData.email}
+                address={formData.address_text}
+              />
+            </div>
+          ) : null}
 
           {/* Footer */}
           <div className="px-4 pt-4 pb-safe border-t bg-gray-50 space-y-3">

@@ -13,6 +13,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { SOFT_WASH_KEY_PREFIX, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
@@ -78,6 +79,11 @@ export type QuoteContext = {
   today: string
   /** Recurring lines by line id. A recurring line with no entry here (plans switched off, template gone) cannot be approved. */
   recurring: Record<string, RecurringLineInfo>
+  /**
+   * A door-sold soft wash quote (lib/soft-wash.ts): its `estimate_source_key` starts 'softwash:' and the `softWash` switch is on.
+   * The customer then signs by DRAWING on the page, and approval assigns the one visit to `subId`. Null on every other quote.
+   */
+  softWash?: { subId: string | null; maxPerDay?: number } | null
   /** Small-order rules of the price-book items on the quote (empty when none, or before migration 202612030010). `lines` holds no automatic line when this is non-empty: the charge is worked out for what the customer picks. */
   smallOrderRules?: SmallOrderRules
 }
@@ -86,6 +92,17 @@ const PROPOSAL_COLS =
   'id, org_id, opportunity_id, status, title, proposal_number, customer_name, customer_email, customer_phone, customer_address, discount_amount, discount_percent, tax_rate, tax_lines, tax_exempt, total, scope_of_work, terms_conditions, expires_at, deposit_mode, deposit_value, created_by'
 const LINE_COLS = 'id, pricebook_item_id, name, description, category, unit, quantity, unit_price, line_total, taxable, show_to_customer, sort_order, is_optional, optional_default_on'
 const RECURRING_LINE_COLS = `${LINE_COLS}, service_plan_template_id, plan_start_date, plan_weekday`
+
+/** Was this quote made by the door soft wash sale (its key)? A database without the key column (migration 202612020120) = no. */
+async function softWashKeyed(admin: SupabaseClient, orgId: string, proposalId: string): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('proposals').select('estimate_source_key').eq('id', proposalId).maybeSingle()
+  if (error) {
+    if (isMissingColumn(error, 'estimate_source_key')) return false
+    throw new Error(`quote: read key: ${error.message}`)
+  }
+  const key = (data as { estimate_source_key?: unknown } | null)?.estimate_source_key
+  return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)
+}
 
 /** Is quote approval on for this company? (the `quoteApproval` switch) */
 export async function quoteApprovalOn(admin: SupabaseClient, orgId: string): Promise<boolean> {
@@ -144,13 +161,25 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
   // Recurring lines: the template's seasons / frequency / billing, priced with the plan's own maths. Plans off = no entry.
   const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
   const recurring: Record<string, RecurringLineInfo> = {}
-  if (lines.some(isRecurringLine) && (await loadOrgFeatures(admin, orgId)).servicePlans) {
+  const orgRow = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  const orgSettings = (orgRow.data as { settings?: unknown } | null)?.settings
+  let softWash: QuoteContext['softWash'] = null
+  const features = lines.some(isRecurringLine) ? await loadOrgFeatures(admin, orgId) : null
+  if (features?.servicePlans) {
     const { templates } = await loadTemplates(admin, orgId)
     const byId = new Map(templates.map((t) => [t.id, t]))
+    // A door soft wash quote is known by its OWN key (`estimate_source_key` = 'softwash:<request key>', written only by
+    // sellSoftWashAtPin), never by its plan template, so an ordinary quote that uses the same template is untouched. Its recurring line is
+    // ONE visit on its day whether or not the switch is on now; with the switch off it is unsellable (recurringLineSellable), so an open
+    // soft wash quote can never be approved as a weekly plan.
+    const isSoftWashQuote = await softWashKeyed(admin, orgId, proposalId)
+    const sw = readSoftWashSettings(orgSettings)
+    if (isSoftWashQuote && features.softWash) softWash = { subId: sw.subId, maxPerDay: sw.maxPerDay }
     for (const ln of lines) {
       const t = ln.service_plan_template_id ? byId.get(ln.service_plan_template_id) : null
       if (!t) continue
-      const template: RecurringTemplateFacts = { id: t.id, version: t.version, name: t.name, billing_basis: t.billing_basis, seasons: t.seasons, allowCustom: t.pricing.allowCustom, active: t.active, included_services: t.included_services ?? [], term_months: t.term_months ?? null, taxable: t.taxable === true }
+      const oneVisit = isSoftWashQuote
+      const template: RecurringTemplateFacts = { id: t.id, version: t.version, name: t.name, billing_basis: t.billing_basis, seasons: t.seasons, allowCustom: t.pricing.allowCustom, active: t.active, included_services: t.included_services ?? [], term_months: t.term_months ?? null, taxable: t.taxable === true, ...(oneVisit ? { oneVisit: true } : {}) }
       recurring[ln.id] = { template, facts: recurringFacts(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null }, today) }
       ln.recurring_key = recurringKey(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null })
     }
@@ -161,10 +190,9 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     const { data: o } = await db.from('opportunities').select('customer_id').eq('id', proposal.opportunity_id).maybeSingle()
     customerId = (o as { customer_id?: string | null } | null)?.customer_id ?? null
   }
-  const [salesTax, exemption, orgRow] = await Promise.all([
+  const [salesTax, exemption] = await Promise.all([
     loadOrgSalesTax(admin, orgId),
     loadCustomerTaxExemption(admin, orgId, customerId),
-    admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(),
   ])
   // Same rule as the proposal save (lib/sales-tax-server.ts proposalSalesTaxFields): a quote saved with a tax snapshot uses
   // the company's rates (by id); one without stays on its single typed rate.
@@ -181,10 +209,11 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     proposal,
     lines: quoteLines,
     tax,
-    settings: readQuoteApprovalSettings((orgRow.data as { settings?: unknown } | null)?.settings),
+    settings: readQuoteApprovalSettings(orgSettings),
     customerId,
     today,
     recurring,
+    softWash,
     smallOrderRules,
   }
 }
@@ -210,9 +239,14 @@ export function priceForSelection(ctx: QuoteContext, selected: Iterable<string>)
 }
 
 /** Can this recurring line be sold right now? (plans on, template offered, a price, a start date) */
-export function recurringLineSellable(ctx: Pick<QuoteContext, 'recurring'>, l: QuoteLineRow): boolean {
+export function recurringLineSellable(ctx: Pick<QuoteContext, 'recurring'> & Partial<Pick<QuoteContext, 'today' | 'softWash'>>, l: QuoteLineRow): boolean {
   const info = ctx.recurring[l.id]
-  return !!info && templateOfferedOnQuote(info.template) && Number(l.unit_price) > 0 && !!l.plan_start_date
+  if (!info || !templateOfferedOnQuote(info.template) || !(Number(l.unit_price) > 0) || !l.plan_start_date) return false
+  // A soft wash whose wash day has passed cannot be signed (the visit could not happen): the office sells it again with a new day.
+  if (info.template.oneVisit && ctx.today && l.plan_start_date < ctx.today) return false
+  // ...and only while the door soft wash switch is on (ctx.softWash), never as an ordinary plan line.
+  if (info.template.oneVisit && !ctx.softWash) return false
+  return true
 }
 
 /** The recurring lines that are part of the sale for a selection (required + ticked optional), and any that cannot be sold (plans switched off, template gone or no longer offered). */
@@ -270,6 +304,8 @@ export type QuoteView = {
   recurringTerms: string[]
   /** False for a recurring-only quote: no one-time total, no deposit. */
   hasOneTime: boolean
+  /** A door soft wash: the customer signs by drawing with a finger (typed name + drawing); every other quote keeps the typed name only. */
+  drawnSignature?: boolean
   /** For the live total on the page: every line's own amount with its option flag. */
   lines: QuoteLine[]
   /** Small-order rules, so the page works the charge out for what the customer ticks (the same function the server approves with). */
@@ -344,6 +380,7 @@ export function buildQuoteView(args: {
     recurring,
     recurringTerms: terms,
     hasOneTime: ctx.lines.some((l) => !isRecurringLine(l)),
+    drawnSignature: ctx.softWash != null,
     lines: ctx.lines.map((l) => ({ id: l.id, unit: l.unit, pricebook_item_id: l.pricebook_item_id ?? null, quantity: l.quantity, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
     smallOrderRules: ctx.smallOrderRules,
     tax: ctx.tax,

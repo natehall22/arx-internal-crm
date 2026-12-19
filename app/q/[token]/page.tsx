@@ -3,12 +3,12 @@ import type { Metadata } from 'next'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import { orgAppUrl } from '@/lib/company-links'
 import { customerSignedDocPath } from '@/lib/files/files-object'
-import { loadOrgFeatures } from '@/lib/org-features'
 import { depositStateFor, finalizeApproval, loadApproval } from '@/lib/quotes/approve'
-import { resolvePublicQuoteLink, touchQuoteLink } from '@/lib/quotes/links'
+import { touchQuoteLink } from '@/lib/quotes/links'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
-import { buildQuoteView, companyForQuote, loadQuoteContext, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
+import { buildQuoteView, companyForQuote, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
+import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import QuoteClient from '@/components/quotes/QuoteClient'
@@ -23,11 +23,10 @@ export const metadata: Metadata = { title: 'Your quote', robots: { index: false,
  */
 export default async function QuotePage({ params }: { params: { token: string } }) {
   const admin = createServiceClient()
-  const link = await resolvePublicQuoteLink(admin, params.token)
-  if (!link || !(await loadOrgFeatures(admin, link.org_id)).quoteApproval) return <QuoteClient token={params.token} view={null} />
+  const opened = await openCustomerQuote(admin, params.token)
+  if (!opened) return <QuoteClient token={params.token} view={null} />
+  const { link, ctx } = opened
   const orgId = link.org_id
-  const ctx = await loadQuoteContext(admin, orgId, link.proposal_id)
-  if (!ctx) return <QuoteClient token={params.token} view={null} />
   await touchQuoteLink(admin, link).catch(() => null)
   const p = ctx.proposal
   await orgDb(admin, orgId).from('proposals').update({ viewed_at: new Date().toISOString() }).eq('id', p.id).is('viewed_at', null)
