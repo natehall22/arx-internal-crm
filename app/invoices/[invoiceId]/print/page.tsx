@@ -8,6 +8,7 @@ import BackLink from '@/components/BackLink'
 import { formatPhone } from '@/lib/format'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { findPrintableInvoice, loadInvoiceDocument } from '@/lib/invoice-document'
+import { invoicePrintState } from '@/lib/invoice-print-state'
 import { termsLabelFor } from '@/lib/payment-terms'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
 
@@ -39,7 +40,9 @@ export default async function PrintInvoicePage({
   const legalName = doc.company.legalName
   const resolvedCustomer = doc.billTo
   const balanceCents = doc.balanceCents
-  const isPaid = doc.isPaid
+  const state = invoicePrintState(invoice.status, balanceCents)
+  const isVoid = state.kind === 'void'
+  const isPaid = state.kind === 'paid'
   const companyContact = doc.company
 
   return (
@@ -78,6 +81,8 @@ export default async function PrintInvoicePage({
           .total-label { font-weight: bold; }
           .total-final { background: #1a365d; color: white; font-size: 16px; }
           .balance-due { background: #c53030; color: white; font-size: 16px; }
+          .invoice-void-badge { display: inline-block; float: right; border: 3px solid #c53030; color: #c53030; font-size: 20px; font-weight: bold; padding: 2px 14px; border-radius: 6px; margin-bottom: 8px; }
+          .balance-void { background: #1a202c; color: white; font-size: 16px; }
           .balance-paid { background: #2f855a; color: white; font-size: 16px; }
           .terms { background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 30px; }
           .terms-label { font-size: 11px; font-weight: bold; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
@@ -113,6 +118,7 @@ export default async function PrintInvoicePage({
             </div>
             <div>
               <div className="invoice-title">INVOICE</div>
+              {isVoid ? <div className="invoice-void-badge" data-testid="invoice-void-badge">VOID</div> : null}
               <div className="invoice-meta">
                 <span className="invoice-meta-label">Invoice #: </span>
                 <span className="invoice-meta-value">{invoice.invoice_number}</span>
@@ -127,13 +133,13 @@ export default async function PrintInvoicePage({
                   <span className="invoice-meta-value">{invoice.customer_po}</span>
                 </div>
               )}
-              {invoice.due_at && (
+              {state.showDueDate && invoice.due_at && (
                 <div className="invoice-meta">
                   <span className="invoice-meta-label">Due Date: </span>
                   <span className="invoice-meta-value">{formatInvoiceDisplayDate(invoice.due_at)}</span>
                 </div>
               )}
-              {invoice.due_at && invoice.issued_at && termsLabelFor(invoice.issued_at, invoice.due_at) && (
+              {state.showDueDate && invoice.due_at && invoice.issued_at && termsLabelFor(invoice.issued_at, invoice.due_at) && (
                 <div className="invoice-meta">
                   <span className="invoice-meta-label">Terms: </span>
                   <span className="invoice-meta-value">{termsLabelFor(invoice.issued_at, invoice.due_at)}</span>
@@ -198,10 +204,17 @@ export default async function PrintInvoicePage({
                   <span>({formatCurrency(appliedCents)})</span>
                 </div>
               )}
-              <div className={`total-row ${isPaid ? 'balance-paid' : 'balance-due'}`}>
-                <span className="total-label">Balance Due</span>
-                <span>{isPaid ? 'PAID' : formatCurrency(balanceCents)}</span>
-              </div>
+              {isVoid ? (
+                <div className="total-row balance-void" data-testid="invoice-void">
+                  <span className="total-label">Status</span>
+                  <span>VOID</span>
+                </div>
+              ) : (
+                <div className={`total-row ${isPaid ? 'balance-paid' : 'balance-due'}`}>
+                  <span className="total-label">Balance Due</span>
+                  <span>{isPaid ? 'PAID' : formatCurrency(balanceCents)}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -221,7 +234,7 @@ export default async function PrintInvoicePage({
             </div>
           )}
 
-          {!isPaid && (
+          {state.showPayInstructions && (
             <div className="payment-info">
               <div className="payment-title">Payment Instructions</div>
               <div className="payment-text">

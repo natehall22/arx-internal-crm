@@ -1,0 +1,251 @@
+/**
+ * Door soft wash — the money side (2026-12-19, Nathan). Server only. Nothing here is a second billing, email or payroll path:
+ *
+ *   Done (crew-day link or office) → `onSoftWashVisitDone`, called from applyVisitAction's done path:
+ *     1. claim  — ONE conditional write of the sub's 50% (`service_visit_charges.sub_cost_cents`, only while NULL). The request that
+ *                 wins the claim does steps 2–3; a double tap / retry / reopen-and-done-again finds it set and does nothing.
+ *     2. invoice — the visit's live invoice, else the existing "draft invoice when a visit is done" writer (`autoDraftInvoiceForVisit`,
+ *                 `evenIfOff`: a soft wash always bills, whatever the owner setting).
+ *     3. email  — the existing service invoice sender (`sendCustomerInvoiceOnline`: issues the draft, email with the pay link; a card
+ *                 on file is charged first when autopay is on). No customer email → nothing sent + an office note on the customer.
+ *   Rep 25%   → lib/payroll-recurring-commission.ts (`SOFT_WASH_REP_RULE`, paid only once the invoice is paid in full).
+ *   Sub 50%   → the owner-only "Soft wash sub owed" list (`loadSoftWashSubOwed`) and its ONE writer `markSoftWashSubPaid`.
+ *
+ * Switch `softWash` off → nothing here runs. Migration 202612190020 (NOT applied) adds the three columns; before it, step 1 cannot
+ * claim, so nothing is sent automatically (logged) and the list answers "not ready".
+ * Money numbers are code (`softWashShareCents`), never typed. Field roles never reach any of this (owner-only route; the office note
+ * carries no amount).
+ */
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { writeAudit } from '@/lib/ai-connector/audit'
+import { loadOrgFeatures } from '@/lib/org-features'
+import { isSoftWashKey, softWashShareCents } from '@/lib/soft-wash'
+import { orgDb } from '@/lib/supabase/org-db'
+import type { JobInvoice } from '@/lib/types/invoices'
+
+const isMissing = (e: unknown) => {
+  const x = e as { code?: string; message?: string } | null
+  return !!x && (x.code === '42703' || x.code === '42P01' || x.code === 'PGRST204' || /does not exist|schema cache|could not find/i.test(String(x.message ?? '')))
+}
+
+/** Was this plan made by a door soft wash sale (plan → its quote approval → the proposal's key)? Read errors throw. */
+export async function isSoftWashPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
+  const db = orgDb(admin, orgId)
+  const { data: plan, error } = await db.from('service_plans').select('quote_approval_id').eq('id', planId).maybeSingle()
+  if (error) throw new Error(`soft wash: read plan: ${error.message}`)
+  const approvalId = (plan as { quote_approval_id?: string | null } | null)?.quote_approval_id
+  if (!approvalId) return false
+  const { data: a, error: aErr } = await db.from('quote_approvals').select('proposal_id').eq('id', approvalId).maybeSingle()
+  if (aErr) throw new Error(`soft wash: read approval: ${aErr.message}`)
+  const proposalId = (a as { proposal_id?: string | null } | null)?.proposal_id
+  if (!proposalId) return false
+  const { data: p, error: pErr } = await db.from('proposals').select('estimate_source_key').eq('id', proposalId).maybeSingle()
+  if (pErr) {
+    if (isMissing(pErr)) return false
+    throw new Error(`soft wash: read quote: ${pErr.message}`)
+  }
+  return isSoftWashKey((p as { estimate_source_key?: unknown } | null)?.estimate_source_key)
+}
+
+export type SoftWashDoneResult =
+  | { done: true; invoiceId: string; emailed: true }
+  | { done: false; reason: 'off' | 'not_soft_wash' | 'not_done' | 'no_price' | 'not_ready' | 'already' | 'no_invoice' | 'no_email' | 'send_failed' }
+
+/** A note for the office on the customer's file. No amount and nothing internal: the office reads it, it never leaves the building. */
+async function officeNote(admin: SupabaseClient, orgId: string, customerId: string | null, body: string): Promise<void> {
+  if (!customerId) return
+  const { error } = await orgDb(admin, orgId).from('activities').insert({ org_id: orgId, customer_id: customerId, user_id: null, type: 'status_change', body })
+  if (error) console.error('[soft wash] office note not saved', { orgId, customerId, error })
+}
+
+/**
+ * The visit was just marked done. Never throws for an ordinary "no" (off, not a soft wash, already done once); the caller still
+ * catches anything thrown — the completion always stands.
+ */
+export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, visitId: string, userId: string | null, now: Date = new Date()): Promise<SoftWashDoneResult> {
+  if (!(await loadOrgFeatures(admin, orgId)).softWash) return { done: false, reason: 'off' }
+  const db = orgDb(admin, orgId)
+  const { data: wo, error: woErr } = await db.from('work_orders').select('id, status, service_plan_id').eq('id', visitId).maybeSingle()
+  if (woErr) throw new Error(`soft wash: read visit: ${woErr.message}`)
+  const visit = wo as { id: string; status: string; service_plan_id: string | null } | null
+  if (!visit?.service_plan_id) return { done: false, reason: 'not_soft_wash' }
+  if (visit.status !== 'completed') return { done: false, reason: 'not_done' }
+  if (!(await isSoftWashPlan(admin, orgId, visit.service_plan_id))) return { done: false, reason: 'not_soft_wash' }
+  const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
+  const customerId = (plan as { customer_id?: string | null } | null)?.customer_id ?? null
+
+  // 1. Claim: the sub's share, written once. The request that writes it is the only one that bills and emails.
+  const { data: ch, error: chErr } = await db.from('service_visit_charges').select('price, sub_cost_cents').eq('work_order_id', visitId).maybeSingle()
+  if (chErr) {
+    if (isMissing(chErr)) {
+      console.error('[soft wash] migration 202612190020 not applied: no sub cost, no automatic pay link', { orgId, visitId })
+      return { done: false, reason: 'not_ready' }
+    }
+    throw new Error(`soft wash: read charge: ${chErr.message}`)
+  }
+  const charge = ch as { price: number | string | null; sub_cost_cents: number | null } | null
+  const priceCents = charge?.price == null ? 0 : Math.round(Number(charge.price) * 100)
+  if (!(priceCents > 0)) return { done: false, reason: 'no_price' }
+  const billing = await import('@/lib/service-billing-db')
+  if (charge?.sub_cost_cents == null) {
+    const { data: claimed, error: claimErr } = await db
+      .from('service_visit_charges')
+      .update({ sub_cost_cents: softWashShareCents(priceCents, 'sub') })
+      .eq('work_order_id', visitId)
+      .is('sub_cost_cents', null)
+      .select('work_order_id')
+    if (claimErr) throw new Error(`soft wash: write sub cost: ${claimErr.message}`)
+    if (!claimed || (claimed as unknown[]).length !== 1) return { done: false, reason: 'already' }
+  } else {
+    // Claimed before (a double tap, or done → reopened → done again). Bill again only when the visit has NO live invoice (its draft was
+    // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. The sub's share stays
+    // as first written. A live invoice that is only a draft is still sent below. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
+    // A live DRAFT is still sent (the owner's auto draft runs first after a reopen and makes one); past draft = sent or settled already.
+    const prior = await billing.visitLiveInvoice(admin, orgId, visitId)
+    if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
+  }
+
+  // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now. Any failure
+  // here leaves an office note (never silent); the completion and the sub's share stand.
+  let invoice: JobInvoice | null = null
+  try {
+    let live = await billing.visitLiveInvoice(admin, orgId, visitId)
+    if (!live) {
+      const made = await billing.autoDraftInvoiceForVisit(admin, orgId, visitId, userId, now, { evenIfOff: true })
+      live = made.made ? { id: made.invoiceId, number: null, status: 'draft' } : await billing.visitLiveInvoice(admin, orgId, visitId)
+    }
+    if (live) {
+      // Somebody already sent or settled it by hand: never a second email.
+      if (live.status !== 'draft') return { done: false, reason: 'already' }
+      const { data: invRow, error: invErr } = await db.from('job_invoices').select('*').eq('id', live.id).maybeSingle()
+      if (invErr) throw new Error(invErr.message)
+      invoice = (invRow as JobInvoice | null) ?? null
+    }
+  } catch (e) {
+    console.error('[soft wash] invoice could not be made', { orgId, visitId, error: e })
+    invoice = null
+  }
+  if (!invoice) {
+    await officeNote(admin, orgId, customerId, 'Soft wash done, but its invoice could not be made automatically. Make it from Ready to bill and send the pay link.')
+    return { done: false, reason: 'no_invoice' }
+  }
+
+  // 3. Email it with the pay link (the existing sender issues the draft).
+  const { data: cust } = customerId ? await db.from('customers').select('email').eq('id', customerId).maybeSingle() : { data: null }
+  const { isUsableCustomerEmail } = await import('@/lib/invoice-document')
+  const email = String((cust as { email?: string | null } | null)?.email ?? '').trim()
+  if (!email || !isUsableCustomerEmail(email)) {
+    await officeNote(admin, orgId, customerId, 'Soft wash done. No customer email on file, so the pay link was not sent. Add an email and send the invoice.')
+    return { done: false, reason: 'no_email' }
+  }
+  try {
+    const { sendCustomerInvoiceOnline } = await import('@/lib/online-payments/autopay')
+    const sent = await sendCustomerInvoiceOnline(admin, orgId, invoice, email, userId)
+    if (!sent.ok) {
+      await officeNote(admin, orgId, customerId, `Soft wash done, but the pay link email did not go out (${sent.error}). Send the invoice from the customer's file.`)
+      return { done: false, reason: 'send_failed' }
+    }
+  } catch (e) {
+    console.error('[soft wash] pay link email failed', { orgId, visitId, error: e })
+    await officeNote(admin, orgId, customerId, 'Soft wash done, but the pay link email did not go out. Send the invoice from the customer\'s file.')
+    return { done: false, reason: 'send_failed' }
+  }
+  return { done: true, invoiceId: invoice.id, emailed: true }
+}
+
+/* ---------- Soft wash sub owed (owners) ---------- */
+
+export type SubOwedRow = {
+  visitId: string
+  washDay: string | null
+  subName: string | null
+  customerName: string | null
+  owedCents: number
+  /** The customer's invoice for the wash is paid in full. */
+  customerPaid: boolean
+  paidAt: string | null
+}
+
+/** Done soft washes with the sub's share: everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
+export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
+  const db = orgDb(admin, orgId)
+  const cols = 'work_order_id, sub_cost_cents, sub_paid_at'
+  const [open, paid] = await Promise.all([
+    db.from('service_visit_charges').select(cols).not('sub_cost_cents', 'is', null).is('sub_paid_at', null).limit(500),
+    db.from('service_visit_charges').select(cols).not('sub_cost_cents', 'is', null).not('sub_paid_at', 'is', null).order('sub_paid_at', { ascending: false }).limit(30),
+  ])
+  for (const r of [open, paid]) {
+    if (r.error) {
+      if (isMissing(r.error)) return 'not_ready'
+      throw new Error(`soft wash: read sub owed: ${r.error.message}`)
+    }
+  }
+  type C = { work_order_id: string; sub_cost_cents: number; sub_paid_at: string | null }
+  const charges = [...((open.data ?? []) as C[]), ...((paid.data ?? []) as C[])]
+  if (charges.length === 0) return { rows: [] }
+  const ids = charges.map((c) => c.work_order_id)
+  const { data: wos, error: wErr } = await db.from('work_orders').select('id, status, scheduled_date, assigned_sub_id, service_plan_id').in('id', ids)
+  if (wErr) throw new Error(`soft wash: read visits: ${wErr.message}`)
+  type W = { id: string; status: string; scheduled_date: string | null; assigned_sub_id: string | null; service_plan_id: string | null }
+  const woById = new Map(((wos ?? []) as W[]).map((w) => [w.id, w]))
+  const planIds = Array.from(new Set(((wos ?? []) as W[]).map((w) => w.service_plan_id).filter(Boolean))) as string[]
+  const subIds = Array.from(new Set(((wos ?? []) as W[]).map((w) => w.assigned_sub_id).filter(Boolean))) as string[]
+  const [{ data: plans }, { data: subs }] = await Promise.all([
+    planIds.length ? db.from('service_plans').select('id, customer_id').in('id', planIds) : Promise.resolve({ data: [] }),
+    subIds.length ? db.from('sub_contractors').select('id, name').in('id', subIds) : Promise.resolve({ data: [] }),
+  ])
+  const customerOfPlan = new Map(((plans ?? []) as Array<{ id: string; customer_id: string }>).map((p) => [p.id, p.customer_id]))
+  const custIds = Array.from(new Set(Array.from(customerOfPlan.values())))
+  const { data: custs } = custIds.length ? await db.from('customers').select('id, name').in('id', custIds) : { data: [] }
+  const custName = new Map(((custs ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name]))
+  const subName = new Map(((subs ?? []) as Array<{ id: string; name: string | null }>).map((s) => [s.id, s.name]))
+  const billing = await import('@/lib/service-billing-db')
+  const rows: SubOwedRow[] = []
+  for (const c of charges) {
+    const w = woById.get(c.work_order_id)
+    // A reopened visit (no longer done) is not owed until it is done again.
+    if (!w || (w.status !== 'completed' && !c.sub_paid_at)) continue
+    const live = await billing.visitLiveInvoice(admin, orgId, w.id)
+    const custId = w.service_plan_id ? customerOfPlan.get(w.service_plan_id) : undefined
+    rows.push({
+      visitId: w.id,
+      washDay: w.scheduled_date,
+      subName: w.assigned_sub_id ? subName.get(w.assigned_sub_id) ?? null : null,
+      customerName: custId ? custName.get(custId) ?? null : null,
+      owedCents: Number(c.sub_cost_cents) || 0,
+      customerPaid: live?.status === 'paid',
+      paidAt: c.sub_paid_at,
+    })
+  }
+  rows.sort((a, b) => (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || String(a.washDay).localeCompare(String(b.washDay)))
+  return { rows }
+}
+
+/** THE writer of "sub paid": owners only (the route checks), once per visit (conditional), with an audit row. */
+export async function markSoftWashSubPaid(
+  admin: SupabaseClient,
+  orgId: string,
+  visitId: string,
+  userId: string,
+  now: Date = new Date()
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db
+    .from('service_visit_charges')
+    .update({ sub_paid_at: now.toISOString(), sub_paid_by: userId })
+    .eq('work_order_id', visitId)
+    .not('sub_cost_cents', 'is', null)
+    .is('sub_paid_at', null)
+    .select('work_order_id, sub_cost_cents')
+  if (error) {
+    if (isMissing(error)) return { ok: false, status: 409, error: 'Not ready yet (a database update is waiting to be applied).' }
+    return { ok: false, status: 500, error: 'Could not save' }
+  }
+  const row = ((data ?? []) as Array<{ work_order_id: string; sub_cost_cents: number }>)[0]
+  if (!row) return { ok: false, status: 409, error: 'Already marked paid, or nothing is owed on this wash.' }
+  await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.mark_sub_paid', recordIds: [visitId], result: 'ok', detail: `Soft wash sub marked paid: ${(Number(row.sub_cost_cents) / 100).toFixed(2)}` }).catch((e) =>
+    console.error('[soft wash] audit row not written for mark paid', { orgId, visitId, error: e })
+  )
+  return { ok: true }
+}

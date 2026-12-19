@@ -78,9 +78,12 @@ async function readItems(admin: SupabaseClient, orgId: string, ids?: string[]) {
   return res.data ?? []
 }
 
-/** The active price-book items THIS customer is quoted from (their price list, else the default), for the New invoice sheet. */
-export async function loadCustomerCatalog(admin: SupabaseClient, orgId: string, customerId: string): Promise<CatalogItem[]> {
-  const [rows, list] = await Promise.all([readItems(admin, orgId), resolveQuotePriceList(admin, orgId, { customerId })])
+/**
+ * The active price-book items THIS customer is quoted from (their price list, else the default), for the New invoice sheet.
+ * With `propertyId` (a lot): the lot's development list wins over the customer's (resolveQuotePriceList, the one rule).
+ */
+export async function loadCustomerCatalog(admin: SupabaseClient, orgId: string, customerId: string, opts: { propertyId?: string | null } = {}): Promise<CatalogItem[]> {
+  const [rows, list] = await Promise.all([readItems(admin, orgId), resolveQuotePriceList(admin, orgId, { customerId, propertyId: opts.propertyId ?? null })])
   const items = itemsForList(rows as Array<{ pricebook_id?: string | null }>, list.listCount, list.id) as Array<Record<string, unknown>>
   return items
     .filter((r) => r.active !== false)

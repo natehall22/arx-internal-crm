@@ -10,8 +10,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // Disabled = muted fill + dark ink text (about 11:1 on gray-200), never opacity on the text. Pinned by __tests__/button-disabled.test.tsx.
-        primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
-        secondary: 'border border-surface-line bg-surface text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300',
+        primary: 'look-btn-primary bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
+        secondary: 'look-btn-secondary border border-surface-line bg-surface text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300',
         ghost: 'text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink',
         danger: 'bg-danger text-white hover:bg-red-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
       },

@@ -5,6 +5,7 @@
  */
 import type { AgreementStatus } from '@/lib/development-agreements'
 import type { Landing } from '@/lib/development-landing'
+import { budgetCountText, type LotBudget } from '@/lib/lot-budget'
 import { jobIsDone, lotStage, developmentProgress, type DevelopmentProgress, type LotFacts, type LotStage } from '@/lib/lot-stage'
 import { developmentKey } from '@/lib/properties'
 
@@ -39,6 +40,8 @@ export type BoardLot = {
   stage: LotStage
   /** Issued invoices' total on the lot, cents. null = the person may not see dollars. */
   invoicedCents: number | null
+  /** The builder's budget on the lot's PO (lib/lot-budget.ts). Missing/null = not known, no money access, or no database column yet. Filled by the database side. */
+  budget?: LotBudget | null
 }
 
 /** The ONE "this job is live" rule for crew rows on a property: not cancelled. ("Before you" also leaves out jobs already closed out.) */
@@ -63,8 +66,16 @@ export type BoardData = {
   /** May make lot jobs / schedule and assign a crew from the board: both owners, admins and operations (canMakeLotJobs; scheduling also needs jobs:edit). */
   canMakeJobs: boolean
   canSchedule: boolean
+  /** Builder PO budgets: null/missing = hidden (no money access, or migration 202612190040 not applied). `canEdit` = jobs:edit too. */
+  budget?: { canEdit: boolean } | null
   /** The first view: four lists (lib/development-landing.ts), over the lots loaded. */
   landing: Landing
+  /**
+   * The development price-list picker: only for owners and admins (`canSetDevelopmentPriceList`); null for everyone else.
+   * `byKey` = list id per `agreementKey` (builder|development); a missing key = the builder's own list. `ready` false = migration
+   * 202612190010 is not applied (the picker says so and saves nothing).
+   */
+  priceLists?: { ready: boolean; options: Array<{ id: string; name: string; retired: boolean }>; byKey: Record<string, string>; customerList: Record<string, string | null> } | null
 }
 
 export type BoardProperty = { id: string; customer_id: string; community: string; lot: string | null; address_text: string }
@@ -189,6 +200,8 @@ export type GroupSummary = DevelopmentGroup & {
   poBlank: number
   /** Any lot has crew work. */
   hasWork: boolean
+  /** "3 lots low on budget · 1 over budget"; '' when none (unknown budgets never count). */
+  budgetText: string
 }
 
 /** Pure. A development card's numbers: lots per stage, what is needed next per trade, lots needing a PO. */
@@ -200,6 +213,7 @@ export function summarizeGroup(g: DevelopmentGroup, trades: readonly BoardTrade[
     poMissing: g.lots.filter((l) => l.poRequired && l.jobId && !l.po).length,
     poBlank: g.lots.filter((l) => l.jobId && !l.po).length,
     hasWork: g.lots.some((l) => Object.values(l.cells).some((c) => c.state !== 'none')),
+    budgetText: budgetCountText(g.lots.map((l) => l.budget)),
   }
 }
 

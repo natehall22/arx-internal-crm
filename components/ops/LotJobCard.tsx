@@ -3,13 +3,18 @@
 import Link from 'next/link'
 import * as React from 'react'
 
+import { LotBudgetText } from '@/components/ops/LotBudget'
+import { Button } from '@/components/ui'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
+import type { LotBudget } from '@/lib/lot-budget'
 import type { LotJobInfo } from '@/lib/lot-job-info'
+import type { LotPallets } from '@/lib/lot-pallets'
+import { palletsSummary } from '@/lib/lot-pallets'
 import type { LotWorkLine } from '@/lib/lot-work'
 import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
 
 type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
-type Loaded = { lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[] }
+type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null }
 
 const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -30,8 +35,10 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
   const [busy, setBusy] = React.useState(false)
   const [msg, setMsg] = React.useState<string | null>(null)
   const [adding, setAdding] = React.useState(false)
+  const [pal, setPal] = React.useState<{ used: string; note: string } | null>(null)
   /** The automatic small-order charge being re-priced: line id + the amount and reason typed. */
   const [chargeEdit, setChargeEdit] = React.useState<{ id: string; price: string; reason: string } | null>(null)
+  const [budgetInput, setBudgetInput] = React.useState('')
   const [form, setForm] = React.useState({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
 
   const load = React.useCallback(async () => {
@@ -71,6 +78,15 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
       void load()
     }
   }
+  // The builder's budget on this lot's PO: one writer for the board and this card. Blank clears it ("not known"), never $0.
+  const saveBudget = async (budget: string | null) => {
+    if (await call('/api/ops/developments/budget', 'POST', { jobIds: [jobId], budget })) {
+      setBudgetInput('')
+      setMsg(budget == null ? 'Budget cleared' : 'Budget saved')
+      void load()
+    }
+  }
+  const budget = data?.budget ?? null
   const item = data?.catalog.find((i) => i.id === form.itemId)
   const addLine = async () => {
     const qty = Number(form.qty)
@@ -79,6 +95,14 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
     if (ok) {
       setForm({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
       setAdding(false)
+      void load()
+    }
+  }
+  const savePallets = async () => {
+    if (!pal) return
+    if (await call(`/api/ops/jobs/${jobId}/pallets`, 'PUT', { used: pal.used, note: pal.note })) {
+      setPal(null)
+      setMsg('Pallets saved')
       void load()
     }
   }
@@ -122,6 +146,61 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
         ) : null}
       </div>
       {needPo ? <p className="mt-1 text-sm font-semibold text-gray-900" data-testid="lot-po-needed">The builder’s PO # is needed before this lot can be invoiced.</p> : null}
+      {budget ? (
+        <div className="mt-3 flex flex-col gap-2" data-testid="lot-budget-block">
+          {budget.value ? <LotBudgetText budget={budget.value} /> : <p className="text-sm text-gray-900">No builder budget set for this PO.</p>}
+          {budget.canEdit ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="flex flex-1 flex-col gap-1 text-sm font-semibold text-gray-900">
+                Builder budget ($)
+                <input className={field} inputMode="decimal" value={budgetInput} placeholder={budget.value?.budgetCents != null ? String(budget.value.budgetCents / 100) : '2500'} onChange={(e) => setBudgetInput(e.target.value)} data-testid="lot-budget-input" />
+              </label>
+              <Button type="button" disabled={busy || !budgetInput.trim()} onClick={() => void saveBudget(budgetInput)}>
+                Save budget
+              </Button>
+              {budget.value ? (
+                <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void saveBudget(null)}>
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {data?.pallets?.ready && (data.pallets.sold > 0 || data.pallets.used != null) ? (
+        <div className="mt-3 rounded-lg border border-gray-200 p-3" data-testid="lot-pallets">
+          <p className="text-base font-bold text-gray-900" data-testid="lot-pallets-summary">{palletsSummary(data.pallets)}</p>
+          {data.pallets.used != null && (data.pallets.byLabel || data.pallets.atText) ? (
+            <p className="text-sm text-gray-900">{[data.pallets.byLabel, data.pallets.atText].filter(Boolean).join(' · ')}</p>
+          ) : null}
+          {data.pallets.note ? <p className="break-words text-sm text-gray-900">Note: {data.pallets.note}</p> : null}
+          {canEdit && data.canEdit ? (
+            pal ? (
+              <div className="mt-2 flex flex-col gap-2">
+                <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                  Pallets used
+                  <input className={field} inputMode="decimal" value={pal.used} onChange={(e) => setPal({ ...pal, used: e.target.value })} />
+                </label>
+                <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                  Note (optional)
+                  <input className={field} maxLength={300} value={pal.note} onChange={(e) => setPal({ ...pal, note: e.target.value })} />
+                </label>
+                <div className="flex gap-2">
+                  <Button type="button" disabled={busy || pal.used.trim() === ''} onClick={() => void savePallets()}>
+                    Save pallets
+                  </Button>
+                  <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setPal(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="mt-2 min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" onClick={() => setPal({ used: data.pallets?.used == null ? '' : String(data.pallets.used), note: data.pallets?.note ?? '' })} data-testid="lot-pallets-edit">
+                {data.pallets.used == null ? 'Enter pallets used' : 'Change pallets used'}
+              </button>
+            )
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-4 border-t border-gray-200 pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -267,6 +346,12 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
               Bill this work
             </button>
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}
+            {/* A note only: billing is never refused on the budget (the builder's own software has the real number). */}
+            {budget?.value?.status === 'over' || budget?.value?.status === 'low' ? (
+              <p className="mt-1 text-sm font-semibold text-gray-900" data-testid="lot-budget-note">
+                {budget.value.status === 'over' ? 'This lot is already over the builder’s budget.' : 'This lot is low on the builder’s budget.'} You can still bill it.
+              </p>
+            ) : null}
           </div>
         ) : null}
         {msg ? <p className="mt-2 text-sm font-semibold text-gray-900" role="status">{msg}</p> : null}

@@ -83,7 +83,7 @@ export default async function RootLayout({
   const [orgBootstrap, lookVars] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle()])
   return (
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
-    <html lang="en" style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}>
+    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}>
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />

@@ -30,16 +30,42 @@ import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { localInstant, weekCutoffContaining, ymdInZone } from '@/lib/payroll-week-schedule'
 import { resolveSelfGenCredit } from '@/lib/job-self-gen-attribution'
 import { orgDb } from '@/lib/supabase/org-db'
+import { SOFT_WASH_SPLIT_BP, isSoftWashKey } from '@/lib/soft-wash'
 
+export const MAX_RECURRING_MONTHS = 60
 export const RECURRING_COMMISSION_KIND = 'recurring_commission'
 export const RECURRING_MODES = ['percent', 'flat_per_payment', 'flat_per_sale'] as const
 export type RecurringMode = (typeof RECURRING_MODES)[number]
 
-export type RecurringCommissionRule = { mode: RecurringMode; amount: number; months: number; setterAmount: number | null; since: string | null }
+export type RecurringCommissionRule = {
+  mode: RecurringMode
+  amount: number
+  months: number
+  setterAmount: number | null
+  since: string | null
+  /** percent only: earns nothing until the invoice is paid in full (then `amount`% of the plan's lines). Set only by `SOFT_WASH_REP_RULE`. */
+  paidInFullOnly?: true
+  /** Where the rule came from when it is not a pay plan: 'soft_wash' (the door soft wash split). Wording only. */
+  source?: 'soft_wash'
+}
+
+/**
+ * The door soft wash rep's share (Nathan 2026-12-19: sub 50 / rep 25 / company 25; the rep earns only once the customer has paid in
+ * full; a refund takes it back as a commission adjustment). Used INSTEAD of the seller's pay-plan rule for a plan made from a soft wash
+ * sale (its quote key `softwash:`), and only while the `softWash` switch is on. No setter share. Same engine, same lines, same clawback.
+ */
+export const SOFT_WASH_REP_RULE: Readonly<RecurringCommissionRule> = Object.freeze({
+  mode: 'percent' as const,
+  amount: SOFT_WASH_SPLIT_BP.rep / 100,
+  months: MAX_RECURRING_MONTHS,
+  setterAmount: null,
+  since: null,
+  paidInFullOnly: true as const,
+  source: 'soft_wash' as const,
+})
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 const MAX_FLAT = 100_000
-export const MAX_RECURRING_MONTHS = 60
 
 /** The stored rule, or null when blank / malformed (never pay on a guess). Pure. */
 export function parseRecurringCommission(raw: unknown): RecurringCommissionRule | null {
@@ -55,7 +81,8 @@ export function parseRecurringCommission(raw: unknown): RecurringCommissionRule 
   const setterRaw = r.setterAmount == null || r.setterAmount === '' ? null : Number(r.setterAmount)
   const setterAmount = setterRaw != null && Number.isFinite(setterRaw) && setterRaw > 0 && setterRaw <= limit ? setterRaw : null
   const since = typeof r.since === 'string' && YMD.test(r.since) ? r.since : null
-  return { mode, amount, months, setterAmount, since }
+  // The soft wash markers ride along only when present (a pay-plan rule's JSON stays exactly as before).
+  return { mode, amount, months, setterAmount, since, ...(mode === 'percent' && r.paidInFullOnly === true ? { paidInFullOnly: true as const } : {}), ...(r.source === 'soft_wash' ? { source: 'soft_wash' as const } : {}) }
 }
 
 /** What the office may save (blank clears it). `since` is never taken from the browser (the server stamps it). Pure. */
@@ -133,6 +160,7 @@ export function desiredRecurringCents(i: DesiredInput): number {
   const amount = i.role === 'seller' ? i.rule.amount : i.rule.setterAmount
   if (amount == null || !(amount > 0) || !(i.eligibleSubtotalCents > 0) || !(i.totalCents > 0)) return 0
   if (i.rule.mode === 'percent') {
+    if (i.rule.paidInFullOnly && (!i.paidInFullOn || (i.rule.since && i.paidInFullOn < i.rule.since))) return 0
     const base = Math.round((Math.max(0, i.netPaidSinceCents) * i.eligibleSubtotalCents) / i.totalCents)
     return Math.max(0, Math.round((base * amount) / 100))
   }
@@ -143,9 +171,14 @@ export function desiredRecurringCents(i: DesiredInput): number {
 
 /** The sentence on the pay line (shown only with "show math"). Pure. */
 export function recurringMath(i: DesiredInput, desired: number, prior: number, planName: string, invoiceNo: string): string {
-  const head = `Recurring ${i.role === 'setter' ? 'setter ' : ''}commission, ${planName}, ${invoiceNo}: `
   const delta = desired - prior
   const tail = delta > 0 ? `adds ${fmt(delta)}` : `takes back ${fmt(-delta)}`
+  if (i.rule.source === 'soft_wash') {
+    // Rep-facing words (legal, 2026-12-17): money taken back is a "Commission adjustment", never anything else.
+    if (delta < 0) return `Commission adjustment: soft wash, ${planName}, ${invoiceNo}: no longer paid in full (refunded or reversed); ${tail}`
+    return `Soft wash commission, ${planName}, ${invoiceNo}: ${fmt(i.eligibleSubtotalCents)} paid in full × ${i.rule.amount}% = ${fmt(desired)}; ${tail}`
+  }
+  const head = `Recurring ${i.role === 'setter' ? 'setter ' : ''}commission, ${planName}, ${invoiceNo}: `
   if (desired === 0) return `${head}not covered by money in (refunded or not paid) = $0.00; ${tail}`
   if (i.rule.mode === 'percent') {
     const pct = i.role === 'seller' ? i.rule.amount : i.rule.setterAmount
@@ -213,6 +246,8 @@ export type SweepCache = {
   firstInvoice: Map<string, Promise<string | undefined>>
   /** Invoice id → the fingerprint it was last found settled at (sweep only; absent = always recompute). */
   marks?: Map<string, string>
+  /** The company's `softWash` switch, read once (only when a soft wash plan is met). */
+  softWashOn?: Promise<boolean>
 }
 const newCache = (): SweepCache => ({ planRules: new Map(), planItems: new Map(), firstInvoice: new Map() })
 const none = (extra: Partial<RecurringSyncResult> = {}): RecurringSyncResult => ({ written: 0, ...extra })
@@ -227,7 +262,7 @@ const toItem = (r: Row): ItemRow => ({ id: r.id as string, invoice_id: r.invoice
  * and who gets the setter share — decided by the same self-gen rule as jobs (`resolveSelfGenCredit`: only a manually confirmed flag counts;
  * a confirmed self-gen deal with a DIFFERENT setter is a conflict: no setter share, flagged). Self-gen = the seller earns it too (a second line).
  */
-async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRow): Promise<{ sellerId: string | null; setterTo: string | null; conflict: boolean }> {
+async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRow): Promise<{ sellerId: string | null; setterTo: string | null; conflict: boolean; softWash?: true }> {
   const fallback = { sellerId: plan.sold_by_user_id, setterTo: null as string | null, conflict: false }
   if (!plan.quote_approval_id) return fallback
   // A failed read is never "no deal / no setter": it throws, the invoice is skipped and retried by the next run.
@@ -236,8 +271,16 @@ async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRo
   if (aErr) throw aErr
   const proposalId = (a as { proposal_id?: string } | null)?.proposal_id
   if (!proposalId) return fallback
-  const { data: p, error: pErr } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()
+  let { data: p, error: pErr } = await db.from('proposals').select('opportunity_id, estimate_source_key').eq('id', proposalId).maybeSingle()
+  if (pErr && isMissing(pErr)) ({ data: p, error: pErr } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()) // before the key column: no soft wash
   if (pErr) throw pErr
+  // A door soft wash sale: the seller is paid on the soft wash split (SOFT_WASH_REP_RULE), never on a pay-plan rule; no setter share.
+  if (isSoftWashKey((p as { estimate_source_key?: unknown } | null)?.estimate_source_key)) {
+    const oppSw = (p as { opportunity_id?: string } | null)?.opportunity_id
+    const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit')
+    const credit = oppSw ? await loadPayableSaleCredit(admin, orgId, oppSw) : null
+    return { sellerId: credit?.closerUserId || plan.sold_by_user_id, setterTo: null, conflict: false, softWash: true }
+  }
   const oppId = (p as { opportunity_id?: string } | null)?.opportunity_id
   if (!oppId) return fallback
   const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit') // throws on a read error
@@ -247,6 +290,16 @@ async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRo
   const sg = resolveSelfGenCredit({ isSelfGenerated: credit.selfGenerated, ownerUserId: credit.closerUserId, setterUserId: credit.setterUserId, salespersonId: plan.sold_by_user_id })
   if (sg.creditUserId) return { sellerId, setterTo: sg.conflictWithSetter ? null : sg.creditUserId, conflict: sg.conflictWithSetter }
   return { sellerId, setterTo: credit.setterUserId, conflict: false }
+}
+
+/** The rule a seller is paid on for this plan: the soft wash split for a soft wash sale (switch on; off = none), else their pay-plan rule. */
+async function sellerRuleFor(admin: SupabaseClient, orgId: string, who: { sellerId: string | null; softWash?: true }, onDate: string, cache: SweepCache): Promise<RecurringCommissionRule | null> {
+  if (!who.sellerId) return null
+  if (who.softWash) {
+    cache.softWashOn ??= import('@/lib/org-features').then((m) => m.loadOrgFeatures(admin, orgId)).then((f) => f.softWash)
+    return (await cache.softWashOn) ? { ...SOFT_WASH_REP_RULE } : null
+  }
+  return planRuleOf(admin, orgId, who.sellerId, onDate, cache)
 }
 
 /** The recurring rule on this person's own pay plan on that day (null = none). Cached for a sweep. */
@@ -329,7 +382,7 @@ function planItemsCached(admin: SupabaseClient, orgId: string, planId: string, c
  * old seller's rule). The setter share is defined by the seller of record's rule.
  */
 async function resolveRecipients(
-  admin: SupabaseClient, orgId: string, who: { sellerId: string | null; setterTo: string | null }, prior: Map<string, PriorLines>, onDate: string, cache: SweepCache,
+  admin: SupabaseClient, orgId: string, who: { sellerId: string | null; setterTo: string | null; softWash?: true }, prior: Map<string, PriorLines>, onDate: string, cache: SweepCache,
 ): Promise<Array<{ userId: string; role: 'seller' | 'setter'; rule: RecurringCommissionRule | null; current: boolean }>> {
   const out: Array<{ userId: string; role: 'seller' | 'setter'; rule: RecurringCommissionRule | null; current: boolean }> = []
   const paidOut = (role: 'seller' | 'setter') => Array.from(prior.entries()).filter(([k, v]) => k.startsWith(`${role}:`) && v.cents > 0).map(([k, v]) => ({ userId: k.slice(role.length + 1), rule: v.rule }))
@@ -338,7 +391,7 @@ async function resolveRecipients(
     if (paid.length) for (const p of paid) out.push({ userId: p.userId, role, rule: p.rule, current: true })
     else if (currentId) out.push({ userId: currentId, role, rule: prior.get(`${role}:${currentId}`)?.rule ?? (await ruleOfCurrent()), current: true })
   }
-  await pick('seller', who.sellerId, () => planRuleOf(admin, orgId, who.sellerId as string, onDate, cache))
+  await pick('seller', who.sellerId, () => sellerRuleFor(admin, orgId, who, onDate, cache))
   const sellerRule = out.find((r) => r.role === 'seller')?.rule ?? null
   await pick('setter', who.setterTo, async () => sellerRule)
   // Lines of anyone not paid out and not credited now (e.g. a refund took the money back) are brought to 0.
@@ -423,7 +476,7 @@ async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, n
   for (const [planId, plan] of Array.from(plans.entries())) {
     const who = await loadRecipients(admin, orgId, plan)
     whoByPlan.set(planId, who)
-    sellerRuleByPlan.set(planId, who.sellerId ? await planRuleOf(admin, orgId, who.sellerId, lastMoneyOn || today, cache) : null)
+    sellerRuleByPlan.set(planId, await sellerRuleFor(admin, orgId, who, lastMoneyOn || today, cache))
   }
 
   // What is already on pay (cancelled weeks excluded): a week cancelled after the invoice settled changes this and so the fingerprint.
@@ -625,6 +678,8 @@ export async function runRecurringCommissionSweep(
       const lines = await db.from('payroll_adjustments').select('id').eq('kind', RECURRING_COMMISSION_KIND).limit(1)
       any = !lines.error && (lines.data ?? []).length > 0
     }
+    // The door soft wash pays its rep through this engine with no pay-plan rule: a company with the switch on is swept too.
+    if (!any) any = (await (await import('@/lib/org-features')).loadOrgFeatures(admin, orgId)).softWash
     if (!any) return out
     track = true
 

@@ -1,3 +1,6 @@
+import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { isOwnerProfile, type SuperAdminProfile } from '@/lib/super-admin'
+
 /** Who may make a price list: ONE role check for the API and for the button that offers it (client-safe). */
 export const PRICE_LIST_EDIT_ROLES: readonly string[] = ['admin', 'operations']
 
@@ -22,6 +25,8 @@ export type PriceListUse = {
   quotes: number
   /** Quote lines, hourly-rate pointers and time entries that name one of the list's items. */
   itemUses: number
+  /** Developments set to this list (`development_price_lists`); left out = none. */
+  developments?: number
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -34,6 +39,7 @@ export function priceListDeleteBlock(use: PriceListUse): string | null {
   if (use.isDefault) return 'This is the default price list. Make another list the default first, or retire this one later.'
   const parts: string[] = []
   if (use.customers > 0) parts.push(plural(use.customers, 'customer is', 'customers are') + ' set to it')
+  if ((use.developments ?? 0) > 0) parts.push(plural(use.developments as number, 'development is', 'developments are') + ' set to it')
   if (use.quotes > 0) parts.push(plural(use.quotes, 'quote was', 'quotes were') + ' made from it')
   if (use.itemUses > 0) parts.push(plural(use.itemUses, 'line or setting uses', 'lines and settings use') + ' its items')
   if (parts.length === 0) return null
@@ -55,4 +61,13 @@ export function canViewProposalSettings(role: string | null | undefined): boolea
 
 export function canEditProposalSettings(role: string | null | undefined): boolean {
   return !!role && PROPOSAL_SETTINGS_WRITE_ROLES.includes(role)
+}
+
+/**
+ * Who may set a development's price list (Developments board picker + its route): owners and admins only (owner decision
+ * 2026-12-19, Nathan). ONE check for the route and the picker (client-safe).
+ */
+export function canSetDevelopmentPriceList(profile: (NonNullable<SuperAdminProfile> & { role?: string | null }) | null | undefined): boolean {
+  if (!profile || profile.active === false) return false
+  return isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)
 }

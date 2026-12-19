@@ -2,7 +2,7 @@
 /** Reminders: who may be reminded, who sees what, the day on the company's clock, and each bell ringing once. */
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { canSeeAllReminders, checkReminderForVisit, createReminder, listReminders, notifyDueReminders, parseReminderInput, reminderHref, setReminderDone } from '@/lib/reminders'
+import { canReadReminder, canSeeAllReminders, checkReminderForVisit, createReminder, listReminders, notifyDueReminders, parseReminderInput, reminderHref, setReminderDone, setReminderPrivacy } from '@/lib/reminders'
 import { loadRemindersQueue } from '@/lib/today'
 import { reminderCanBecomeVisit, visitDateForReminder } from '@/lib/service-plans'
 import { nextWeekYmd } from '@/components/reminders/RemindButton'
@@ -181,6 +181,101 @@ describe('who sees and finishes what', () => {
     // the one who made it can finish it too, without office rights
     expect(await setReminderDone(db.client as never, ORG, { id: ME, seesAll: false }, id, false)).toEqual({ ok: true })
     expect((await listReminders(db.client as never, ORG, { viewerId: JAKE })).length).toBe(1)
+  })
+})
+
+describe('private reminders (Precision: only Evan and Sarah)', () => {
+  // ME = maker, JAKE = assignee, SARAH = listed viewer, BOSS = owner not listed, ZED = another company.
+  const SARAH = id(9)
+  const base = { org_id: ORG, assignee_user_id: JAKE, created_by: ME, is_private: true, visible_user_ids: [SARAH] }
+  const r = (who: string, seesAll = false, orgId = ORG) => canReadReminder(base, { id: who, orgId, seesAll })
+  test('the read rule: maker, assignee and listed viewer see it; an owner who is not listed does not; another company never', () => {
+    expect(r(ME)).toBe(true)
+    expect(r(JAKE)).toBe(true)
+    expect(r(SARAH)).toBe(true)
+    expect(r(BOSS, true)).toBe(false)
+    expect(r(GONE, false)).toBe(false)
+    expect(r(ZED, true, OTHER)).toBe(false)
+    // Another company's row is never read, even by an id that matches its maker.
+    expect(canReadReminder({ ...base, org_id: OTHER }, { id: ME, orgId: ORG, seesAll: true })).toBe(false)
+  })
+  test('a normal reminder: office sees it, a stranger does not; a missing privacy column reads as normal', () => {
+    const normal = { org_id: ORG, assignee_user_id: JAKE, created_by: ME }
+    expect(canReadReminder(normal, { id: BOSS, orgId: ORG, seesAll: true })).toBe(true)
+    expect(canReadReminder(normal, { id: SARAH, orgId: ORG, seesAll: false })).toBe(false)
+    expect(canReadReminder({ ...normal, is_private: false, visible_user_ids: [SARAH] }, { id: SARAH, orgId: ORG, seesAll: false })).toBe(false)
+    expect(canReadReminder({ ...normal, is_private: null }, { id: BOSS, orgId: ORG, seesAll: true })).toBe(true)
+    expect(canReadReminder(normal, { id: '', orgId: ORG, seesAll: true })).toBe(false)
+  })
+  const seed = async () => {
+    const db = make()
+    db.tables.users.push({ id: SARAH, org_id: ORG, active: true, full_name: 'Sarah' }, { id: BOSS, org_id: ORG, active: true, full_name: 'Boss' })
+    const made = await createReminder(db.client as never, ORG, actor(), { assigneeId: JAKE, dueOn: '2026-11-21', body: 'Secret', customerId: C1, isPrivate: true, visibleUserIds: [SARAH, ME] }, NOW)
+    await createReminder(db.client as never, ORG, actor(), { assigneeId: JAKE, dueOn: '2026-11-21', body: 'Open', customerId: C1 }, NOW)
+    if (!made.ok) throw new Error(made.error)
+    return { db, rid: made.reminder.id, made: made.reminder }
+  }
+  test('create stores the list without the maker; a person from another company or inactive is refused', async () => {
+    const { db, made } = await seed()
+    expect(made).toMatchObject({ isPrivate: true, visibleUserIds: [SARAH], visibleNames: ['Sarah'] })
+    const row = (db.tables.reminders as Array<Record<string, unknown>>).find((x) => x.body === 'Secret')!
+    expect(row).toMatchObject({ is_private: true, visible_user_ids: [SARAH] })
+    expect((db.tables.reminders as Array<Record<string, unknown>>).find((x) => x.body === 'Open')!.is_private).toBeUndefined()
+    for (const bad of [ZED, GONE]) {
+      expect(await createReminder(db.client as never, ORG, actor(), { assigneeId: JAKE, dueOn: '2026-11-21', body: 'x', customerId: C1, isPrivate: true, visibleUserIds: [bad] }, NOW)).toMatchObject({ ok: false, status: 400 })
+    }
+    expect(parseReminderInput({ assigneeId: JAKE, dueOn: '2026-11-21', body: 'x', customerId: C1, isPrivate: true, visibleUserIds: ['nope'] }, '2026-11-20')).toMatchObject({ ok: false, status: 400 })
+  })
+  test('lists, Today and done: office does not see it, the listed viewer does', async () => {
+    const { db, rid } = await seed()
+    expect((await listReminders(db.client as never, ORG, { viewerId: BOSS, all: true })).map((x) => x.body)).toEqual(['Open'])
+    expect((await listReminders(db.client as never, ORG, { viewerId: SARAH })).map((x) => x.body)).toEqual(['Secret'])
+    expect((await listReminders(db.client as never, ORG, { viewerId: JAKE })).map((x) => x.body).sort()).toEqual(['Open', 'Secret'])
+    expect((await listReminders(db.client as never, ORG, { viewerId: BOSS, all: true, target: { customerId: C1 } })).map((x) => x.body)).toEqual(['Open'])
+    const others = await loadRemindersQueue(db.client as never, ORG, { id: BOSS }, 'others', NOW)
+    expect([...others.items, ...(others.upcoming ?? [])].map((i) => i.title)).toEqual(['Open'])
+    const mine = await loadRemindersQueue(db.client as never, ORG, { id: JAKE }, 'mine', NOW)
+    expect([...mine.items, ...(mine.upcoming ?? [])].find((i) => i.title === 'Secret')!.detail).toMatch(/^Private · /)
+    expect(await setReminderDone(db.client as never, ORG, { id: BOSS, seesAll: true }, rid, true)).toMatchObject({ ok: false, status: 404 })
+    expect(await checkReminderForVisit(db.client as never, ORG, { id: BOSS, seesAll: true }, rid, { customerId: C1 })).toMatchObject({ ok: false, status: 404 })
+    expect(await setReminderDone(db.client as never, ORG, { id: SARAH, seesAll: false }, rid, true)).toEqual({ ok: true })
+  })
+  test('only the maker changes who sees it; turning it off clears the list', async () => {
+    const { db, rid } = await seed()
+    expect(await setReminderPrivacy(db.client as never, ORG, { id: JAKE, seesAll: false }, rid, { isPrivate: false })).toMatchObject({ ok: false, status: 403 })
+    expect(await setReminderPrivacy(db.client as never, ORG, { id: BOSS, seesAll: true }, rid, { isPrivate: false })).toMatchObject({ ok: false, status: 404 })
+    expect(await setReminderPrivacy(db.client as never, ORG, { id: ME, seesAll: false }, rid, { isPrivate: true, visibleUserIds: [ZED] })).toMatchObject({ ok: false, status: 400 })
+    expect(await setReminderPrivacy(db.client as never, ORG, { id: ME, seesAll: false }, rid, { isPrivate: false, visibleUserIds: [SARAH] })).toEqual({ ok: true, isPrivate: false, visibleUserIds: [] })
+    expect((db.tables.reminders as Array<Record<string, unknown>>).find((x) => x.id === rid)).toMatchObject({ is_private: null, visible_user_ids: null })
+    expect((await listReminders(db.client as never, ORG, { viewerId: BOSS, all: true })).length).toBe(2)
+    expect((await listReminders(db.client as never, ORG, { viewerId: SARAH })).length).toBe(0)
+  })
+  test('the bell and push never carry a private reminder\'s text', async () => {
+    const { db } = await seed()
+    const bells = (db.tables.notifications as Array<{ body: string }>).map((n) => n.body)
+    expect(bells.some((b) => b.includes('Secret'))).toBe(false)
+    expect(bells.some((b) => b.includes('private reminder'))).toBe(true)
+  })
+  test('before the migration: reads fall back to "not private"; saving a private one is a plain 409', async () => {
+    const db = make()
+    db.tables.reminders.push({ id: id(80), org_id: ORG, assignee_user_id: JAKE, created_by: ME, body: 'Old', due_on: '2026-11-21', done_at: null, customer_id: C1 })
+    const realFrom = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    const missing = { code: '42703', message: 'column reminders.is_private does not exist' }
+    ;(db.client as { from: unknown }).from = (table: string) => {
+      const q = (realFrom as (t: string) => unknown)(table) as Record<string, (...a: unknown[]) => unknown>
+      if (table !== 'reminders') return q
+      return {
+        ...q,
+        select: (cols: string) => (cols.includes('is_private') ? { or: () => missingQ, is: () => missingQ, eq: () => missingQ } : q.select(cols)),
+        insert: (row: Record<string, unknown>) => ('is_private' in row ? { select: () => ({ single: () => Promise.resolve({ data: null, error: { ...missing, code: 'PGRST204' } }) }) } : q.insert(row)),
+      }
+    }
+    const missingQ: Record<string, unknown> = {}
+    for (const k of ['or', 'is', 'eq', 'lte', 'order', 'limit', 'maybeSingle']) missingQ[k] = () => missingQ
+    ;(missingQ as { then: unknown }).then = (res: (v: unknown) => unknown) => res({ data: null, error: missing })
+    expect((await listReminders(db.client as never, ORG, { viewerId: BOSS, all: true })).map((x) => x.body)).toEqual(['Old'])
+    expect(await setReminderDone(db.client as never, ORG, { id: JAKE, seesAll: false }, id(80), true)).toEqual({ ok: true })
+    expect(await createReminder(db.client as never, ORG, actor(), { assigneeId: JAKE, dueOn: '2026-11-21', body: 'P', customerId: C1, isPrivate: true }, NOW)).toMatchObject({ ok: false, status: 409 })
   })
 })
 

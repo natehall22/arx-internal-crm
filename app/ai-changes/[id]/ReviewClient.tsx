@@ -83,7 +83,7 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
     <div className="pb-40 text-ink">
       <PageHeader title={heading} />
       {state === 'applied' ? (
-        <Card role="status" className="border-2 border-green-700 bg-green-50 p-5">
+        <Card role="status" className="look-plain border-2 border-green-700 bg-green-50 p-5">
           <p className="text-lg font-semibold">{saved?.summary ?? 'Saved.'}</p>
           {saved && saved.links.length > 0 ? (
             <p className="mt-4 flex flex-wrap gap-3">

@@ -46,6 +46,8 @@ import { fingerprintOf, loadQuoteContext, priceForSelection, quoteDeposit, quote
 import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine } from '@/lib/quotes/recurring'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
+import { cleanSignatureImage } from '@/lib/signing-input'
+import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
 
 export const FINALIZE_LEASE_MS = 2 * 60_000
 const OPEN_STATUSES = ['draft', 'sent', 'viewed']
@@ -119,7 +121,11 @@ export type ApprovalSnapshot = {
     firstSeasonCents: number
     /** A membership package line: term months, the member months counted and the tax flag (absent on ordinary plans and older snapshots). */
     package?: { termMonths: number; months: number; taxable: boolean }
+    /** A door-sold soft wash (lib/soft-wash.ts): ONE visit on `startDate`, assigned to the company's soft-wash sub as it stood at approval. */
+    oneVisit?: { subId: string | null }
   }>
+  /** A door soft wash: the customer's signature drawn with a finger (PNG data URL, lib/signing-input.ts rule), printed on the PDF. */
+  drawnSignature?: string
 }
 
 const APPROVAL_COLS =
@@ -158,7 +164,7 @@ export type ApproveResult =
 export async function approveQuote(
   admin: SupabaseClient,
   link: QuoteLinkRow,
-  input: { typedName: unknown; selectedIds: unknown; fingerprint: unknown; agreed: unknown; ip: string; userAgent: string | null; pageUrl: string | null },
+  input: { typedName: unknown; selectedIds: unknown; fingerprint: unknown; agreed: unknown; ip: string; userAgent: string | null; pageUrl: string | null; signature?: unknown },
   now: Date = new Date()
 ): Promise<ApproveResult> {
   const orgId = link.org_id
@@ -180,6 +186,9 @@ export async function approveQuote(
   if (input.agreed !== true) return { ok: false, status: 400, error: 'Please tick the box to agree' }
   const name = cleanTypedName(input.typedName)
   if (!name) return { ok: false, status: 400, error: 'Type your full name to approve' }
+  // A door soft wash is signed by drawing with a finger (owner decision 2026-12-19); every other quote keeps the typed name only.
+  const drawn = ctx.softWash ? cleanSignatureImage(input.signature) : null
+  if (ctx.softWash && !drawn) return { ok: false, status: 400, error: 'Sign with your finger in the box to approve' }
   if (!p.opportunity_id || !(p.customer_name ?? '').trim() || !(p.customer_address ?? '').trim()) return { ok: false, status: 409, error: 'This quote is not ready to approve. Please contact us.' }
   // Who gets credit for the sale is confirmed by the office when the link is sent (see the quote-link route). The signing
   // pipeline falls back to the contract's creator for an opportunity with no closer; never let that be whoever sent the link.
@@ -208,6 +217,20 @@ export async function approveQuote(
   const price = priceForSelection(ctx, sel.ids)
   const rec = recurringForSelection(ctx, sel.ids)
   if (rec.unsupported.length > 0) return { ok: false, status: 409, error: 'This quote can’t be approved online right now. Please contact us.' }
+  // A door soft wash: re-check the wash day at signing (lib/soft-wash-capacity.ts ranks every live quote of the day, so two signatures for
+  // the last slot cannot both pass). Before anything is recorded; a read error refuses.
+  if (ctx.softWash) {
+    for (const c of rec.chosen.filter((x) => x.info.template.oneVisit)) {
+      let room = false
+      try {
+        room = await softWashDayHasRoom(admin, orgId, { subId: ctx.softWash.subId, maxPerDay: ctx.softWash.maxPerDay ?? 1 }, String(c.line.plan_start_date), p.id, now)
+      } catch (e) {
+        console.error('soft wash day check failed', e)
+        return { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' }
+      }
+      if (!room) return { ok: false, status: 409, error: 'That wash day just filled up. Please contact us to pick another day.' }
+    }
+  }
   const estimateCents = rec.chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0)
   const planOnly = price.totalCents <= 0 && rec.chosen.length > 0
   if (price.totalCents <= 0 && estimateCents <= 0) return { ok: false, status: 400, error: 'The total must be more than $0' }
@@ -236,6 +259,7 @@ export async function approveQuote(
       estimatedVisits: info.facts.visits,
       firstSeasonCents: info.facts.firstSeasonCents,
       ...(info.facts.package ? { package: { termMonths: info.facts.package.termMonths, months: info.facts.months, taxable: info.facts.package.taxable } } : {}),
+      ...(info.template.oneVisit ? { oneVisit: { subId: ctx.softWash?.subId ?? null } } : {}),
     }
   })
   const snapshot: ApprovalSnapshot = {
@@ -253,6 +277,7 @@ export async function approveQuote(
     deposit: { mode: dep.mode, percent: dep.percent, cents: dep.cents },
     ...(recurringSnap.length > 0 ? { recurring: recurringSnap, recurringEstimateCents: estimateCents } : {}),
     ...(planOnly ? { planOnly: true } : {}),
+    ...(drawn ? { drawnSignature: drawn } : {}),
   }
   const { data: row, error } = await orgDb(admin, orgId)
     .from('quote_approvals')
@@ -325,6 +350,7 @@ async function announcePlanOnlySale(
   if (!deal) return { noteError: null }
   const snap = approval.snapshot
   const estimate = (approvalRecurringEstimateCents(approval) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+  const wash = (snap.recurring ?? []).find((r) => r.chosen && r.oneVisit)
 
   // The author is whoever sent the quote link; if the thread write path refuses them, the deal's closer. Both are active staff of
   // this company. The note keeps the dollar amount, so it is stored pricing-restricted (setters / field roles never read it).
@@ -334,7 +360,9 @@ async function announcePlanOnlySale(
     const { data: author } = await db.from('users').select('id, org_id, role, custom_role_id, is_super_admin, active').eq('id', userId).maybeSingle()
     if (!author) return 'author not found'
     const posted = await postMessage(admin, author as Author, deal, {
-      body: `Won: recurring service approved online${ctx.proposalNumber ? ` (quote ${ctx.proposalNumber})` : ''} by ${approval.typed_name}, about ${estimate} est. first season. No job or contract.`,
+      body: wash
+        ? `Won: soft wash signed at the door${ctx.proposalNumber ? ` (quote ${ctx.proposalNumber})` : ''} by ${approval.typed_name}, ${estimate}, wash on ${wash.startDate}. No job or contract.`
+        : `Won: recurring service approved online${ctx.proposalNumber ? ` (quote ${ctx.proposalNumber})` : ''} by ${approval.typed_name}, about ${estimate} est. first season. No job or contract.`,
       audience: 'sales',
       clientId: `quote-approval-won:${approval.id}`,
       source: 'quote_approval',
@@ -359,7 +387,9 @@ async function announcePlanOnlySale(
   await notifyOrgAdminsOfSale(admin, {
     orgId,
     customerName: ctx.customerName || 'Customer',
-    soldDescription: `${buildOrderFormContractSaleDescription({ scope_other: snap.recurring?.filter((r) => r.chosen).map((r) => `${r.name} (recurring)`).join(', ') })} — recurring service, no job`,
+    soldDescription: wash
+      ? `${buildOrderFormContractSaleDescription({ scope_other: wash.name })} — one visit on ${wash.startDate}, no job`
+      : `${buildOrderFormContractSaleDescription({ scope_other: snap.recurring?.filter((r) => r.chosen).map((r) => `${r.name} (recurring)`).join(', ') })} — recurring service, no job`,
     totalAmount: approvalRecurringEstimateCents(approval) / 100,
     setterName: nameOf(deal.setter_user_id),
     closerName: nameOf(deal.owner_user_id),

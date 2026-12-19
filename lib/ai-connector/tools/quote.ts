@@ -86,7 +86,7 @@ async function whoFor(ctx: ToolContext, a: Args) {
     const o = opp as Record<string, unknown>
     const lead = deal.lead_id ? (await db.from('leads').select('*').eq('id', deal.lead_id).maybeSingle()).data : null
     const customer = deal.customer_id ? (await db.from('customers').select('*').eq('id', deal.customer_id).maybeSingle()).data : null
-    return { viewer, dealId: a.deal_id, customerId: deal.customer_id, who: quoteCustomerFromOpportunity({ ...o, leads: lead, customers: customer }) }
+    return { viewer, dealId: a.deal_id, customerId: deal.customer_id, propertyId: typeof o.property_id === 'string' ? o.property_id : null, who: quoteCustomerFromOpportunity({ ...o, leads: lead, customers: customer }) }
   }
   // No deal: the app's path is Fast start (its own gate + switch); its existing-customer checks are repeated here for the preview.
   const refused = await fastStartRefusal(ctx.admin, { ...ctx.profile, id: ctx.userId } as never, viewer)
@@ -100,7 +100,7 @@ async function whoFor(ctx: ToolContext, a: Args) {
   if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile as never), customerId))) throw new ToolError('not_found')
   const { data: c } = await db.from('customers').select('*').eq('id', customerId).maybeSingle()
   if (!c) throw new ToolError('not_found')
-  return { viewer, dealId: null as string | null, customerId, who: quoteCustomerFromOpportunity({ customers: c }) }
+  return { viewer, dealId: null as string | null, customerId, propertyId: null as string | null, who: quoteCustomerFromOpportunity({ customers: c }) }
 }
 
 function pickItem(items: readonly Item[], l: z.infer<typeof itemLine>): Item {
@@ -123,7 +123,7 @@ async function quoteGate(ctx: ToolContext, a: Args, opts: { plan: boolean } = { 
   if (await builderRefused(ctx.admin, ctx.userId, ctx.profile as never)) throw new ToolError('denied', 'You cannot make quotes in the app, so the AI cannot either.', 'no_permission')
   if (!(a.lines?.length || a.custom_lines?.length || a.plans?.length)) throw bad('Add at least one line (lines, custom_lines or plans).', 'no_lines')
   if ((a.lines?.length ?? 0) + (a.custom_lines?.length ?? 0) + (a.plans?.length ?? 0) > MAX_LINES) throw bad(`At most ${MAX_LINES} lines in all.`, 'too_many_lines')
-  const { dealId, customerId, who } = await whoFor(ctx, a)
+  const { dealId, customerId, propertyId, who } = await whoFor(ctx, a)
   if (!who.customer_name.trim() || !who.customer_address.trim()) throw bad('This customer needs a name and address before a quote can be made. Fix it in the app first.', 'no_name_or_address')
 
   const [salesTax, features, orgProfile, orgRow] = await Promise.all([
@@ -138,11 +138,11 @@ async function quoteGate(ctx: ToolContext, a: Args, opts: { plan: boolean } = { 
   let listId: string | null = null
 
   if (a.lines?.length) {
-    // The customer's price list (the builder's own rule) and only the items the builder offers this person on it.
+    // The customer's price list (the builder's own rule; the deal's lot's development list wins) and only the items the builder offers this person on it.
     let list: Awaited<ReturnType<typeof resolveQuotePriceList>>
     let all: Item[]
     try {
-      list = await resolveQuotePriceList(ctx.admin, ctx.orgId, { customerId })
+      list = await resolveQuotePriceList(ctx.admin, ctx.orgId, { customerId, propertyId })
       const { data, error } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('*').eq('active', true).order('category').order('name')
       if (error) throw new PriceBookReadError(error.message)
       all = (data ?? []) as Item[]

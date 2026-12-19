@@ -241,7 +241,7 @@ export async function nextProposalNumber(adminClient: SupabaseClient, orgId: str
   return `P-${next < 100000 ? String(next).padStart(5, '0') : String(next)}`
 }
 
-export type CreateProposalInput = { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null }
+export type CreateProposalInput = { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null; smallOrderEdits?: Record<string, unknown> | null; softWashTemplateId?: string | null }
 
 /** What `createProposal` would write, worked out WITHOUT writing (no proposal number taken): the AI connector's draft_quote preview reads this, so its preview and the save are the same code. */
 export type ProposalPlan = { cleanProposal: Record<string, unknown>; savedLines: Record<string, unknown>[]; priceAdjusted: boolean; lock: PriceLock }
@@ -329,7 +329,7 @@ export async function planProposal(
   // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount. With the lock on the template's price is stamped as their list price.
   let recurringChecked: Awaited<ReturnType<typeof cleanRecurringLines>> | null
   try {
-    recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, orgId, stampedLines as Record<string, unknown>[], { withList: lock.on }) : null
+    recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, orgId, stampedLines as Record<string, unknown>[], { withList: lock.on, ...(input.softWashTemplateId ? { softWashTemplateId: input.softWashTemplateId } : {}) }) : null
   } catch (e) {
     console.error('[builder] recurring line check failed', e)
     return { ok: false, status: 503, error: PRICE_CHECK_UNKNOWN }

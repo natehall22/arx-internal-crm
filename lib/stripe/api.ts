@@ -8,6 +8,9 @@
  * - The API version is pinned so response/webhook shapes don't move under us; create the Connect webhook endpoint with
  *   the same version (docs/online-payments.md).
  * - STRIPE_API_BASE overrides the host for stripe-mock in tests.
+ * - Own-account ("direct") mode, temporary, ONE company: env STRIPE_DIRECT_ORG_ID + STRIPE_DIRECT_SECRET_KEY +
+ *   STRIPE_DIRECT_WEBHOOK_SECRET. That company's account row is the sentinel `account = 'direct'`: calls use the direct
+ *   key and send NO `Stripe-Account` header. Everything else (Checkout, recorder, refunds) is unchanged.
  */
 import { createHmac, timingSafeEqual } from 'crypto'
 
@@ -43,13 +46,37 @@ export function stripeSecretKey(): string | null {
   return k ? k : null
 }
 
-export function stripeConfigured(): boolean {
-  return !!stripeSecretKey()
+/** The account id stored for a company on its own Stripe account (direct mode). Never matches a real `acct_…`. */
+export const STRIPE_DIRECT_ACCOUNT = 'direct'
+
+export type StripeDirectConfig = { orgId: string; secretKey: string; webhookSecret: string }
+
+/** Own-account mode: all three env vars set and well formed, else null (= not connected; never a 500). */
+export function stripeDirectConfig(): StripeDirectConfig | null {
+  const orgId = process.env.STRIPE_DIRECT_ORG_ID?.trim() ?? ''
+  const secretKey = process.env.STRIPE_DIRECT_SECRET_KEY?.trim() ?? ''
+  const webhookSecret = process.env.STRIPE_DIRECT_WEBHOOK_SECRET?.trim() ?? ''
+  if (!orgId || !/^(sk|rk)_(test|live)_/.test(secretKey) || !webhookSecret) return null
+  return { orgId, secretKey, webhookSecret }
+}
+
+export function isDirectAccount(account: string | null | undefined): boolean {
+  return account === STRIPE_DIRECT_ACCOUNT
+}
+
+/** The key a call for this account uses: the direct key for the own-account company, else the platform key. */
+function keyFor(account: string | null | undefined): string | null {
+  if (isDirectAccount(account)) return stripeDirectConfig()?.secretKey ?? null
+  return stripeSecretKey()
+}
+
+export function stripeConfigured(account?: string | null): boolean {
+  return !!keyFor(account)
 }
 
 /** Test keys (sk_test_ / rk_test_) → test mode. Used to label rows and refuse a live/test mix-up. */
-export function stripeKeyIsLive(): boolean {
-  return /^(sk|rk)_live_/.test(stripeSecretKey() ?? '')
+export function stripeKeyIsLive(account?: string | null): boolean {
+  return /^(sk|rk)_live_/.test(keyFor(account) ?? '')
 }
 
 type Params = Record<string, unknown>
@@ -74,7 +101,7 @@ export function encodeStripeForm(params: Params): string {
 }
 
 export type StripeRequestOptions = {
-  /** Connected account id (acct_…) for direct charges / objects on the company's account. */
+  /** Connected account id (acct_…) for direct charges / objects on the company's account; 'direct' = own account. */
   account?: string | null
   /** Stripe idempotency key: a retried POST with the same key never makes a second object or charge. */
   idempotencyKey?: string | null
@@ -89,8 +116,9 @@ export async function stripeRequest<T extends StripeObject = StripeObject>(
   opts: StripeRequestOptions = {}
 ): Promise<T> {
   if (method !== 'GET') await assertNoSupportSend('payment_charge', { path }) // a support session moves no money
-  const key = stripeSecretKey()
-  if (!key) throw new StripeApiError(503, null, 'Online payments are not set up (STRIPE_SECRET_KEY)')
+  const direct = isDirectAccount(opts.account)
+  const key = keyFor(opts.account)
+  if (!key) throw new StripeApiError(503, null, direct ? 'Online payments are not set up (STRIPE_DIRECT_SECRET_KEY)' : 'Online payments are not set up (STRIPE_SECRET_KEY)')
   const base = (opts.base ?? process.env.STRIPE_API_BASE ?? 'https://api.stripe.com').replace(/\/+$/, '')
   const form = encodeStripeForm(params)
   const url = method === 'GET' && form ? `${base}${path}?${form}` : `${base}${path}`
@@ -98,7 +126,7 @@ export async function stripeRequest<T extends StripeObject = StripeObject>(
     Authorization: `Bearer ${key}`,
     'Stripe-Version': STRIPE_API_VERSION,
   }
-  if (opts.account) headers['Stripe-Account'] = opts.account
+  if (opts.account && !direct) headers['Stripe-Account'] = opts.account
   if (opts.idempotencyKey && method === 'POST') headers['Idempotency-Key'] = opts.idempotencyKey
   if (method !== 'GET') headers['Content-Type'] = 'application/x-www-form-urlencoded'
   const res = await fetch(url, { method, headers, body: method === 'GET' ? undefined : form, cache: 'no-store' })

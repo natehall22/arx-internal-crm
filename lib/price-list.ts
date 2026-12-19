@@ -2,8 +2,9 @@
  * Price lists, size options and "what does this line cost" — THE one place (pure, client-safe).
  *
  * - A company keeps one or more price lists (`pricebooks`). A customer may point at one (`customers.pricebook_id`, e.g.
- *   "Builder"), and so may a quote (`proposals.pricebook_id`). No pointer = the default list. `resolvePriceList` is the
- *   only rule for which list a quote uses.
+ *   "Builder"), and so may a quote (`proposals.pricebook_id`) and a builder's development (`development_price_lists`: the
+ *   builder's lots in one community). No pointer = the default list. `resolvePriceList` is the only rule for which list a
+ *   quote, a lot's work or a lot-work invoice uses.
  * - An item may carry named size options (`pricebook_items.price_options`, e.g. Small lot $45 / Medium lot $60). The rep
  *   taps one; the line stores the option's name and price. No formulas: a price is a number somebody typed.
  * - `resolveLinePrice` is the only function that turns (item, chosen option, typed price) into a line's unit price. The
@@ -98,17 +99,21 @@ export function optionsFloorPrice(options: readonly PriceOption[]): number {
 export type PriceListRef = { id: string; name?: string; is_default?: boolean | null }
 
 /**
- * Pure: the list a quote uses. The quote's own choice, else the customer's list, else the company default. A pointer to a
- * list that is not in `lists` (deleted, or another company's id) is ignored and the next rule applies, so a stale pointer
- * can never price a quote from the wrong place. No lists at all = `none` (the caller falls back to every item, as before).
+ * Pure: the list a quote uses. The quote's own choice, else the lot's development list (a builder priced by community, e.g.
+ * "D.R. Horton · Wesley Park"), else the customer's list, else the company default. A pointer to a list that is not in
+ * `lists` (deleted, or another company's id) is ignored and the next rule applies, so a stale pointer can never price a quote
+ * from the wrong place. No lists at all = `none` (the caller falls back to every item, as before).
  */
 export function resolvePriceList(input: {
   quoteListId?: string | null
+  /** The list set for the lot's development (`development_price_lists`), when the quote / lot work is for a lot. */
+  developmentListId?: string | null
   customerListId?: string | null
   lists: readonly PriceListRef[]
-}): { id: string | null; source: 'quote' | 'customer' | 'default' | 'none' } {
+}): { id: string | null; source: 'quote' | 'development' | 'customer' | 'default' | 'none' } {
   const has = (id: string | null | undefined): id is string => !!id && input.lists.some((l) => l.id === id)
   if (has(input.quoteListId)) return { id: input.quoteListId, source: 'quote' }
+  if (has(input.developmentListId)) return { id: input.developmentListId, source: 'development' }
   if (has(input.customerListId)) return { id: input.customerListId, source: 'customer' }
   const def = input.lists.find((l) => l.is_default) ?? input.lists[0]
   return def ? { id: def.id, source: 'default' } : { id: null, source: 'none' }

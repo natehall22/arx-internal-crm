@@ -5,7 +5,7 @@ import { lineTotalCents } from '@/lib/invoice-lines'
 import { addInvoiceItem, createInvoiceForJob, voidInvoice } from '@/lib/invoices'
 import { recordJobChanges } from '@/lib/job-changes'
 import { checkLotQty, priceChangeRefusal, workToBillCents, type LotWorkLine } from '@/lib/lot-work'
-import { LotPoRequiredError, loadLotContext, lotPoRefusalFor } from '@/lib/lot-jobs'
+import { LotPoRequiredError, loadLotContext, lotPoRefusalFor, type LotContext } from '@/lib/lot-jobs'
 import { loadCustomerCatalog, type CatalogItem } from '@/lib/one-off-invoice'
 import { lineNameWithOption, resolveLinePrice } from '@/lib/price-list'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -96,7 +96,7 @@ export function parseAddLotWork(body: unknown): { ok: true; value: AddLotWorkInp
 export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userId: string, jobId: string, input: AddLotWorkInput, mayChangePrice: boolean): Promise<{ ok: true; id: string } | Fail> {
   const lot = await loadLotContext(admin, jobId, orgId)
   if (!lot || !lot.customerId) return { ok: false, status: 404, error: 'That is not a lot job' }
-  const item = (await loadCustomerCatalog(admin, orgId, lot.customerId)).find((i) => i.id === input.itemId)
+  const item = (await loadCustomerCatalog(admin, orgId, lot.customerId, { propertyId: lot.propertyId })).find((i) => i.id === input.itemId)
   if (!item) return { ok: false, status: 404, error: 'That item is not on this builder’s price list' }
   const q = checkLotQty(input.qty, item.unit)
   if (!q.ok) return { ok: false, status: 400, error: q.error }
@@ -113,7 +113,7 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
     .select('id')
     .single()
   if (error || !data) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not add the line' }
-  await syncLotSmallOrder(admin, orgId, userId, jobId, item.id, lot.customerId)
+  await syncLotSmallOrder(admin, orgId, userId, jobId, item.id, lot)
   // A price different from the list is a money decision: it goes on the job's history with its reason (who, when, old → new).
   if (changed) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${item.name}`, old: dollars(listCents), new: dollars(input.priceCents as number) }], `Price changed on a lot work line: ${input.reason ?? ''}`)
   return { ok: true, id: String((data as { id: string }).id) }
@@ -160,7 +160,7 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   // A line sitting at its list price follows the quantity break of the new quantity (a typed price is kept as typed).
   if (set.qty !== undefined && patch.priceCents === undefined && row.item_id && row.list_price_cents != null && row.unit_price_cents === row.list_price_cents) {
     const lot = await loadLotContext(admin, jobId, orgId)
-    const item = lot?.customerId ? (await loadCustomerCatalog(admin, orgId, lot.customerId)).find((i) => i.id === row.item_id) : undefined
+    const item = lot?.customerId ? (await loadCustomerCatalog(admin, orgId, lot.customerId, { propertyId: lot.propertyId })).find((i) => i.id === row.item_id) : undefined
     if (item && item.options.length === 0) {
       const re = resolveLinePrice({ item: ruleOf(item), qty: set.qty as number })
       if (re.ok) {
@@ -200,9 +200,9 @@ export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jo
  * never touched (void its invoice). Tolerates migration 202612030010 not being applied (nothing is made) and a racing second writer
  * (the unique index `lot_work_lines_small_order_once` refuses a second live row, which is then simply re-read).
  */
-export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, customerId: string | null): Promise<void> {
-  const cust = customerId ?? (await loadLotContext(admin, jobId, orgId))?.customerId ?? null
-  const item = cust ? (await loadCustomerCatalog(admin, orgId, cust)).find((i) => i.id === itemId) : undefined
+export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, known: Pick<LotContext, 'customerId' | 'propertyId'> | null): Promise<void> {
+  const lot = known ?? (await loadLotContext(admin, jobId, orgId))
+  const item = lot?.customerId ? (await loadCustomerCatalog(admin, orgId, lot.customerId, { propertyId: lot.propertyId })).find((i) => i.id === itemId) : undefined
   const rule = item?.smallOrder ?? null
   // ONE locked SQL step (migration 202612030021, lot_small_order_sync_v2): recount + add / update / remove under a per-(job, item) advisory lock.
   const { error: rpcErr } = await admin.rpc('lot_small_order_sync_v2', { p_org: orgId, p_job: jobId, p_item: itemId, p_below: rule ? rule.belowQty : null, p_price_cents: rule ? rule.priceCents : null, p_label: rule ? rule.label : null, p_taxable: item ? item.taxable : null, p_user: userId })

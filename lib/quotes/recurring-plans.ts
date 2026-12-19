@@ -15,7 +15,7 @@ import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { loadCardOnFile } from '@/lib/online-payments/cards'
 import { createPaymentLink, tooManyLinks } from '@/lib/online-payments/links'
 import { createServicePlan, findOrCreateProperty, loadServicePlan } from '@/lib/service-plans-db'
-import { addDaysYmd, planVisitDates, ymdInZone, type ServicePlan } from '@/lib/service-plans'
+import { addDaysYmd, oneVisitScheduleFields, planVisitDates, ymdInZone, type ServicePlan } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { ApprovalSnapshot } from '@/lib/quotes/approve'
 
@@ -94,14 +94,19 @@ export async function ensureQuotePlans(
     }
     // TODO(recurring commission): pay nothing yet. Owner direction (2026-11-17): a % of each PAID visit invoice for the first season,
     // stopping if the customer cancels; rule to be set with the comp plans. `sold_by_user_id` + `quote_approval_id` on the plan are the hook.
+    // A door-sold soft wash (snapshot `oneVisit`): a ONE-OFF plan (the same flag and schedule as "Make a visit") on the agreed day,
+    // its one visit assigned to the soft-wash sub, so it lands on that sub's crew-day link and bills like any visit when Done.
+    const body = r.oneVisit
+      ? { template_id: r.templateId, property_id: propertyId, price: r.priceCents / 100, ...oneVisitScheduleFields(r.startDate), ...(r.oneVisit.subId ? { default_sub_id: r.oneVisit.subId } : {}) }
+      : { template_id: r.templateId, property_id: propertyId, start_date: r.startDate < today ? today : r.startDate, price: r.priceCents / 100, ...(r.weekday != null ? { preferred_weekday: r.weekday } : {}) }
     const made = await createServicePlan(
       admin,
       orgId,
       args.userId,
       customerId,
-      { template_id: r.templateId, property_id: propertyId, start_date: r.startDate < today ? today : r.startDate, price: r.priceCents / 100, ...(r.weekday != null ? { preferred_weekday: r.weekday } : {}) },
+      body,
       args.now,
-      { quoteLineId: r.lineId, soldByUserId: soldBy ?? null, quoteApprovalId: args.approvalId ?? null }
+      { quoteLineId: r.lineId, soldByUserId: soldBy ?? null, quoteApprovalId: args.approvalId ?? null, ...(r.oneVisit ? { oneOff: true } : {}) }
     )
     if (made.ok) {
       out.push({ lineId: r.lineId, name: r.name, planId: made.plan.id, customerId, startDate: made.plan.start_date, firstVisit: firstVisitOf(made.plan, today), created: true })

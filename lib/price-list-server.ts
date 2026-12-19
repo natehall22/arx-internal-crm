@@ -5,7 +5,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
-import { isMissingColumn } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
+import { developmentKey } from '@/lib/properties'
+import { listDevelopments } from '@/lib/developments-db'
 import {
   cleanKitComponents,
   cleanPositiveNumber,
@@ -57,18 +59,133 @@ export async function loadCustomerPriceListId(admin: SupabaseClient, orgId: stri
   return ((data as { pricebook_id?: string | null } | null)?.pricebook_id) ?? null
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Development price lists (migration 202612190010, NOT applied until the owner approves): a builder prices by community,
+// so ONE row per (company, builder, development) names the list the builder's lots there use. It beats the builder's own
+// list everywhere a lot is priced (lot work, quotes on a deal for the lot, the AI draft_quote, lot-work invoices). Before
+// the migration every read answers "none" (the customer's list applies, exactly as before) and says so once in the log.
+// ---------------------------------------------------------------------------------------------------------------------
+
+let devListTableMissingLogged = false
+/** Test hook: the "logged once" note is per process. */
+export function resetDevelopmentListLogForTests() {
+  devListTableMissingLogged = false
+}
+
+function noteDevListTableMissing() {
+  if (devListTableMissingLogged) return
+  devListTableMissingLogged = true
+  console.warn('[price-list] development_price_lists is not there yet (migration 202612190010): lots use the customer\'s price list')
+}
+
+/** The list set for a builder's development (null when none, or before the migration). Any other read error throws (a quote never silently prices from the wrong list). */
+export async function loadDevelopmentPriceListId(admin: SupabaseClient, orgId: string, input: { customerId: string | null | undefined; community: string | null | undefined }): Promise<string | null> {
+  const key = developmentKey(input.community)
+  if (!input.customerId || !key) return null
+  const { data, error } = await orgDb(admin, orgId).from('development_price_lists').select('pricebook_id').eq('customer_id', input.customerId).eq('community_key', key).maybeSingle()
+  if (error) {
+    if (isMissingTable(error)) {
+      noteDevListTableMissing()
+      return null
+    }
+    throw new Error(`price list: read development list: ${error.message}`)
+  }
+  return ((data as { pricebook_id?: string | null } | null)?.pricebook_id) ?? null
+}
+
 /**
- * The list a quote uses: the quote's own, else the customer's, else the default. A RETIRED list a quote or customer already
- * points at is still honoured (and kept in the picker so it shows); retiring only stops it being offered to anything new.
+ * The development list for a lot (a property with a development name). Only when the lot belongs to the customer being
+ * priced: a deal for one customer at another customer's lot never borrows that builder's list. null = none.
+ */
+export async function loadLotPriceListId(admin: SupabaseClient, orgId: string, input: { propertyId: string | null | undefined; customerId?: string | null }): Promise<string | null> {
+  if (!input.propertyId) return null
+  const { data, error } = await orgDb(admin, orgId).from('properties').select('customer_id, community').eq('id', input.propertyId).maybeSingle()
+  if (error) {
+    if (isMissingColumn(error, 'community')) return null
+    throw new Error(`price list: read lot: ${error.message}`)
+  }
+  const p = data as { customer_id?: string | null; community?: string | null } | null
+  if (!p || !p.customer_id || !developmentKey(p.community)) return null
+  if (input.customerId && input.customerId !== p.customer_id) return null
+  return loadDevelopmentPriceListId(admin, orgId, { customerId: p.customer_id, community: p.community })
+}
+
+/** Every development list of the company (or one builder), keyed `customerId|developmentKey` (the agreement key's shape). Before the migration: `ready: false`, none. */
+export async function loadDevelopmentPriceLists(admin: SupabaseClient, orgId: string, customerId?: string): Promise<{ ready: boolean; byKey: Map<string, string> }> {
+  let q = orgDb(admin, orgId).from('development_price_lists').select('customer_id, community_key, pricebook_id')
+  if (customerId) q = q.eq('customer_id', customerId)
+  const { data, error } = await q.limit(5000)
+  if (error) {
+    if (isMissingTable(error)) {
+      noteDevListTableMissing()
+      return { ready: false, byKey: new Map() }
+    }
+    throw new Error(`price list: read development lists: ${error.message}`)
+  }
+  const byKey = new Map<string, string>()
+  for (const r of (data ?? []) as Array<{ customer_id: string; community_key: string; pricebook_id: string }>) byKey.set(`${r.customer_id}|${r.community_key}`, r.pricebook_id)
+  return { ready: true, byKey }
+}
+
+export const DEVELOPMENT_LIST_NOT_READY = 'Development price lists need a database update first (migration 202612190010). Nothing was saved.'
+
+/**
+ * THE one writer of a development's price list (the board's picker calls it; any future AI tool must call it too). Sets the list
+ * a builder's lots in one development price from, or clears it (null = the builder's own list). The caller checks WHO (owners and
+ * admins, `canSetDevelopmentPriceList`); this checks WHAT: the builder has active lots in that development, and the list is
+ * one of THIS company's own and not retired (unless it is the one already set). Two taps write the same row (unique key + upsert).
+ */
+export async function setDevelopmentPriceList(
+  admin: SupabaseClient,
+  orgId: string,
+  userId: string,
+  input: { customerId: string; development: string; pricebookId: string | null }
+): Promise<{ ok: true; pricebookId: string | null } | { ok: false; status: number; error: string }> {
+  const key = developmentKey(input.development)
+  if (!input.customerId || !key) return { ok: false, status: 400, error: 'Pick a builder and a development' }
+  if (key.length > 120) return { ok: false, status: 400, error: 'That development name is too long (up to 120 characters)' }
+  const dev = (await listDevelopments(admin, orgId, input.customerId)).find((d) => d.key === key)
+  if (!dev) return { ok: false, status: 404, error: 'This builder has no lots in that development' }
+  const db = orgDb(admin, orgId)
+  const cur = await db.from('development_price_lists').select('pricebook_id').eq('customer_id', input.customerId).eq('community_key', key).maybeSingle()
+  if (cur.error) return isMissingTable(cur.error) ? { ok: false, status: 409, error: DEVELOPMENT_LIST_NOT_READY } : { ok: false, status: 500, error: 'Could not read the development’s price list' }
+  const current = ((cur.data as { pricebook_id?: string | null } | null)?.pricebook_id) ?? null
+  if (input.pricebookId === null) {
+    if (!current) return { ok: true, pricebookId: null }
+    const { error } = await db.from('development_price_lists').delete().eq('customer_id', input.customerId).eq('community_key', key)
+    if (error) return { ok: false, status: 500, error: 'Could not save' }
+    return { ok: true, pricebookId: null }
+  }
+  // Stored names are capped at 120 by the table; a longer stored spelling (should not exist) is refused in words, never a 500.
+  if (dev.name.length > 120) return { ok: false, status: 400, error: 'That development name is too long (up to 120 characters)' }
+  const listId = await ownListIdOrNull(admin, orgId, input.pricebookId, { keep: current })
+  if (!listId) return { ok: false, status: 400, error: 'That price list does not exist or is retired' }
+  if (listId === current) return { ok: true, pricebookId: listId }
+  const { error } = await db
+    .from('development_price_lists')
+    .upsert({ customer_id: input.customerId, community: dev.name, community_key: key, pricebook_id: listId, set_by: userId, updated_at: new Date().toISOString() }, { onConflict: 'org_id,customer_id,community_key' })
+  if (error) return isMissingTable(error) ? { ok: false, status: 409, error: DEVELOPMENT_LIST_NOT_READY } : { ok: false, status: 500, error: 'Could not save' }
+  return { ok: true, pricebookId: listId }
+}
+
+/**
+ * The list a quote uses: the quote's own, else the lot's development list (`propertyId`: the deal's / job's lot), else the
+ * customer's, else the default. A RETIRED list a quote, development or customer already points at is still honoured (and kept
+ * in the picker so it shows); retiring only stops it being offered to anything new.
  */
 export async function resolveQuotePriceList(
   admin: SupabaseClient,
   orgId: string,
-  input: { quoteListId?: string | null; customerId?: string | null }
+  input: { quoteListId?: string | null; customerId?: string | null; propertyId?: string | null }
 ) {
-  const [all, customerListId] = await Promise.all([loadPriceLists(admin, orgId, { includeRetired: true }), loadCustomerPriceListId(admin, orgId, input.customerId)])
+  const [all, customerListId, developmentListId] = await Promise.all([
+    loadPriceLists(admin, orgId, { includeRetired: true }),
+    loadCustomerPriceListId(admin, orgId, input.customerId),
+    loadLotPriceListId(admin, orgId, { propertyId: input.propertyId, customerId: input.customerId }),
+  ])
   const active = all.filter((l) => !l.retired_at)
-  const resolved = resolvePriceList({ quoteListId: input.quoteListId, customerListId, lists: all.filter((l) => !l.retired_at || l.id === input.quoteListId || l.id === customerListId) })
+  const kept = (l: PriceList) => !l.retired_at || l.id === input.quoteListId || l.id === customerListId || l.id === developmentListId
+  const resolved = resolvePriceList({ quoteListId: input.quoteListId, developmentListId, customerListId, lists: all.filter(kept) })
   const keptRetired = all.find((l) => l.retired_at && l.id === resolved.id)
   /** `listCount` counts retired lists too: a company that ever kept two lists still filters items by list. */
   return { lists: keptRetired ? [...active, keptRetired] : active, listCount: all.length, ...resolved }

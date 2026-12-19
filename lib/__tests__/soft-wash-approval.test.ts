@@ -1,0 +1,222 @@
+/** @jest-environment node */
+/**
+ * Door soft wash, the customer's side: the soft wash quote must be signed by DRAWING (typed name alone is refused), the drawing is kept
+ * in the approval snapshot for the PDF, and approval makes a ONE-OFF plan on the agreed day assigned to the soft wash sub. Every other
+ * quote keeps typed-name approval unchanged. (Harness copied from quote-recurring-approval.test.ts.)
+ */
+const signContract = jest.fn()
+jest.mock('@/app/api/contracts/sign/route', () => ({ POST: (...a: unknown[]) => signContract(...a) }))
+const notifySale = jest.fn()
+jest.mock('@/lib/admin-sale-email', () => ({ buildOrderFormContractSaleDescription: (c: { scope_other?: string }) => c.scope_other ?? 'sold', notifyOrgAdminsOfSale: (...a: unknown[]) => notifySale(...a) }))
+const postMessage = jest.fn()
+jest.mock('@/lib/threads/post-message', () => ({ postMessage: (...a: unknown[]) => postMessage(...a) }))
+const addInvoiceItem = jest.fn()
+const finalizeAndSendInvoice = jest.fn()
+jest.mock('@/lib/invoices', () => ({ addInvoiceItem: (...a: unknown[]) => addInvoiceItem(...a), finalizeAndSendInvoice: (...a: unknown[]) => finalizeAndSendInvoice(...a), computeInvoiceBalance: jest.fn() }))
+const storeApprovalPdf = jest.fn().mockResolvedValue('org/org-1/quotes/a.pdf')
+jest.mock('@/lib/quotes/pdf', () => ({ storeApprovalPdf: (...a: unknown[]) => storeApprovalPdf(...a) }))
+const sendApprovalConfirmation = jest.fn()
+jest.mock('@/lib/quotes/send', () => ({ sendApprovalConfirmation: (...a: unknown[]) => sendApprovalConfirmation(...a) }))
+jest.mock('@/lib/company-links', () => ({ orgAppUrl: async () => 'https://crm.example.test', tryOrgAppUrl: async () => 'https://crm.example.test' }))
+jest.mock('@/lib/online-payments/accounts', () => ({ loadOnlinePayments: jest.fn() }))
+jest.mock('@/lib/online-payments/links', () => ({ createPaymentLink: jest.fn(), tooManyLinks: jest.fn() }))
+jest.mock('@/lib/online-payments/cards', () => ({ loadCardOnFile: jest.fn() }))
+jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/Chicago' }))
+const upsertCustomer = jest.fn()
+jest.mock('@/lib/customers', () => ({ upsertCustomer: (...a: unknown[]) => upsertCustomer(...a) }))
+const createServicePlan = jest.fn()
+const findOrCreateProperty = jest.fn()
+const loadServicePlan = jest.fn()
+jest.mock('@/lib/service-plans-db', () => ({
+  createServicePlan: (...a: unknown[]) => createServicePlan(...a),
+  findOrCreateProperty: (...a: unknown[]) => findOrCreateProperty(...a),
+  loadServicePlan: (...a: unknown[]) => loadServicePlan(...a),
+}))
+let ctxForTest: unknown
+jest.mock('@/lib/quotes/load', () => ({ ...jest.requireActual('@/lib/quotes/load'), loadQuoteContext: async () => ctxForTest }))
+
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { approveQuote, finalizeApproval } from '@/lib/quotes/approve'
+import { buildQuoteView, fingerprintOf, recurringLineSellable, type QuoteContext } from '@/lib/quotes/load'
+import { recurringFacts, recurringKey } from '@/lib/quotes/recurring'
+
+process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
+const ORG = 'org-1'
+const seasons = [{ from: '04-01', to: '10-31', frequency: 'every_2_weeks' as const }]
+const template = { id: 't1', version: 2, name: 'Siding soft wash', billing_basis: 'per_visit' as const, seasons, allowCustom: true, active: true, oneVisit: true }
+const settings = { depositMode: 'percent', depositPercent: 25, depositFixedCents: 0, linkDays: 30, terms: 'Terms.' }
+const NOW = new Date('2027-03-20T15:00:00Z')
+
+type L = Record<string, unknown>
+const oneTime = (id: string, total: number, extra: L = {}): L => ({ id, name: `Item ${id}`, description: null, category: 'Cleanup', unit: 'each', quantity: 1, unit_price: total, line_total: total, taxable: null, show_to_customer: true, sort_order: 0, is_optional: false, optional_default_on: false, ...extra })
+const recurring = (id: string, price: number, extra: L = {}): L => ({ ...oneTime(id, 0, { name: 'Bi-weekly mowing', unit: 'visit', unit_price: price, service_plan_template_id: 't1', plan_start_date: '2027-04-06', plan_weekday: null }), ...extra })
+
+function makeCtx(lines: L[], withPlans = true): QuoteContext {
+  const rec: QuoteContext['recurring'] = {}
+  for (const l of lines) {
+    if (!l.service_plan_template_id || !withPlans) continue
+    rec[String(l.id)] = { template, facts: recurringFacts(template, l as never) }
+    l.recurring_key = recurringKey(template, l as never)
+  }
+  return {
+    proposal: { id: 'p1', org_id: ORG, opportunity_id: 'o1', status: 'sent', title: 'Spring', proposal_number: 'P-1', customer_name: 'Pat Doe', customer_email: 'pat@x.test', customer_phone: null, customer_address: '12 Maple Ct', discount_amount: 0, discount_percent: 0, tax_rate: 0, tax_lines: null, tax_exempt: false, total: 0, scope_of_work: null, terms_conditions: null, expires_at: null, deposit_mode: null, deposit_value: null, created_by: 'u1' },
+    lines: lines as never,
+    tax: { kind: 'legacy', percent: 0 },
+    settings: settings as never,
+    customerId: 'c1',
+    today: '2027-03-20',
+    recurring: rec,
+    softWash: softWashCtx,
+  }
+}
+let softWashCtx: QuoteContext['softWash'] = { subId: 'sub-wash', maxPerDay: 2 }
+let extraProposals: Array<Record<string, unknown>> = []
+let extraVisits: Array<Record<string, unknown>> = []
+let extraLines: Array<Record<string, unknown>> = []
+
+const relations = { job_invoices: { job_invoice_items: { table: 'job_invoice_items', fk: 'invoice_id', many: true } } }
+function setup(lines: L[], withPlans = true) {
+  ctxForTest = makeCtx(lines, withPlans)
+  const db = createFakeDb(
+    {
+      proposals: [{ id: 'p1', org_id: ORG, status: 'sent', opportunity_id: 'o1', proposal_number: 'P-1', customer_name: 'Pat Doe', customer_email: 'pat@x.test', customer_phone: null, customer_address: '12 Maple Ct', discount_percent: 0, created_by: 'u1', estimate_source_key: 'softwash:k1', created_at: '2027-03-20T14:00:00Z', expires_at: '2027-03-21T14:00:00Z' }, ...extraProposals],
+      proposal_line_items: [...lines.map((l) => ({ ...l, org_id: ORG, proposal_id: 'p1' })), ...extraLines],
+      opportunities: [{ id: 'o1', org_id: ORG, owner_user_id: 'closer1', setter_user_id: null, customer_id: 'c1', status: 'open' }],
+      users: [{ id: 'closer1', org_id: ORG, full_name: 'Casey Closer' }, { id: 'u1', org_id: ORG, full_name: 'Sender', role: 'admin', active: true }],
+      work_orders: extraVisits,
+      activities: [],
+      quote_links: [{ id: 'ql1', org_id: ORG, created_by: 'u1' }],
+    },
+    { relations, unique: { service_plans: [['quote_line_id']] } }
+  )
+  signContract.mockImplementation(async () => {
+    const c = db.tables.order_form_contracts[0]
+    c.status = 'completed'
+    ;(db.tables.production_jobs ??= []).push({ id: 'j1', org_id: ORG, accepted_proposal_id: 'p1', sale_amount: c.project_cost })
+    return { ok: true, json: async () => ({ success: true }) }
+  })
+  return db
+}
+const link = { id: 'ql1', org_id: ORG, proposal_id: 'p1' } as never
+const PNG = `data:image/png;base64,iVBORw0KGgo${'A'.repeat(400)}`
+const approve = (db: ReturnType<typeof createFakeDb>, signature?: unknown) =>
+  approveQuote(db.client, link, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: 'https://crm.example.test/q/t', signature }, NOW)
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  addInvoiceItem.mockResolvedValue({})
+  finalizeAndSendInvoice.mockResolvedValue({})
+  sendApprovalConfirmation.mockResolvedValue(true)
+  postMessage.mockResolvedValue({ ok: true })
+  upsertCustomer.mockResolvedValue({ customer_id: 'c-new', created: true })
+  findOrCreateProperty.mockResolvedValue({ ok: true, propertyId: 'prop1' })
+  loadServicePlan.mockImplementation(async () => ({ start_date: '2027-04-01', end_date: null, status: 'active', paused_until: null, seasons, preferred_weekday: null }))
+  createServicePlan.mockImplementation(async (admin: { from: (t: string) => { insert: (r: object) => unknown } }, _o: string, _u: string, customerId: string, body: { start_date: string }, _n: Date, opts: { quoteLineId?: string }) => {
+    const r = (await (admin.from('service_plans').insert({ id: `plan-${opts.quoteLineId}`, org_id: 'org-1', customer_id: customerId, quote_line_id: opts.quoteLineId, status: 'active' }) as unknown as Promise<{ error?: unknown }>))
+    if (r && (r as { error?: unknown }).error) return { ok: false, status: 500, error: 'dup' }
+    return { ok: true, plan: { id: `plan-${opts.quoteLineId}`, start_date: body.start_date, end_date: null, status: 'active', paused_until: null, seasons, preferred_weekday: null } }
+  })
+})
+
+
+beforeEach(() => {
+  softWashCtx = { subId: 'sub-wash', maxPerDay: 2 }
+  extraProposals = []
+  extraVisits = []
+  extraLines = []
+})
+
+describe('door soft wash: signing and the one-off visit', () => {
+  it('the line reads as one wash on its day, due after the wash (no season, no "Cancel anytime"); its value is the price', () => {
+    const f = recurringFacts(template, { unit_price: 300, plan_start_date: '2027-04-06', plan_weekday: null }, '2027-03-20')
+    expect(f).toMatchObject({ visits: 1, firstSeasonCents: 30000, firstVisit: '2027-04-06', termsLine: 'Due after the wash.' })
+    expect(f.detail).toBe('$300 · one wash on Tuesday, April 6, 2027 · due after the wash')
+    expect(f.detail).not.toMatch(/cancel/i)
+  })
+
+  it('the page asks for a drawn signature on a soft wash quote only', () => {
+    setup([recurring('r1', 300)])
+    const view = buildQuoteView({ ctx: ctxForTest as QuoteContext, state: 'open', company: { name: 'Co', phone: '', email: '', logoHref: null }, approval: null })
+    expect(view.drawnSignature).toBe(true)
+    softWashCtx = null
+    setup([recurring('r1', 300)])
+    expect(buildQuoteView({ ctx: ctxForTest as QuoteContext, state: 'open', company: { name: 'Co', phone: '', email: '', logoHref: null }, approval: null }).drawnSignature).toBe(false)
+  })
+
+  it('typed name without a drawing is refused and nothing is recorded; with the drawing it is kept on the snapshot', async () => {
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db)).toMatchObject({ ok: false, status: 400 })
+    expect(await approve(db, 'data:image/jpeg;base64,xyz')).toMatchObject({ ok: false, status: 400 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    expect(await approve(db, PNG)).toMatchObject({ ok: true, finalized: true })
+    const snap = db.tables.quote_approvals[0].snapshot as { drawnSignature?: string; planOnly?: boolean; recurring: Array<{ oneVisit?: { subId: string | null } }> }
+    expect(snap.drawnSignature).toBe(PNG)
+    expect(snap.planOnly).toBe(true)
+    expect(snap.recurring[0].oneVisit).toEqual({ subId: 'sub-wash' })
+  })
+
+  it('approval makes ONE one-off plan on the agreed day, assigned to the soft wash sub, at the door price; no contract or job', async () => {
+    const db = setup([recurring('r1', 450)])
+    await approve(db, PNG)
+    expect(createServicePlan).toHaveBeenCalledTimes(1)
+    expect(createServicePlan.mock.calls[0][4]).toMatchObject({ template_id: 't1', property_id: 'prop1', start_date: '2027-04-06', end_date: '2027-04-06', billing_basis: 'per_visit', price: 450, default_sub_id: 'sub-wash', preferred_weekday: 2 })
+    expect(createServicePlan.mock.calls[0][6]).toMatchObject({ quoteLineId: 'r1', oneOff: true, soldByUserId: 'closer1' })
+    expect(db.tables.order_form_contracts ?? []).toHaveLength(0)
+    expect(db.tables.production_jobs ?? []).toHaveLength(0)
+    expect(db.tables.opportunities[0].status).toBe('won')
+    // A second tap gets the first approval back: still one plan.
+    await approve(db, PNG)
+    expect(db.tables.quote_approvals).toHaveLength(1)
+  })
+
+  it('a wash day already past cannot be signed', () => {
+    setup([recurring('r1', 300, { plan_start_date: '2027-03-19' })])
+    const ctx = ctxForTest as QuoteContext
+    expect(recurringLineSellable(ctx, ctx.lines[0])).toBe(false)
+  })
+
+  it('signing re-checks the wash day: the earlier open quote keeps the last slot, a later one is refused (no lock needed)', async () => {
+    // One visit already booked + an EARLIER open soft wash quote for the same day = full at 2.
+    extraVisits = [{ id: 'v1', org_id: ORG, work_order_type: 'service_visit', assigned_sub_id: 'sub-wash', scheduled_date: '2027-04-06', status: 'scheduled' }]
+    extraProposals = [{ id: 'p0', org_id: ORG, status: 'sent', estimate_source_key: 'softwash:k0', created_at: '2027-03-20T13:00:00Z', expires_at: '2027-03-21T13:00:00Z' }]
+    extraLines = [{ id: 'r0', org_id: ORG, proposal_id: 'p0', service_plan_template_id: 't1', plan_start_date: '2027-04-06' }]
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    // The earlier quote's hold ended (not signed): the slot is free again.
+    extraProposals = [{ ...extraProposals[0], expires_at: '2027-03-20T14:30:00Z' }]
+    const db2 = setup([recurring('r1', 300)])
+    expect(await approve(db2, PNG)).toMatchObject({ ok: true })
+  })
+
+  it('a quote made LATER for the same day does not take the slot from this one', async () => {
+    extraVisits = [{ id: 'v1', org_id: ORG, work_order_type: 'service_visit', assigned_sub_id: 'sub-wash', scheduled_date: '2027-04-06', status: 'scheduled' }]
+    extraProposals = [{ id: 'p2', org_id: ORG, status: 'sent', estimate_source_key: 'softwash:k2', created_at: '2027-03-20T14:30:00Z', expires_at: '2027-03-21T14:30:00Z' }]
+    extraLines = [{ id: 'r2', org_id: ORG, proposal_id: 'p2', service_plan_template_id: 't1', plan_start_date: '2027-04-06' }]
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: true })
+  })
+
+  it('every other quote keeps typed-name approval (no signature asked for)', async () => {
+    softWashCtx = null
+    const plain = { ...template, oneVisit: undefined }
+    const db = setup([recurring('r1', 45)])
+    const ctx = ctxForTest as QuoteContext
+    ctx.recurring.r1 = { template: plain, facts: recurringFacts(plain, ctx.lines[0] as never) }
+    expect(await approve(db)).toMatchObject({ ok: true })
+    expect((db.tables.quote_approvals[0].snapshot as { drawnSignature?: string }).drawnSignature).toBeUndefined()
+    expect(createServicePlan.mock.calls[0][6]).not.toHaveProperty('oneOff')
+  })
+})
+
+
+describe('door soft wash: switch turned off later', () => {
+  it('an open soft wash quote is no longer approvable (never as a weekly plan)', async () => {
+    softWashCtx = null
+    const db = setup([recurring('r1', 300)])
+    const ctx = ctxForTest as QuoteContext
+    expect(recurringLineSellable(ctx, ctx.lines[0])).toBe(false)
+    expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
+    expect(createServicePlan).not.toHaveBeenCalled()
+  })
+})

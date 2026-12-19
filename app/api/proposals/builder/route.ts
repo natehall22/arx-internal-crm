@@ -143,18 +143,19 @@ export async function GET(request: NextRequest) {
     if (effectiveOpportunityId && (await dealHiddenFrom(adminClient, profile, effectiveOpportunityId))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     if (!effectiveOpportunityId && proposalIdParam && (await proposalHiddenFrom(adminClient, profile, proposalIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    // Which price list: the quote's own, else the customer's, else the default (lib/price-list.ts). A company with one
-    // list (roofing) is offered every item, exactly as before.
+    // Which price list: the quote's own, else the deal's lot's development list, else the customer's, else the default
+    // (lib/price-list.ts). A company with one list (roofing) is offered every item, exactly as before.
     const listOverride = searchParams.get('items_for_list')
     const savedListId = existingProposal ? ((existingProposal.proposal as { pricebook_id?: string | null }).pricebook_id ?? null) : null
-    const customerRow = await (async () => {
+    const dealRow = await (async () => {
       if (!effectiveOpportunityId) return null
-      const { data: o } = await adminClient.from('opportunities').select('customer_id').eq('id', effectiveOpportunityId).eq('org_id', profile.org_id).maybeSingle()
-      return (o as { customer_id?: string | null } | null)?.customer_id ?? null
+      const { data: o } = await adminClient.from('opportunities').select('customer_id, property_id').eq('id', effectiveOpportunityId).eq('org_id', profile.org_id).maybeSingle()
+      return (o as { customer_id?: string | null; property_id?: string | null } | null) ?? null
     })()
     const priceList = await resolveQuotePriceList(adminClient, profile.org_id, {
       quoteListId: listOverride || savedListId,
-      customerId: customerRow,
+      customerId: dealRow?.customer_id ?? null,
+      propertyId: dealRow?.property_id ?? null,
     })
 
     // Load pricebook items

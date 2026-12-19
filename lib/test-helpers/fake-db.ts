@@ -1,6 +1,6 @@
 /**
  * A small in-memory stand-in for the Supabase client, enough for the payroll pipeline (select / insert / upsert / update /
- * delete with eq, neq, in, is, lt/lte/gt/gte, not, or, order, limit, range, single, maybeSingle) plus `rpc`. Unknown
+ * delete with eq, neq, in, is, lt/lte/gt/gte, not, or (incl. one-element cs), order, limit, range, single, maybeSingle) plus `rpc`. Unknown
  * tables are empty. Every write is logged so a test can compare what two code paths wrote.
  */
 type Row = Record<string, unknown>
@@ -50,11 +50,13 @@ export function createFakeDb(
 
   const matchOr = (row: Row, expr: string) =>
     expr.split(',').some((part) => {
-      const m = part.trim().match(/^([a-z_]+)\.(is|gte|lte|gt|lt|eq|neq)\.(.*)$/i)
+      const m = part.trim().match(/^([a-z_]+)\.(is|gte|lte|gt|lt|eq|neq|cs)\.(.*)$/i)
       if (!m) return true
       const [, col, op, rawVal] = m
       const val = rawVal.replace(/^"|"$/g, '')
       const cell = row[col]
+      // Array contains (`col.cs.{a}`), one element: the only shape the app uses inside or().
+      if (op === 'cs') return Array.isArray(cell) && cell.includes(val.replace(/^\{|\}$/g, ''))
       if (op === 'is') return val === 'null' ? cell == null : cell === (val === 'true')
       return cmp(cell, op, val)
     })

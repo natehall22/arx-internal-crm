@@ -21,6 +21,7 @@ import type { Scoreboard } from '@/lib/crew-incentives-db'
 import { beforeYouText } from '@/lib/before-you'
 import { stopNumbers } from '@/lib/truck-sheet'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
+import PalletsUsed from './PalletsUsed'
 
 export type CrewDayVisit = {
   id: string
@@ -72,6 +73,7 @@ export default function CrewDayList({
   today,
   visits: initial,
   projects = [],
+  pallets = {},
   clock: initialClock = null,
   onTheWay = false,
   scoreboard = null,
@@ -84,6 +86,8 @@ export default function CrewDayList({
   visits: CrewDayVisit[]
   /** Project work today for a crew that clocks in (lib/crew-day-projects.ts): clock, directions, and the trade's photo / notes link. */
   projects?: CrewProjectStop[]
+  /** Pallets sold / used per lot job id (a count only). A job missing here is not a lot, or the database update is not applied: no field. */
+  pallets?: Record<string, { sold: number; used: number | null; note: string | null }>
   /** The crew's time clock (only when the company uses it AND this crew clocks in; subs never get one). */
   clock?: ClockState | null
   /** The company emails the customer when the crew taps "On my way" (Settings → Customer messages). */
@@ -403,6 +407,7 @@ export default function CrewDayList({
                         </ul>
                       </div>
                     ) : null}
+                    {pallets[p.jobId] ? <PalletsUsed token={token} stopId={p.id} pallets={pallets[p.jobId]} /> : null}
                     {closed ? <p className="mt-2 text-base font-bold">Done</p> : null}
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: p.id }} selected={present} /> : null}
