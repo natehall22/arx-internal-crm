@@ -3,13 +3,15 @@
 import Link from 'next/link'
 import * as React from 'react'
 
+import { LotBudgetText } from '@/components/ops/LotBudget'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
+import type { LotBudget } from '@/lib/lot-budget'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import type { LotWorkLine } from '@/lib/lot-work'
 import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
 
 type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
-type Loaded = { lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[] }
+type Loaded = { lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null }
 
 const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -32,6 +34,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
   const [adding, setAdding] = React.useState(false)
   /** The automatic small-order charge being re-priced: line id + the amount and reason typed. */
   const [chargeEdit, setChargeEdit] = React.useState<{ id: string; price: string; reason: string } | null>(null)
+  const [budgetInput, setBudgetInput] = React.useState('')
   const [form, setForm] = React.useState({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
 
   const load = React.useCallback(async () => {
@@ -71,6 +74,15 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
       void load()
     }
   }
+  // The builder's budget on this lot's PO: one writer for the board and this card. Blank clears it ("not known"), never $0.
+  const saveBudget = async (budget: string | null) => {
+    if (await call('/api/ops/developments/budget', 'POST', { jobIds: [jobId], budget })) {
+      setBudgetInput('')
+      setMsg(budget == null ? 'Budget cleared' : 'Budget saved')
+      void load()
+    }
+  }
+  const budget = data?.budget ?? null
   const item = data?.catalog.find((i) => i.id === form.itemId)
   const addLine = async () => {
     const qty = Number(form.qty)
@@ -122,6 +134,27 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
         ) : null}
       </div>
       {needPo ? <p className="mt-1 text-sm font-semibold text-gray-900" data-testid="lot-po-needed">The builder’s PO # is needed before this lot can be invoiced.</p> : null}
+      {budget ? (
+        <div className="mt-3 flex flex-col gap-2" data-testid="lot-budget-block">
+          {budget.value ? <LotBudgetText budget={budget.value} /> : <p className="text-sm text-gray-900">No builder budget set for this PO.</p>}
+          {budget.canEdit ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="flex flex-1 flex-col gap-1 text-sm font-semibold text-gray-900">
+                Builder budget ($)
+                <input className={field} inputMode="decimal" value={budgetInput} placeholder={budget.value?.budgetCents != null ? String(budget.value.budgetCents / 100) : '2500'} onChange={(e) => setBudgetInput(e.target.value)} data-testid="lot-budget-input" />
+              </label>
+              <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || !budgetInput.trim()} onClick={() => void saveBudget(budgetInput)}>
+                Save budget
+              </button>
+              {budget.value ? (
+                <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void saveBudget(null)}>
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-4 border-t border-gray-200 pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -267,6 +300,12 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
               Bill this work
             </button>
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}
+            {/* A note only: billing is never refused on the budget (the builder's own software has the real number). */}
+            {budget?.value?.status === 'over' || budget?.value?.status === 'low' ? (
+              <p className="mt-1 text-sm font-semibold text-gray-900" data-testid="lot-budget-note">
+                {budget.value.status === 'over' ? 'This lot is already over the builder’s budget.' : 'This lot is low on the builder’s budget.'} You can still bill it.
+              </p>
+            ) : null}
           </div>
         ) : null}
         {msg ? <p className="mt-2 text-sm font-semibold text-gray-900" role="status">{msg}</p> : null}

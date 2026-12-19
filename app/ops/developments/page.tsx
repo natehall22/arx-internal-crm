@@ -11,6 +11,8 @@ import { canRecordMoney, canSeeFinancials } from '@/lib/financials-access'
 import { maySendForms } from '@/lib/signing/access'
 import { canSetDevelopmentPriceList } from '@/lib/price-list-access'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { lotMoneyAccess } from '@/lib/lot-work-access'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -39,6 +41,8 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
     // Owners and admins: the development's price-list picker (owner decision 2026-12-19).
     canSetPriceList: canSetDevelopmentPriceList(profile as never),
+    // Builder PO budgets: set by the same people the budget route lets through (jobs:edit + the lot money rule).
+    canEditBudget: canEditJobs && lotMoneyAccess(await resolveEffectivePermissionNames(admin, authUser.id, profile), canViewJobFinancials).withMoney,
   }).catch((e) => {
     console.error('[developments] load failed', e)
     return null
