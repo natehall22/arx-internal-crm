@@ -8,8 +8,8 @@
 --   1. The 12/17 sample run: every live row in release_backups.precision_sample_rows (customers, leads, deals, quotes, contracts, jobs,
 --      plans, visits, invoices, payments, cost lines, knocks, crews, mowing templates ...).
 --   2. The 12/17 sample crew hours: every live row in release_backups.precision_sample_hours_rows (time_entries).
---   3. Test records made from Nathan's test login ("tester mgee") or with obviously fake names: "Testing Tester" (customer, deal,
---      5 jobs + projects, Cherry Oaks test lots, Lawn Mowing plan), "Testing Builder" (customer, lead, deal), Stephanie Rowe (sample
+--   3. Test records made from Nathan's test login ("tester mgee") or with obviously fake names: "Testing Tester" (5 jobs + projects,
+--      Cherry Oaks test lots, Lawn Mowing plan), "Testing Builder" (customer, lead, deal), Stephanie Rowe (sample
 --      example.com customer made from a sample lead on 12/17), the blank 12/17 canvass lead + its knock. List: precision_clear_test_seeds().
 --   4. Rows the app made on top of those (threads, notes, visits, history, notifications, reminders ...): found by walking every
 --      foreign key from the rows above (a cascade child, or a child in release_backups.precision_sample_derived_tables()).
@@ -22,9 +22,11 @@
 --   * core records (customers, leads, deals, quotes, jobs, projects, properties, plans, price lists/items, custom fields, partners) are
 --     deleted ONLY when they are on list 1-3. A kept core row that pointed at a deleted row only has that link cleared (SET NULL),
 --     backed up as 'nulled' and restored by undo.
---   * Kept and listed as unsure in the report: Evan's own leads (11/17), Debbie Wharton (real contact) and her quote/contract/job,
---     Wayne Baker, D.R. Horton / Golden / Pafford and their lots and job 26-0112, every price list and item (Evan's calculator rates,
---     incl. the "test DELETE" list), the Bronze / Silver / Gold packages, the 6 custom fields, the "Precision" crew, settings.
+--   * Kept (owner 2026-12-19): D.R. Horton / Golden / Pafford and their lots and job 26-0112, every price list and item (Evan's
+--     calculator rates), the Bronze / Silver / Gold packages, the 6 custom fields, settings. The Testing Tester and Debbie Wharton
+--     quotes + their deal + customer stay because each quote carries an undeletable quote approval (see precision_clear_test_seeds).
+--   * Also removed (owner 2026-12-19): Evan's ten 11/17 leads, Wayne Baker (customer, deal, property), Debbie Wharton's job 26-0001,
+--     project, property, work orders (her contract is voided), the "Precision / Tester Testing" test crew.
 --
 -- DEPENDS ON (already in the database): release_backups.precision_sample_rows / precision_sample_derived_tables() /
 --   precision_sample_person_owner() from 2026-12-17_precision_sample_data.sql (branch data/precision-samples) and
@@ -90,16 +92,13 @@ $$;
 CREATE OR REPLACE FUNCTION release_backups.precision_clear_test_seeds()
 RETURNS TABLE (tbl text, id uuid, why text) LANGUAGE sql IMMUTABLE AS $$
   VALUES
-    ('customers',            '5f0e0a08-b629-4d2a-90fa-432da38706bf'::uuid, 'test: Testing Tester (nathan@ email, 222 phone)'),
     ('customers',            'bf452cb6-3e76-4129-9434-135eba1d7916'::uuid, 'test: Testing Builder'),
     ('customers',            '1f25a7c2-9ab1-4f85-b407-f604e2cf90a6'::uuid, 'sample: Stephanie Rowe (example.com, made from a sample lead 12/17)'),
     ('leads',                '4efdd24d-5554-4d5a-89d9-48389059ce55'::uuid, 'test: Testing Builder lead'),
     ('leads',                'c95d8218-7c6d-4c69-839f-aef95e0bdb8f'::uuid, 'test: blank canvass lead from the 12/17 demo (test login)'),
     ('canvass_knocks',       '36577256-2e59-4154-a2ae-1d47a77ea2cf'::uuid, 'test: 12/17 demo knock (test login)'),
-    ('opportunities',        '838572a6-4537-4818-87af-f9a5310a9e19'::uuid, 'test: Testing Tester deal'),
     ('opportunities',        '3def8fe0-676f-44de-b1c6-7ec58a5cce30'::uuid, 'test: Testing Builder deal'),
     ('opportunities',        '1b14195b-5379-4854-a2b7-a48349c435f2'::uuid, 'sample: Stephanie Rowe deal'),
-    ('proposals',            '121a1c4d-db28-45d1-ae79-5e3725f75afa'::uuid, 'test: Testing Tester quote'),
     ('order_form_contracts', '13594ad5-7373-42cf-8fb3-5d645299f56a'::uuid, 'test: Testing Tester contract (voided, kept)'),
     ('production_jobs',      'cc2ae175-51a8-4a88-a8b5-d1fe5be2d12f'::uuid, 'test: Testing Tester job 26-0002'),
     ('production_jobs',      '27e4d02f-52b5-487f-98b8-650b400b20f1'::uuid, 'test: Testing Tester job 26-0003 (Cherry Oaks lot 1)'),
@@ -118,7 +117,29 @@ RETURNS TABLE (tbl text, id uuid, why text) LANGUAGE sql IMMUTABLE AS $$
     ('properties',           '4abbd88c-01fb-4812-a72a-ed0a8a7536b6'::uuid, 'test: Cherry Oaks lot 4'),
     ('properties',           'a9cd497c-dfdb-4104-bfe6-d05cf44377f0'::uuid, 'test: Testing Builder property'),
     ('properties',           '9b15d546-c9c2-49d3-981a-ad3c73eb6793'::uuid, 'sample: Stephanie Rowe property'),
-    ('service_plans',        '9a1c18c2-201a-4af8-bc66-6258293050ac'::uuid, 'test: Testing Tester Lawn Mowing plan (ended)')
+    ('service_plans',        '9a1c18c2-201a-4af8-bc66-6258293050ac'::uuid, 'test: Testing Tester Lawn Mowing plan (ended)'),
+    ('sub_contractors',      '96cfd5ab-4cd3-475f-85ee-b0785a38c0ef'::uuid, 'test: "Precision / Tester Testing" crew (test login)'),
+    -- owner decision 2026-12-19: Evan's 11/17 leads are sample too
+    ('leads',                '8ce72498-fa55-40ab-8883-0221d3ab5c52'::uuid, 'owner 12/19: Evan 11/17 lead Jessica Wiggins'),
+    ('leads',                '5160fc1a-5cf8-4985-924c-168916ac7561'::uuid, 'owner 12/19: Evan 11/17 lead Wayne Baker'),
+    ('leads',                'ed66f632-4f12-491a-94c4-421af6ced12b'::uuid, 'owner 12/19: Evan 11/17 lead Victor Patel'),
+    ('leads',                'adeffda3-ae8a-4ac1-aa8d-db19d1db2540'::uuid, 'owner 12/19: Evan 11/17 lead St.Joe Summercamp'),
+    ('leads',                '181ece4f-884e-4db6-aa93-53bf88087f65'::uuid, 'owner 12/19: Evan 11/17 lead Octavio Rios'),
+    ('leads',                '107aeb4e-5e50-418d-9f5c-09db10e60e45'::uuid, 'owner 12/19: Evan 11/17 lead JD Mccormick'),
+    ('leads',                '8df9c059-a2c5-427f-9389-4c3215810ff5'::uuid, 'owner 12/19: Evan 11/17 lead Yolany Martinez'),
+    ('leads',                '4454b00b-6687-45bc-9690-5a8c8c6d49c9'::uuid, 'owner 12/19: Evan 11/17 lead Darius Williams'),
+    ('leads',                '2f620eac-982b-4144-a5e2-2f427b3835a4'::uuid, 'owner 12/19: Evan 11/17 lead Michael Leach'),
+    ('leads',                'a8814fe5-b8e8-4a46-9b31-404b95e9e856'::uuid, 'owner 12/19: Evan 11/17 lead Debbie Wharton'),
+    ('customers',            '6077996b-85a7-40c2-9a32-356b470ebb3b'::uuid, 'owner 12/19: Wayne Baker customer'),
+    ('opportunities',        'b5c055b9-0bb3-427f-bf8f-e3bd7b01e1d3'::uuid, 'owner 12/19: Wayne Baker deal'),
+    ('properties',           '5e733cfa-0a17-4ad5-84ad-929eb2e5fe6d'::uuid, 'owner 12/19: Wayne Baker property'),
+    ('order_form_contracts', '50fc9d7b-1acd-44c7-be55-705d8324bff1'::uuid, 'owner 12/19: Debbie Wharton contract (voided, PDF kept)'),
+    ('production_jobs',      'eec25751-0fac-4cdd-8415-51ccc46783ca'::uuid, 'owner 12/19: Debbie Wharton job 26-0001'),
+    ('projects',             '427c97e3-1c25-4242-b777-4e562108e9e2'::uuid, 'owner 12/19: project of 26-0001'),
+    ('properties',           'debfa9c8-e2e3-4d66-a4de-33899067d811'::uuid, 'owner 12/19: Debbie Wharton property')
+    -- NOT seeded on purpose (kept so nothing dangles): the Testing Tester and Debbie Wharton quotes (121a1c4d, 3dcd9294) each carry a
+    -- quote approval, which the database refuses to delete; the quote, its deal (838572a6, 0a17cbaa) and customer (5f0e0a08, 77d45261)
+    -- stay. proposals.opportunity_id has no foreign key, so deleting the deal would leave the quote pointing at nothing.
 $$;
 
 CREATE OR REPLACE FUNCTION release_backups.pc_pk_cols(p_tbl text) RETURNS text[] LANGUAGE sql STABLE AS $$
@@ -268,6 +289,25 @@ BEGIN
           FROM _pc p JOIN _cls k ON k.verdict = 'pin' AND k.ref = p.row->>fk.pcol
          WHERE p.tbl = fk.parent AND p.action = 'delete';
       END LOOP;
+      -- area_measurements: its lead / deal / property links have no foreign key; a BEFORE DELETE trigger on leads, opportunities and
+      -- properties (area_measurements_parent_deleted) deletes a measurement left with no link and no customer, else clears the link.
+      -- Mirror it so those rows are backed up too.
+      INSERT INTO _pc (tbl, pk, action, reason, row)
+      SELECT 'area_measurements', jsonb_build_object('id', x.id),
+             CASE WHEN x.customer_id IS NULL
+                   AND (x.lead_id IS NULL OR EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'leads' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.lead_id)))
+                   AND (x.opportunity_id IS NULL OR EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'opportunities' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.opportunity_id)))
+                   AND (x.property_id IS NULL OR EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'properties' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.property_id)))
+                  THEN 'delete' ELSE 'nulled' END,
+             'derived via area_measurements trigger', to_jsonb(x)
+        FROM public.area_measurements x
+       WHERE x.org_id = v_org
+         AND (EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'leads' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.lead_id))
+           OR EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'opportunities' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.opportunity_id))
+           OR EXISTS (SELECT 1 FROM _pc p WHERE p.tbl = 'properties' AND p.action = 'delete' AND p.pk = jsonb_build_object('id', x.property_id)))
+      ON CONFLICT (tbl, pk) DO UPDATE SET action = EXCLUDED.action, reason = EXCLUDED.reason
+        WHERE (_pc.action = 'nulled' AND EXCLUDED.action = 'delete') OR (_pc.action = 'keep' AND EXCLUDED.action = 'nulled');
+      GET DIAGNOSTICS v_n = ROW_COUNT; v_new := v_new + v_n;
       EXIT WHEN v_new = 0;
     END LOOP;
     INSERT INTO _pin (tbl, pk, why)
