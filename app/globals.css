@@ -316,14 +316,22 @@ select.bg-slate-950:-webkit-autofill {
    own data-look (themed or plain) and variables; the plain scope resets what the page scope would draw. :where() keeps the themed
    rules at zero specificity so a caller's own utility classes (border, text color) win. Text stays dark ink on light surfaces; gold
    buttons use --theme-on-accent (checked against every gold stop). */
-:where([data-look="themed"] .look-stat) { background-image: var(--theme-gold-gradient), linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)); background-repeat: no-repeat; background-size: 100% 4px, 100% 100%; background-position: top left, 0 0; border-color: var(--theme-edge); color-scheme: light; }
-:where([data-look="themed"] a:hover > .look-stat) { border-color: var(--theme-accent); filter: brightness(0.96); }
-:where([data-look="themed"] .look-card) { border-color: var(--theme-edge); border-top: 3px solid var(--theme-accent); }
+/* Cards and stat tiles: a full gold-gradient perimeter (padding-box fill over a border-box gradient), a slightly thicker gold top edge. */
+:where([data-look="themed"] .look-stat) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-gold-gradient) border-box; color-scheme: light; }
+:where([data-look="themed"] a:hover > .look-stat) { filter: brightness(0.96); box-shadow: 0 2px 8px rgba(187, 142, 65, 0.35); }
+:where([data-look="themed"] .look-card) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-gold-gradient) border-box; }
+[data-look="themed"] .look-stat-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: 0.75rem; color: var(--theme-heading); }
+[data-look="themed"] .look-stat-value { color: var(--theme-heading); }
 :where([data-look="themed"] .look-card-title) { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
+/* Page header: cream band with a 2px gold rule under it. */
+:where([data-look="themed"] .look-header) { background-color: var(--theme-card-deep); border-bottom: 2px solid var(--theme-accent); padding: 0.75rem 1rem; border-radius: 0.5rem 0.5rem 0 0; margin-bottom: 1rem; }
+[data-look="themed"] .look-h1 { color: var(--theme-heading); }
+/* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
 :where([data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"])) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
 :where([data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover) { filter: brightness(0.93); }
 :where([data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"])) { border-color: var(--theme-accent); color: var(--theme-heading); }
+:where([data-look="themed"] .bg-theme-panel .look-btn-secondary:not(:disabled):not([aria-disabled="true"])) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border-color: var(--theme-accent); }
 /* Plain scope (the Look card's preview of Plain inside a themed page): draw nothing extra. */
-[data-look="plain"] .look-card { border-color: #e3e1db; border-top-width: 1px; }
+[data-look="plain"] .look-card { border: 1px solid #e3e1db; background: #ffffff; }
 [data-look="plain"] .look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
 /* end company look */

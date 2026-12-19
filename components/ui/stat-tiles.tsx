@@ -51,8 +51,8 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
         const body = (
           <div className={cn('look-stat', compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
-            <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+            <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
