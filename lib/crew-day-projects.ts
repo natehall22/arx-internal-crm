@@ -22,6 +22,8 @@ import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 export type CrewProjectStop = {
   /** The trade work order id: what the clock taps. */
   id: string
+  /** The job this work order belongs to (what "pallets used" is recorded on). */
+  jobId: string
   jobNumber: string | null
   tradeLabel: string
   address: string | null
@@ -109,6 +111,7 @@ export async function loadCrewProjectStops(admin: SupabaseClient, crew: { orgId:
       const j = byJob.get(r.job_id as string) as JobRow
       return {
         id: r.id,
+        jobId: j.id,
         jobNumber: j.job_number,
         tradeLabel: tradeLabel(r.trade as string, trades),
         address: j.address_text,

@@ -15,6 +15,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { readCustomerMessageSettings } from '@/lib/customer-messages'
 import { loadScoreboard } from '@/lib/crew-incentives-db'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { loadCrewLotPallets } from '@/lib/lot-pallets-db'
 import { loadCrewDayNote } from '@/lib/truck-sheet-db'
 import CrewDayList from './CrewDayList'
 
@@ -72,6 +73,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
         return []
       })
     : []
+  // Pallets used on a lot stop (a count only, never a price). A failed read or a missing migration just hides the field.
+  const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
   // "On my way" button: only when the company sends that email (Settings → Customer messages).
   const onTheWay =
     (await isOrgFeatureOn(crew.orgId, 'customerMessages')) &&
@@ -93,6 +96,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       companyName={brand.casualName}
       today={today}
       projects={projects}
+      pallets={pallets}
       clock={clock && clock.people.length > 0 ? clock : null}
       visits={visits.map((v) => ({
         id: v.id,

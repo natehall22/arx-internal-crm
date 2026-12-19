@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { loadLotContext } from '@/lib/lot-jobs'
 import { lotWorkGate } from '@/lib/lot-work-access'
 import { addLotWorkLine, loadLotWork, parseAddLotWork } from '@/lib/lot-work-db'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadLotPallets } from '@/lib/lot-pallets-db'
 import { loadCustomerCatalog } from '@/lib/one-off-invoice'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +20,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const work = await loadLotWork(c.admin, c.orgId, params.id, c.withMoney)
   if (!work.ok) return NextResponse.json({ error: work.error }, { status: work.status })
   const catalog = c.canEdit && lot.customerId ? (await loadCustomerCatalog(c.admin, c.orgId, lot.customerId, { propertyId: lot.propertyId })).map((i) => ({ ...i, unitPriceCents: c.withMoney ? i.unitPriceCents : null, options: i.options.map((o) => ({ ...o, priceCents: c.withMoney ? o.priceCents : null })), breaks: i.breaks.map((b) => ({ ...b, priceCents: c.withMoney ? b.priceCents : null })), smallOrder: i.smallOrder ? { ...i.smallOrder, priceCents: c.withMoney ? i.smallOrder.priceCents : null } : null })) : []
-  return NextResponse.json({ lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog })
+  // A count only (never a price). Absent before migration 202612190030: the card then hides the field.
+  const found = (await loadLotPallets(c.admin, c.orgId, [params.id]).catch(() => new Map())).get(params.id) ?? null
+  const tz = found?.at ? await loadOrgTimeZone(c.admin, c.orgId).catch(() => null) : null
+  const atText = found?.at && tz ? new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(found.at)) : null
+  const pallets = found ? { ...found, atText } : null
+  return NextResponse.json({ pallets, lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog })
 }
 
 /** POST — add a priced line from the builder's price list (jobs:edit). The price is read from the list here; a different price needs money access and a reason. */
