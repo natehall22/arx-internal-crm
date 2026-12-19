@@ -93,6 +93,12 @@ export type TimeTrackingSettings = {
    * union of day clock, stop taps and tapped travel, and day time no stop covers is shared over that day's stops for costing.
    */
   dayFirst: boolean
+  /**
+   * "Crew leads can add items in the field": on a builder's lot the crew phone page offers "Add item" (from the lot's own price
+   * list, counts only, never a price; lib/lot-work-db.ts). null = the company default (ON for lawn & landscape, OFF otherwise;
+   * crewAddsLotItemsOn in lib/lot-work.ts).
+   */
+  crewAddItems: boolean | null
 }
 
 export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Object.freeze({
@@ -102,6 +108,7 @@ export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Ob
   breakWarningAfterHours: 6,
   selfClockRoles: [],
   dayFirst: false,
+  crewAddItems: null,
 }) as Readonly<TimeTrackingSettings>
 
 const LIMITS = {
@@ -126,6 +133,7 @@ export function readTimeTrackingSettings(stored: unknown): TimeTrackingSettings 
     breakWarningAfterHours: numberIn(t.breakWarningAfterHours, LIMITS.breakWarningAfterHours) ?? DEFAULT_TIME_TRACKING_SETTINGS.breakWarningAfterHours,
     selfClockRoles: cleanRoles(t.selfClockRoles) ?? [],
     dayFirst: t.dayFirst === true,
+    crewAddItems: typeof t.crewAddItems === 'boolean' ? t.crewAddItems : null,
   }
 }
 
@@ -148,6 +156,9 @@ export function parseTimeTrackingSettingsPatch(body: unknown): { set: Partial<Ti
     } else if (k === 'captureLocation') {
       if (typeof v !== 'boolean') return { error: 'Location must be on or off' }
       set.captureLocation = v
+    } else if (k === 'crewAddItems') {
+      if (typeof v !== 'boolean' && v !== null) return { error: 'Crew items must be on or off' }
+      set.crewAddItems = v
     } else if (k === 'dayFirst') {
       if (typeof v !== 'boolean') return { error: 'Day clock must be on or off' }
       set.dayFirst = v

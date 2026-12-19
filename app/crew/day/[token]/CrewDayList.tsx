@@ -21,6 +21,8 @@ import type { Scoreboard } from '@/lib/crew-incentives-db'
 import { beforeYouText } from '@/lib/before-you'
 import { stopNumbers } from '@/lib/truck-sheet'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
+import type { CrewLotItems } from '@/lib/lot-work'
+import LotAddItems from './LotAddItems'
 import PalletsUsed from './PalletsUsed'
 
 export type CrewDayVisit = {
@@ -74,6 +76,7 @@ export default function CrewDayList({
   visits: initial,
   projects = [],
   pallets = {},
+  lotItems = {},
   clock: initialClock = null,
   onTheWay = false,
   scoreboard = null,
@@ -88,6 +91,8 @@ export default function CrewDayList({
   projects?: CrewProjectStop[]
   /** Pallets sold / used per lot job id (a count only). A job missing here is not a lot, or the database update is not applied: no field. */
   pallets?: Record<string, { sold: number; used: number | null; note: string | null }>
+  /** "Add item" per lot job id (lib/lot-work-db.ts loadCrewLotItems): names / units to pick from and this crew's own lines. Never a price. */
+  lotItems?: Record<string, CrewLotItems>
   /** The crew's time clock (only when the company uses it AND this crew clocks in; subs never get one). */
   clock?: ClockState | null
   /** The company emails the customer when the crew taps "On my way" (Settings → Customer messages). */
@@ -408,6 +413,7 @@ export default function CrewDayList({
                       </div>
                     ) : null}
                     {pallets[p.jobId] ? <PalletsUsed token={token} stopId={p.id} pallets={pallets[p.jobId]} /> : null}
+                    {lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
                     {closed ? <p className="mt-2 text-base font-bold">Done</p> : null}
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: p.id }} selected={present} /> : null}

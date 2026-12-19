@@ -16,6 +16,7 @@ import { readCustomerMessageSettings } from '@/lib/customer-messages'
 import { loadScoreboard } from '@/lib/crew-incentives-db'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { loadCrewLotPallets } from '@/lib/lot-pallets-db'
+import { loadCrewAddItemsOn, loadCrewLotItems } from '@/lib/lot-work-db'
 import { loadCrewDayNote } from '@/lib/truck-sheet-db'
 import CrewDayList from './CrewDayList'
 
@@ -75,6 +76,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
     : []
   // Pallets used on a lot stop (a count only, never a price). A failed read or a missing migration just hides the field.
   const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
+  // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
+  const lotItems = projects.length > 0 && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
   // "On my way" button: only when the company sends that email (Settings → Customer messages).
   const onTheWay =
     (await isOrgFeatureOn(crew.orgId, 'customerMessages')) &&
@@ -97,6 +100,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       today={today}
       projects={projects}
       pallets={pallets}
+      lotItems={lotItems}
       clock={clock && clock.people.length > 0 ? clock : null}
       visits={visits.map((v) => ({
         id: v.id,
