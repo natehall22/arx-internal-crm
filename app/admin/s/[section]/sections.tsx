@@ -20,6 +20,7 @@ import CompanyLookCard from '@/components/admin/CompanyLookCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SoftWashSettingsCard from '@/components/admin/SoftWashSettingsCard'
+import SoftWashSubOwedCard from '@/components/admin/SoftWashSubOwedCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import NightlyScheduleCard from '@/components/service-plans/NightlyScheduleCard'
 import HourlyBillingSettingsCard from '@/components/billing/HourlyBillingSettingsCard'
@@ -125,7 +126,15 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         ),
       },
       { anchor: 'packages', render: () => <PackagesCard /> },
-      { anchor: 'soft-wash', render: () => <SoftWashSettingsCard /> },
+      {
+        anchor: 'soft-wash',
+        render: () => (
+          <>
+            <SoftWashSettingsCard />
+            <SoftWashSubOwedCard />
+          </>
+        ),
+      },
       { anchor: 'insurance-claims', render: () => <InsuranceClaimsSettingsCard /> },
       { anchor: 'nightly-schedule', render: () => <NightlyScheduleCard /> },
       {

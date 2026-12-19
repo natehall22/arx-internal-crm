@@ -2161,6 +2161,13 @@ export async function applyVisitAction(
     } catch (e) {
       console.error('[service-plans] auto draft invoice failed', visitId, e)
     }
+    // Door soft wash (switch softWash): the sub's share + the pay link email, once per visit. Never blocks the completion.
+    try {
+      const { onSoftWashVisitDone } = await import('@/lib/soft-wash-money')
+      await onSoftWashVisitDone(admin, orgId, visitId, by.userId, opts.now ?? new Date())
+    } catch (e) {
+      console.error('[service-plans] soft wash done step failed', visitId, e)
+    }
   }
   if (a.action === 'move') {
     await recordWorkOrderMoves(admin, orgId, [{ workOrderId: visitId, from: r.scheduled_date, to: a.date, reason: a.reason ?? null, kind: opts.moveKind ?? 'move', userId: by.userId, subId: by.subId }])

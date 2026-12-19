@@ -18,7 +18,16 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { orgDb } from '@/lib/supabase/org-db'
-import { StripeApiError, stripeConfigured, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
+import {
+  isDirectAccount,
+  STRIPE_DIRECT_ACCOUNT,
+  StripeApiError,
+  stripeConfigured,
+  stripeDirectConfig,
+  stripeKeyIsLive,
+  stripeRequest,
+  type StripeObject,
+} from '@/lib/stripe/api'
 import {
   ONLINE_PAYMENTS_SETTINGS_KEY,
   readOnlinePaymentSettings,
@@ -48,8 +57,38 @@ export function accountStatusFrom(a: { charges_enabled?: boolean; details_submit
   return a.details_submitted ? 'restricted' : 'onboarding'
 }
 
-/** The company's live (not disconnected) account row, or null. */
+const DIRECT_ROW_PREFIX = 'direct:'
+
+/**
+ * Own-account mode (temporary, one company): the company named by env STRIPE_DIRECT_ORG_ID uses its own Stripe account
+ * with the direct key. It has no payment_accounts row; this in-memory row stands in for one (account_id 'direct', so
+ * every Stripe call drops the Stripe-Account header). Null for every other company or when the env is incomplete.
+ */
+export function directAccountRow(orgId: string): PaymentAccountRow | null {
+  const cfg = stripeDirectConfig()
+  if (!cfg || cfg.orgId !== orgId) return null
+  return {
+    id: `${DIRECT_ROW_PREFIX}${orgId}`,
+    org_id: orgId,
+    account_id: STRIPE_DIRECT_ACCOUNT,
+    livemode: stripeKeyIsLive(STRIPE_DIRECT_ACCOUNT),
+    status: 'active',
+    charges_enabled: true,
+    payouts_enabled: true,
+    details_submitted: true,
+    disconnected_at: null,
+    updated_at: new Date(0).toISOString(),
+  }
+}
+
+export function isDirectAccountRow(row: Pick<PaymentAccountRow, 'id'> | null | undefined): boolean {
+  return !!row && row.id.startsWith(DIRECT_ROW_PREFIX)
+}
+
+/** The company's live (not disconnected) account row, or null. Own-account mode wins over a Connect row. */
 export async function loadLiveAccount(admin: SupabaseClient, orgId: string): Promise<PaymentAccountRow | null> {
+  const direct = directAccountRow(orgId)
+  if (direct) return direct
   const { data } = await orgDb(admin, orgId)
     .from('payment_accounts')
     .select(ACCOUNT_COLS)
@@ -83,9 +122,10 @@ export async function loadOnlinePayments(admin: SupabaseClient, orgId: string): 
   ])
   const settings = readOnlinePaymentSettings((org as { online?: unknown } | null)?.online ?? {})
   // A demo company never charges through a LIVE key (lib/demo-org.ts): test keys only.
-  const configured = stripeConfigured() && !(stripeKeyIsLive() && (await isDemoOrg(admin, orgId, { failClosed: true })))
+  const acct = account?.account_id ?? null
+  const configured = stripeConfigured(acct) && !(stripeKeyIsLive(acct) && (await isDemoOrg(admin, orgId, { failClosed: true })))
   const ready =
-    features.onlinePayments && configured && !!account && account.status === 'active' && account.charges_enabled && account.livemode === stripeKeyIsLive()
+    features.onlinePayments && configured && !!account && account.status === 'active' && account.charges_enabled && account.livemode === stripeKeyIsLive(acct)
   return { featureOn: features.onlinePayments, configured, settings, account, ready }
 }
 
@@ -103,12 +143,14 @@ async function syncAccountRow(admin: SupabaseClient, row: PaymentAccountRow, a: 
 
 /** Re-read the account from Stripe (Settings card load, return from onboarding, `account.updated`). */
 export async function refreshAccount(admin: SupabaseClient, row: PaymentAccountRow): Promise<PaymentAccountRow> {
+  if (isDirectAccountRow(row) || isDirectAccount(row.account_id)) return row // own account: nothing to re-read
   const a = await stripeRequest('GET', `/v1/accounts/${encodeURIComponent(row.account_id)}`)
   return syncAccountRow(admin, row, a)
 }
 
 /** `account.updated` webhook: the event carries the whole account object. */
 export async function applyAccountUpdate(admin: SupabaseClient, row: PaymentAccountRow, a: StripeObject): Promise<void> {
+  if (isDirectAccountRow(row)) return
   await syncAccountRow(admin, row, a)
 }
 
@@ -119,6 +161,7 @@ export async function markAccountDisconnected(
   reason: string,
   by: string | null = null
 ): Promise<void> {
+  if (isDirectAccountRow(row)) return // own account is switched off by removing its env vars, not here
   await orgDb(admin, row.org_id)
     .from('payment_accounts')
     .update({ status: 'disconnected', disconnected_at: new Date().toISOString(), disconnected_by: by, disconnect_reason: reason.slice(0, 200), updated_at: new Date().toISOString() })
@@ -252,7 +295,9 @@ export function publicAccountView(a: OnlinePayments) {
     configured: a.configured,
     ready: a.ready,
     settings: a.settings,
-    testMode: !stripeKeyIsLive(),
+    testMode: !stripeKeyIsLive(a.account?.account_id ?? null),
+    /** Own Stripe account (env, direct mode): no Connect / Disconnect buttons. */
+    direct: isDirectAccountRow(a.account),
     account: a.account
       ? {
           status: a.account.status,
@@ -260,7 +305,7 @@ export function publicAccountView(a: OnlinePayments) {
           payoutsEnabled: a.account.payouts_enabled,
           detailsSubmitted: a.account.details_submitted,
           livemode: a.account.livemode,
-          accountId: a.account.account_id,
+          accountId: isDirectAccountRow(a.account) ? null : a.account.account_id,
         }
       : null,
   }

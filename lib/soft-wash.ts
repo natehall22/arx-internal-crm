@@ -9,7 +9,8 @@
  * ['softWash']: the plan template the quote line uses, the ONE soft-wash sub, the days they work, how many washes a day, the
  * standard price (custom prices may only go UP from it), and the short agreement wording.
  *
- * Split (owner decision, stored for the later pay branch, nothing is paid here): sub 50%, rep 25%, company 25%, of the price.
+ * Split (owner decision): sub 50%, rep 25%, company 25%, of the price before tax (`softWashShareCents`). The money side lives in
+ * lib/soft-wash-money.ts (Done → sub owed + pay link email) and lib/payroll-recurring-commission.ts (the rep's 25%, paid in full only).
  * The rep is credited as the deal's closer (`opportunities.owner_user_id`); the plan keeps `sold_by_user_id` + `quote_approval_id`.
  */
 import { formatMoney } from '@/lib/format'
@@ -21,8 +22,19 @@ export const SOFT_WASH_KEY_PREFIX = 'softwash:'
 export const SOFT_WASH_STANDARD_CENTS = 30_000
 /** A custom price above this is almost surely a typo (an extra zero). */
 export const SOFT_WASH_MAX_CENTS = 500_000
-/** Split in basis points of the price (owner decision 2026-12-19). Read by the later pay branch; nothing pays from it here. */
+/** Split in basis points of the price before tax (owner decision 2026-12-19). The ONE source of the split; read via `softWashShareCents`. */
 export const SOFT_WASH_SPLIT_BP = { sub: 5000, rep: 2500, company: 2500 } as const
+
+/** Pure: one party's share of a soft wash price, in whole cents (half-up). $300 → sub $150, rep $75. */
+export function softWashShareCents(priceCents: number, who: keyof typeof SOFT_WASH_SPLIT_BP): number {
+  if (!Number.isFinite(priceCents) || priceCents <= 0) return 0
+  return Math.round((Math.round(priceCents) * SOFT_WASH_SPLIT_BP[who]) / 10_000)
+}
+
+/** Pure: is this proposal key a door soft wash sale's (`softwash:<request key>`)? The ONE test of "this came from a soft wash sale". */
+export function isSoftWashKey(key: unknown): boolean {
+  return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)
+}
 /** A quote that is sent but not yet signed holds its day for this long (so two reps cannot sell the same last slot). */
 export const SOFT_WASH_HOLD_MS = 24 * 60 * 60 * 1000
 /** The visit generator makes visits up to 42 days out (today included); a wash day must be inside that window. */

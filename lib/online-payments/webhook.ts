@@ -3,11 +3,16 @@
  * each event handled once by id (`stripe_webhook_events`; the handlers are idempotent anyway), the company resolved
  * from the connected account (`event.account` → payment_accounts.account_id) and nothing else. Platform events with no
  * account and accounts we don't know are acknowledged and ignored. A handler error → 500 so Stripe retries.
+ *
+ * Own-account ("direct") mode: an event signed with STRIPE_DIRECT_WEBHOOK_SECRET (the route says so via `direct`) comes
+ * from that one company's own Stripe account: no `event.account`, and it resolves ONLY to env STRIPE_DIRECT_ORG_ID. The
+ * same metadata `crm_org_id` checks apply. Account events are not ours to act on there.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { StripeObject } from '@/lib/stripe/api'
-import { applyAccountUpdate, findAccountByStripeId, markAccountDisconnected } from '@/lib/online-payments/accounts'
+import { applyAccountUpdate, directAccountRow, findAccountByStripeId, markAccountDisconnected } from '@/lib/online-payments/accounts'
+import { isDirectAccount, stripeDirectConfig } from '@/lib/stripe/api'
 import { notifyOfficeOfPaymentProblem } from '@/lib/online-payments/notify'
 import {
   expireCheckoutSession,
@@ -19,7 +24,7 @@ import {
   type RecordOutcome,
 } from '@/lib/online-payments/record'
 
-/** Events the endpoint should be subscribed to (docs/online-payments.md lists the same). */
+/** Events the endpoint should be subscribed to (docs/online-payments.md lists the same; own-account mode: minus account.*). */
 export const STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
@@ -47,12 +52,25 @@ function mustRetry(outcome: RecordOutcome): void {
   if (outcome === 'busy') throw new RetryLater('payment is being recorded by another request')
 }
 
-export async function handleStripeWebhookEvent(admin: SupabaseClient, event: StripeObject, now: Date = new Date()): Promise<WebhookResult> {
+export async function handleStripeWebhookEvent(
+  admin: SupabaseClient,
+  event: StripeObject,
+  now: Date = new Date(),
+  /** `direct`: the signature matched the own-account secret (STRIPE_DIRECT_WEBHOOK_SECRET), checked by the route. */
+  opts: { direct?: boolean } = {}
+): Promise<WebhookResult> {
   const id = typeof event.id === 'string' ? event.id : ''
   const type = typeof event.type === 'string' ? event.type : ''
   if (!/^evt_[A-Za-z0-9_]+$/.test(id) || !type) return { status: 400, body: { error: 'Not a Stripe event' } }
   const accountId = typeof event.account === 'string' ? event.account : null
-  const account = accountId ? await findAccountByStripeId(admin, accountId) : null
+  // Own account: events on the account itself (no event.account) belong to the one configured company, nothing else.
+  // A Connect event (event.account set) signed with the direct secret is not ours.
+  const directCfg = opts.direct ? stripeDirectConfig() : null
+  const account = opts.direct
+    ? (!accountId && directCfg ? directAccountRow(directCfg.orgId) : null)
+    : accountId
+      ? await findAccountByStripeId(admin, accountId)
+      : null
 
   // Seen before? done/ignored → acknowledge; still running elsewhere → ask Stripe to come back; failed → run again.
   // org-scope-ok: keyed by Stripe's own event id (the company comes from the connected account, resolved above)
@@ -82,7 +100,7 @@ export async function handleStripeWebhookEvent(admin: SupabaseClient, event: Str
   }
 
   if (!account) {
-    await finish('ignored', accountId ? 'unknown connected account' : 'platform event')
+    await finish('ignored', opts.direct ? 'own-account event not for the configured company' : accountId ? 'unknown connected account' : 'platform event')
     return { status: 200, body: { received: true, ignored: true } }
   }
 
@@ -166,9 +184,11 @@ async function dispatch(
       return true
     }
     case 'account.updated':
+      if (isDirectAccount(account.account_id)) return false
       await applyAccountUpdate(admin, account, obj)
       return true
     case 'account.application.deauthorized':
+      if (isDirectAccount(account.account_id)) return false
       await markAccountDisconnected(admin, account, 'The company disconnected the platform in Stripe')
       return true
     default:

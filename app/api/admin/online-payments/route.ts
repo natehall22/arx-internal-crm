@@ -5,6 +5,7 @@ import { stripeKeyIsLive } from '@/lib/stripe/api'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireOnlinePaymentsCaller } from '@/lib/online-payments/access'
 import {
+  isDirectAccountRow,
   loadLiveAccount,
   loadOnlinePayments,
   markAccountDisconnected,
@@ -41,6 +42,12 @@ export async function POST(request: Request) {
   const orgId = a.profile.org_id
   const body = (await request.json().catch(() => ({}))) as { action?: string }
   const op = await loadOnlinePayments(a.admin, orgId)
+  if (op.account && isDirectAccountRow(op.account)) {
+    // Own Stripe account (set on the server): there is nothing to connect or disconnect from here.
+    if (body.action === 'connect' || body.action === 'disconnect') {
+      return NextResponse.json({ error: 'This company uses its own Stripe account, set up on the server. Nothing to change here.' }, { status: 409 })
+    }
+  }
   if (body.action === 'connect') {
     if (!op.featureOn) return NextResponse.json({ error: 'Turn on Online payments in the feature switches first' }, { status: 409 })
     if (stripeKeyIsLive() && (await isDemoOrg(a.admin, orgId, { failClosed: true }))) return NextResponse.json({ error: demoRefusalText('stripe_live') }, { status: 409 })
