@@ -380,6 +380,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
 
       {board.priceLists ? (
         <DevelopmentPriceListPicker
+          key={agreementKey(g.customerId, g.development)}
           lists={board.priceLists}
           customerId={g.customerId}
           development={g.development}

@@ -143,6 +143,7 @@ export async function setDevelopmentPriceList(
 ): Promise<{ ok: true; pricebookId: string | null } | { ok: false; status: number; error: string }> {
   const key = developmentKey(input.development)
   if (!input.customerId || !key) return { ok: false, status: 400, error: 'Pick a builder and a development' }
+  if (key.length > 120) return { ok: false, status: 400, error: 'That development name is too long (up to 120 characters)' }
   const dev = (await listDevelopments(admin, orgId, input.customerId)).find((d) => d.key === key)
   if (!dev) return { ok: false, status: 404, error: 'This builder has no lots in that development' }
   const db = orgDb(admin, orgId)
@@ -155,6 +156,8 @@ export async function setDevelopmentPriceList(
     if (error) return { ok: false, status: 500, error: 'Could not save' }
     return { ok: true, pricebookId: null }
   }
+  // Stored names are capped at 120 by the table; a longer stored spelling (should not exist) is refused in words, never a 500.
+  if (dev.name.length > 120) return { ok: false, status: 400, error: 'That development name is too long (up to 120 characters)' }
   const listId = await ownListIdOrNull(admin, orgId, input.pricebookId, { keep: current })
   if (!listId) return { ok: false, status: 400, error: 'That price list does not exist or is retired' }
   if (listId === current) return { ok: true, pricebookId: listId }

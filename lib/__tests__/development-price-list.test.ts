@@ -156,6 +156,10 @@ describe('setDevelopmentPriceList (the one writer)', () => {
     expect(await setDevelopmentPriceList(db, A, U, { customerId: HORTON, development: 'Nowhere', pricebookId: 'pl-wesley' })).toMatchObject({ ok: false, status: 404 })
     expect(await setDevelopmentPriceList(db, A, U, { customerId: HORTON, development: 'Wesley Park', pricebookId: 'pl-old' })).toMatchObject({ ok: false, status: 400 })
   })
+  it('a development name over 120 characters is a plain 400, never a 500', async () => {
+    const db = createFakeDb(seed({ development_price_lists: [] })).client as never
+    expect(await setDevelopmentPriceList(db, A, U, { customerId: HORTON, development: 'x'.repeat(121), pricebookId: 'pl-wesley' })).toEqual({ ok: false, status: 400, error: 'That development name is too long (up to 120 characters)' })
+  })
   it('before the migration: says it needs a database update, writes nothing', async () => {
     const db = withoutTable(createFakeDb(seed()), 'development_price_lists').client as never
     expect(await setDevelopmentPriceList(db, A, U, { customerId: HORTON, development: 'Wesley Park', pricebookId: 'pl-wesley' })).toMatchObject({ ok: false, status: 409 })

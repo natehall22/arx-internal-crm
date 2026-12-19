@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import { Field, Select } from '@/components/ui'
@@ -10,10 +11,13 @@ type Lists = NonNullable<BoardData['priceLists']>
 /**
  * Developments board → a development's detail: which price list this builder's lots here price from (owners and admins only; the
  * board sends `priceLists` only to them). "The builder's own list" clears it. Saves on change through the one writer
- * (`PUT /api/ops/developments/price-list` → setDevelopmentPriceList); no page refresh (the board keeps its place).
+ * (`PUT /api/ops/developments/price-list` → setDevelopmentPriceList), then refreshes the board so it never shows a stale choice.
  */
 export default function DevelopmentPriceListPicker({ lists, customerId, development, current }: { lists: Lists; customerId: string; development: string; current: string | null }) {
+  const router = useRouter()
   const [value, setValue] = React.useState(current ?? '')
+  // The server's answer is the truth: after a save refreshes the board, a new `current` replaces what is shown.
+  React.useEffect(() => setValue(current ?? ''), [current])
   const [state, setState] = React.useState<{ kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; text: string }>({ kind: 'idle' })
   const busy = React.useRef(false)
   const own = lists.customerList[customerId] ?? null
@@ -48,6 +52,8 @@ export default function DevelopmentPriceListPicker({ lists, customerId, developm
       } else {
         setValue(j.pricebookId ?? '')
         setState({ kind: 'saved' })
+        // Re-read the board so every place on it (and a later visit) shows the saved list, never a stale one.
+        router.refresh()
       }
     } catch {
       setValue(before)
