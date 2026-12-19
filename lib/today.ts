@@ -826,7 +826,7 @@ export async function loadRemindersQueue(
     id: r.id,
     reminderId: r.id,
     title: r.body,
-    detail: `${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}${scope === 'others' ? ` · ${r.assigneeName ?? 'Someone'}` : r.createdById && r.createdById !== viewer.id ? ` · from ${r.createdByName ?? 'someone'}` : ''}`,
+    detail: `${r.isPrivate ? 'Private · ' : ''}${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}${scope === 'others' ? ` · ${r.assigneeName ?? 'Someone'}` : r.createdById && r.createdById !== viewer.id ? ` · from ${r.createdByName ?? 'someone'}` : ''}`,
     href: reminderHref(r) ?? '/today',
     ref: 'Reminder',
     note: r.dueOn < today ? 'Overdue' : r.dueOn === today ? 'Due today' : 'Coming up',

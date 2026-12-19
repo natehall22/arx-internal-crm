@@ -8,6 +8,10 @@
  *    customer's name, phone or address — so a person who cannot open the record still sees only that text, and the link opens
  *    the record through its own access rules.
  *  - A person sees reminders assigned to them or made by them; owner / admin / operations (`canSeeAllReminders`) see everyone's.
+ *  - A PRIVATE reminder (`is_private`, migration 202612190050) is seen only by its maker, its assignee and `visible_user_ids`;
+ *    `canSeeAllReminders` does NOT override it. ONE rule: `canReadReminder`, applied by every reader in this file. Only the maker
+ *    changes privacy / viewers. Before the migration the columns are missing: every reader falls back to "not private".
+ *    Its bell and push say only that a private reminder is due, never the text (lock screens).
  *  - Nothing is deleted: done sets `done_at` (and can be undone).
  *  - Each bell rings once: the notification is inserted FIRST (a unique index on reminder id + type makes a second insert a no-op),
  *    then `assigned_notified_at` / `due_notified_at` is set. A failed insert leaves the claim empty, so the next run retries.
@@ -19,9 +23,11 @@ import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import type { ThreadViewer } from '@/lib/threads/visibility'
 import { isYmd, reminderCanBecomeVisit } from '@/lib/service-plans'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export const REMINDER_BODY_MAX = 500
+export const REMINDER_VIEWERS_MAX = 50
 const LIST_LIMIT = 200
 
 export type ReminderRow = {
@@ -37,16 +43,59 @@ export type ReminderRow = {
   customerId: string | null
   partnerId: string | null
   propertyId: string | null
+  /** Private: only the maker, the assignee and `visibleUserIds` see it. */
+  isPrivate: boolean
+  visibleUserIds: string[]
+  visibleNames: string[]
 }
 
 export type ReminderTarget = { jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null }
-export type ReminderInput = ReminderTarget & { assigneeId: string; dueOn: string; body: string }
+export type ReminderInput = ReminderTarget & { assigneeId: string; dueOn: string; body: string; isPrivate?: boolean; visibleUserIds?: string[] }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** True for a well-formed UUID; anything else is a 400, never a database error. */
 export const isReminderId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
 
-const COLUMNS = 'id, body, due_on, assignee_user_id, created_by, done_at, job_id, customer_id, partner_id, property_id'
+const COLUMNS = 'id, org_id, body, due_on, assignee_user_id, created_by, done_at, job_id, customer_id, partner_id, property_id'
+/** Added by migration 202612190050; every read that selects them falls back without them (`withPrivacyCols`). */
+const PRIVACY_COLUMNS = 'is_private, visible_user_ids'
+
+/** What the read rule needs from a row. A row read without the privacy columns is a normal reminder. */
+export type ReminderGate = { org_id?: string | null; assignee_user_id: string; created_by: string | null; is_private?: boolean | null; visible_user_ids?: string[] | null }
+export type ReminderReader = { id: string; orgId: string; seesAll: boolean }
+
+/**
+ * THE read rule. Another company's row: never. Private: the maker, the assignee and the listed people only — owner / office
+ * included in that "only". Normal: the assignee, the maker, or owner / admin / operations (`seesAll`).
+ */
+export function canReadReminder(r: ReminderGate, viewer: ReminderReader): boolean {
+  if (!viewer.id || !viewer.orgId) return false
+  if (r.org_id !== undefined && r.org_id !== viewer.orgId) return false
+  const mine = r.assignee_user_id === viewer.id || (!!r.created_by && r.created_by === viewer.id)
+  if (r.is_private === true) return mine || (Array.isArray(r.visible_user_ids) && r.visible_user_ids.includes(viewer.id))
+  return mine || viewer.seesAll
+}
+
+const privacyMissing = (e: { code?: string; message?: string } | null | undefined) => isMissingColumn(e, 'is_private') || isMissingColumn(e, 'visible_user_ids')
+
+// The column list is a runtime string, so the builder cannot type the rows: callers cast `data`.
+type Res = { data: any; error: { code?: string; message?: string } | null }
+/** Run a reminders read with the privacy columns; if the migration is not applied yet, run it again without them (= not private). */
+async function withPrivacyCols(run: (withPrivacy: boolean) => PromiseLike<Res>): Promise<Res> {
+  const first = await run(true)
+  if (first.error && privacyMissing(first.error)) return run(false)
+  return first
+}
+
+/** One reminder of this company with what the read rule needs (plus `extra` columns), or null. */
+async function loadReminderGate<T extends object>(admin: SupabaseClient, orgId: string, id: string, extra: string): Promise<(ReminderGate & T) | null> {
+  const db = orgDb(admin, orgId)
+  const base = `org_id, assignee_user_id, created_by${extra ? `, ${extra}` : ''}`
+  const { data, error } = await withPrivacyCols((p) => db.from('reminders').select(p ? `${base}, ${PRIVACY_COLUMNS}` : base).eq('id', id).maybeSingle())
+  // A failed read answers like a missing row (fails closed, same as before this check existed).
+  if (error) console.error('[reminders] read failed', { id, message: error.message })
+  return error ? null : ((data as (ReminderGate & T) | null) ?? null)
+}
 
 /** Owner, admin and operations see everyone's reminders; everyone else sees their own (assigned to them or made by them). */
 export function canSeeAllReminders(profile: { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null } | null | undefined): boolean {
@@ -81,9 +130,8 @@ export async function checkReminderForVisit(
 ): Promise<{ ok: true; alreadyDone: boolean } | Fail> {
   if (!isReminderId(reminderId)) return { ok: false, status: 400, error: 'Not a valid reminder' }
   const db = orgDb(admin, orgId)
-  const { data } = await db.from('reminders').select('assignee_user_id, created_by, job_id, partner_id, customer_id, property_id, done_at').eq('id', reminderId).maybeSingle()
-  const r = data as { assignee_user_id: string; created_by: string | null; job_id: string | null; partner_id: string | null; customer_id: string | null; property_id: string | null; done_at: string | null } | null
-  if (!r || (!actor.seesAll && r.assignee_user_id !== actor.id && r.created_by !== actor.id)) return { ok: false, status: 404, error: 'Not found' }
+  const r = await loadReminderGate<{ job_id: string | null; partner_id: string | null; customer_id: string | null; property_id: string | null; done_at: string | null }>(admin, orgId, reminderId, 'job_id, partner_id, customer_id, property_id, done_at')
+  if (!r || !canReadReminder(r, { id: actor.id, orgId, seesAll: actor.seesAll })) return { ok: false, status: 404, error: 'Not found' }
   if (!reminderCanBecomeVisit({ jobId: r.job_id, partnerId: r.partner_id, customerId: r.customer_id, propertyId: r.property_id }, true)) {
     return { ok: false, status: 400, error: 'That reminder can’t become a visit' }
   }
@@ -121,8 +169,35 @@ export function parseReminderInput(raw: unknown, today: string): { ok: true; inp
   const target = { jobId: id('jobId'), customerId: id('customerId'), partnerId: id('partnerId'), propertyId: id('propertyId') }
   if (Object.values(target).includes('bad')) return { ok: false, status: 400, error: 'That record is not valid' }
   if (!target.jobId && !target.customerId && !target.partnerId && !target.propertyId) return { ok: false, status: 400, error: 'A reminder needs a job, customer or partner' }
-  return { ok: true, input: { assigneeId, dueOn, body, ...(target as ReminderTarget) } }
+  const privacy = parsePrivacy(b)
+  if (!privacy.ok) return privacy
+  return { ok: true, input: { assigneeId, dueOn, body, ...(target as ReminderTarget), isPrivate: privacy.isPrivate, visibleUserIds: privacy.visibleUserIds } }
 }
+
+/** `isPrivate` (boolean, default false) + `visibleUserIds` (UUIDs, max 50; ignored unless private). Pure shape check only. */
+export function parsePrivacy(b: Record<string, unknown>): { ok: true; isPrivate: boolean; visibleUserIds: string[] } | Fail {
+  if (b.isPrivate !== undefined && b.isPrivate !== null && typeof b.isPrivate !== 'boolean') return { ok: false, status: 400, error: 'Say private or not' }
+  const isPrivate = b.isPrivate === true
+  if (!isPrivate) return { ok: true, isPrivate: false, visibleUserIds: [] }
+  const raw = b.visibleUserIds ?? []
+  if (!Array.isArray(raw) || !raw.every(isReminderId)) return { ok: false, status: 400, error: 'Pick people from your company' }
+  const ids = Array.from(new Set(raw as string[]))
+  if (ids.length > REMINDER_VIEWERS_MAX) return { ok: false, status: 400, error: `Pick at most ${REMINDER_VIEWERS_MAX} people` }
+  return { ok: true, isPrivate: true, visibleUserIds: ids }
+}
+
+/** The extra readers, checked: every id an ACTIVE person of THIS company (else 400); the maker and assignee are dropped (they always see it). */
+async function cleanViewerIds(admin: SupabaseClient, orgId: string, ids: string[], makerId: string, assigneeId: string): Promise<{ ok: true; ids: string[] } | Fail> {
+  const wanted = Array.from(new Set(ids)).filter((id) => id !== makerId && id !== assigneeId)
+  if (wanted.length === 0) return { ok: true, ids: [] }
+  const { data, error } = await orgDb(admin, orgId).from('users').select('id').in('id', wanted).eq('active', true)
+  if (error) return { ok: false, status: 500, error: 'Could not check those people' }
+  const found = new Set(((data ?? []) as Array<{ id: string }>).map((u) => u.id))
+  if (wanted.some((id) => !found.has(id))) return { ok: false, status: 400, error: 'Pick people from your company' }
+  return { ok: true, ids: wanted }
+}
+
+const NOT_READY: Fail = { ok: false, status: 409, error: 'Private reminders aren’t switched on yet. Ask your admin.' }
 
 async function namesFor(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string | null>> {
   const uniq = Array.from(new Set(ids.filter(Boolean)))
@@ -145,27 +220,43 @@ function toRow(r: Record<string, unknown>, names: Map<string, string | null>): R
     customerId: (r.customer_id as string | null) ?? null,
     partnerId: (r.partner_id as string | null) ?? null,
     propertyId: (r.property_id as string | null) ?? null,
+    isPrivate: r.is_private === true,
+    visibleUserIds: r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]) : [],
+    visibleNames: r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]).map((id) => names.get(id) ?? 'Someone') : [],
   }
 }
 
-/** The ONE reader. `viewer` narrows to what that person may see; `all: true` (office) lifts it. Open first, by day; done last. */
+/**
+ * The ONE reader. `viewer` narrows to what that person may see; `all: true` (office — callers pass it only for `canSeeAllReminders`)
+ * lifts it for normal reminders, never for private ones. The database pre-filters (so the limit counts visible rows) and
+ * `canReadReminder` decides. Open first, by day; done last.
+ */
 export async function listReminders(
   admin: SupabaseClient,
   orgId: string,
   o: { viewerId: string; all?: boolean; assigneeId?: string; target?: ReminderTarget; includeDone?: boolean; dueOnOrBefore?: string; limit?: number }
 ): Promise<ReminderRow[]> {
-  let q = orgDb(admin, orgId).from('reminders').select(COLUMNS)
-  if (!o.includeDone) q = q.is('done_at', null)
-  if (o.assigneeId) q = q.eq('assignee_user_id', o.assigneeId)
-  if (!o.all) q = q.or(`assignee_user_id.eq.${o.viewerId},created_by.eq.${o.viewerId}`)
-  if (o.target?.jobId) q = q.eq('job_id', o.target.jobId)
-  if (o.target?.customerId) q = q.eq('customer_id', o.target.customerId)
-  if (o.target?.partnerId) q = q.eq('partner_id', o.target.partnerId)
-  if (o.dueOnOrBefore) q = q.lte('due_on', o.dueOnOrBefore)
-  const { data, error } = await q.order('due_on', { ascending: true }).order('created_at', { ascending: true }).limit(o.limit ?? LIST_LIMIT)
+  // The id goes into a PostgREST filter string: it must be a plain UUID.
+  if (!isReminderId(o.viewerId)) throw new Error('listReminders: viewerId is not a UUID')
+  const v = o.viewerId
+  const { data, error } = await withPrivacyCols((withPrivacy) => {
+    let q = orgDb(admin, orgId).from('reminders').select(withPrivacy ? `${COLUMNS}, ${PRIVACY_COLUMNS}` : COLUMNS)
+    if (!o.includeDone) q = q.is('done_at', null)
+    if (o.assigneeId) q = q.eq('assignee_user_id', o.assigneeId)
+    const mine = `assignee_user_id.eq.${v},created_by.eq.${v}`
+    const listed = withPrivacy ? `,visible_user_ids.cs.{${v}}` : ''
+    if (!o.all) q = q.or(`${mine}${listed}`)
+    else if (withPrivacy) q = q.or(`is_private.is.null,is_private.eq.false,${mine}${listed}`)
+    if (o.target?.jobId) q = q.eq('job_id', o.target.jobId)
+    if (o.target?.customerId) q = q.eq('customer_id', o.target.customerId)
+    if (o.target?.partnerId) q = q.eq('partner_id', o.target.partnerId)
+    if (o.dueOnOrBefore) q = q.lte('due_on', o.dueOnOrBefore)
+    return q.order('due_on', { ascending: true }).order('created_at', { ascending: true }).limit(o.limit ?? LIST_LIMIT)
+  })
   if (error) throw error
-  const rows = (data ?? []) as Array<Record<string, unknown>>
-  const names = await namesFor(admin, orgId, rows.flatMap((r) => [String(r.assignee_user_id), r.created_by ? String(r.created_by) : '']))
+  const reader: ReminderReader = { id: v, orgId, seesAll: !!o.all }
+  const rows = ((data ?? []) as Array<Record<string, unknown>>).filter((r) => canReadReminder(r as unknown as ReminderGate, reader))
+  const names = await namesFor(admin, orgId, rows.flatMap((r) => [String(r.assignee_user_id), r.created_by ? String(r.created_by) : '', ...(r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]) : [])]))
   const out = rows.map((r) => toRow(r, names))
   // Open first (already by day), done after.
   return out.sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt))
@@ -214,9 +305,10 @@ export async function viewerMaySee(admin: SupabaseClient, viewer: ThreadViewer, 
   return true
 }
 
-function bellText(r: { body: string }, dueOn: string, today: string): string {
+/** A private reminder's bell / push never carries its text (push shows on a lock screen): only that one is due. */
+export function bellText(r: { body: string; isPrivate?: boolean }, dueOn: string, today: string): string {
   const when = dueOn === today ? 'Due today' : dueOn < today ? `Overdue (was due ${dueOn})` : `Due ${dueOn}`
-  return `${when}: ${r.body}`.slice(0, 200)
+  return `${when}: ${r.isPrivate ? 'a private reminder. Open it to read.' : r.body}`.slice(0, 200)
 }
 
 /**
@@ -224,7 +316,7 @@ function bellText(r: { body: string }, dueOn: string, today: string): string {
  * no-op, and only then is the claim column set — so a failed insert is retried on the next run instead of being lost, and a
  * crash between the two cannot ring twice. A reminder that was due on an earlier day says "overdue", never "due today".
  */
-async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null }, kind: 'assigned' | 'due', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
+async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean }, kind: 'assigned' | 'due', actor: { id: string; name: string | null } | null, today: string): Promise<boolean> {
   const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
   const link = reminderHref(r) ?? '/today'
   const title = kind === 'assigned' ? `${actor?.name ?? 'Someone'} set a reminder for you` : r.dueOn < today ? 'Reminder overdue' : 'Reminder due today'
@@ -265,6 +357,12 @@ export async function createReminder(
   if (!parsed.ok) return parsed
   const i = parsed.input
   if (!(await activeMember(admin, orgId, i.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
+  let viewers: string[] = []
+  if (i.isPrivate) {
+    const cleaned = await cleanViewerIds(admin, orgId, i.visibleUserIds ?? [], actor.id, i.assigneeId)
+    if (!cleaned.ok) return cleaned
+    viewers = cleaned.ids
+  }
   if (!(await targetsExist(admin, orgId, i))) return { ok: false, status: 404, error: 'Not found' }
   // Same answer as a missing record, so existence is not leaked.
   if (!(await viewerMaySee(admin, actor.viewer, i))) return { ok: false, status: 404, error: 'Not found' }
@@ -279,17 +377,20 @@ export async function createReminder(
       customer_id: i.customerId ?? null,
       partner_id: i.partnerId ?? null,
       property_id: i.propertyId ?? null,
+      // The privacy columns are written only for a private one, so a normal reminder saves before the migration too.
+      ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers.length ? viewers : null } : {}),
       // Setting one for yourself needs no bell.
       ...(i.assigneeId === actor.id ? { assigned_notified_at: now.toISOString() } : {}),
     })
     .select(COLUMNS)
     .single()
   if (error || !data) {
+    if (privacyMissing(error)) return NOT_READY
     console.error('[reminders] create failed', error?.message)
     return { ok: false, status: 500, error: 'Could not save the reminder' }
   }
-  const names = await namesFor(admin, orgId, [i.assigneeId, actor.id])
-  const reminder = toRow(data as Record<string, unknown>, names)
+  const names = await namesFor(admin, orgId, [i.assigneeId, actor.id, ...viewers])
+  const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}) }, names)
   if (i.assigneeId !== actor.id) await ring(admin, orgId, reminder, 'assigned', actor, today).catch((e) => console.error('[reminders] assign bell failed', e))
   return { ok: true, reminder }
 }
@@ -304,10 +405,9 @@ export async function setReminderDone(
 ): Promise<{ ok: true } | Fail> {
   const db = orgDb(admin, orgId)
   if (!isReminderId(reminderId)) return { ok: false, status: 400, error: 'Not a valid reminder' }
-  const { data: r } = await db.from('reminders').select('id, assignee_user_id, created_by').eq('id', reminderId).maybeSingle()
-  const row = r as { assignee_user_id: string; created_by: string | null } | null
-  // Not yours = the same answer as not found.
-  if (!row || (!actor.seesAll && row.assignee_user_id !== actor.id && row.created_by !== actor.id)) return { ok: false, status: 404, error: 'Not found' }
+  const row = await loadReminderGate(admin, orgId, reminderId, '')
+  // Not yours (or private and you are not on it) = the same answer as not found.
+  if (!row || !canReadReminder(row, { id: actor.id, orgId, seesAll: actor.seesAll })) return { ok: false, status: 404, error: 'Not found' }
   const { error } = await db
     .from('reminders')
     .update({ done_at: done ? new Date().toISOString() : null, done_by: done ? actor.id : null, updated_at: new Date().toISOString() })
@@ -316,16 +416,54 @@ export async function setReminderDone(
   return { ok: true }
 }
 
+/**
+ * Change who sees a reminder: private on / off and the extra readers. Only the person who made it (a reader who did not make it
+ * gets 403; anyone else 404). A normal reminder keeps no list. Before the migration: plain 409.
+ */
+export async function setReminderPrivacy(
+  admin: SupabaseClient,
+  orgId: string,
+  actor: { id: string; seesAll: boolean },
+  reminderId: string,
+  raw: { isPrivate?: unknown; visibleUserIds?: unknown }
+): Promise<{ ok: true; isPrivate: boolean; visibleUserIds: string[] } | Fail> {
+  if (!isReminderId(reminderId)) return { ok: false, status: 400, error: 'Not a valid reminder' }
+  if (typeof raw.isPrivate !== 'boolean') return { ok: false, status: 400, error: 'Say private or not' }
+  const parsed = parsePrivacy(raw as Record<string, unknown>)
+  if (!parsed.ok) return parsed
+  const row = await loadReminderGate(admin, orgId, reminderId, '')
+  if (!row || !canReadReminder(row, { id: actor.id, orgId, seesAll: actor.seesAll })) return { ok: false, status: 404, error: 'Not found' }
+  if (row.created_by !== actor.id) return { ok: false, status: 403, error: 'Only the person who made it can change who sees it' }
+  let ids: string[] = []
+  if (parsed.isPrivate) {
+    const cleaned = await cleanViewerIds(admin, orgId, parsed.visibleUserIds, actor.id, row.assignee_user_id)
+    if (!cleaned.ok) return cleaned
+    ids = cleaned.ids
+  }
+  const { error } = await orgDb(admin, orgId)
+    .from('reminders')
+    .update({ is_private: parsed.isPrivate ? true : null, visible_user_ids: parsed.isPrivate && ids.length ? ids : null, updated_at: new Date().toISOString() })
+    .eq('id', reminderId)
+  if (error) {
+    if (privacyMissing(error)) return NOT_READY
+    console.error('[reminders] privacy save failed', { reminderId, message: error.message })
+    return { ok: false, status: 500, error: 'Could not save' }
+  }
+  return { ok: true, isPrivate: parsed.isPrivate, visibleUserIds: ids }
+}
+
 /** Morning job: ring "due today" once for every open reminder due on or before today (a missed day still rings once). */
 export async function notifyDueReminders(admin: SupabaseClient, orgId: string, now = new Date()): Promise<number> {
   const today = await orgTodayYmd(admin, orgId, now)
-  const { data, error } = await orgDb(admin, orgId)
+  const db = orgDb(admin, orgId)
+  // The privacy columns decide only the bell's wording (private = no text); a missing column = normal wording.
+  const { data, error } = await withPrivacyCols((p) => db
     .from('reminders')
-    .select(COLUMNS)
+    .select(p ? `${COLUMNS}, ${PRIVACY_COLUMNS}` : COLUMNS)
     .is('done_at', null)
     .is('due_notified_at', null)
     .lte('due_on', today)
-    .limit(500)
+    .limit(500))
   if (error) throw error
   const rows = (data ?? []) as Array<Record<string, unknown>>
   let rung = 0

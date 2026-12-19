@@ -53,6 +53,18 @@ A company can hide a note on a deal / job thread from everyone except owners, th
 
 - **Custom fields** (`custom_field_definitions` + jsonb `custom_fields` on customers / properties / production_jobs keyed by definition id; migration 202611110020, NOT applied). ONE validator `validateValuePatch` (lib/custom-fields.ts), ONE writer `saveCustomFieldValues` → SQL `set_custom_field_values` (atomic merge), ONE definitions writer `saveDefinitionChange` (owners, Settings → Custom fields). Type never changes; fields are turned off, never deleted. A value sent back unchanged is kept without re-validation; forms send only changed fields. Field roles see customer/property values only for fields with `visible_to_field` (`definitionsForViewer` / `valuesForViewer`); generic customer responses strip `custom_fields` (`withoutCustomFields`). Not in report explore yet.
 
+## Private reminders (2026-12-19, Precision Maintenance owner request)
+
+A reminder can be marked Private: only its maker, its assignee and the people listed on it see it; `canSeeAllReminders` (owner / admin / operations) does NOT override it. Same reader-list shape as private notes. Migration `202612190050_private_reminders.sql` (NOT applied; adds nullable `reminders.is_private`, `reminders.visible_user_ids uuid[]`; table stays service-role only, no policies).
+
+- **ONE rule:** `canReadReminder` (`lib/reminders.ts`, pure; another company's row never). Every reader uses it: `listReminders` (GET `/api/reminders` list + count badge, Today "My reminders" / "Everyone's reminders", needs-doing record panel; the database pre-filters too so the limit counts visible rows), `setReminderDone` (PATCH done), `checkReminderForVisit` (Make a visit), `setReminderPrivacy`. No calendar feed, search, AI connector tool or report reads `reminders`.
+- **Write:** create takes `isPrivate` + `visibleUserIds` (active people of the same company, max 50, maker / assignee dropped). Only the maker changes privacy / viewers (PATCH `/api/reminders/<id>` `{ isPrivate, visibleUserIds }`; a reader who is not the maker gets 403, anyone else 404). Off = `is_private` and the list NULL.
+- **Bell / push** for a private reminder say only "a private reminder. Open it to read." (never the text).
+- **Deploy order: either.** Reads that hit a missing column re-run without it (= not private); saving a private one before the migration is a plain 409.
+- **UI:** Remind sheet (`RemindButton`): "Private" checkbox + "Who else can see it" list; "Who sees it" on reminders you made; a "Private — names" line on private rows; Today rows say "Private ·".
+- **Known limits:** making a reminder private AFTER it was made does not recall the assignee's bell / push already sent with its text (the assignee is a reader anyway); a listed viewer who is deactivated later stays on the list (harmless: they cannot sign in). PATCH with both `done` and `isPrivate` is a 400 ("One change at a time").
+- **Open:** any maker (any role) may make one private, which hides it from office (owner question); a newly listed person gets no bell.
+
 ## Reminder to visit (2026-12-01)
 
 "Make a visit" on a reminder about a customer or property. NO migration, NO new visit creator: it opens the existing one-off visit sheet (`components/service-plans/OneOffVisit.tsx`, `prefill` prop) and saves through `POST /api/ops/visits` (`createOneOffVisit`, `one_off_key` keeps a double tap to one visit).
