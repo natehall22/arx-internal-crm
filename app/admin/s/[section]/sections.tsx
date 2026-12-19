@@ -16,7 +16,7 @@ import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
 import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
-import WarmToneCard from '@/components/admin/WarmToneCard'
+import CompanyLookCard from '@/components/admin/CompanyLookCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
@@ -36,7 +36,7 @@ import type { ResolvedOrgProfile } from '@/lib/org-profile'
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
-import { readWarmTone } from '@/lib/warm-tone'
+import { readCompanyLook } from '@/lib/company-look'
 
 export type SectionCtx = { profile: User; orgProfile: ResolvedOrgProfile; admin: ReturnType<typeof createServiceClient> }
 
@@ -71,7 +71,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         anchor: 'look',
         render: async ({ admin, profile }) => {
           const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-          return <WarmToneCard initial={readWarmTone((data as { settings?: unknown } | null)?.settings)} />
+          return <CompanyLookCard initial={readCompanyLook((data as { settings?: unknown } | null)?.settings)} />
         },
       },
       {

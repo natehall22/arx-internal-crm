@@ -7,7 +7,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCents } from '@/lib/format'
 import { readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
 import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
-import { WARM_CLASS, type UiTone } from '@/lib/warm-tone'
+import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
 /**
  * Quick pricing: the proposal builder's Items step for companies that price a lot of small jobs fast (company switch
@@ -67,7 +67,7 @@ export default function QuickPricing({
   onSetQty: (item: CalcItem, qty: number) => void
   /** Items with size options or sq ft coverage open the builder's quantity box. */
   onChooseSize: (item: CalcItem) => void
-  /** The company's look (lib/warm-tone.ts). Plain = as before. */
+  /** The company's look (lib/company-look.ts). Plain = as before. */
   tone?: UiTone
 }) {
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i] as const)), [items])
@@ -108,8 +108,8 @@ export default function QuickPricing({
               disabled={locked}
               title={locked ? 'Remove its lines to take it off' : undefined}
               onClick={() => setIncluded((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else { n.add(k); setOpen((o) => new Set(o).add(k)) } return n })}
-              className={tone === 'warm'
-                ? `min-h-[44px] rounded-ui border border-warm-gold px-4 text-base font-semibold ${on ? 'bg-warm-navy text-warm-page disabled:bg-warm-navy disabled:text-warm-page' : 'bg-warm-paper text-[#2c2c2a] disabled:bg-warm-paper disabled:text-[#2c2c2a]'}` /* contrast-ok: cream on navy, 14:1 */
+              className={tone === 'themed'
+                ? `min-h-[44px] rounded-ui border border-theme-accent px-4 text-base font-semibold ${on ? 'bg-theme-primary text-theme-on-primary disabled:bg-theme-primary disabled:text-theme-on-primary' : 'bg-theme-card text-[#2c2c2a] disabled:bg-theme-card disabled:text-[#2c2c2a]'}` /* contrast-ok: lib/company-look.ts picks on-primary at 4.5:1+ */
                 : `min-h-[44px] rounded-ui border px-4 text-base font-semibold ${on ? 'border-brand-700 bg-brand-50 text-[#2c2c2a]' : 'border-gray-300 bg-white text-[#2c2c2a]'} disabled:bg-brand-50 disabled:text-[#2c2c2a]`}
             >
               {on ? '✓ ' : '+ '}{k}
@@ -141,8 +141,8 @@ export default function QuickPricing({
         const presets = list.filter((i) => PRESET_UNITS.has(i.unit))
         const rows = list.filter((i) => !PRESET_UNITS.has(i.unit))
         return (
-          <Card key={k} className={tone === 'warm' ? WARM_CLASS.card : undefined} data-testid={`calc-section-${k}`}>
-            <button type="button" aria-expanded={isOpen} className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-lg font-semibold" onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })}>
+          <Card key={k} className={tone === 'themed' ? LOOK_CLASS.card : undefined} data-testid={`calc-section-${k}`}>
+            <button type="button" aria-expanded={isOpen} className={`flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-lg font-semibold${tone === 'themed' ? ` ${LOOK_CLASS.heading}` : ''}`} onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })}>
               <span>{k}</span><span aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
             </button>
             {isOpen && (

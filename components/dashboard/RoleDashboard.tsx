@@ -13,7 +13,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
-import type { UiTone } from '@/lib/warm-tone'
+import type { UiTone } from '@/lib/company-look'
 
 export type RoleDashboardProps = {
   firstName: string
@@ -30,7 +30,7 @@ export type RoleDashboardProps = {
   ops?: { profile: Parameters<typeof OpsDashboard>[0]['profile']; canJobBoard: boolean }
   /** What the classic dashboard drew outside its sections (outcome prompts, referrals, partners, commission, badges): for everyone. */
   frame?: RoleFrameData
-  /** The company's look (lib/warm-tone.ts): warm cards only when the owner turned it on. */
+  /** The company's look (lib/company-look.ts): the company's colors when the owner picked a look other than Plain. */
   tone?: UiTone
 }
 

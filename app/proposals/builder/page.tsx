@@ -38,7 +38,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
-import { toneClass, type UiTone } from '@/lib/warm-tone'
+import { LOOK_CLASS, toneClass, type UiTone } from '@/lib/company-look'
 import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
@@ -279,7 +279,7 @@ function ProposalBuilder() {
   /** Margin panel (staff who may see costs, company switch on), sod waste default and trip rule — lib/quote-margin.ts. */
   const [quoteMargin, setQuoteMargin] = useState<BuilderQuoteMargin>(null)
   const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
-  /** The company's look (lib/warm-tone.ts; the builder route sends it). Plain until loaded and when off. */
+  /** The company's look (lib/company-look.ts; the builder route sends it). Plain until loaded and when off. */
   const [uiTone, setUiTone] = useState<UiTone>('plain')
   const [quantityModalWasteRaw, setQuantityModalWasteRaw] = useState('')
   /** Scratch pad: Save as quote opens Fast start, then saves these lines onto the deal it made (one save, guarded by savingRef). */
@@ -453,7 +453,7 @@ function ProposalBuilder() {
       setFinancingProgramsList(data.financingPrograms || [])
       setQuoteMargin(data.quoteMargin ?? null)
       setQuoteExtras(data.quoteExtras ?? null)
-      setUiTone(data.uiTone === 'warm' ? 'warm' : 'plain')
+      setUiTone(data.uiTone === 'themed' ? 'themed' : 'plain')
       
       // Set default roofing type (but don't auto-populate line items - user should select in step 3)
       if (data.roofingTypes?.length) {
@@ -1494,10 +1494,10 @@ function ProposalBuilder() {
                 <button
                   key={s.num}
                   onClick={() => setStep(s.num)}
-                  className={`flex items-center gap-2 flex-shrink-0 ${step === s.num ? 'text-brand-700' : 'text-ink'}`}
+                  className={`flex items-center gap-2 flex-shrink-0 ${uiTone === 'themed' ? `${LOOK_CLASS.onBar}${step === s.num ? ' underline underline-offset-4' : ''}` : step === s.num ? 'text-brand-700' : 'text-ink'}`}
                 >
                   <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 ${
-                    step === s.num ? 'bg-brand-700 text-white' : step > s.num ? 'bg-green-500 text-white' : 'bg-gray-200'
+                    step === s.num ? (uiTone === 'themed' ? LOOK_CLASS.activeStep : 'bg-brand-700 text-white') : step > s.num ? 'bg-green-500 text-white' : uiTone === 'themed' ? 'bg-gray-200 text-ink' : 'bg-gray-200'
                   }`}>
                     {step > s.num ? '✓' : idx + 1}
                   </div>
@@ -1506,8 +1506,8 @@ function ProposalBuilder() {
               ))}
             </div>
             <div className="text-right flex-shrink-0">
-              <p className="text-sm text-gray-700">Total</p>
-              <p className="text-lg sm:text-2xl font-bold text-gray-900">
+              <p className={`text-sm ${uiTone === 'themed' ? LOOK_CLASS.onBar : 'text-gray-700'}`}>Total</p>
+              <p className={`text-lg sm:text-2xl font-bold ${uiTone === 'themed' ? LOOK_CLASS.onBar : 'text-gray-900'}`}>
                 $
                 {(primaryDisplayTotal || 0).toLocaleString(undefined, {
                   minimumFractionDigits: 2,

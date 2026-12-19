@@ -126,7 +126,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Customer checkups', description: 'Inspections and check-in calls after every install', href: '/admin/s/jobs#checkups', access: 'leadership', keywords: 'maintenance mid year annual inspection follow up past customers' },
       { title: 'Industry profile', description: 'Your type of business (set by the product team; owners can see it, not change it)', href: '/admin/s/company#industry-profile', access: 'superAdmin', keywords: 'roofing lawn landscape cleaning builder template industry terminology' },
       { title: 'Features', description: 'Turn whole parts of the app on or off for your company (owners only)', href: '/admin/s/company#features', access: 'superAdmin', keywords: 'canvass insurance roof measure sisu incentives squares switch hide' },
-      { title: 'Look', description: 'Warm cream and gold screens for the dashboard and quote builder, or the plain look (owners only)', href: '/admin/s/company#look', access: 'superAdmin', keywords: 'look color colour theme cream gold warm style appearance' },
+      { title: 'Look', description: 'Your company’s own colors on the dashboard and quote builder: Plain, a ready-made look, or your colors (owners only)', href: '/admin/s/company#look', access: 'superAdmin', keywords: 'look color colour colors theme brand cream gold navy style appearance' },
       { title: 'Daily welcome', description: 'A good-morning card with the date and a quote, once a day for each person (owners only)', href: '/admin/s/company#daily-welcome', access: 'superAdmin', keywords: 'welcome greeting good morning quote verse pop-up popup' },
 ]
 

@@ -4,7 +4,7 @@ import { useId, useRef } from 'react'
 
 import { cn } from '@/lib/cn'
 import { countPre, useCountMotion } from '@/components/ui/count-to'
-import { WARM } from '@/lib/warm-tone'
+import { themeVar } from '@/lib/company-look'
 
 /**
  * The goal ring: fills to `share` (0..1, never over) from empty on every open, with the percent in the middle counting with it.
@@ -29,10 +29,11 @@ export function GoalRing({ share, label, size = 140, instant }: { share: number 
 export default GoalRing
 
 const DIAL_TONE = {
-  gold: { from: '#8A6230', mid: WARM.gold, to: '#F0D48A', trackFrom: '#F7EFD8', trackTo: '#E2D0A0' },
+  /** On or past the goal: the company's look (lib/company-look.ts); Plain = the margin bar's green. */
+  good: { from: themeVar('dialFrom'), mid: themeVar('dialMid'), to: themeVar('dialTo'), trackFrom: themeVar('trackFrom'), trackTo: themeVar('trackTo') },
   amber: { from: '#8A4B08', mid: '#C47A1A', to: '#E8B15A', trackFrom: '#F8EBD4', trackTo: '#E8D2A4' },
   danger: { from: '#7A1F16', mid: '#B42318', to: '#E07A62', trackFrom: '#F8E4E0', trackTo: '#E8C4BC' },
-  /** No figure to judge (no cost, mixed cost, no sale): gray, never gold. */
+  /** No figure to judge (no cost, mixed cost, no sale): gray, never the "good" color. */
   neutral: { from: '#55544f', mid: '#77766f', to: '#9a9890', trackFrom: '#F1F0EC', trackTo: '#E3E1DB' },
 } as const
 
@@ -52,7 +53,7 @@ function dialPoint(share: number, radius: number): { x: number; y: number } {
  * caption. `name` is shown under the caption but hidden from screen readers (put it in `label`); `note` is a visible caveat
  * (e.g. "Some lines have no cost"), read as written.
  */
-export function MarginDial({ share, label, caption, name, note, tone = 'gold', goal = null, testId }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
+export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
   const elRef = useRef<SVGSVGElement>(null)
   const paint = DIAL_TONE[tone]
   const id = useId().replace(/:/g, '')
@@ -73,17 +74,17 @@ export function MarginDial({ share, label, caption, name, note, tone = 'gold', g
       <svg ref={elRef} width={104} height={62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
         <defs>
           <radialGradient id={`${id}-face`} cx="50%" cy="78%" r="72%">
-            <stop offset="0%" stopColor={WARM.paperTop} />
-            <stop offset="100%" stopColor={tone === 'neutral' ? '#F1F0EC' : WARM.paperDeep} />
+            <stop offset="0%" style={{ stopColor: themeVar('cardTop') }} />
+            <stop offset="100%" style={{ stopColor: tone === 'neutral' ? '#F1F0EC' : themeVar('cardDeep') }} />
           </radialGradient>
           <linearGradient id={`${id}-track`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor={paint.trackFrom} />
-            <stop offset="100%" stopColor={paint.trackTo} />
+            <stop offset="0%" style={{ stopColor: paint.trackFrom }} />
+            <stop offset="100%" style={{ stopColor: paint.trackTo }} />
           </linearGradient>
           <linearGradient id={`${id}-fill`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor={paint.from} />
-            <stop offset="55%" stopColor={paint.mid} />
-            <stop offset="100%" stopColor={paint.to} />
+            <stop offset="0%" style={{ stopColor: paint.from }} />
+            <stop offset="55%" style={{ stopColor: paint.mid }} />
+            <stop offset="100%" style={{ stopColor: paint.to }} />
           </linearGradient>
         </defs>
         <path d="M16 58 A44 44 0 0 1 104 58 Z" fill={`url(#${id}-face)`} />
@@ -94,10 +95,10 @@ export function MarginDial({ share, label, caption, name, note, tone = 'gold', g
           const outer = dialPoint(mark, 36)
           return <line key={mark} x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="#6B5424" strokeWidth="1.5" strokeLinecap="round" />
         })}
-        {goalMark && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalMark.x} y2={goalMark.y} stroke={WARM.navy} strokeWidth="2.5" strokeLinecap="round" /> : null}
-        {blank ? null : <polygon points={`${tip.x},${tip.y} ${60 + px * 3.2},${58 + py * 3.2} ${60 - px * 3.2},${58 - py * 3.2}`} fill={WARM.navy} data-dial-needle />}
-        <circle cx="60" cy="58" r="4.5" fill={tone === 'neutral' ? paint.mid : WARM.gold} />
-        <circle cx="60" cy="58" r="2" fill={WARM.navy} />
+        {goalMark && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalMark.x} y2={goalMark.y} style={{ stroke: themeVar('needle') }} strokeWidth="2.5" strokeLinecap="round" /> : null}
+        {blank ? null : <polygon points={`${tip.x},${tip.y} ${60 + px * 3.2},${58 + py * 3.2} ${60 - px * 3.2},${58 - py * 3.2}`} style={{ fill: themeVar('needle') }} data-dial-needle />}
+        <circle cx="60" cy="58" r="4.5" style={{ fill: paint.mid }} />
+        <circle cx="60" cy="58" r="2" style={{ fill: themeVar('needle') }} />
       </svg>
       <span className="text-sm font-semibold leading-tight text-[#2c2c2a]"><span className="sr-only">{label} </span>{caption}</span>
       {name ? <span aria-hidden="true" className="max-w-[6.5rem] truncate text-sm font-medium text-[#2c2c2a]" title={name}>{name}</span> : null}

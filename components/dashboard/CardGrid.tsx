@@ -11,7 +11,7 @@ import { FillBar } from '@/components/ui/fill-bar'
 import { MarginDial } from '@/components/ui/goal-ring'
 import { HEADED_GROUPS, formatCardValue, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
 import type { ClientOrgProfile } from '@/lib/org-profile'
-import { WARM_CLASS, type UiTone } from '@/lib/warm-tone'
+import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): one tile per number card, one table per leaderboard, in the owner's order.
@@ -33,7 +33,7 @@ export function TileNumber({ t }: { t: TileData }) {
 function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
   const max = Math.max(0, ...(t.parts ?? []).map((p) => p.value ?? 0))
   return (
-    <div className={`${tone === 'warm' ? `${WARM_CLASS.card} rounded-ui shadow-sm p-4 border` : 'bg-white rounded-xl shadow-sm p-4 border border-gray-100'} flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
+    <div className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm p-4 border` : 'bg-white rounded-xl shadow-sm p-4 border border-gray-100'} flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-gray-800">{t.label}</p>
         {t.ownersOnly ? <Badge tone="warning" className="shrink-0">Owners only</Badge> : null}
@@ -43,7 +43,7 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
         {t.dialShare !== undefined ? (
           <MarginDial
             share={t.dialShare === null ? null : Math.max(0, t.dialShare)}
-            tone={t.dialShare === null ? 'neutral' : t.dialShare < 0 ? 'danger' : 'gold'}
+            tone={t.dialShare === null ? 'neutral' : t.dialShare < 0 ? 'danger' : 'good'}
             caption={t.dialShare === null ? 'No margin yet' : `${Math.round(t.dialShare * 100)}%`}
             label="Margin:"
           />
@@ -73,8 +73,8 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
 function ListCard({ list, tone }: { list: ListData; tone: UiTone }) {
   if (list.key === 'my-day') return <MyDayList list={list} />
   return (
-    <section className={`${tone === 'warm' ? `${WARM_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2`} data-card={list.key}>
-      <h2 className="px-4 pt-4 pb-1 text-base sm:text-lg font-semibold text-gray-900">
+    <section className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2`} data-card={list.key}>
+      <h2 className={`px-4 pt-4 pb-1 text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>
         {list.label}
         {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-gray-800">(<CountTo value={list.count} />)</span> : null}
       </h2>
@@ -116,8 +116,8 @@ function BarList({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
   const format = lb.columns[0]?.format === 'money' ? 'money' : 'count'
   const max = Math.max(0, ...lb.rows.map((r) => r.values[0] ?? 0))
   return (
-    <Card className={`p-4 sm:col-span-2${tone === 'warm' ? ` ${WARM_CLASS.card}` : ''}`} data-card={lb.key}>
-      <h2 className="text-base sm:text-lg font-semibold text-gray-900">{lb.label}</h2>
+    <Card className={`p-4 sm:col-span-2${tone === 'themed' ? ` ${LOOK_CLASS.card}` : ''}`} data-card={lb.key}>
+      <h2 className={`text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
       {lb.failed ? (
         <p className="mt-1 text-sm text-gray-800">Couldn’t load this card.</p>
       ) : lb.rows.length === 0 ? (
@@ -142,8 +142,8 @@ const cellFormat = (f: LeaderboardData['columns'][number]['format']): CountForma
 function Leaderboard({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
   if (lb.bars) return <BarList lb={lb} tone={tone} />
   return (
-    <section className={`${tone === 'warm' ? `${WARM_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2 lg:col-span-4`} data-card={lb.key}>
-      <h2 className="px-4 pt-4 pb-2 text-base sm:text-lg font-semibold text-gray-900">{lb.label}</h2>
+    <section className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2 lg:col-span-4`} data-card={lb.key}>
+      <h2 className={`px-4 pt-4 pb-2 text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
       {lb.failed ? (
         <p className="px-4 pb-4 text-sm text-gray-800">Couldn’t load this card.</p>
       ) : lb.rows.length === 0 ? (
@@ -187,7 +187,7 @@ const GROUP_HEADINGS: Partial<Record<CardGroup, string>> = {
 /** What the scoreboard card needs to draw the classic scoreboard (role dashboards only; without it the card is left out). */
 export type ScoreboardContext = { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string }
 
-export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards: CardData[]; scoreboard?: ScoreboardContext; /** The company's look (lib/warm-tone.ts): cream cards with a gold edge when on. Today keeps the plain cards. */ tone?: UiTone }) {
+export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards: CardData[]; scoreboard?: ScoreboardContext; /** The company's look (lib/company-look.ts): cream cards with a gold edge when on. Today keeps the plain cards. */ tone?: UiTone }) {
   let lastGroup: CardGroup | undefined
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -197,10 +197,10 @@ export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards:
         // A card that shows dollars (or is owners-only) is never counted on open: the real value from the first paint.
         return (
           <div key={c.key} className="contents">
-            {heading ? <h2 className="col-span-full text-lg font-bold text-gray-900 mt-2" data-group-heading>{heading}</h2> : null}
+            {heading ? <h2 className={`col-span-full text-lg font-bold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'} mt-2`} data-group-heading>{heading}</h2> : null}
             {c.kind === 'leaderboard' ? <Leaderboard lb={c} tone={tone} />
               : c.kind === 'list' ? <ListCard list={c} tone={tone} />
-              : c.kind === 'goal' ? <GoalCard g={c} className={tone === 'warm' ? WARM_CLASS.card : undefined} />
+              : c.kind === 'goal' ? <GoalCard g={c} className={tone === 'themed' ? LOOK_CLASS.card : undefined} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
               : c.kind === 'widget' || c.kind === 'classic' ? null

@@ -11,7 +11,7 @@ import { useCountTo } from '@/components/ui/count-to'
 import { cn } from '@/lib/cn'
 import { formatCents } from '@/lib/format'
 import { computeQuoteMargin, formatMarginBp, linesCostCents, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
-import { WARM_CLASS, type UiTone } from '@/lib/warm-tone'
+import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
 /**
  * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
@@ -46,12 +46,12 @@ function Money({ cents, testId }: { cents: number; testId: string }) {
   return <span className="whitespace-nowrap font-semibold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
 }
 
-/** A section dial's color: gray when its cost is not fully known (never a gold "goal met" on a guess). */
+/** A section dial's color: gray when its cost is not fully known (never a "goal met" color on a guess). */
 function dialTone(d: SectionDial): DialTone {
   if (d.cost !== 'all') return 'neutral'
   if (d.status === 'below_cost') return 'danger'
   if (d.status === 'below_target') return 'amber'
-  return 'gold'
+  return 'good'
 }
 
 export default function QuoteMarginPanel({
@@ -71,7 +71,7 @@ export default function QuoteMarginPanel({
   overheadCents: number
   /** Price-list section names, same words as the Items step. */
   sectionLabel?: (raw: string) => string
-  /** The company's look (lib/warm-tone.ts). Plain = the bar as before. */
+  /** The company's look (lib/company-look.ts). Plain = the bar as before. */
   tone?: UiTone
 }) {
   const [open, setOpen] = useState(false)
@@ -87,7 +87,7 @@ export default function QuoteMarginPanel({
   // Per-section dials, shown in the panel only. No line totals on the lines = no dials (the bar's line is the reading).
   const sections = open ? quoteSectionDials(lines, itemsById, targetPercent, sectionLabel) : []
   const hasGoal = targetPercent > 0
-  const warm = tone === 'warm'
+  const themed = tone === 'themed'
 
   const headline =
     m.status === 'empty' ? 'Add lines to see the margin.'
@@ -98,9 +98,9 @@ export default function QuoteMarginPanel({
   const stateWord = m.status === 'target_met' && !hasGoal ? 'Covers cost' : MARGIN_STATE_WORDS[m.status]
 
   return (
-    <BottomBar nav inlineAt="never" className={cn('flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]', warm && WARM_CLASS.bottomBar)}>
+    <BottomBar nav inlineAt="never" className={cn('flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]', themed && LOOK_CLASS.bottomBar)}>
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
-        {warm ? <div aria-hidden="true" className="mb-1.5 h-1 w-full rounded-ui bg-warm-stripe" /> : null}
+        {themed ? <div aria-hidden="true" className="mb-1.5 h-1 w-full rounded-ui bg-theme-stripe" /> : null}
         {open && (
           <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
@@ -137,7 +137,7 @@ export default function QuoteMarginPanel({
                 <p className="text-sm">Each dial is that section’s lines. The discount and overhead stay in the totals above.</p>
                 <div className="mt-2 flex flex-wrap gap-2" data-testid="margin-dials">
                   {sections.map((d) => (
-                    <span key={d.key} className={cn('flex flex-col items-center rounded-ui border px-1 py-1 shadow-sm', warm ? WARM_CLASS.card : 'border-gray-200 bg-white')}>
+                    <span key={d.key} className={cn('flex flex-col items-center rounded-ui border px-1 py-1 shadow-sm', themed ? LOOK_CLASS.card : 'border-gray-200 bg-white')}>
                       <MarginDial
                         share={d.share}
                         tone={dialTone(d)}

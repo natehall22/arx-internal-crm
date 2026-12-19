@@ -1,0 +1,113 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
+import { mergeSettingsAt } from '@/lib/org-settings'
+import {
+  INK,
+  MIN_CHIP_CONTRAST,
+  MIN_TEXT_CONTRAST,
+  LOOK_PRESETS,
+  PLAIN_VARS,
+  contrast,
+  lookStyle,
+  parseLookPatch,
+  readCompanyLook,
+  readableFill,
+  readableSurface,
+  themeVar,
+  themeVars,
+  toneClass,
+  uiToneOf,
+} from '@/lib/company-look'
+
+const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
+
+describe('company look: one setting, Plain by default', () => {
+  it('nothing stored, an unknown preset, or a broken value = Plain: no variables, original classes (ARX unchanged)', () => {
+    for (const s of [undefined, {}, { look: null }, { look: 'cream_gold' }, { look: { preset: 'disco' } }]) {
+      expect(readCompanyLook(s)).toEqual({ preset: 'plain' })
+      expect(uiToneOf(s)).toBe('plain')
+    }
+    expect(lookStyle({ preset: 'plain' })).toEqual({})
+    expect(themeVars({ preset: 'plain' })).toBeNull()
+    expect(toneClass('plain', 'page', 'bg-gray-50')).toBe('bg-gray-50')
+    expect(toneClass('themed', 'page', 'bg-gray-50')).toBe('bg-theme-page')
+    // The variables fall back to today's plain colors wherever none are set.
+    expect(themeVar('card')).toBe(`var(--theme-card, ${PLAIN_VARS.card})`)
+  })
+
+  it('maps a look to CSS variables in ONE place', () => {
+    expect(uiToneOf({ look: { preset: 'cream_gold' } })).toBe('themed')
+    const cream = lookStyle({ preset: 'cream_gold' })
+    expect(cream['--theme-page']).toBe('#f6f1e7')
+    expect(cream['--theme-accent']).toBe('#c4a35a')
+    expect(cream['--theme-primary']).toBe('#152238')
+    expect(cream['--theme-on-primary']).toBe('#ffffff')
+    expect(lookStyle({ preset: 'navy_gold' })['--theme-page']).toBe('#eef1f6')
+    // Precision: its calculator's navy and gold. Navy header bar with white text, cream cards, navy headings.
+    const precision = lookStyle({ preset: 'precision' })
+    expect(precision['--theme-primary']).toBe('#17294a')
+    expect(precision['--theme-on-primary']).toBe('#ffffff')
+    expect(precision['--theme-heading']).toBe('#17294a')
+    expect(precision['--theme-card']).toBe('#fdf9ef')
+    expect(precision['--theme-on-accent']).toBe(INK)
+    const custom = lookStyle({ preset: 'custom', primary: '#004d40', accent: '#ff8f00', card: '#fffde7' })
+    expect(custom['--theme-card']).toBe('#fffde7')
+    expect(custom['--theme-accent']).toBe('#ff8f00')
+    expect(Object.keys(custom).every((k) => k.startsWith('--theme-'))).toBe(true)
+  })
+
+  it('readability guard: text is always dark ink on a light surface, whatever colors the owner picks', () => {
+    const dark = themeVars({ preset: 'custom', primary: '#ffeb3b', accent: '#333333', card: '#202020' })!
+    for (const surface of [dark.page, dark.card, dark.cardDeep, dark.cardTop]) expect(contrast(INK, surface)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST)
+    // A light main color takes dark text; a mid one is darkened until white reads.
+    expect(dark.onPrimary).toBe(INK)
+    expect(contrast(dark.onPrimary, dark.primary)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+    const mid = readableFill('#3fa7d6')
+    expect(contrast(mid.text, mid.fill)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+    expect(readableSurface('#000000')).toMatch(/^#[0-9a-f]{6}$/)
+    expect(contrast(INK, readableSurface('#000000'))).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST)
+    // A light color that already reads is kept as picked.
+    expect(readableSurface('#fffde7')).toBe('#fffde7')
+    // Every preset and a set of hostile custom colors: dark text on every light surface (7:1), light text only on the main
+    // color fill (4.5:1), headings in the company color still 7:1, active-state text on the accent fill 4.5:1.
+    const hostile = ['#000000', '#ffffff', '#ffff00', '#808080', '#3fa7d6', '#c4a35a', '#17294a', '#ff00ff']
+    const looks = [
+      ...LOOK_PRESETS.filter((p) => p !== 'plain' && p !== 'custom').map((preset) => ({ preset })),
+      ...hostile.flatMap((a) => hostile.map((b) => ({ preset: 'custom' as const, primary: a, accent: b, card: hostile[(hostile.indexOf(a) + 3) % hostile.length] }))),
+    ]
+    for (const look of looks) {
+      const v = themeVars(look)!
+      for (const surface of [v.page, v.card, v.cardTop, v.cardDeep]) expect([look, surface, contrast(INK, surface) >= MIN_TEXT_CONTRAST]).toEqual([look, surface, true])
+      expect([look, contrast(v.heading, v.card) >= MIN_TEXT_CONTRAST && contrast(v.heading, v.page) >= MIN_TEXT_CONTRAST]).toEqual([look, true])
+      expect([look, contrast(v.onPrimary, v.primary) >= MIN_CHIP_CONTRAST]).toEqual([look, true])
+      expect([look, contrast(v.onAccent, v.accentFill) >= MIN_CHIP_CONTRAST]).toEqual([look, true])
+    }
+  })
+
+  it('the save takes a known preset and real hex colors only, written per key under settings.look', () => {
+    expect(parseLookPatch({ preset: 'custom', primary: '#ABCDEF' })).toEqual({ set: { preset: 'custom', primary: '#abcdef' } })
+    expect(parseLookPatch({ preset: 'neon' })).toHaveProperty('error')
+    expect(parseLookPatch({ preset: 'custom', card: 'red' })).toHaveProperty('error')
+    expect(parseLookPatch({ preset: 'custom', card: 'url(x)' })).toHaveProperty('error')
+    expect(mergeSettingsAt({ other: 1, look: { preset: 'custom', card: '#ffffff' } }, ['look'], { preset: 'cream_gold' })).toEqual({ other: 1, look: { preset: 'cream_gold', card: '#ffffff' } })
+  })
+
+  it('owner-only route, per-key merge at [look]; the old warm switch is gone', () => {
+    const route = read('app/api/admin/settings/route.ts')
+    const block = route.slice(route.indexOf("type === 'look'"), route.indexOf("type === 'features'"))
+    expect(block).toMatch(/isSuperAdmin\(profile\)/)
+    expect(block).toMatch(/mergeOrgSettings\(adminClient, profile\.org_id, parsed\.set, \{ path: \[LOOK_SETTINGS_KEY\] \}\)/)
+    expect(route).not.toMatch(/warm_tone/)
+    expect(read('lib/org-settings.ts')).toMatch(/'look' in set/)
+  })
+
+  it('no screen hard-codes the look colors; the layout sets the variables server-side', () => {
+    const files = ['components/dashboard/CardGrid.tsx', 'components/proposals/QuickPricing.tsx', 'components/proposals/QuoteMarginPanel.tsx', 'components/ui/goal-ring.tsx', 'app/proposals/builder/page.tsx', 'app/dashboard/page.tsx']
+    for (const f of files) {
+      const src = read(f).toLowerCase()
+      for (const h of ['#c4a35a', '#f6f1e7', '#f7f3e8', '#fffdf8', '#152238', 'warm-']) expect({ f, h, found: src.includes(h) }).toEqual({ f, h, found: false })
+    }
+    expect(read('app/layout.tsx')).toContain('loadRequestLookStyle()')
+  })
+})

@@ -31,7 +31,7 @@ import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByK
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
-import { toneClass, uiToneOf } from '@/lib/warm-tone'
+import { toneClass, uiToneOf } from '@/lib/company-look'
 
 export default async function DashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -40,7 +40,7 @@ export default async function DashboardPage() {
   // The company's settings: which dashboard it has (role dashboards, cards or the classic one).
   const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
   const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
-  // The company's look (owner switch, lib/warm-tone.ts). Off = the gray page and white cards as before.
+  // The company's look (owner setting, lib/company-look.ts). Plain = the gray page and white cards as before.
   const uiTone = uiToneOf(orgSettings)
 
   // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations (with the job board) and

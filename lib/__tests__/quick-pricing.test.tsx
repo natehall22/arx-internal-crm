@@ -149,21 +149,21 @@ describe('margin bar', () => {
     expect(screen.getByTestId('margin-dial-plants').querySelector('.sr-only')?.textContent).toBe('Plants margin: ')
   })
 
-  it('the warm look is a company switch: plain by default (the bar as before), cream and gold only when on', () => {
+  it('the company look: Plain by default (the bar as before), the theme classes only when a look is picked', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
     const { rerender } = render(<QuoteMarginPanel lines={LINES} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} />)
-    expect(screen.getByTestId('page-bottom-bar').className).not.toMatch(/warm/)
-    rerender(<QuoteMarginPanel lines={LINES} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} tone="warm" />)
-    expect(screen.getByTestId('page-bottom-bar').className).toMatch(/bg-warm-bar/)
+    expect(screen.getByTestId('page-bottom-bar').className).not.toMatch(/theme/)
+    rerender(<QuoteMarginPanel lines={LINES} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} tone="themed" />)
+    expect(screen.getByTestId('page-bottom-bar').className).toMatch(/bg-theme-bar/)
   })
 })
 
 describe('quick pricing tone', () => {
-  it('plain chips and section cards unless the company turned the warm look on', () => {
+  it('plain chips and section cards unless the company picked a look', () => {
     const { rerender } = render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
-    expect(screen.getByTestId('calc-section-Plants').className).not.toMatch(/warm/)
-    rerender(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} tone="warm" />)
-    expect(screen.getByTestId('calc-section-Plants').className).toMatch(/bg-warm-card/)
+    expect(screen.getByTestId('calc-section-Plants').className).not.toMatch(/theme/)
+    rerender(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} tone="themed" />)
+    expect(screen.getByTestId('calc-section-Plants').className).toMatch(/bg-theme-card/)
   })
 })
 
