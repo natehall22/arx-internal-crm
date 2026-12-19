@@ -1,4 +1,4 @@
-import { activeSectionId, sectionHasSubNav, visibleNav, type NavContext } from '@/lib/nav-config'
+import { phoneTabSections, activeSectionId, sectionHasSubNav, visibleNav, type NavContext } from '@/lib/nav-config'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: false, canSeeJobBoard: false, canSeeInsideSales: false, projectsBarred: false, salesDocBarred: false, customerRecords: false, reports: false, isPayrollAdmin: false, earnsPay: false, payWeek: true }
 const ctx = (o: Partial<Omit<NavContext, 'flags'>> & { flags?: Partial<NavContext['flags']> } = {}): NavContext => ({
@@ -177,6 +177,20 @@ describe('nav config', () => {
         expect(n.sections.find((s) => s.id === 'pipeline')!.children.map((l) => l.href)).toContain('/proposals')
         expect(activeSectionId('/proposals', n)).toBe('pipeline')
       }
+    })
+    it('phone bar: profile phoneTabs first (Today / Quotes / Customers / Work), skipping hidden ones; no phoneTabs = first four', () => {
+      const secs = [
+        { id: 'today', moreOnly: false }, { id: 'dashboard', moreOnly: true }, { id: 'pipeline', moreOnly: false }, { id: 'quotes', moreOnly: false },
+        { id: 'customers', moreOnly: false }, { id: 'jobs', moreOnly: false }, { id: 'money', moreOnly: false },
+      ]
+      const tabs = ['today', 'quotes', 'customers', 'jobs']
+      expect(phoneTabSections(secs, tabs).map((s) => s.id)).toEqual(tabs)
+      expect(phoneTabSections(secs.filter((s) => s.id !== 'quotes'), tabs).map((s) => s.id)).toEqual(['today', 'customers', 'jobs', 'pipeline'])
+      expect(phoneTabSections(secs, undefined).map((s) => s.id)).toEqual(['today', 'pipeline', 'quotes', 'customers'])
+    })
+    it('pipeline opens Leads: the dropdown gets a home entry, other sections do not', () => {
+      const n = visibleNav(ctx({ ...base, profile: lawn }))
+      expect(n.sections.find((s) => s.id === 'pipeline')!.home).toEqual({ href: '/leads', label: 'Leads' })
     })
   })
 })

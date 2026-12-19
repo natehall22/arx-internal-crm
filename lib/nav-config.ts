@@ -21,7 +21,7 @@ export type NavContext = {
    * The company's industry profile (lib/org-profile.ts): section order, pages it hides and its words. Missing = roofing =
    * today's order and labels. Hiding only removes a menu entry; the page keeps its own permission gate.
    */
-  profile?: { nav: { order: readonly NavSectionId[]; hidden: readonly string[] }; terms: Pick<Terms, 'jobs' | 'jobBoard'> & Partial<Pick<Terms, 'proposal' | 'inspection'>> }
+  profile?: { nav: { order: readonly NavSectionId[]; hidden: readonly string[]; phoneTabs?: readonly NavSectionId[] }; terms: Pick<Terms, 'jobs' | 'jobBoard'> & Partial<Pick<Terms, 'proposal' | 'inspection'>> }
   /** Helper results computed with lib/permissions (kept out of this file so there is one definition of each). */
   flags: {
     isOpsOnly: boolean
@@ -171,6 +171,8 @@ export type VisibleSection = {
   /** Every page that belongs to the section, listed or not: what lights the section up. */
   pages: string[]
   moreOnly: boolean
+  /** Set when the section's own page is not one of its listed pages (Pipeline opens Leads): the dropdown lists it first. */
+  home?: { href: string; label: string }
 }
 
 /** Whether the section shows a row of its pages: two or more, or one that is not where the section's own link already goes. */
@@ -205,6 +207,7 @@ export function visibleNav(c: NavContext): { sections: VisibleSection[]; canvass
       children,
       pages: visible.map((l) => l.href),
       moreOnly: s.moreOnly === true,
+      ...(s.children.length > 0 && !children.some((ch) => ch.href === (s.href ?? visible[0].href)) ? { home: { href: s.href ?? visible[0].href, label: profileLabel(c, s.href ?? visible[0].href, visible.find((l) => l.href === (s.href ?? visible[0].href))?.label ?? visible[0].label) } } : {}),
     })
   }
   const order = c.profile?.nav.order ?? []
@@ -226,4 +229,11 @@ export function activeSectionId(pathname: string | null | undefined, nav: { sect
     }
   }
   return best?.id ?? null
+}
+
+/** The phone bottom bar: the profile's chosen tabs first (skipping ones this person cannot see), then the rest in menu order; never More-only sections. */
+export function phoneTabSections<T extends { id: string; moreOnly: boolean }>(sections: T[], phoneTabs: readonly string[] | undefined, slots = 4): T[] {
+  const tabs = sections.filter((s) => !s.moreOnly)
+  const chosen = (phoneTabs ?? []).map((id) => tabs.find((s) => s.id === id)).filter((s): s is T => !!s)
+  return [...chosen, ...tabs.filter((s) => !chosen.includes(s))].slice(0, slots)
 }
