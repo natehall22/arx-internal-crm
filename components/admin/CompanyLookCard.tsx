@@ -91,7 +91,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
               <div className="flex flex-col gap-2">
                 <p className={`text-ui-base font-semibold ${themed ? LOOK_CLASS.heading : 'text-ink'}`}>Profit this month</p>
                 <span className="flex gap-2">
-                  <span className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-base font-semibold ${themed ? 'border-theme-accent bg-theme-accent-fill text-theme-on-accent' : 'border-brand-700 bg-brand-50 text-ink'}`}>✓ Selected</span>
+                  <span className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-base font-semibold ${themed ? LOOK_CLASS.goldButton : 'border-brand-700 bg-brand-50 text-ink'}`}>✓ Selected</span>
                   <span className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-base font-semibold text-ink ${themed ? 'border-theme-accent bg-theme-card' : 'border-gray-300 bg-white'}`}>+ Not selected</span>
                 </span>
               </div>

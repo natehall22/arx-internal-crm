@@ -115,12 +115,19 @@ export type ThemeVars = {
   cardTop: string
   card: string
   cardDeep: string
+  /** Card side borders and dividers (a soft tan). */
+  edge: string
   accent: string
   accentLight: string
   primary: string
+  /** End of the main-color panel gradient (step bar). */
+  primaryTo: string
   onPrimary: string
   /** Gold-style active states (current step, accent buttons): the accent as a fill and the text that reads on it. */
   accentFill: string
+  /** The bright middle and end of the gold button gradient (selected chips, current step). */
+  accentFillMid: string
+  accentFillTo: string
   onAccent: string
   /** Section headings and the card's top edge: the main color, dark enough to read on the page and the card. */
   heading: string
@@ -137,12 +144,16 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   cardTop: '--theme-card-top',
   card: '--theme-card',
   cardDeep: '--theme-card-deep',
+  edge: '--theme-edge',
   accent: '--theme-accent',
   accentLight: '--theme-accent-light',
   primary: '--theme-primary',
+  primaryTo: '--theme-primary-to',
   onPrimary: '--theme-on-primary',
   heading: '--theme-heading',
   accentFill: '--theme-accent-fill',
+  accentFillMid: '--theme-accent-fill-mid',
+  accentFillTo: '--theme-accent-fill-to',
   onAccent: '--theme-on-accent',
   dialFrom: '--theme-dial-from',
   dialMid: '--theme-dial-mid',
@@ -161,12 +172,16 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   cardTop: '#ffffff',
   card: '#ffffff',
   cardDeep: '#f6f5f2',
+  edge: '#e3e1db',
   accent: '#e3e1db',
   accentLight: '#f6f5f2',
   primary: '#6a6119',
+  primaryTo: '#6a6119',
   onPrimary: '#ffffff',
   heading: '#111827',
   accentFill: '#6a6119',
+  accentFillMid: '#6a6119',
+  accentFillTo: '#6a6119',
   onAccent: '#ffffff',
   dialFrom: '#065f46',
   dialMid: '#059669',
@@ -177,11 +192,31 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
 })
 
 /**
- * Ready-made looks. `precision` = Precision Maintenance's own calculator colors (navy #17294a and gold #efac19 from its quote
- * paper, its metallic gold #dbb67f, cream #fff0cc), owner direction 2026-12-19: color structure, not a flat cream wash.
+ * Ready-made looks. `precision` = Precision Maintenance's own calculator, its live "Luxury Cream" palette (owner direction
+ * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
-const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', { page: string; card: string; accent: string; primary: string }> = {
-  precision: { page: '#f3ecdc', card: '#fdf9ef', accent: '#dbb67f', primary: '#17294a' },
+type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars> }
+const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', PresetColors> = {
+  // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
+  precision: {
+    page: '#f5efdf',
+    card: '#fffdf7',
+    accent: '#bb8e41',
+    primary: '#203954',
+    vars: {
+      cardTop: '#fffdf7',
+      cardDeep: '#f6ebd2',
+      edge: '#dac9a5',
+      heading: '#142945',
+      primaryTo: '#11253f',
+      onPrimary: '#fffaf0',
+      accentFill: '#d6a346',
+      accentFillMid: '#ffe3a0',
+      accentFillTo: '#d5a047',
+      onAccent: '#12233b',
+      needle: '#142945',
+    },
+  },
   cream_gold: { page: '#F6F1E7', card: '#F7F3E8', accent: '#C4A35A', primary: '#152238' },
   navy_gold: { page: '#EEF1F6', card: '#F5F7FB', accent: '#C4A35A', primary: '#152238' },
 }
@@ -190,7 +225,7 @@ const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', { page: st
 export const CUSTOM_DEFAULTS = { primary: '#152238', accent: '#C4A35A', card: '#F7F3E8' } as const
 
 /** The colors a look draws with, after the readability guard. null = Plain (no variables). */
-export function lookColors(look: CompanyLook): { page: string; card: string; accent: string; primary: string } | null {
+export function lookColors(look: CompanyLook): PresetColors | null {
   if (look.preset === 'plain') return null
   if (look.preset !== 'custom') return PRESET_COLORS[look.preset]
   const card = isHexColor(look.card) ? look.card : CUSTOM_DEFAULTS.card
@@ -206,18 +241,22 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
   const page = readableSurface(c.page)
   const chip = readableFill(c.primary)
   const accentChip = readableFill(c.accent)
-  return {
+  const computed: ThemeVars = {
     page,
     cardTop: mix(card, WHITE, 0.6),
     card,
     // The bottom of the margin bar's gradient: text sits on it, so it is held to the same rule.
     cardDeep: readableSurface(mix(card, c.accent, 0.25)),
+    edge: mix(card, c.accent, 0.45),
     accent: c.accent.toLowerCase(),
     accentLight: mix(c.accent, WHITE, 0.35),
     primary: chip.fill,
+    primaryTo: chip.fill,
     onPrimary: chip.text,
     heading: readableInk(c.primary, [card, page]),
     accentFill: accentChip.fill,
+    accentFillMid: accentChip.fill,
+    accentFillTo: accentChip.fill,
     onAccent: accentChip.text,
     dialFrom: mix(c.accent, '#000000', 0.35),
     dialMid: c.accent.toLowerCase(),
@@ -226,6 +265,30 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     trackFrom: mix(card, c.accent, 0.15),
     trackTo: mix(card, c.accent, 0.4),
   }
+  return guardVars(computed, c.vars ?? {})
+}
+
+/**
+ * A preset's exact values, kept only where they pass the readability rule; anything that fails keeps the computed (guarded)
+ * value. Surfaces: ink 7:1. Headings: 7:1 on page and card. Panel text: 4.5:1 on every stop of the panel gradient. Gold
+ * button text: 4.5:1 on every stop of the gold gradient.
+ */
+function guardVars(base: ThemeVars, wanted: Partial<ThemeVars>): ThemeVars {
+  const v: ThemeVars = { ...base, ...Object.fromEntries(Object.entries(wanted).map(([k, c]) => [k, String(c).toLowerCase()])) }
+  for (const k of ['page', 'card', 'cardTop', 'cardDeep'] as const) if (contrast(INK, v[k]) < MIN_TEXT_CONTRAST) v[k] = base[k]
+  if (contrast(v.heading, v.page) < MIN_TEXT_CONTRAST || contrast(v.heading, v.card) < MIN_TEXT_CONTRAST) v.heading = readableInk(v.heading, [v.page, v.card])
+  if ([v.primary, v.primaryTo].some((f) => contrast(v.onPrimary, f) < MIN_CHIP_CONTRAST)) {
+    v.primary = base.primary
+    v.primaryTo = base.primaryTo
+    v.onPrimary = base.onPrimary
+  }
+  if ([v.accentFill, v.accentFillMid, v.accentFillTo].some((f) => contrast(v.onAccent, f) < MIN_CHIP_CONTRAST)) {
+    v.accentFill = base.accentFill
+    v.accentFillMid = base.accentFillMid
+    v.accentFillTo = base.accentFillTo
+    v.onAccent = base.onAccent
+  }
+  return v
 }
 
 /** The style to put on <html> (or a preview box): CSS variable → color. Empty for Plain. */
@@ -249,11 +312,16 @@ export const THEME_TOKENS = {
     'on-primary': themeVar('onPrimary'),
     heading: themeVar('heading'),
     'accent-fill': themeVar('accentFill'),
+    edge: themeVar('edge'),
     'on-accent': themeVar('onAccent'),
   },
   backgroundImage: {
     'theme-card': `linear-gradient(180deg, ${themeVar('cardTop')}, ${themeVar('card')})`,
     'theme-bar': `linear-gradient(180deg, ${themeVar('cardTop')} 0%, ${themeVar('card')} 62%, ${themeVar('cardDeep')} 100%)`,
+    /** Navy panel (step bar): 120deg, main color → its darker end. */
+    'theme-panel': `linear-gradient(120deg, ${themeVar('primary')}, ${themeVar('primaryTo')})`,
+    /** Gold button / selected chip / current step: 115deg, gold → bright gold → gold. */
+    'theme-gold': `linear-gradient(115deg, ${themeVar('accentFill')} 0%, ${themeVar('accentFillMid')} 48%, ${themeVar('accentFillTo')} 100%)`,
     'theme-stripe': `linear-gradient(90deg, ${themeVar('primary')} 0%, ${themeVar('accent')} 55%, ${themeVar('accentLight')} 100%)`,
   },
 } as const
@@ -262,13 +330,15 @@ export const THEME_TOKENS = {
 export const LOOK_CLASS = {
   page: 'bg-theme-page',
   /** Cream card with a gold edge and a thicker gold top edge (the colored dimension). */
-  card: 'border-theme-accent border-t-4 border-t-theme-accent bg-theme-card',
+  card: 'border-theme-edge border-t-4 border-t-theme-accent bg-theme-card',
   /** A section heading in the main color (dark on light). */
   heading: 'text-theme-heading',
   /** The builder's step bar: a main-color (navy) header with a gold edge; its text is `on-primary` (checked at 4.5:1). */
-  stickyBar: 'border-b-2 border-theme-accent bg-theme-primary text-theme-on-primary',
+  stickyBar: 'border-b-2 border-theme-accent bg-theme-primary bg-theme-panel text-theme-on-primary',
   onBar: 'text-theme-on-primary',
-  activeStep: 'bg-theme-accent-fill text-theme-on-accent',
+  activeStep: 'bg-theme-accent-fill bg-theme-gold text-theme-on-accent',
+  /** A selected chip / gold button. */
+  goldButton: 'border-theme-accent bg-theme-accent-fill bg-theme-gold text-theme-on-accent',
   bottomBar: 'border-theme-accent bg-theme-bar',
 } as const
 

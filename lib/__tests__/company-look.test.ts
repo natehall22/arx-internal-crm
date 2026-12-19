@@ -46,11 +46,12 @@ describe('company look: one setting, Plain by default', () => {
     expect(lookStyle({ preset: 'navy_gold' })['--theme-page']).toBe('#eef1f6')
     // Precision: its calculator's navy and gold. Navy header bar with white text, cream cards, navy headings.
     const precision = lookStyle({ preset: 'precision' })
-    expect(precision['--theme-primary']).toBe('#17294a')
-    expect(precision['--theme-on-primary']).toBe('#ffffff')
-    expect(precision['--theme-heading']).toBe('#17294a')
-    expect(precision['--theme-card']).toBe('#fdf9ef')
-    expect(precision['--theme-on-accent']).toBe(INK)
+    expect(precision).toMatchObject({
+      '--theme-page': '#f5efdf', '--theme-card': '#fffdf7', '--theme-card-deep': '#f6ebd2', '--theme-edge': '#dac9a5',
+      '--theme-heading': '#142945', '--theme-primary': '#203954', '--theme-primary-to': '#11253f', '--theme-on-primary': '#fffaf0',
+      '--theme-accent': '#bb8e41', '--theme-accent-fill': '#d6a346', '--theme-accent-fill-mid': '#ffe3a0', '--theme-accent-fill-to': '#d5a047',
+      '--theme-on-accent': '#12233b',
+    })
     const custom = lookStyle({ preset: 'custom', primary: '#004d40', accent: '#ff8f00', card: '#fffde7' })
     expect(custom['--theme-card']).toBe('#fffde7')
     expect(custom['--theme-accent']).toBe('#ff8f00')
@@ -80,8 +81,8 @@ describe('company look: one setting, Plain by default', () => {
       const v = themeVars(look)!
       for (const surface of [v.page, v.card, v.cardTop, v.cardDeep]) expect([look, surface, contrast(INK, surface) >= MIN_TEXT_CONTRAST]).toEqual([look, surface, true])
       expect([look, contrast(v.heading, v.card) >= MIN_TEXT_CONTRAST && contrast(v.heading, v.page) >= MIN_TEXT_CONTRAST]).toEqual([look, true])
-      expect([look, contrast(v.onPrimary, v.primary) >= MIN_CHIP_CONTRAST]).toEqual([look, true])
-      expect([look, contrast(v.onAccent, v.accentFill) >= MIN_CHIP_CONTRAST]).toEqual([look, true])
+      for (const f of [v.primary, v.primaryTo]) expect([look, f, contrast(v.onPrimary, f) >= MIN_CHIP_CONTRAST]).toEqual([look, f, true])
+      for (const f of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect([look, f, contrast(v.onAccent, f) >= MIN_CHIP_CONTRAST]).toEqual([look, f, true])
     }
   })
 
