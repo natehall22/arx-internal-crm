@@ -381,8 +381,9 @@ const AUTHORS: ReadonlyArray<Row> = [
   ['Do not pray for easy lives. Pray to be stronger men! Do not pray for tasks equal to your powers. Pray for powers equal to your tasks.', 'Phillips Brooks', 'Going Up to Jerusalem'],
 
   // Writers and thinkers (prose published before 1929)
+  ['Success is to be measured not so much by the position that one has reached in life as by the obstacles which he has overcome while trying to succeed.', 'Booker T. Washington', 'Up from Slavery'],
   ['Nothing ever comes to one, that is worth having, except as a result of hard work.', 'Booker T. Washington', 'Up from Slavery'],
-  ['Few things help an individual more than to place responsibility upon him, and to let him know that you trust him.', 'Booker T. Washington', 'Up from Slavery'],
+  ['Few things can help an individual more than to place responsibility upon him, and to let him know that you trust him.', 'Booker T. Washington', 'Up from Slavery'],
   ['Optimism is the faith that leads to achievement. Nothing can be done without hope and confidence.', 'Helen Keller', 'Optimism'],
   ['Although the world is full of suffering, it is full also of the overcoming of it.', 'Helen Keller', 'Optimism'],
   ['No one is useless in this world who lightens the burden of it for any one else.', 'Charles Dickens', 'Our Mutual Friend'],
