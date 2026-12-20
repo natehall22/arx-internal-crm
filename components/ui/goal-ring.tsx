@@ -39,6 +39,45 @@ const DIAL_TONE = {
 
 export type DialTone = keyof typeof DIAL_TONE
 
+/**
+ * The speedometer colors when there is a goal: red at 0, amber halfway to the goal, the "good" color (the company's look; Plain =
+ * green) at the goal and past it. Stops are placed where the goal sits on the arc: the gradient runs left to right across the half
+ * circle, so a share s lands at (1 - cos(pi * s)) / 2 of its width.
+ */
+const SPECTRUM = {
+  red: '#B42318',
+  amber: '#D18A1F',
+  trackRed: '#F8E4E0',
+  trackAmber: '#F8EBD4',
+} as const
+
+function arcOffset(share: number): number {
+  const s = Math.max(0, Math.min(1, share))
+  return (1 - Math.cos(Math.PI * s)) / 2
+}
+
+type Stop = { offset: number; color: string }
+
+/** Gradient stops for the dial's fill and track. `goal` null (or no goal) = the tone's own gradient, as before. */
+export function dialStops(tone: DialTone, goal: number | null): { fill: Stop[]; track: Stop[]; spectrum: boolean } {
+  const paint = DIAL_TONE[tone]
+  if (tone === 'neutral' || goal === null || !(goal > 0)) {
+    return {
+      spectrum: false,
+      fill: [{ offset: 0, color: paint.from }, { offset: 0.55, color: paint.mid }, { offset: 1, color: paint.to }],
+      track: [{ offset: 0, color: paint.trackFrom }, { offset: 1, color: paint.trackTo }],
+    }
+  }
+  const good = DIAL_TONE.good
+  const half = arcOffset(goal / 2)
+  const at = arcOffset(goal)
+  return {
+    spectrum: true,
+    fill: [{ offset: 0, color: SPECTRUM.red }, { offset: half, color: SPECTRUM.amber }, { offset: at, color: good.mid }, { offset: 1, color: good.to }],
+    track: [{ offset: 0, color: SPECTRUM.trackRed }, { offset: half, color: SPECTRUM.trackAmber }, { offset: at, color: good.trackFrom }, { offset: 1, color: good.trackTo }],
+  }
+}
+
 /** Point on the dial at `share` (0 = left, 1 = right) and `radius`, center (60, 58). */
 function dialPoint(share: number, radius: number): { x: number; y: number } {
   const angle = Math.PI * (1 - share)
@@ -53,7 +92,7 @@ function dialPoint(share: number, radius: number): { x: number; y: number } {
  * caption. `name` is shown under the caption but hidden from screen readers (put it in `label`); `note` is a visible caveat
  * (e.g. "Some lines have no cost"), read as written.
  */
-export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc. Absent = no mark. */ goal?: number | null; testId?: string }) {
+export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId, size = 'md' }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc; with a goal the arc is the red → amber → good speedometer gradient. Absent = no mark, the tone's own gradient. */ goal?: number | null; testId?: string; /** `sm` = the margin bar's compact dial: 36px wide, name and caption beside it on one row; a `note` there replaces name and caption. */ size?: 'md' | 'sm' }) {
   const elRef = useRef<SVGSVGElement>(null)
   const paint = DIAL_TONE[tone]
   const id = useId().replace(/:/g, '')
@@ -69,22 +108,20 @@ export function MarginDial({ share, label, caption, name, note, tone = 'good', g
   const py = Math.cos(angle)
   const goalMark = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 48)
   const goalInner = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), 34)
-  return (
-    <span className="flex w-[6.5rem] shrink-0 flex-col items-center text-center" data-testid={testId} data-tone={tone}>
-      <svg ref={elRef} width={104} height={62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
+  const stops = dialStops(tone, goal)
+  const small = size === 'sm'
+  const svg = (
+      <svg ref={elRef} width={small ? 36 : 104} height={small ? 22 : 62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
         <defs>
           <radialGradient id={`${id}-face`} cx="50%" cy="78%" r="72%">
             <stop offset="0%" style={{ stopColor: themeVar('cardTop') }} />
             <stop offset="100%" style={{ stopColor: tone === 'neutral' ? '#F1F0EC' : themeVar('cardDeep') }} />
           </radialGradient>
           <linearGradient id={`${id}-track`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" style={{ stopColor: paint.trackFrom }} />
-            <stop offset="100%" style={{ stopColor: paint.trackTo }} />
+            {stops.track.map((st, i) => <stop key={i} offset={`${(st.offset * 100).toFixed(1)}%`} style={{ stopColor: st.color }} />)}
           </linearGradient>
-          <linearGradient id={`${id}-fill`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" style={{ stopColor: paint.from }} />
-            <stop offset="55%" style={{ stopColor: paint.mid }} />
-            <stop offset="100%" style={{ stopColor: paint.to }} />
+          <linearGradient id={`${id}-fill`} x1="14" y1="58" x2="106" y2="58" gradientUnits="userSpaceOnUse" data-dial-gradient={stops.spectrum ? 'spectrum' : 'tone'}>
+            {stops.fill.map((st, i) => <stop key={i} offset={`${(st.offset * 100).toFixed(1)}%`} style={{ stopColor: st.color }} />)}
           </linearGradient>
         </defs>
         <path d="M16 58 A44 44 0 0 1 104 58 Z" fill={`url(#${id}-face)`} />
@@ -100,6 +137,26 @@ export function MarginDial({ share, label, caption, name, note, tone = 'good', g
         <circle cx="60" cy="58" r="4.5" style={{ fill: paint.mid }} />
         <circle cx="60" cy="58" r="2" style={{ fill: themeVar('needle') }} />
       </svg>
+  )
+  if (small) {
+    return (
+      <span className="flex shrink-0 items-center gap-1 text-left" data-testid={testId} data-tone={tone} data-size="sm">
+        {svg}
+        {note ? (
+          // A caveat replaces the figure (e.g. a margin that is too high because some lines have no cost): never show the guess.
+          <span className="max-w-[6rem] text-sm font-medium leading-tight text-[#2c2c2a]" data-dial-note><span className="sr-only">{label} </span>{note}</span>
+        ) : (
+          <span className="flex flex-col text-sm leading-tight text-[#2c2c2a]">
+            {name ? <span aria-hidden="true" className="max-w-[5.5rem] truncate font-medium" title={name}>{name}</span> : null}
+            <span className="whitespace-nowrap font-semibold tabular-nums"><span className="sr-only">{label} </span>{caption}</span>
+          </span>
+        )}
+      </span>
+    )
+  }
+  return (
+    <span className="flex w-[6.5rem] shrink-0 flex-col items-center text-center" data-testid={testId} data-tone={tone}>
+      {svg}
       <span className="text-sm font-semibold leading-tight text-[#2c2c2a]"><span className="sr-only">{label} </span>{caption}</span>
       {name ? <span aria-hidden="true" className="max-w-[6.5rem] truncate text-sm font-medium text-[#2c2c2a]" title={name}>{name}</span> : null}
       {note ? <span className="max-w-[6.5rem] text-sm leading-tight text-[#2c2c2a]">{note}</span> : null}
