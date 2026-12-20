@@ -132,16 +132,25 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     })
   }
 
-  async function act(t: JobTradeView, action: 'complete' | 'reopen' | 'remove', override = false) {
+  async function act(t: JobTradeView, action: 'complete' | 'reopen' | 'remove', override = false, reason?: string) {
     setBusyId(t.id)
     setNotice(null)
     try {
       const res = await fetch(`/api/ops/jobs/${jobId}/trades`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workOrderId: t.id, action, override }),
+        body: JSON.stringify({ workOrderId: t.id, action, override, ...(reason ? { reason } : {}) }),
       })
       const data = await res.json().catch(() => null)
+      // A lot that needs its four after photos: the office says why before it is marked done anyway (kept in the job's history).
+      if (res.status === 400 && action === 'complete' && data?.needsReason) {
+        const why = window.prompt(`${t.label}: ${data.error}`)
+        if (why && why.trim()) {
+          setBusyId(null)
+          return act(t, 'complete', true, why.trim())
+        }
+        return
+      }
       if (res.status === 409 && action === 'complete' && Array.isArray(data?.missingPhotoTags)) {
         const missing = (data.missingPhotoTags as string[]).map((tag) => finalPhotoTagLabel(tag)).join(', ')
         if (window.confirm(`${t.label} is missing photos: ${missing}.\n\nMark it done anyway?`)) {

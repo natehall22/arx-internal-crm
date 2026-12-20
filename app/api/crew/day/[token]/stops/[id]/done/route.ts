@@ -1,0 +1,35 @@
+import { NextResponse } from 'next/server'
+
+import { checkAfterPhotoGate, loadAfterPhotoRules } from '@/lib/after-photos-db'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { ymdInZone } from '@/lib/service-plans'
+import { activeCrewDay } from '@/lib/service-plans-access'
+import { createServiceClient } from '@/lib/supabase/service'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * POST /api/crew/day/[token]/stops/[id]/done — public (no session): the crew's phone link marks ONE of its own lot stops done (id = the
+ * stop's work order id). Only when the company requires after photos on lot stops, and only once the four tagged photos are in (the same
+ * rule as the 4th photo completing the trade: `completeTradeFromCrewPhotos`, the one completer). Never completes the job.
+ */
+export async function POST(_request: Request, { params }: { params: { token: string; id: string } }) {
+  const admin = createServiceClient()
+  const crew = await activeCrewDay(admin, params.token)
+  if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
+  const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
+  const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
+  if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
+  const stop = stops.find((s) => s.id === params.id)
+  if (!stop || !stop.lot) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
+  if (!(await loadAfterPhotoRules(admin, crew.orgId)).lot) return NextResponse.json({ error: 'Ask the office to mark this one done.' }, { status: 403 })
+  if (stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
+  const gate = await checkAfterPhotoGate(admin, crew.orgId, stop.id, true)
+  if (!gate.ok) return NextResponse.json({ error: gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
+  const done = await completeTradeFromCrewPhotos(admin, { orgId: crew.orgId, jobId: stop.jobId, workOrderId: stop.id })
+  if (!done.completed) return NextResponse.json({ error: 'Could not mark it done. Try again, or ask the office.' }, { status: 409 })
+  return NextResponse.json({ ok: true })
+}

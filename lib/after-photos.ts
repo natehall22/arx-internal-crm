@@ -1,0 +1,47 @@
+/**
+ * "Required after photos (front, back, left, right)" — pure rules (client-safe).
+ *
+ * A builder's proof that the plants / sod were in on the day the crew left, and the company's proof of every recurring visit: the
+ * same four walk-around tags the trade-completion check already uses (lib/final-photo-tags.ts), stored in the same `photos` table
+ * against the stop's / visit's work order. No second photo store, no second list of angles. Two checkboxes under one setting:
+ * "Lot stops" and "Service visits" (`orgs.settings.timeTracking.lotAfterPhotos` / `.visitAfterPhotos`, read by
+ * `loadAfterPhotoRules` in lib/after-photos-db.ts).
+ */
+import { REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
+
+/** The owner's switch when set, else ON for lawn & landscape and OFF for every other company (roofing is unchanged). */
+export const AFTER_PHOTOS_DEFAULT_PROFILE = 'lawn_landscape'
+export function afterPhotosOn(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
+  return typeof setting === 'boolean' ? setting : profileId === AFTER_PHOTOS_DEFAULT_PROFILE
+}
+
+/** Short slot names for the crew checklist (Front · Back · Left · Right). */
+const SLOT_NAMES: Record<string, string> = { final_front: 'Front', final_back: 'Back', final_left: 'Left', final_right: 'Right' }
+
+export type AfterPhotoSlot = { tag: string; label: string; have: boolean }
+
+/** The four slots, in order, with which are already in. */
+export function afterPhotoSlots(tags: Iterable<string | null | undefined>): AfterPhotoSlot[] {
+  const have = new Set(Array.from(tags).filter(Boolean) as string[])
+  return REQUIRED_FINAL_PHOTO_TAGS.map((tag) => ({ tag, label: SLOT_NAMES[tag] ?? tag, have: have.has(tag) }))
+}
+
+/** "Front, Back" — the missing angles in words. */
+export function missingAfterPhotoWords(missingTags: readonly string[]): string {
+  return missingTags.map((t) => SLOT_NAMES[t] ?? finalPhotoTagLabel(t) ?? t).join(', ')
+}
+
+/** What the Done button says while photos are missing; null when all four are in. */
+export function afterPhotosRefusal(tags: Iterable<string | null | undefined>): string | null {
+  const missing = missingRequiredPhotoTags(tags)
+  return missing.length === 0 ? null : `Take the ${missingAfterPhotoWords(missing)} photo${missing.length === 1 ? '' : 's'} first. All four are needed.`
+}
+
+export const MAX_OVERRIDE_REASON = 300
+/** The office's reason for marking a lot stop done without all four photos: trimmed, 3–300 letters. */
+export function cleanOverrideReason(v: unknown): { ok: true; reason: string } | { ok: false; error: string } {
+  const t = typeof v === 'string' ? v.trim() : ''
+  if (t.length < 3) return { ok: false, error: 'Say why this is done without all four after photos.' }
+  if (t.length > MAX_OVERRIDE_REASON) return { ok: false, error: `Keep the reason under ${MAX_OVERRIDE_REASON} letters.` }
+  return { ok: true, reason: t }
+}

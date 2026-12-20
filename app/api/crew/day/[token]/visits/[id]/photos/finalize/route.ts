@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { CREW_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import { finalizeVisitPhotoUpload } from '@/lib/job-photo-upload'
 import { CREW_VISIT_PHOTO_LIMIT, loadCrewVisit } from '@/lib/service-plans-db'
 import { activeCrewDay } from '@/lib/service-plans-access'
@@ -10,7 +11,10 @@ export const runtime = 'nodejs'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** POST — body { photoId, mime_type?, file_size? }: records an uploaded photo on this visit. Public; the crew link authorizes. */
+/**
+ * POST — body { photoId, photo_tag?, mime_type?, file_size? }: records an uploaded photo on this visit. Public; the crew link authorizes.
+ * `photo_tag` is one of the four after-photo angles (or "other") for the required-after-photos checklist; anything else is the plain `visit` tag.
+ */
 export async function POST(request: Request, { params }: { params: { token: string; id: string } }) {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
@@ -20,13 +24,14 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const photoId = typeof body?.photoId === 'string' ? body.photoId : ''
   if (!UUID_RE.test(photoId)) return NextResponse.json({ error: 'photoId is required' }, { status: 400 })
+  const photoTag = typeof body?.photo_tag === 'string' && (CREW_PHOTO_TAGS as readonly string[]).includes(body.photo_tag) ? body.photo_tag : 'visit'
   const { count } = await orgDb(admin, crew.orgId).from('photos').select('id', { count: 'exact', head: true }).eq('work_order_id', visit.id)
   if ((count ?? 0) >= CREW_VISIT_PHOTO_LIMIT) return NextResponse.json({ error: `That’s the most photos for one visit (${CREW_VISIT_PHOTO_LIMIT}).` }, { status: 429 })
   const result = await finalizeVisitPhotoUpload(admin, {
     orgId: crew.orgId,
     visitId: visit.id,
     photoId,
-    photoTag: 'visit',
+    photoTag,
     mimeType: typeof body?.mime_type === 'string' ? body.mime_type : null,
     fileSize: typeof body?.file_size === 'number' ? body.file_size : null,
     uploadedBy: null,

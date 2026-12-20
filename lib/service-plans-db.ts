@@ -2433,7 +2433,8 @@ export async function rotateCrewDayToken(
 }
 
 /** A crew may act on its own service visits from yesterday and today only (a late "done" is fine; the future is not). */
-export const CREW_VISIT_PHOTO_LIMIT = 20
+/** 4 required after photos (front, back, left, right) + up to 20 extras. */
+export const CREW_VISIT_PHOTO_LIMIT = 24
 const CREW_VISIT_UNFINISHED_LIMIT = 10
 
 export async function loadCrewVisit(admin: SupabaseClient, crew: CrewDay, visitId: string, now = new Date()): Promise<{ id: string; status: string; customerId: string | null } | null> {

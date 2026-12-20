@@ -23,6 +23,8 @@ import { stopNumbers } from '@/lib/truck-sheet'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
 import type { CrewLotItems } from '@/lib/lot-work'
 import LotAddItems from './LotAddItems'
+import AfterPhotosChecklist from './AfterPhotosChecklist'
+import { afterPhotosRefusal } from '@/lib/after-photos'
 import PalletsUsed from './PalletsUsed'
 
 export type CrewDayVisit = {
@@ -77,6 +79,7 @@ export default function CrewDayList({
   projects = [],
   pallets = {},
   lotItems = {},
+  afterTags: initialAfterTags = {},
   clock: initialClock = null,
   onTheWay = false,
   scoreboard = null,
@@ -93,6 +96,8 @@ export default function CrewDayList({
   pallets?: Record<string, { sold: number; used: number | null; note: string | null }>
   /** "Add item" per lot job id (lib/lot-work-db.ts loadCrewLotItems): names / units to pick from and this crew's own lines. Never a price. */
   lotItems?: Record<string, CrewLotItems>
+  /** "Required after photos": per OPEN lot stop / service visit the company requires them on (key present = gated), the angles already uploaded. */
+  afterTags?: Record<string, string[]>
   /** The crew's time clock (only when the company uses it AND this crew clocks in; subs never get one). */
   clock?: ClockState | null
   /** The company emails the customer when the crew taps "On my way" (Settings → Customer messages). */
@@ -104,6 +109,9 @@ export default function CrewDayList({
 }) {
   const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   const [busy, setBusy] = useState<string | null>(null)
+  const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
+  const [stopsDone, setStopsDone] = useState<Set<string>>(new Set())
+  const addAfterTag = (id: string, tag: string) => setAfterTags((m) => ({ ...m, [id]: m[id]?.includes(tag) ? m[id] : [...(m[id] ?? []), tag] }))
   /** Stops this crew rolled away today (they now sit on a later day, so they leave this list). */
   const [rolledAway, setRolledAway] = useState<Set<string>>(new Set())
   const [rolledNote, setRolledNote] = useState<string | null>(null)
@@ -281,6 +289,9 @@ export default function CrewDayList({
   }
 
   function startDone(v: CrewDayVisit) {
+    // Required after photos: the button says what is missing instead of marking done (the server checks again).
+    const missing = afterTags[v.id] ? afterPhotosRefusal(afterTags[v.id]) : null
+    if (missing) return setError(missing)
     if (unchecked(v.checklist).length > 0 && confirmDone !== v.id) return setConfirmDone(v.id)
     setConfirmDone(null)
     if (v.resultOptions.length) return setFinishing(v.id)
@@ -334,6 +345,19 @@ export default function CrewDayList({
       return
     }
     setTold((t) => ({ ...t, [id]: out.message || 'Customer told you’re on the way' }))
+  }
+
+  async function markStopDone(p: CrewProjectStop) {
+    setBusy(p.id)
+    setError(null)
+    const res = await fetch(`/api/crew/day/${token}/stops/${p.id}/done`, { method: 'POST' }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    setBusy(null)
+    if (!res || !res.ok) {
+      if (res && res.status === 404) void recheck()
+      return setError(out.error || 'No signal? Try again in a moment.')
+    }
+    setStopsDone((d) => new Set(d).add(p.id))
   }
 
   async function onPhotos(id: string, files: File[]) {
@@ -392,7 +416,7 @@ export default function CrewDayList({
             <h2 className="text-lg font-bold">Project work today</h2>
             <ul className="flex flex-col gap-3">
               {projects.filter((p) => !rolledAway.has(p.id)).map((p) => {
-                const closed = p.status === 'completed'
+                const closed = p.status === 'completed' || stopsDone.has(p.id)
                 return (
                   <li key={p.id} className={`rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`} data-testid="project-stop">
                     <p className="text-sm font-semibold uppercase tracking-wide">
@@ -414,6 +438,26 @@ export default function CrewDayList({
                     ) : null}
                     {pallets[p.jobId] ? <PalletsUsed token={token} stopId={p.id} pallets={pallets[p.jobId]} /> : null}
                     {lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
+                    {!closed && afterTags[p.id] ? (
+                      <>
+                        <AfterPhotosChecklist photoBase={p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null} tags={afterTags[p.id]} onUploaded={(tag) => addAfterTag(p.id, tag)} />
+                        <button
+                          type="button"
+                          data-testid="lot-done"
+                          aria-disabled={!!afterPhotosRefusal(afterTags[p.id])}
+                          disabled={busy === p.id}
+                          className={`${btn} mt-3 w-full ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
+                          onClick={() => {
+                            const missing = afterPhotosRefusal(afterTags[p.id])
+                            if (missing) return setError(missing)
+                            void markStopDone(p)
+                          }}
+                        >
+                          Done
+                        </button>
+                        {afterPhotosRefusal(afterTags[p.id]) ? <p className="mt-1 text-base font-semibold">{afterPhotosRefusal(afterTags[p.id])}</p> : null}
+                      </>
+                    ) : null}
                     {closed ? <p className="mt-2 text-base font-bold">Done</p> : null}
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: p.id }} selected={present} /> : null}
@@ -484,6 +528,16 @@ export default function CrewDayList({
                       : `Skipped — ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? 'other'}`}
                     {v.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
                   </p>
+                ) : null}
+                {!closed && afterTags[v.id] ? (
+                  <AfterPhotosChecklist
+                    photoBase={`${base(v.id)}/photos`}
+                    tags={afterTags[v.id]}
+                    onUploaded={(tag) => {
+                      addAfterTag(v.id, tag)
+                      setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, photoCount: x.photoCount + 1 } : x)))
+                    }}
+                  />
                 ) : null}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: v.id }} selected={present} /> : null}

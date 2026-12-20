@@ -99,6 +99,13 @@ export type TimeTrackingSettings = {
    * crewAddsLotItemsOn in lib/lot-work.ts).
    */
   crewAddItems: boolean | null
+  /**
+   * "Required after photos (front, back, left, right)": two checkboxes. `lotAfterPhotos` = a lot stop, `visitAfterPhotos` = a
+   * recurring service visit, on the crew phone page can't be marked done until the four tagged photos are in (lib/after-photos.ts).
+   * null = the company default (ON for lawn & landscape, OFF otherwise).
+   */
+  lotAfterPhotos: boolean | null
+  visitAfterPhotos: boolean | null
 }
 
 export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Object.freeze({
@@ -109,6 +116,8 @@ export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Ob
   selfClockRoles: [],
   dayFirst: false,
   crewAddItems: null,
+  lotAfterPhotos: null,
+  visitAfterPhotos: null,
 }) as Readonly<TimeTrackingSettings>
 
 const LIMITS = {
@@ -134,6 +143,8 @@ export function readTimeTrackingSettings(stored: unknown): TimeTrackingSettings 
     selfClockRoles: cleanRoles(t.selfClockRoles) ?? [],
     dayFirst: t.dayFirst === true,
     crewAddItems: typeof t.crewAddItems === 'boolean' ? t.crewAddItems : null,
+    lotAfterPhotos: typeof t.lotAfterPhotos === 'boolean' ? t.lotAfterPhotos : null,
+    visitAfterPhotos: typeof t.visitAfterPhotos === 'boolean' ? t.visitAfterPhotos : null,
   }
 }
 
@@ -159,6 +170,9 @@ export function parseTimeTrackingSettingsPatch(body: unknown): { set: Partial<Ti
     } else if (k === 'crewAddItems') {
       if (typeof v !== 'boolean' && v !== null) return { error: 'Crew items must be on or off' }
       set.crewAddItems = v
+    } else if (k === 'lotAfterPhotos' || k === 'visitAfterPhotos') {
+      if (typeof v !== 'boolean' && v !== null) return { error: 'After photos must be on or off' }
+      set[k] = v
     } else if (k === 'dayFirst') {
       if (typeof v !== 'boolean') return { error: 'Day clock must be on or off' }
       set.dayFirst = v
