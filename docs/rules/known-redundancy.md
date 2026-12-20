@@ -82,6 +82,7 @@ Status: **open** = still to fold; **closed** = done (kept for history); **keep**
 | KR-68 | open | Payment RPCs mirrored in JS (old 40) | Entries below |
 | KR-69 | open | Carrier-vs-homeowner owed rule in TS and SQL (insurance) | `jobs-and-production.md` |
 | KR-70 | open | Canvass pin delete rule beside `dealDeleteBlock` | `sales-and-leads.md` |
+| KR-109 | open | Staff screens still hardcode "Visits" / "Jobs" beside the `visit`/`visits`/`job(s)` terms (customer file Visits tab, Today queue titles in lib/today.ts, morning email, billing, schedule status chips, many empty states). Lawn says Service / Projects (2026-12-19); route the rest through `t()` | `multi-company.md` |
 | KR-71 | open | Second way to cancel a job: RLS policy lets a browser write `status = cancelled` | Entries below; `jobs-and-production.md` |
 | KR-72 | open | Pipeline-lead rule in `lead_in_pipeline` and view `pipeline_leads` | Entries below |
 | KR-73 | open | Customer search box written 4x (`hooks/useCustomerSearch.ts` is the one) | Entries below |

@@ -7,6 +7,7 @@ import { apiViewStore, type TableView } from '@/components/ui/data-table'
 import { Select } from '@/components/ui/field'
 import { FilterBar } from '@/components/ui/filter-bar'
 import { toast } from '@/components/ui/toast'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import {
   EMPTY_FILTERS,
   LAST_FILTER_VIEW,
@@ -24,7 +25,8 @@ import {
 
 export type FilterBarOptions = { crews: FilterOption[]; techs: FilterOption[]; customers: FilterOption[]; developments: FilterOption[] }
 
-const TYPE_LABELS: Record<WorkType, string> = { visit: 'Visits', job: 'Jobs & crews', appointment: 'Appointments', task: 'Tasks' }
+/** Type chip words follow the company profile (lawn: "Service" / "Projects & crews"; roofing: "Visits" / "Jobs & crews"). */
+const typeLabels = (terms: { visits: string; jobs: string }): Record<WorkType, string> => ({ visit: terms.visits, job: `${terms.jobs} & crews`, appointment: 'Appointments', task: 'Tasks' })
 
 const chipClass = (on: boolean) =>
   `inline-flex min-h-tap items-center gap-2 rounded-full border px-3 text-ui-sm font-semibold ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink hover:bg-surface-subtle'}`
@@ -82,6 +84,8 @@ export default function ScheduleFilterBar({
   /** Controls that share the search row in compact mode (e.g. a Crew picker). */
   inline?: React.ReactNode
 }) {
+  const orgTerms = useOrgProfile().terms
+  const typeLabelMap = typeLabels(orgTerms)
   const [panel, setPanel] = React.useState(false)
   const store = React.useMemo(() => (viewsKey ? apiViewStore(viewsKey) : null), [viewsKey])
   const [views, setViews] = React.useState<TableView[]>([])
@@ -222,11 +226,11 @@ export default function ScheduleFilterBar({
       ) : null}
       {typeChips ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Type of work">
-          {(Object.keys(TYPE_LABELS) as WorkType[]).filter((t) => t !== 'task' || taskChip || value.types.includes('task')).map((t) => {
+          {(Object.keys(typeLabelMap) as WorkType[]).filter((t) => t !== 'task' || taskChip || value.types.includes('task')).map((t) => {
             const on = value.types.includes(t)
             return (
               <button key={t} type="button" aria-pressed={on} onClick={() => toggle('types', t)} className={chipClass(on)}>
-                {TYPE_LABELS[t]}
+                {typeLabelMap[t]}
               </button>
             )
           })}

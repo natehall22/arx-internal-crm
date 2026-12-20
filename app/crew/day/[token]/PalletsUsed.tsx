@@ -41,7 +41,7 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
     <div className="mt-3 rounded-lg bg-[#f1efe8] p-3" data-testid="pallets-used">
       <p className="text-base font-bold">
         Pallets used
-        <span className="font-normal">{` · sold ${saved.sold}`}</span>
+        <span className="font-normal">{` · ${saved.sold} in scope`}</span>
       </p>
       <label className="mt-2 block text-base font-semibold">
         How many pallets did you lay?
