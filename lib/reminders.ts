@@ -393,12 +393,6 @@ async function ring(admin: SupabaseClient, orgId: string, r: { id: string; assig
     return true
   }
   const column = kind === 'assigned' ? 'assigned_notified_at' : 'due_notified_at'
-  // A task moved to a later day after its due bell rang: the once-index (reminder id + type) would swallow a second
-  // 'reminder_due', so the new day's bell is its own type, claimed FIRST (conditional update) so it rings once per day.
-  if (kind === 'due') {
-    const again = await dueBellAgain(admin, orgId, r, today)
-    if (again !== 'first') return again === 'rang' ? (await pushBell(r.assigneeId, title, bellText(r, r.dueOn, today), 'reminder_due', link), true) : false
-  }
   const { error } = await db.from('notifications').insert({
     recipient_user_id: r.assigneeId,
     actor_user_id: actor?.id ?? null,
@@ -428,36 +422,33 @@ async function pushBell(userId: string, title: string, body: string, type: strin
 }
 
 /**
- * The due bell when one already rang for this task. 'first' = none yet (the normal path, unchanged). A bell for this day or a
- * later one = already rung (just set the claim): 'skip'. Only bells for an EARLIER day (the task was moved later) ring again,
- * as 'reminder_due_again' with the day in its data, claimed before the insert (a failed insert releases the claim): 'rang'.
- * A bell written before the day was stored counts as the company day it was created on.
+ * `due_notified_at` = this value means "its due bell rang for an EARLIER day and the task was moved later: ring again on the new
+ * day". Set only by `updateReminder`; the morning job picks it up beside NULL. Kept on the task row so the bell never has to read
+ * `notifications` (recipient-only reads, notifications-recipient-only.test.ts) and so it rings once (the claim below).
  */
-async function dueBellAgain(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, today: string): Promise<'first' | 'skip' | 'rang'> {
+export const DUE_RING_AGAIN = '1970-01-01T00:00:00Z'
+const isRingAgain = (v: unknown) => typeof v === 'string' && Date.parse(v) === 0
+
+/**
+ * The new day's bell for a task that was moved later. The once-index (reminder id + type) would swallow a second 'reminder_due',
+ * so it is its own type, claimed FIRST (conditional update from the marker) so a second run or a second worker rings nothing;
+ * a failed insert puts the marker back for the next run.
+ */
+async function ringDueAgain(admin: SupabaseClient, orgId: string, r: { id: string; assigneeId: string; body: string; dueOn: string; jobId: string | null; customerId: string | null; partnerId: string | null; isPrivate: boolean; dueTime?: string | null }, today: string): Promise<boolean> {
   const db = orgDb(admin, orgId)
-  const { data: prior, error } = await db.from('notifications').select('data, created_at').in('type', ['reminder_due', 'reminder_due_again']).contains('data', { reminder_id: r.id }).limit(50)
-  if (error) {
-    console.error('[reminders] due bell lookup failed', { reminderId: r.id, message: error.message })
-    return 'skip'
-  }
-  const bells = (prior ?? []) as Array<{ data: { due_on?: string } | null; created_at: string | null }>
-  if (bells.length === 0) return 'first'
-  let lastDay = ''
-  for (const b of bells) {
-    const day = b.data?.due_on ?? (b.created_at ? await orgTodayYmd(admin, orgId, new Date(b.created_at)) : '')
-    if (day > lastDay) lastDay = day
-  }
   const stamp = new Date().toISOString()
-  const { data: claimed } = await db.from('reminders').update({ due_notified_at: stamp }).eq('id', r.id).is('due_notified_at', null).select('id')
-  if (!claimed || (claimed as unknown[]).length === 0 || lastDay >= r.dueOn) return 'skip'
+  const { data: claimed } = await db.from('reminders').update({ due_notified_at: stamp }).eq('id', r.id).eq('due_notified_at', DUE_RING_AGAIN).select('id')
+  if (!claimed || (claimed as unknown[]).length === 0) return false
   const title = r.dueOn < today ? 'Reminder overdue' : 'Reminder due today'
-  const { error: insertError } = await db.from('notifications').insert({ recipient_user_id: r.assigneeId, actor_user_id: null, type: 'reminder_due_again', title, body: bellText(r, r.dueOn, today), link_url: reminderHref(r) ?? '/today', data: { reminder_id: r.id, due_on: r.dueOn } })
-  if (insertError) {
-    console.error('[reminders] bell failed', { reminderId: r.id, message: insertError.message })
-    await db.from('reminders').update({ due_notified_at: null }).eq('id', r.id).eq('due_notified_at', stamp)
-    return 'skip'
+  const link = reminderHref(r) ?? '/today'
+  const { error } = await db.from('notifications').insert({ recipient_user_id: r.assigneeId, actor_user_id: null, type: 'reminder_due_again', title, body: bellText(r, r.dueOn, today), link_url: link, data: { reminder_id: r.id, due_on: r.dueOn } })
+  if (error) {
+    console.error('[reminders] bell failed', { reminderId: r.id, message: error.message })
+    await db.from('reminders').update({ due_notified_at: DUE_RING_AGAIN }).eq('id', r.id).eq('due_notified_at', stamp)
+    return false
   }
-  return 'rang'
+  await pushBell(r.assigneeId, title, bellText(r, r.dueOn, today), 'reminder_due', link)
+  return true
 }
 
 /** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
@@ -684,7 +675,7 @@ export async function updateReminder(
   let timeCols = true
   const { data, error } = await withOptionalCols((o) => {
     timeCols = o.time
-    return db.from('reminders').select(withCols(COLUMNS, o)).eq('id', reminderId).maybeSingle()
+    return db.from('reminders').select(withCols(`${COLUMNS}, due_notified_at`, o)).eq('id', reminderId).maybeSingle()
   })
   if (error) console.error('[reminders] read failed', { id: reminderId, message: error.message })
   const row = (error ? null : data) as (Record<string, unknown> & ReminderGate) | null
@@ -752,8 +743,9 @@ export async function updateReminder(
       update.visible_user_ids = list.length ? list : null
     }
   }
-  // Moved to a later day: the due bell rings again on the new day (see `dueBellAgain`).
-  if (changes.some((c) => c.field === 'due_on') && dueOn > current.dueOn) update.due_notified_at = null
+  // Moved to a later day after its due bell rang: it rings again on the new day (`DUE_RING_AGAIN`). Never rung = stays empty
+  // (the normal first bell).
+  if (changes.some((c) => c.field === 'due_on') && dueOn > current.dueOn && row.due_notified_at) update.due_notified_at = DUE_RING_AGAIN
   const { data: saved, error: saveError } = await db.from('reminders').update(update).eq('id', reminderId).is('done_at', null).eq('assignee_user_id', oldAssignee).select('id')
   if (saveError) {
     if (timesMissing(saveError)) return TIMES_NOT_READY
@@ -778,9 +770,10 @@ export async function notifyDueReminders(admin: SupabaseClient, orgId: string, n
   // The privacy columns decide only the bell's wording (private = no text); a missing column = normal wording.
   const { data, error } = await withOptionalCols((o) => db
     .from('reminders')
-    .select(withCols(COLUMNS, o))
+    .select(withCols(`${COLUMNS}, due_notified_at`, o))
     .is('done_at', null)
-    .is('due_notified_at', null)
+    // Never rung, or moved to a later day after it rang (`DUE_RING_AGAIN`).
+    .or(`due_notified_at.is.null,due_notified_at.eq.${DUE_RING_AGAIN}`)
     .lte('due_on', today)
     .limit(500))
   if (error) throw error
@@ -788,7 +781,7 @@ export async function notifyDueReminders(admin: SupabaseClient, orgId: string, n
   let rung = 0
   for (const r of rows) {
     const row = toRow(r, new Map())
-    if (await ring(admin, orgId, row, 'due', null, today)) rung += 1
+    if (await (isRingAgain(r.due_notified_at) ? ringDueAgain(admin, orgId, row, today) : ring(admin, orgId, row, 'due', null, today))) rung += 1
   }
   return rung
 }

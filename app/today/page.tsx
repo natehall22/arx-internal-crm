@@ -140,7 +140,7 @@ export default async function TodayPage() {
             <>
               {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
               {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
-              {orgProfile.features.reminders ? <RemindButton /> : null}
+              {orgProfile.features.reminders ? <RemindButton refreshPage /> : null}
               {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
               {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
             </>

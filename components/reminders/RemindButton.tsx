@@ -152,7 +152,11 @@ type EditDraft = { id: string; body: string; assigneeId: string; dueOn: string; 
  * owner) and the linked record sit behind "More options". Below: the open tasks here (on Today, yours, folded) with Edit, Done,
  * Who sees it and Make a visit. Shows only when the company has turned reminders on. Saves through /api/reminders (lib/reminders.ts).
  */
-export default function RemindButton({ target, className }: { target?: Target; className?: string }) {
+/**
+ * `refreshPage`: re-render the server page after a change (Today, whose list is server-rendered). Record pages keep their old
+ * behavior (the sheet's own list reloads; no page refresh).
+ */
+export default function RemindButton({ target, className, refreshPage = false }: { target?: Target; className?: string; refreshPage?: boolean }) {
   const features = useOrgFeatures()
   const router = useRouter()
   const t: Target = React.useMemo(() => target ?? {}, [target])
@@ -239,8 +243,8 @@ export default function RemindButton({ target, className }: { target?: Target; c
     toast.success('Task saved')
     reset()
     await load()
-    // Today (and a record's needs-doing panel) are server-rendered: show the new task there too.
-    router.refresh()
+    // Today is server-rendered: show the new task there too.
+    if (refreshPage) router.refresh()
   }
 
   async function patch(id: string, payload: Record<string, unknown>): Promise<boolean> {
@@ -254,7 +258,7 @@ export default function RemindButton({ target, className }: { target?: Target; c
       return false
     }
     await load()
-    router.refresh()
+    if (refreshPage) router.refresh()
     return true
   }
 

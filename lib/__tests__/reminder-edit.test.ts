@@ -22,7 +22,7 @@ jest.mock('@/lib/calendar/connection', () => ({
 }))
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { canMakeReminderPrivate, createReminder, notifyDueReminders, isReminderEdit, parseReminderEdit, reminderHref, setReminderPrivacy, updateReminder } from '@/lib/reminders'
+import { DUE_RING_AGAIN, canMakeReminderPrivate, createReminder, notifyDueReminders, isReminderEdit, parseReminderEdit, reminderHref, setReminderPrivacy, updateReminder } from '@/lib/reminders'
 import { loadRemindersQueue } from '@/lib/today'
 import { taskEditBody } from '@/components/reminders/RemindButton'
 
@@ -266,7 +266,8 @@ describe('review fixes', () => {
     expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
     // Moved to Monday: nothing until Monday, then one bell, then no more.
     await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { dueOn: '2026-11-23' }, NOW)
-    expect(rows(db)[0].due_notified_at).toBeNull()
+    // The mark lives on the task row (the bell never reads notifications).
+    expect(rows(db)[0].due_notified_at).toBe(DUE_RING_AGAIN)
     expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
     const MONDAY = new Date('2026-11-23T13:00:00Z')
     expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(1)
@@ -277,13 +278,20 @@ describe('review fixes', () => {
     expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(0)
   })
 
-  test('M2: a bell already written for this day but not yet claimed (crash between) is not rung twice', async () => {
+  test('M2: never rung then moved later = the normal first bell; two morning runs at once ring the new day once', async () => {
     const db = make()
-    rows(db).push({ id: id(80), org_id: ORG, assignee_user_id: EVAN, created_by: SARAH, body: 'Half rung', due_on: TODAY, done_at: null, due_notified_at: null, customer_id: C1 })
-    ;(db.tables.notifications as Array<Record<string, unknown>>).push({ id: id(81), org_id: ORG, recipient_user_id: EVAN, type: 'reminder_due', data: { reminder_id: id(80), due_on: TODAY }, created_at: '2026-11-20T13:00:00Z' })
-    expect(await notifyDueReminders(db.client as never, ORG, NOW)).toBe(0)
-    expect(rows(db)[0].due_notified_at).toBeTruthy()
-    expect((db.tables.notifications as unknown[]).length).toBe(1)
+    const r = await createReminder(db.client as never, ORG, maker(SARAH), { assigneeId: EVAN, dueOn: TODAY, body: 'Later', customerId: C1 }, NOW)
+    if (!r.ok) throw new Error(r.error)
+    await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { dueOn: '2026-11-23' }, NOW)
+    expect(rows(db)[0].due_notified_at ?? null).toBeNull()
+    const MONDAY = new Date('2026-11-23T13:00:00Z')
+    expect(await notifyDueReminders(db.client as never, ORG, MONDAY)).toBe(1)
+    expect((db.tables.notifications as Array<{ type: string }>).map((n) => n.type)).toEqual(['reminder_assigned', 'reminder_due'])
+    // Rung, moved again: the marked row is claimed before the bell, so two runs ring once.
+    await updateReminder(db.client as never, ORG, editor(SARAH), r.reminder.id, { dueOn: '2026-11-24' }, MONDAY)
+    const TUESDAY = new Date('2026-11-24T13:00:00Z')
+    const [a, b] = await Promise.all([notifyDueReminders(db.client as never, ORG, TUESDAY), notifyDueReminders(db.client as never, ORG, TUESDAY)])
+    expect(a + b).toBe(1)
   })
 
   test('L4: old calendar unreachable on a hand-off: the new assignee still gets the event', async () => {

@@ -2653,9 +2653,14 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
   await dialog.getByLabel('What needs doing?').press('Enter')
   await expect.poll(() => posted.length).toBe(1)
   expect(posted[0]).toMatchObject({ body: 'Check the gate latch', customerId: 'cust-1', assigneeId: 'u1', dueOn: '2026-11-10' })
+  // The box empties after a save; "Pick a day" sets another day.
+  await expect(dialog.getByLabel('What needs doing?')).toHaveValue('')
   await dialog.getByLabel('What needs doing?').fill('Order parts')
+  await dialog.getByRole('button', { name: 'Pick a day' }).click()
+  await dialog.getByLabel('Day', { exact: true }).fill('2026-11-12')
   await dialog.getByRole('button', { name: 'Save task' }).click()
   await expect.poll(() => posted.length).toBe(2)
+  expect(posted[1]).toMatchObject({ body: 'Order parts', customerId: 'cust-1', assigneeId: 'u1', dueOn: '2026-11-12' })
   await expectNoSidewaysScroll(page)
   // "Make a visit" opens the one-off visit sheet filled in from the reminder, and the save names the reminder.
   const visits: Array<Record<string, unknown>> = []
