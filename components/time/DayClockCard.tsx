@@ -154,7 +154,7 @@ export function DayClockCard({
     const crewNames = people.filter((p) => selected.includes(p.userId)).map((p) => p.name)
     return (
       <section aria-label={title} className={flowCard} data-testid="flow-day">
-        <ClockNotices clock={clock} />
+        <ClockNotices clock={clock} showQueue={false} />
         {late ? (
           <p role="status" className={flowNote}>
             {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? End day is at the bottom.`}

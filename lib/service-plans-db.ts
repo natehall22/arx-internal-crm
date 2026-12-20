@@ -2079,7 +2079,7 @@ export async function applyVisitAction(
   visitId: string,
   a: VisitAction,
   by: { userId: string | null; subId: string | null },
-  opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string } = {}
+  opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string; /** When Done / Skip was TAPPED (a crew phone tap sent late from its offline queue; already clamped by `resolveTapTime`). Stamps completed_at / skipped_at only. */ tappedAt?: Date } = {}
 ): Promise<VisitActResult> {
   const db = orgDb(admin, orgId)
   let q = db
@@ -2123,7 +2123,7 @@ export async function applyVisitAction(
     const st = (await oneOffMoveStates(admin, orgId, [r.service_plan_id])).get(r.service_plan_id)
     if (st?.kind === 'blocked') return { ok: false, status: 409, error: `This one-time plan is ${st.status} — resume or re-open the plan before moving its visit` }
   }
-  const patch = visitPatch({ ...r, results }, a, by, opts.now ?? new Date())
+  const patch = visitPatch({ ...r, results }, a, by, (a.action === 'done' || a.action === 'skip' ? opts.tappedAt : undefined) ?? opts.now ?? new Date())
   if ('error' in patch) return { ok: false, status: 400, error: patch.error as string }
   // Done: keep the whole list as it stood (checked AND not), in the same save, so the office sees what was left undone and a
   // later plan edit cannot rewrite what this visit was.

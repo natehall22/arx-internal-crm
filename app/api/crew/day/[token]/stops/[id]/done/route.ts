@@ -5,8 +5,9 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { ymdInZone } from '@/lib/service-plans'
+import { crewTapDay } from '@/lib/crew-offline'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -16,12 +17,14 @@ export const dynamic = 'force-dynamic'
  * stop's work order id). Only when the company requires after photos on lot stops, and only once the four tagged photos are in (the same
  * rule as the 4th photo completing the trade: `completeTradeFromCrewPhotos`, the one completer). Never completes the job.
  */
-export async function POST(_request: Request, { params }: { params: { token: string; id: string } }) {
+export async function POST(request: Request, { params }: { params: { token: string; id: string } }) {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
-  if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
-  const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
-  const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
+  if (!crew) return NextResponse.json(await crewLinkGone(params.token), { status: 404 })
+  // The day it was tapped (a Done sent late from the phone's queue is checked against that day's stops; today or yesterday).
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  const day = crewTapDay(body, await loadOrgTimeZone(admin, crew.orgId))
+  const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
   const stop = stops.find((s) => s.id === params.id)
   if (!stop || !stop.lot) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })

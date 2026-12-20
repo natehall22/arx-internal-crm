@@ -76,6 +76,7 @@ export default function CanvassSettingsPage() {
 
   const handleLogout = async () => {
     clearMotionMemory()
+    await import('@/lib/crew-sign-out').then((m) => m.forgetCrewDataOnSignOut()).catch(() => undefined)
     await fetch('/api/auth/logout', { method: 'POST' })
     window.location.href = '/login'
   }

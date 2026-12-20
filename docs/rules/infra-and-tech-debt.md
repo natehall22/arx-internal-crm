@@ -10,6 +10,8 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 - Canvass service worker `public/canvass-sw.js` (~line 46) skips `/api/*` — API responses get no SW caching; client-side fetches must handle their own caching/timeouts.
 
+- Crew day service worker `public/crew-sw.js` (2026-12-20): scopes `/crew/day/` and `/my-day` only (lib/service-worker-scope.ts is the one place that decides), skips `/api/*`, network first for the page, cache first for `/_next/static`, deletes only `crew-` caches. Cache Storage is per ORIGIN, not per worker: `canvass-sw.js` still deletes every cache but its own on update (open, see service-plans-and-visits.md "Crew day with no signal").
+
 - Vercel Cron pattern: every cron in `vercel.json` (14 as of 2026-11-12, incl. `instant-estimate-accuracy` and the 15-minute `customer-messages`) is secured by `Authorization: Bearer ${CRON_SECRET}` (503 if secret unset, 401 on mismatch) — always via `verifyCronSecret()` in `lib/cron-auth.ts` (constant-time; the 8 hand-copied checks were folded into it 2026-09-26). Reuse it for any new cron or Actions worker.
 
 - **Which companies a cron runs for has ONE answer: `loadCronOrgs` / `loadCronOrgIds` (`lib/cron-orgs.ts`, 2026-11-10)** — companies with an active user, inside the `DEPLOYMENT_ORG_ID` fence. Loop it (or filter rows by it); scope every query to the company being processed; time zone per company via `CronOrg.timezone`. Inventory + how a second company posts leads: `docs/background-jobs-multi-company.md`.

@@ -5,11 +5,14 @@ import { parseCrewProblem } from '@/lib/crew-flow'
 import { notifyOfficeCrewProblem } from '@/lib/crew-flow-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
-import { ymdInZone } from '@/lib/service-plans'
+import { crewTapDay } from '@/lib/crew-offline'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { loadCrewVisit, loadVisits } from '@/lib/service-plans-db'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgDb } from '@/lib/supabase/org-db'
 import { rollWorkOrder } from '@/lib/work-order-roll'
+import { findCrewRoll } from '@/lib/work-order-moves-db'
 import { parseRollReason } from '@/lib/work-order-rolls'
 
 export const dynamic = 'force-dynamic'
@@ -22,7 +25,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request, { params }: { params: { token: string } }) {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
-  if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
+  if (!crew) return NextResponse.json(await crewLinkGone(params.token), { status: 404 })
   const off = await orgFeatureOffResponse(crew.orgId, 'servicePlans')
   if (off) return off
   const body = (await request.json().catch(() => null)) as { id?: unknown; reason?: unknown; from?: unknown } | null
@@ -35,16 +38,30 @@ export async function POST(request: Request, { params }: { params: { token: stri
   // The stop must be one this link shows: one of its visits (yesterday / today), or a project stop of today.
   // "Can't finish" / "Skip / Problem" from the crew day flow ride on the roll: the office gets a bell once the roll has moved the stop.
   const problem = parseCrewProblem((body as { problem?: unknown } | null)?.problem)
+  // A repeat of a roll that already went through (the phone's offline queue resending after a lost answer, a double tap): the stop
+  // is no longer on `from`, and THIS crew rolled it from `from` lately — answer with that day; no second move, no second bell.
+  const replay = async () => {
+    const done = await findCrewRoll(admin, crew.orgId, id, crew.subId, from)
+    return done ? NextResponse.json({ ok: true, to: done.to, replay: true }) : null
+  }
+  // The office moved (or closed) this crew's stop first: the roll is refused, but the work is no longer on `from`, so the phone
+  // treats the roll as settled and still sends the clock stop that rides after it (`alreadyMoved`).
+  const settled = async (): Promise<boolean> => {
+    const { data } = await orgDb(admin, crew.orgId).from('work_orders').select('status, scheduled_date, assigned_sub_id').eq('id', id).maybeSingle()
+    const wo = data as { status: string; scheduled_date: string | null; assigned_sub_id: string | null } | null
+    return !!wo && wo.assigned_sub_id === crew.subId && (wo.status !== 'scheduled' || wo.scheduled_date !== from)
+  }
   const visit = await loadCrewVisit(admin, crew, id)
   let stop: CrewProjectStop | undefined
   if (!visit) {
-    const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
-    const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => [])
+    // The day it was tapped (sent late from the phone's queue: that day's stops; today or yesterday).
+    const day = crewTapDay(body as Record<string, unknown> | null, await loadOrgTimeZone(admin, crew.orgId))
+    const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => [])
     stop = stops.find((s) => s.id === id)
-    if (!stop) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
+    if (!stop) return (await replay()) ?? ((await settled()) ? NextResponse.json({ error: 'Already moved', alreadyMoved: true }, { status: 409 }) : NextResponse.json({ error: 'Stop not found' }, { status: 404 }))
   }
   const res = await rollWorkOrder(admin, crew.orgId, id, { reason, by: { userId: null, subId: crew.subId }, schedulingUserId: '', onlySubId: crew.subId, expectFrom: from })
-  if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
+  if (!res.ok) return (res.status === 409 ? await replay() : null) ?? NextResponse.json({ error: res.error, ...(res.status === 409 && (await settled()) ? { alreadyMoved: true } : {}) }, { status: res.status })
   if (problem) {
     // Office-only words: the lot / job for a job stop; the customer and address for a visit (read for this crew and the day it was on).
     let stopLabel = stop ? [stop.lot ?? stop.tradeLabel, stop.jobNumber ? `Job ${stop.jobNumber}` : null].filter(Boolean).join(' · ') : 'A visit'

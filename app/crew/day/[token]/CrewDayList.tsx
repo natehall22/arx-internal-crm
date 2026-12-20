@@ -5,11 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatDateWeekday } from '@/lib/format'
 import { directionsHref } from '@/lib/route-order'
 import { MY_DAY_TOKEN_PREFIX, SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
-import { uploadVisitPhotos } from '@/lib/visit-photo-upload'
 import { checklistSummary, unchecked, type ChecklistItem } from '@/lib/visit-checklist'
 import { formatCents } from '@/lib/format'
 import { QrCode } from '@/components/ui/QrCode'
-import type { RollOutcome } from '@/components/schedule/RollButton'
 import type { RollReason } from '@/lib/work-order-rolls'
 import type { CrewMoney } from '@/lib/visit-collections'
 import { CrewPhotoButtons } from './CrewPhotoButtons'
@@ -19,7 +17,11 @@ import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
 import type { Scoreboard } from '@/lib/crew-incentives-db'
 import { beforeYouText } from '@/lib/before-you'
 import { CANT_FINISH_ROLL_REASON, durationText, flowStopsOf, loadList, sideBySideGroup, type CantFinishReason, type FlowStop } from '@/lib/crew-flow'
-import { uploadTaggedPhotos } from '@/lib/visit-photo-upload'
+import { newTapId as newOutboxTapId, setOutboxGate, setOutboxOwner, useTimeClockQueue } from '@/lib/time-clock-queue'
+import { UPLOADED_EVENT as CREW_PHOTO_UPLOADED, crewPhotosBusy, flushCrewPhotos, queueCrewPhotos, useCrewPhotoQueue } from '@/lib/crew-photo-queue'
+import { applyVisitOverlay, crewDayOverlay, offlineNote, overlayItems } from '@/lib/crew-offline'
+import { forgetCrewPage, registerCrewServiceWorker } from '@/lib/service-worker-scope'
+import CrewOutboxBanner from './CrewOutboxBanner'
 import { ROLL_REASONS, type RollReason as RollReasonKey } from '@/lib/work-order-rolls'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
 import type { CrewLotItems } from '@/lib/lot-work'
@@ -96,6 +98,9 @@ export default function CrewDayList({
   rememberedCrew = [],
   workedToday = [],
   palletsLoaded = { ready: false, value: null },
+  renderedAt = '',
+  timeZone = 'UTC',
+  viewerId = null,
 }: {
   token: string
   crewName: string
@@ -128,8 +133,68 @@ export default function CrewDayList({
   workedToday?: string[]
   /** "Pallets loaded on truck" today (ready = the database update is applied). */
   palletsLoaded?: { ready: boolean; value: number | null }
+  /** When the server read this day (ISO). A page opened from the phone's saved copy says "Offline — showing the day as of …". */
+  renderedAt?: string
+  /** The company's time zone (times shown to the crew). */
+  timeZone?: string
+  /** My day only: the signed-in person (their taps and saved page are theirs alone on a shared phone). Null on a texted link. */
+  viewerId?: string | null
 }) {
-  const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
+  const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
+  // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
+  const [mounted, setMounted] = useState(false)
+  const [openedAt, setOpenedAt] = useState(0)
+  const [online, setOnline] = useState(true)
+  useEffect(() => {
+    setMounted(true)
+    setOpenedAt(Date.now())
+    setOnline(navigator.onLine !== false)
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    // My day: this phone's signed-in person sends their own waiting taps (another lead's wait for that lead).
+    if (viewerId) setOutboxOwner(viewerId)
+    void registerCrewServiceWorker(viewerId)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [viewerId])
+  const enqueue = useTimeClockQueue((s) => s.enqueue)
+  const pendingAll = useTimeClockQueue((s) => s.pending)
+  const sentAll = useTimeClockQueue((s) => s.sent)
+  // Empty until mounted: the server never saw the phone's outbox (no hydration mismatch).
+  const outboxMine = useMemo(() => (mounted ? overlayItems(pendingAll, sentAll, token, renderedAt, viewerId) : []), [mounted, pendingAll, sentAll, token, renderedAt, viewerId])
+  const overlay = useMemo(() => crewDayOverlay(outboxMine, token), [outboxMine, token])
+  const photoQ = useCrewPhotoQueue()
+  /** Photos that reached the server since this page was read (a queued photo counts as taken until then). */
+  const [photosUp, setPhotosUp] = useState<Record<string, number>>({})
+  // A stop's Done waits in the outbox while that stop's photos are still uploading (the server checks the required ones).
+  useEffect(
+    () =>
+      setOutboxGate(async (key) => {
+        if (!key.startsWith('photos:')) return false
+        const busy = await crewPhotosBusy(key.slice('photos:'.length))
+        if (busy) void flushCrewPhotos()
+        return busy
+      }),
+    []
+  )
+  /** A skip waiting out its Undo seconds (not in the outbox yet). */
+  const [draftSkip, setDraftSkip] = useState<{ id: string; reason: string } | null>(null)
+  const visits = useMemo<Array<CrewDayVisit & { resultLabel?: string }>>(
+    () =>
+      baseVisits.map((v) => {
+        if (draftSkip?.id === v.id && v.status === 'scheduled') return { ...v, status: 'skipped', skipReason: draftSkip.reason, accessNotes: null }
+        const o = overlay.visits[v.id]
+        const next = applyVisitOverlay(v, o)
+        const label = o?.result ? v.resultOptions.find((r) => r.key === o.result)?.label : undefined
+        const added = (photosUp[v.id] ?? 0) + (photoQ.byStop[v.id]?.count ?? 0)
+        return { ...next, photoCount: v.photoCount + added, ...(label ? { resultLabel: label } : {}) }
+      }),
+    [baseVisits, draftSkip, overlay, photosUp, photoQ.byStop]
+  )
   const [busy, setBusy] = useState<string | null>(null)
   /** One save at a time across the whole page (money, texts, photos, Done): a second tap while one is out is refused, never doubled. */
   const errorRef = useRef<HTMLParagraphElement>(null)
@@ -149,17 +214,30 @@ export default function CrewDayList({
     setBusy(null)
   }
   const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
-  /** A Done that came back "photos missing" (or a page whose photo read failed): show the checklist now, with what the server says is in. */
-  const learnFromRefusal = (id: string, missing: unknown) => {
-    if (!Array.isArray(missing)) return
-    const have = REQUIRED_FINAL_PHOTO_TAGS.filter((t) => !(missing as string[]).includes(t))
-    setAfterTags((m) => ({ ...m, [id]: have }))
+  const stopsDone = useMemo(() => new Set(overlay.stopsDone), [overlay])
+  /** A gated stop's angles: on the server, uploaded since, or still on the phone (a queued photo counts as taken). */
+  const tagsFor = (id: string): string[] | undefined => {
+    const have = afterTags[id]
+    if (!have) return undefined
+    const queued = photoQ.byStop[id]?.tags ?? []
+    return Array.from(new Set([...have, ...queued]))
   }
-  const [stopsDone, setStopsDone] = useState<Set<string>>(new Set())
-  const addAfterTag = (id: string, tag: string) => setAfterTags((m) => ({ ...m, [id]: m[id]?.includes(tag) ? m[id] : [...(m[id] ?? []), tag] }))
-  /** Stops this crew rolled away today (they now sit on a later day, so they leave this list). */
-  const [rolledAway, setRolledAway] = useState<Set<string>>(new Set())
-  const [rolledNote, setRolledNote] = useState<string | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ stopId: string; tag: string | null }>).detail
+      if (!d?.stopId) return
+      setPhotosUp((m) => ({ ...m, [d.stopId]: (m[d.stopId] ?? 0) + 1 }))
+      if (d.tag) setAfterTags((m) => (m[d.stopId] && !m[d.stopId].includes(d.tag!) ? { ...m, [d.stopId]: [...m[d.stopId], d.tag!] } : m))
+    }
+    window.addEventListener(CREW_PHOTO_UPLOADED, on)
+    return () => window.removeEventListener(CREW_PHOTO_UPLOADED, on)
+  }, [])
+  // Photos finished uploading: a Done waiting on them can go now.
+  useEffect(() => {
+    void useTimeClockQueue.getState().flush()
+  }, [photoQ.byStop])
+  /** Stops this crew rolled away today (waiting on the phone or sent): they now sit on a later day, so they leave this list. */
+  const rolledAway = useMemo(() => new Set(overlay.rolled), [overlay])
   const [error, setError] = useState<string | null>(null)
   // A new error scrolls into view (it sits at the top of the page, the tap was far below); it never floats over a field being typed in.
   useEffect(() => {
@@ -189,8 +267,15 @@ export default function CrewDayList({
       }
       return n
     })
-  const [palletsUsed, setPalletsUsed] = useState<Record<string, number | null>>(() => Object.fromEntries(Object.entries(pallets).map(([k, v]) => [k, v.used])))
-  const [loaded, setLoaded] = useState<number | null>(palletsLoaded.value)
+  const palletsUsed = useMemo<Record<string, number | null>>(() => {
+    const m: Record<string, number | null> = Object.fromEntries(Object.entries(pallets).map(([k, v]) => [k, v.used]))
+    for (const [stopId, n] of Object.entries(overlay.pallets)) {
+      const jobId = projects.find((p) => p.id === stopId)?.jobId
+      if (jobId) m[jobId] = n
+    }
+    return m
+  }, [pallets, overlay, projects])
+  const loaded = overlay.loaded !== undefined ? overlay.loaded : palletsLoaded.value
   const [dayEnded, setDayEnded] = useState(false)
   // 0 until mounted: the server and the phone never render different minutes (no hydration mismatch).
   const [now, setNow] = useState(0)
@@ -203,7 +288,7 @@ export default function CrewDayList({
   const [payNote, setPayNote] = useState<Record<string, string>>({})
   const [dead, setDead] = useState(false)
   // A skip waits a few seconds so a wrong tap can be undone; it is sent at once if the page is closed or hidden.
-  const pendingSkip = useRef<{ id: string; body: Record<string, unknown>; before: CrewDayVisit; timer: number } | null>(null)
+  const pendingSkip = useRef<{ id: string; body: Record<string, unknown>; label: string; timer: number } | null>(null)
   const [undoFor, setUndoFor] = useState<string | null>(null)
   // "On my way" answers per visit (what the customer was told).
   const [told, setTold] = useState<Record<string, string>>({})
@@ -225,17 +310,22 @@ export default function CrewDayList({
     if (!res) return // no signal: keep what is on screen until we know
     const out = (await res.json().catch(() => ({}))) as { active?: boolean; signedOut?: boolean }
     if (res.ok && out.active === true) return
-    // Still signed out: sign in again and come back here (never the dead-link text).
-    if (mine && out.signedOut) return void window.location.assign('/login?next=%2Fmy-day')
+    // Still signed out: sign in again and come back here (never the dead-link text). The saved copy is forgotten first.
+    if (mine && out.signedOut) {
+      await forgetCrewPage(window.location.href, viewerId)
+      return void window.location.assign('/login?next=%2Fmy-day')
+    }
     if (pendingSkip.current) window.clearTimeout(pendingSkip.current.timer)
     pendingSkip.current = null
+    setDraftSkip(null)
+    void forgetCrewPage(window.location.href, viewerId)
     setVisits([])
     setSkipping(null)
     setMode(null)
     setPanel(null)
     setUndoFor(null)
     setDead(true)
-  }, [token])
+  }, [token, viewerId])
   useEffect(() => {
     const onShow = () => void recheck()
     const onVisible = () => document.visibilityState === 'visible' && void recheck()
@@ -253,28 +343,18 @@ export default function CrewDayList({
 
   const base = useCallback((id: string) => `/api/crew/day/${token}/visits/${id}`, [token])
 
-  /** Send the waiting skip now; on failure put the visit back as it was and say so. */
-  const flushSkip = useCallback(
-    async (keepalive = false) => {
-      const p = pendingSkip.current
-      if (!p) return
-      pendingSkip.current = null
-      window.clearTimeout(p.timer)
-      setUndoFor((u) => (u === p.id ? null : u))
-      const res = await fetch(base(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p.body), keepalive }).catch(
-        () => null,
-      )
-      if (keepalive) return
-      if (!res || !res.ok) {
-        const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
-        setVisits((vs) => vs.map((x) => (x.id === p.id ? p.before : x)))
-        setError(out.error || 'That skip didn’t save — no signal? Try again.')
-      }
-    },
-    [base],
-  )
+  /** The waiting skip goes into the outbox now (saved on the phone at once; it sends when there is signal). */
+  const flushSkip = useCallback(() => {
+    const p = pendingSkip.current
+    if (!p) return
+    pendingSkip.current = null
+    window.clearTimeout(p.timer)
+    setUndoFor((u) => (u === p.id ? null : u))
+    enqueue(base(p.id), { ...p.body, at: new Date().toISOString() }, undefined, { label: p.label })
+    setDraftSkip((d) => (d?.id === p.id ? null : d))
+  }, [base, enqueue])
   useEffect(() => {
-    const onHide = () => void flushSkip(true)
+    const onHide = () => flushSkip()
     const onVisibility = () => document.visibilityState === 'hidden' && onHide()
     window.addEventListener('pagehide', onHide)
     document.addEventListener('visibilitychange', onVisibility)
@@ -285,11 +365,12 @@ export default function CrewDayList({
   }, [flushSkip])
 
   function skipNow(v: CrewDayVisit, reason: SkipReason, notes: string) {
-    void flushSkip() // one waiting skip at a time
+    flushSkip() // one waiting skip at a time
     setSkipping(null)
     setError(null)
-    setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, status: 'skipped', skipReason: reason, accessNotes: null } : x)))
-    pendingSkip.current = { id: v.id, body: { action: 'skip', reason, notes }, before: v, timer: window.setTimeout(() => void flushSkip(), UNDO_MS) }
+    setDraftSkip({ id: v.id, reason })
+    // The tap id is fixed now: a resend (or a second tap) is one skip.
+    pendingSkip.current = { id: v.id, body: { action: 'skip', reason, notes, tapId: newOutboxTapId() }, label: `${labelOf(v.id)} skipped`, timer: window.setTimeout(() => flushSkip(), UNDO_MS) }
     setUndoFor(v.id)
   }
 
@@ -298,49 +379,42 @@ export default function CrewDayList({
     if (!p) return
     window.clearTimeout(p.timer)
     pendingSkip.current = null
-    setVisits((vs) => vs.map((x) => (x.id === p.id ? p.before : x)))
+    setDraftSkip(null)
     setUndoFor(null)
   }
 
   const dateLabel = formatDateWeekday(today)
 
 
-  /** "Not ready — roll": the stop moves to the crew's next working day (server picks the day); the office sees the reason. */
-  async function rollStop(id: string, from: string | undefined, label: string, reason: RollReason | null, problem?: Record<string, unknown>): Promise<RollOutcome> {
-    const res = await fetch(`/api/crew/day/${token}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, from: from ?? today, reason, ...(problem ? { problem } : {}) }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }
-    if (!res || !res.ok || !out.to) return { ok: false, error: out.error || 'Could not roll — try again' }
-    setRolledAway((s) => new Set(s).add(id))
-    setRolledNote(`${label} rolled to ${formatDateWeekday(out.to)}.`)
-    return { ok: true, to: out.to }
+  /**
+   * "Not ready — roll": the stop moves to the crew's next working day (server picks the day); the office sees the reason.
+   * Into the outbox (the stop leaves the list at once); returns the tap id so the clock stop can follow only a roll that went through.
+   */
+  function rollStop(id: string, from: string | undefined, label: string, reason: RollReason | null, problem?: Record<string, unknown>): string {
+    return enqueue(`/api/crew/day/${token}/roll`, { id, from: from ?? today, reason, ...(problem ? { problem } : {}), at: new Date().toISOString() }, undefined, { label: `${label} rolled` })
   }
 
-  async function act(id: string, body: Record<string, unknown>): Promise<boolean> {
-    if (!claim(id)) return false
-    const res = await fetch(base(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
-    release()
-    if (!res || !res.ok) {
-      if (res && res.status === 404) void recheck()
-      learnFromRefusal(id, out.missingPhotoTags)
-      setError(out.error || 'No signal? Try again in a moment.')
-      return false
-    }
+  /** When each stop's Done was last tapped: a second tap within a few seconds is the same Done (one Done, one clock move). */
+  const doneTapped = useRef(new Map<string, number>())
+  const firstDoneTap = (id: string): boolean => {
+    const last = doneTapped.current.get(id)
+    if (last && Date.now() - last < 3000) return false
+    doneTapped.current.set(id, Date.now())
     return true
   }
 
-  /** One tap on a service: shows at once, saves in the background, puts it back (and says so) if it didn't save. */
-  async function toggleLine(v: CrewDayVisit, label: string, done: boolean) {
+  /** A visit's Done: into the outbox with the tap time; it waits for that visit's photos to upload first. */
+  function act(id: string, body: Record<string, unknown>, label: string): boolean {
+    if (actInFlight.current) return false
     setError(null)
-    const set = (list: ChecklistItem[]) => setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, checklist: list } : x)))
-    set(v.checklist.map((c) => (c.label === label ? { ...c, done } : c)))
-    const res = await fetch(`${base(v.id)}/checklist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label, done }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; checklist?: ChecklistItem[] }
-    if (!res || !res.ok) {
-      if (res && res.status === 404) void recheck()
-      set(v.checklist)
-      setError(out.error || 'That tap didn’t save — no signal? Try again.')
-    } else if (out.checklist) set(out.checklist)
+    enqueue(base(id), { ...body, at: new Date().toISOString() }, undefined, { waitFor: `photos:${id}`, label })
+    return true
+  }
+
+  /** One tap on a service: shows at once (from the outbox), saves when there is signal; a refusal drops it and the banner says so. */
+  function toggleLine(v: CrewDayVisit, label: string, done: boolean) {
+    setError(null)
+    enqueue(`${base(v.id)}/checklist`, { label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'ticked' : 'unticked'}` })
   }
 
   async function payLink(v: CrewDayVisit, mode: 'text' | 'qr') {
@@ -389,13 +463,11 @@ export default function CrewDayList({
     setTold((t) => ({ ...t, [id]: out.message || 'Customer told you’re on the way' }))
   }
 
+  /** A visit's photos: saved on the phone first, uploaded when there is signal (lib/crew-photo-queue.ts). */
   async function onPhotos(id: string, files: File[]) {
     if (files.length === 0) return
-    if (!claim(id)) return
-    const r = await uploadVisitPhotos(`${base(id)}/photos`, files)
-    release()
-    if (r.uploaded) setVisits((vs) => vs.map((v) => (v.id === id ? { ...v, photoCount: v.photoCount + r.uploaded } : v)))
-    if (r.error) setError(`${r.uploaded ? `${r.uploaded} photo${r.uploaded === 1 ? '' : 's'} saved. ` : ''}${r.error}`)
+    const n = await queueCrewPhotos(id, `${base(id)}/photos`, files, null).catch(() => 0)
+    if (n === 0) setError('Couldn’t save the photo on this phone. Try again.')
   }
 
   // ---- The day in route order (the sheet's numbering), with what is out of the way ----
@@ -462,44 +534,27 @@ export default function CrewDayList({
   }
 
   /** The job clock leaves this stop: lots still worked side by side keep a clock (re-split from now); otherwise the crew drives on (paid). */
-  async function stopClockAt(id: string) {
+  async function stopClockAt(id: string, after?: string) {
     if (!clockOn || !running.has(id)) return
     const ids = await clock.latestOpen(id)
     if (ids.length === 0) return
     const shared = people.find((p) => p.open?.workOrderIds?.includes(id))?.open?.workOrderIds ?? []
     const rest = shared.filter((x) => x !== id && !finished.has(x) && !stopsDone.has(x))
-    if (rest.length > 0) void clock.tap('clock_in', rest.length > 1 ? { userIds: ids, workOrderId: rest[0], workOrderIds: rest } : { userIds: ids, workOrderId: rest[0] })
-    else void clock.tap('clock_out', { userIds: ids, forTravel: true })
+    const opts = after ? { after } : {}
+    if (rest.length > 0) void clock.tap('clock_in', rest.length > 1 ? { userIds: ids, workOrderId: rest[0], workOrderIds: rest } : { userIds: ids, workOrderId: rest[0] }, opts)
+    else void clock.tap('clock_out', { userIds: ids, forTravel: true }, opts)
   }
 
-  async function postJson(url: string, body: unknown): Promise<{ ok: boolean; out: { error?: string; missingPhotoTags?: string[] } ; status: number }> {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
-    if (res && res.status === 404) void recheck()
-    return { ok: !!res && res.ok, out, status: res?.status ?? 0 }
-  }
-
-  /** Done on a job stop: pallets (the one pallets writer), the stop done (photo rule on), then the clock leaves and the next stop opens. */
+  /**
+   * Done on a job stop: pallets (the one pallets writer), the stop done (photo rule on; it waits for the stop's photos to upload),
+   * then the clock leaves and the next stop opens. All into the outbox in that order, with no signal too.
+   */
   async function finishProject(p: CrewProjectStop, input: FinishInput): Promise<boolean> {
-    if (!claim(p.id)) return false
+    if (!firstDoneTap(p.id) || !claim(p.id)) return false
     try {
-      if (pallets[p.jobId] && input.used !== '') {
-        const r = await postJson(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.used, note: input.note })
-        if (!r.ok) {
-          setError(r.out.error || 'No signal? Try again in a moment.')
-          return false
-        }
-        setPalletsUsed((m) => ({ ...m, [p.jobId]: Number(input.used) }))
-      }
-      if (afterTags[p.id] && p.status !== 'completed') {
-        const r = await postJson(`/api/crew/day/${token}/stops/${p.id}/done`, {})
-        if (!r.ok) {
-          learnFromRefusal(p.id, r.out.missingPhotoTags)
-          setError(r.out.error || 'No signal? Try again in a moment.')
-          return false
-        }
-        setStopsDone((d) => new Set(d).add(p.id))
-      }
+      const at = new Date().toISOString()
+      if (pallets[p.jobId] && input.used !== '') enqueue(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.used, note: input.note, at }, undefined, { label: `${labelOf(p.id)} pallets` })
+      if (afterTags[p.id] && p.status !== 'completed') enqueue(`/api/crew/day/${token}/stops/${p.id}/done`, { at }, undefined, { waitFor: `photos:${p.id}`, label: `${labelOf(p.id)} done` })
     } finally {
       release()
     }
@@ -511,10 +566,9 @@ export default function CrewDayList({
 
   /** Done on a visit: the visit's own done (result for a step visit, note), then the clock leaves and the next stop opens. */
   async function finishVisit(v: CrewDayVisit, input: FinishInput): Promise<boolean> {
-    const ok = await act(v.id, { action: 'done', ...(input.result ? { result: input.result } : {}), ...(input.note ? { notes: input.note } : {}) })
+    if (!firstDoneTap(v.id)) return false
+    const ok = act(v.id, { action: 'done', ...(input.result ? { result: input.result } : {}), ...(input.note ? { notes: input.note } : {}) }, `${labelOf(v.id)} done`)
     if (!ok) return false
-    const label = v.resultOptions.find((r) => r.key === input.result)?.label
-    setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, status: 'completed', accessNotes: null, ...(label ? { resultLabel: label } : {}) } : x)))
     setMode(null)
     await stopClockAt(v.id)
     return true
@@ -525,39 +579,26 @@ export default function CrewDayList({
     const p = projectOf(id)
     const v = visitOf(id)
     if (!claim(id)) return false
+    let rollId = ''
     try {
-      if (p && kind === 'cant' && pallets[p.jobId] && input.palletsSoFar !== '') {
-        const r = await postJson(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.palletsSoFar, note: input.note })
-        if (!r.ok) {
-          setError(r.out.error || 'No signal? Try again in a moment.')
-          return false
-        }
-        setPalletsUsed((m) => ({ ...m, [p.jobId]: Number(input.palletsSoFar) }))
-      }
+      if (p && kind === 'cant' && pallets[p.jobId] && input.palletsSoFar !== '') enqueue(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.palletsSoFar, note: input.note, at: new Date().toISOString() }, undefined, { label: `${labelOf(id)} pallets` })
       if (input.photo) {
-        const base = p ? (p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null) : `${visitBase(id)}/photos`
-        if (base) {
-          const r = p ? await uploadTaggedPhotos(base, [input.photo], 'other_final').then((x) => x.error) : await uploadVisitPhotos(base, [input.photo]).then((x) => x.error)
-          if (r) setError(`The photo didn’t save (${r}). The problem is still sent.`)
-        }
+        const photoBase = p ? photoBaseOf(p) : `${visitBase(id)}/photos`
+        if (photoBase) await queueCrewPhotos(id, photoBase, [input.photo], p ? 'other_final' : null).catch(() => setError('The photo didn’t save on this phone. The problem is still sent.'))
       }
-      // Roll FIRST, holding the claim (a second Send waits): if it fails (no signal, already moved) the job clock keeps running and the
-      // stop stays open with the sheet up, so Send again is the retry. Only a moved stop stops the clock.
+      // The roll goes into the outbox (the stop leaves the list at once); the clock stop rides AFTER it: if the roll is refused
+      // (already moved), the clock stop is not sent either, the stop comes back and the banner says so.
       const reason: RollReasonKey | null = kind === 'cant' ? CANT_FINISH_ROLL_REASON[input.reason as CantFinishReason] ?? 'other' : (ROLL_REASONS as readonly string[]).includes(input.reason) ? (input.reason as RollReasonKey) : 'other'
-      const out = await rollStop(id, p?.scheduledDate ?? v?.scheduledDate, labelOf(id), reason, {
+      rollId = rollStop(id, p?.scheduledDate ?? v?.scheduledDate, labelOf(id), reason, {
         kind: kind === 'cant' ? 'cant_finish' : 'problem',
         reason: input.reason,
         palletsSoFar: input.palletsSoFar === '' ? null : input.palletsSoFar,
         note: input.note || null,
       })
-      if (!out.ok) {
-        setError(`${out.error}. The job is still open — tap Send again.`)
-        return false
-      }
     } finally {
       release()
     }
-    await stopClockAt(id)
+    await stopClockAt(id, rollId)
     setMode(null)
     return true
   }
@@ -614,18 +655,20 @@ export default function CrewDayList({
   function finishPanel(id: string) {
     const p = projectOf(id)
     const v = visitOf(id)
-    const gated = !!afterTags[id]
+    const tags = tagsFor(id)
+    const gated = !!tags
+    const photoBase = p ? photoBaseOf(p) : `${visitBase(id)}/photos`
     const photos = gated ? (
       <AfterPhotosChecklist
-        photoBase={p ? photoBaseOf(p) : `${visitBase(id)}/photos`}
-        tags={afterTags[id]}
-        onUploaded={(tag) => {
-          addAfterTag(id, tag)
-          if (v) setVisits((vs) => vs.map((x) => (x.id === id ? { ...x, photoCount: x.photoCount + 1 } : x)))
+        photoBase={photoBase}
+        tags={tags}
+        waiting={photoQ.byStop[id]?.tags ?? []}
+        onTake={(tag, file) => {
+          if (photoBase) void queueCrewPhotos(id, photoBase, [file], tag).catch(() => setError('Couldn’t save the photo on this phone. Try again.'))
         }}
       />
     ) : v ? (
-      <CrewPhotoButtons busy={busy === v.id} disabled={busy !== null} savedCount={v.photoCount} onFiles={(files) => void onPhotos(v.id, files)} />
+      <CrewPhotoButtons disabled={busy !== null} savedCount={v.photoCount} onFiles={(files) => void onPhotos(v.id, files)} />
     ) : p?.photoLinkPath ? (
       <a href={p.photoLinkPath} className={`${btn} border-2 border-[#2c2c2a] bg-white`}>
         Photos &amp; notes
@@ -636,7 +679,7 @@ export default function CrewDayList({
       <FinishSheet
         pallets={p && pallets[p.jobId] ? { sold: pallets[p.jobId].sold, used: palletsUsed[p.jobId] ?? null } : null}
         photos={photos}
-        photosMissing={gated ? afterPhotosRefusal(afterTags[id]) : null}
+        photosMissing={gated ? afterPhotosRefusal(tags) : null}
         allowNote={!!v || !!(p && pallets[p.jobId])}
         results={v?.resultOptions ?? []}
         warning={notChecked.length ? `Not checked: ${notChecked.map((c) => c.label).join(', ')}. Done anyway is OK.` : null}
@@ -697,7 +740,7 @@ export default function CrewDayList({
             ) : null}
             {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
             {v ? <>{visitChecklist(v)}</> : null}
-            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
+            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /> : null}
             {m === 'finish' ? finishPanel(s.id) : m ? null : (
               <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
                 Finish job
@@ -930,6 +973,8 @@ export default function CrewDayList({
   }
 
   const stopsLeft = flow.filter((s) => !s.closed).length
+  const rolledNote = overlay.lastRoll ? `${overlay.lastRoll.label ?? 'The stop'}${overlay.lastRoll.to ? ` to ${formatDateWeekday(overlay.lastRoll.to)}.` : ' to the next working day. It sends when you have signal.'}` : null
+  const offline = mounted ? offlineNote(renderedAt, timeZone, { openedAt, online }) : null
 
   if (dead) {
     return (
@@ -975,13 +1020,24 @@ export default function CrewDayList({
             {error}
           </p>
         ) : null}
+        {offline ? (
+          <div role="status" className="flex flex-col gap-2 rounded-lg border-2 border-[#2c2c2a] bg-[#fff4cc] p-3 text-[#2c2c2a]" data-testid="crew-offline-note">
+            <p className="text-base font-semibold">{offline}</p>
+            {online ? (
+              <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`} onClick={() => window.location.reload()}>
+                Signal is back — refresh
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <CrewOutboxBanner token={token} viewerId={viewerId} photos={photoQ.byStop} onRetryPhotos={() => void photoQ.retry()} />
         {rolledNote ? (
           <p role="status" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base font-semibold">
             {rolledNote}
           </p>
         ) : null}
         {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" variant="flow" /> : null}
-        {projects.length > 0 ? <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} onSaved={setLoaded} /> : null}
+        {projects.length > 0 ? <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} /> : null}
 
         {group.length > 1 ? (
           <section aria-label="Lots side by side" className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-3" data-testid="side-by-side">

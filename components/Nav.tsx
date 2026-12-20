@@ -178,6 +178,8 @@ export default function Nav() {
   const handleLogout = async () => {
     // The dashboard's remembered numbers (count motion) belong to this person: forget them on this device.
     clearMotionMemory()
+    // Crew day data on this phone (saved pages, sent taps) belongs to this person too (a shared truck phone).
+    await import('@/lib/crew-sign-out').then((m) => m.forgetCrewDataOnSignOut()).catch(() => undefined)
     try {
       // The session lives in an httpOnly cookie the browser client cannot clear: the server route expires it.
       await fetch('/api/auth/logout', { method: 'POST' })

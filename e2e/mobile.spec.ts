@@ -1319,11 +1319,14 @@ const SCREENS: Screen[] = [
         await p.getByRole('button', { name: 'Can’t finish' }).first().click()
         await p.getByRole('button', { name: 'Weather' }).click()
         await p.getByRole('button', { name: 'Send' }).click()
-        await p.waitForSelector('[role=alert] >> text=The job is still open')
+        // The roll goes through the outbox: refused → listed with the server's words ("Ask the office"); the clock stop that rode after
+        // it is not sent; the stop comes back with its clock running.
+        await p.waitForSelector('[data-testid=crew-outbox-failed] >> text=Already moved')
+        await p.waitForSelector('[data-testid=crew-outbox-failed] >> text=Ask the office')
         await p.waitForTimeout(500)
         if (clockPosts.length) throw new Error(`the clock must not stop when the roll fails: ${clockPosts.join(' ')}`)
         if ((await p.getByTestId('done-stop').count()) !== 0) throw new Error('nothing should read Done')
-        await p.getByTestId('problem-sheet').getByRole('button', { name: 'Send' }).waitFor()
+        await p.getByTestId('finish-job').first().waitFor()
       } },
       { name: 'end-day-open-job', run: async (p) => { await p.getByRole('button', { name: 'End day', exact: true }).click(); await p.waitForSelector('text=Lot 14 · Oak Ridge still open — finish or leave for tomorrow?') } },
     ] },
@@ -2336,6 +2339,60 @@ for (const screen of SCREENS) {
     }
   })
 }
+
+// The crew day page with no signal (2026-12-20, "What if there's no cell service?"): Finish job on Lot 14 with the network off saves on the
+// phone (the stop is Done at once, "N saves waiting"); back online the taps go in tap order, each ONCE (pallets → lot done → the clock
+// moves to Lot 15), then "All saved".
+test('crew day offline / taps queue with no signal, then send once each', async ({ page, context }) => {
+  await mockApi(page)
+  const posts: Array<{ url: string; tapId: unknown; action?: unknown }> = []
+  // Playwright answers page.route mocks even with the context offline, so the mocks drop every call while `offline` (as the phone would).
+  let offline = false
+  const log = (route: import('@playwright/test').Route) => {
+    const r = route.request()
+    if (offline) return false
+    if (r.method() !== 'GET') {
+      const b = JSON.parse(r.postData() || '{}') as Record<string, unknown>
+      posts.push({ url: new URL(r.url()).pathname, tapId: b.tapId, action: b.action })
+    }
+    return true
+  }
+  await page.route('**/api/crew/day/*/status', (route) => (offline ? route.abort('internetdisconnected') : route.fulfill(json({ active: true }))))
+  await page.route('**/api/crew/day/*/clock', (route) => (log(route) ? route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_FLOW_IN) : json({ ok: true, done: 3 })) : route.abort('internetdisconnected')))
+  await page.route('**/api/crew/day/*/pallets', (route) => (log(route) ? route.fulfill(json({ ok: true })) : route.abort('internetdisconnected')))
+  await page.route('**/api/crew/day/*/stops/*/done', (route) => (log(route) ? route.fulfill(json({ ok: true })) : route.abort('internetdisconnected')))
+  await page.goto('/dev-harness/crew-day-flow-running')
+  await page.waitForSelector('[data-testid=job-timer]', { timeout: 30_000 })
+
+  await context.setOffline(true)
+  offline = true
+  await page.getByTestId('finish-job').first().click()
+  await page.getByRole('button', { name: 'Same as scope (10)' }).click()
+  await page.getByTestId('finish-done').click()
+  await page.waitForSelector('[data-testid=done-stop] >> text=Lot 14')
+  const waiting = page.getByTestId('crew-outbox-waiting')
+  await waiting.waitFor()
+  if (!/saves? waiting — they’ll send when you have signal/.test(await waiting.innerText())) throw new Error(await waiting.innerText())
+  const color = await waiting.evaluate((el) => getComputedStyle(el).color)
+  if (color !== 'rgb(44, 44, 42)') throw new Error(`banner text must be dark, is ${color}`)
+  await page.waitForTimeout(500)
+  if (posts.length) throw new Error(`nothing may reach the server with no signal: ${JSON.stringify(posts)}`)
+  const queued = await page.evaluate(() => JSON.parse(localStorage.getItem('time-clock-queue') || '{}').state?.pending?.length ?? 0)
+  if (queued < 3) throw new Error(`the taps must be saved on the phone (got ${queued})`)
+
+  await context.setOffline(false)
+  offline = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByTestId('crew-outbox-saved').waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(500)
+  const order = posts.map((p) => p.url.replace(/^\/api\/crew\/day\/[^/]+/, ''))
+  if (JSON.stringify(order) !== JSON.stringify(['/pallets', '/stops/wo-lot-1/done', '/clock'])) throw new Error(`tap order / once each: ${JSON.stringify(order)}`)
+  if (new Set(posts.map((p) => p.tapId)).size !== posts.length || posts.some((p) => typeof p.tapId !== 'string')) throw new Error(`each tap carries its own id: ${JSON.stringify(posts)}`)
+  // Focus / interval nudges after the send never resend.
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')) })
+  await page.waitForTimeout(800)
+  if (posts.length !== 3) throw new Error(`a sent tap is never sent again: ${JSON.stringify(posts)}`)
+})
 
 // Proposal builder step 3 (roofing type + tear-off question): no sideways scroll, tear-off buttons >= 44px and inside the screen.
 // Its own test, not a SCREENS case: the builder's step bar and other controls are older and fail the generic tap-target sweep.

@@ -4,6 +4,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { saveCrewDayLoad } from '@/lib/crew-flow-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request, { params }: { params: { token: string } }) {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
-  if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
+  if (!crew) return NextResponse.json(await crewLinkGone(params.token), { status: 404 })
   const body = (await request.json().catch(() => null)) as { palletsLoaded?: unknown } | null
   const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
   const res = await saveCrewDayLoad(admin, { orgId: crew.orgId, subId: crew.subId, label: crew.crewName }, today, body?.palletsLoaded ?? null)

@@ -108,3 +108,29 @@ export async function loadMoveHistory(admin: SupabaseClient, orgId: string, work
     at: r.moved_at,
   }))
 }
+
+/**
+ * A crew's own roll of this work order from `from`, made in the last 3 days (newest first), or null. The crew day roll route
+ * answers a repeat of the same roll (the phone's offline queue resending after a lost answer, or a double tap) with the
+ * first roll's day instead of "Already moved". Scoped to the company and to THIS crew's own moves. A read failure (or the
+ * log not there yet) = null: the route then answers as before.
+ */
+export async function findCrewRoll(admin: SupabaseClient, orgId: string, workOrderId: string, subId: string, from: string, now = new Date()): Promise<{ to: string } | null> {
+  try {
+    const { data, error } = await orgDb(admin, orgId)
+      .from('work_order_moves')
+      .select('to_date, moved_at')
+      .eq('work_order_id', workOrderId)
+      .eq('kind', COUNTED_ROLL_KIND)
+      .eq('moved_by_sub_id', subId)
+      .eq('from_date', from)
+      .gte('moved_at', new Date(now.getTime() - 3 * 86_400_000).toISOString())
+      .order('moved_at', { ascending: false })
+      .limit(1)
+    if (error) return null
+    const row = ((data ?? []) as Array<{ to_date: string | null }>)[0]
+    return row?.to_date ? { to: row.to_date } : null
+  } catch {
+    return null
+  }
+}

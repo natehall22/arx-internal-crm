@@ -1,7 +1,8 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
+import { useTimeClockQueue } from '@/lib/time-clock-queue'
 import { quantityText, type LoadItem } from '@/lib/truck-sheet'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
@@ -10,34 +11,27 @@ const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white
  * "Load list for today": what the day's stops need on the truck (scope counts totalled by item + unit, lib/crew-flow.ts loadList), and
  * an optional "Pallets loaded on truck" number the End day summary compares with the pallets used. Counts only — never a price.
  */
-export default function LoadListCard({ token, items, loaded, showPallets, onSaved }: { token: string; items: LoadItem[]; loaded: { ready: boolean; value: number | null }; showPallets: boolean; onSaved?: (v: number | null) => void }) {
+export default function LoadListCard({ token, items, loaded, showPallets }: { token: string; items: LoadItem[]; loaded: { ready: boolean; value: number | null }; showPallets: boolean }) {
   const [open, setOpen] = useState(true)
-  const [saved, setSaved] = useState<number | null>(loaded.value)
+  const enqueue = useTimeClockQueue((s) => s.enqueue)
+  const saved = loaded.value
   const [text, setText] = useState(loaded.value == null ? '' : String(loaded.value))
-  const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  const inFlight = useRef(false)
+  // The page's number changed (a save waiting on the phone, read back after a reload): show it unless someone is typing.
+  const [shown, setShown] = useState(loaded.value)
+  useEffect(() => {
+    if (loaded.value === shown) return
+    setShown(loaded.value)
+    setText(loaded.value == null ? '' : String(loaded.value))
+  }, [loaded.value, shown])
   const dirty = text.trim() !== (saved == null ? '' : String(saved))
   if (items.length === 0 && !(showPallets && loaded.ready)) return null
 
-  async function save() {
-    if (inFlight.current) return
-    inFlight.current = true
-    setBusy(true)
-    setMsg(null)
-    try {
-      const res = await fetch(`/api/crew/day/${token}/load`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ palletsLoaded: text.trim() === '' ? null : text.trim() }) })
-      const d = (await res.json().catch(() => ({}))) as { error?: string; palletsLoaded?: number | null }
-      if (!res.ok) return setMsg(d.error ?? 'Could not save. Try again.')
-      setSaved(d.palletsLoaded ?? null)
-      onSaved?.(d.palletsLoaded ?? null)
-      setMsg('Saved')
-    } catch {
-      setMsg('No signal. Try again.')
-    } finally {
-      inFlight.current = false
-      setBusy(false)
-    }
+  /** Into the phone's outbox (the page shows the number at once; it sends when there is signal). */
+  function save() {
+    const v = text.trim()
+    enqueue(`/api/crew/day/${token}/load`, { palletsLoaded: v === '' ? null : v, at: new Date().toISOString() }, undefined, { label: 'Pallets loaded' })
+    setMsg('Saved')
   }
 
   return (
@@ -67,8 +61,8 @@ export default function LoadListCard({ token, items, loaded, showPallets, onSave
                 <input className={`${input} mt-1`} inputMode="decimal" autoComplete="off" enterKeyHint="done" value={text} onChange={(e) => setText(e.target.value)} aria-label="Pallets loaded on truck" />
               </label>
               {dirty ? (
-                <button type="button" className="look-btn-primary mt-2 inline-flex min-h-[52px] w-full items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-lg font-semibold text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]" disabled={busy} onClick={() => void save()}>
-                  {busy ? 'Saving…' : 'Save pallets loaded'}
+                <button type="button" className="look-btn-primary mt-2 inline-flex min-h-[52px] w-full items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-lg font-semibold text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]" onClick={save}>
+                  Save pallets loaded
                 </button>
               ) : null}
               {msg ? <p className="mt-2 text-base font-bold" role="status">{msg}</p> : null}

@@ -5,8 +5,9 @@ import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { crewIsOwnCrew } from '@/lib/crew-flow-db'
 import { cleanClientKey, cleanLotNote, type LotCrewActor } from '@/lib/lot-work'
 import { addLotWorkLine, loadCrewAddItemsOn, removeLotWorkLine, updateLotWorkLine } from '@/lib/lot-work-db'
-import { ymdInZone } from '@/lib/service-plans'
+import { crewTapDay } from '@/lib/crew-offline'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -22,14 +23,15 @@ const fail = (error: string, status: number): { ok: false; res: NextResponse } =
 async function crewGate(request: Request, token: string): Promise<Gate> {
   const admin = createServiceClient()
   const link = await activeCrewDay(admin, token)
-  if (!link) return fail('This link is no longer active — ask the office for a new one.', 404)
+  if (!link) return { ok: false, res: NextResponse.json(await crewLinkGone(token), { status: 404 }) }
   if (!(await loadCrewAddItemsOn(admin, link.orgId))) return fail('Adding items is turned off. Ask the office.', 403)
   // Subcontractor links don't add lot items (open owner decision; hidden on their page too).
   if (!(await crewIsOwnCrew(admin, { orgId: link.orgId, subId: link.subId }))) return fail('Ask the office to add items.', 403)
   const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>
   const id = typeof body.id === 'string' ? body.id : ''
   if (!id) return fail('Pick the stop', 400)
-  const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, link.orgId))
+  // The day it was tapped (sent late from the phone's queue: that day's stops and that day's own lines; today or yesterday).
+  const today = crewTapDay(body, await loadOrgTimeZone(admin, link.orgId))
   const stops = await loadCrewProjectStops(admin, { orgId: link.orgId, subId: link.subId }, today).catch(() => null)
   if (!stops) return fail('Could not check your stops. Try again.', 503)
   const stop = stops.find((s) => s.id === id)

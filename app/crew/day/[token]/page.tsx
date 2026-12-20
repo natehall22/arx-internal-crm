@@ -5,7 +5,7 @@ import { cache } from 'react'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { activeCrewDay } from '@/lib/service-plans-access'
-import { SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
+import { MY_DAY_TOKEN_PREFIX, SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
 import { loadVisits } from '@/lib/service-plans-db'
 import { loadCrewMoney } from '@/lib/visit-collections-db'
 import type { CrewMoney } from '@/lib/visit-collections'
@@ -26,6 +26,13 @@ import { quantityText } from '@/lib/truck-sheet'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
+
+/** My day (`me.<crew>`): the signed-in person, so the phone keeps their taps and saved page apart from another lead's. Null on a texted link. */
+async function myDayViewerId(token: string): Promise<string | null> {
+  if (!token.startsWith(MY_DAY_TOKEN_PREFIX)) return null
+  const { getAuthContext } = await import('@/lib/auth')
+  return (await getAuthContext().catch(() => null))?.profile.id ?? null
+}
 
 const loadCrewDay = cache(async (token: string) => {
   const admin = createServiceClient()
@@ -145,6 +152,9 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   )
   return (
     <CrewDayList
+      renderedAt={new Date().toISOString()}
+      timeZone={timeZone}
+      viewerId={await myDayViewerId(params.token)}
       runSheets={runSheets}
       rememberedCrew={rememberedCrew}
       workedToday={Array.from(stopClock.worked)}

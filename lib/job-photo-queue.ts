@@ -16,6 +16,13 @@ export type QueuedPhoto = {
   attempts: number
   lastError: string | null
   /**
+   * The crew day page's photos (lib/crew-photo-queue.ts, their own store): the photo API this one goes to (a visit's
+   * `/api/crew/day/<token>/visits/<id>/photos` or a lot trade's `/api/crew/<token>/photos`); `jobId` then holds the stop id.
+   */
+  base?: string | null
+  /** A crew photo taken on a My day page: the signed-in person; it uploads only while that person is signed in here. */
+  owner?: string | null
+  /**
    * Claim evidence (a photo for an insurance job): BOTH files go up. `blob` becomes the shrunk display copy (what screens, the
    * portal and the claim package use); `original` is the untouched file, uploaded to its own slot as evidence. Stored with the photo
    * so a retry after a reload keeps it.
@@ -61,7 +68,7 @@ export function isOfflineError(error: unknown): boolean {
 
 export async function enqueuePhotos(
   store: PhotoQueueStore,
-  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string; keepOriginal?: boolean }>,
+  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string; keepOriginal?: boolean; base?: string | null; owner?: string | null }>,
   now = Date.now()
 ): Promise<QueuedPhoto[]> {
   const out: QueuedPhoto[] = []
@@ -73,6 +80,8 @@ export async function enqueuePhotos(
       mime: it.file.type || null, size: it.file.size, createdAt: now + i, attempts: 0, lastError: null, blob: it.file,
     }
     if (it.keepOriginal) q.keepOriginal = true
+    if (it.base) q.base = it.base
+    if (it.owner) q.owner = it.owner
     await store.put(q)
     out.push(q)
   }
@@ -83,7 +92,7 @@ export type FlushResult = { uploaded: number; failed: number; remaining: number;
 
 export async function flushPhotoQueue(
   store: PhotoQueueStore,
-  steps: UploadSteps,
+  baseSteps: UploadSteps,
   opts: {
     jobId?: string
     onUploaded?: (item: QueuedPhoto, photo: unknown) => void
@@ -92,6 +101,10 @@ export async function flushPhotoQueue(
      * already safe on the phone). A returned replacement is stored in the queue so a retry uploads the same bytes.
      */
     prepare?: (item: QueuedPhoto) => Promise<Pick<QueuedPhoto, 'blob' | 'mime' | 'size' | 'filename'> & Partial<Pick<QueuedPhoto, 'original' | 'originalMime' | 'originalFilename'>> | null>
+    /** Per-photo network steps (crew photos go to different photo APIs); `steps` is used when absent. */
+    stepsFor?: (item: QueuedPhoto) => UploadSteps
+    /** Leave this photo where it is for now (a My day photo whose person is not signed in here). */
+    skip?: (item: QueuedPhoto) => boolean
   } = {}
 ): Promise<FlushResult> {
   const items = (await store.list(opts.jobId)).sort((a, b) => a.createdAt - b.createdAt)
@@ -101,6 +114,8 @@ export async function flushPhotoQueue(
   for (const queued of items) {
     let item = queued
     if (item.attempts >= MAX_ATTEMPTS) { failed++; continue }
+    if (opts.skip?.(item)) continue
+    const steps = opts.stepsFor ? opts.stepsFor(item) : baseSteps
     try {
       if (!item.reg && opts.prepare) {
         const smaller = await opts.prepare(item).catch(() => null) // a shrink problem never blocks the upload
@@ -153,17 +168,17 @@ export function memoryPhotoStore(): PhotoQueueStore {
 const DB = 'arx-job-photos'
 const STORE = 'queue'
 
-function openDb(): Promise<IDBDatabase> {
+function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1)
+    const req = indexedDB.open(name, 1)
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' })
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
 }
 
-function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return openDb().then(
+function tx<T>(name: string, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDb(name).then(
     (db) =>
       new Promise<T>((resolve, reject) => {
         const t = db.transaction(STORE, mode)
@@ -175,15 +190,19 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
   )
 }
 
-/** The real store, in the browser. */
-export function indexedDbPhotoStore(): PhotoQueueStore {
+/**
+ * The real store, in the browser. `name`: the job photo database by default; the crew day page keeps its own
+ * (lib/crew-photo-queue.ts) so a job page or the domain hand-off, which flush everything in theirs with job steps, never
+ * touch a crew photo.
+ */
+export function indexedDbPhotoStore(name: string = DB): PhotoQueueStore {
   return {
-    put: async (item) => { await tx('readwrite', (s) => s.put(item)) },
-    list: async (jobId) => ((await tx('readonly', (s) => s.getAll())) as QueuedPhoto[]).filter((r) => !jobId || r.jobId === jobId),
-    remove: async (id) => { await tx('readwrite', (s) => s.delete(id)) },
+    put: async (item) => { await tx(name, 'readwrite', (s) => s.put(item)) },
+    list: async (jobId) => ((await tx(name, 'readonly', (s) => s.getAll())) as QueuedPhoto[]).filter((r) => !jobId || r.jobId === jobId),
+    remove: async (id) => { await tx(name, 'readwrite', (s) => s.delete(id)) },
     update: async (id, patch) => {
-      const cur = (await tx('readonly', (s) => s.get(id))) as QueuedPhoto | undefined
-      if (cur) await tx('readwrite', (s) => s.put({ ...cur, ...patch }))
+      const cur = (await tx(name, 'readonly', (s) => s.get(id))) as QueuedPhoto | undefined
+      if (cur) await tx(name, 'readwrite', (s) => s.put({ ...cur, ...patch }))
     },
   }
 }

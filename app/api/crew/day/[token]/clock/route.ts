@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { crewStartRefusal } from '@/lib/crew-flow-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { activeCrewDay } from '@/lib/service-plans-access'
-import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { parseClockTap } from '@/lib/time-tracking'
 import { applyClockTap, loadClockState, type ClockActor } from '@/lib/time-tracking-db'
@@ -22,16 +22,6 @@ async function crewActor(token: string): Promise<{ admin: ReturnType<typeof crea
   return { admin, actor: { via: 'crew_link', orgId: crew.orgId, subId: crew.subId } }
 }
 
-/**
- * May a refused My day tap be sent again later? Only when the session is missing or ran out (sign in, then it goes) or the
- * company lookup is down for a moment. A real session that is refused (deactivated, another company's person) is final.
- */
-async function retryLater(): Promise<boolean> {
-  const { sessionState } = await import('@/lib/auth')
-  const s = await sessionState()
-  return s === 'signed_out' || s === 'unavailable'
-}
-
 /** GET — who on this crew is clocked in, lunch, machines running, and any "what time did you finish?" questions. */
 export async function GET(_request: Request, { params }: { params: { token: string } }) {
   const c = await crewActor(params.token)
@@ -45,16 +35,8 @@ export async function GET(_request: Request, { params }: { params: { token: stri
  */
 export async function POST(request: Request, { params }: { params: { token: string } }) {
   const c = await crewActor(params.token)
-  if (!c) {
-    // A signed-in lead's My day (`me.<crew>`) with NO session (it ran out while the tap sat offline): the phone keeps the tap and
-    // sends it after sign-in. Any other refusal (not lead any more, crew or switch off, someone else signed in) is final, so
-    // one dead tap never holds up the queue behind it.
-    const signedOut = params.token.startsWith(MY_DAY_TOKEN_PREFIX) && (await retryLater())
-    return NextResponse.json(
-      { error: signedOut ? 'Signed out — sign in again to send this tap.' : 'This link is no longer active — ask the office for a new one.', permanent: !signedOut },
-      { status: 404, headers: noStore }
-    )
-  }
+  // A dead link is final; a My day (`me.<crew>`) whose session ran out keeps the tap on the phone (crewLinkGone).
+  if (!c) return NextResponse.json(await crewLinkGone(params.token), { status: 404, headers: noStore })
   const parsed = parseClockTap(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error, permanent: true }, { status: 400, headers: noStore })
   // Only the next stop can be started (the crew day flow): a job clock-in on a later stop waits until the one before it is Done or Skipped.
