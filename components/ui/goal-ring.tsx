@@ -92,7 +92,7 @@ function dialPoint(share: number, radius: number): { x: number; y: number } {
  * caption. `name` is shown under the caption but hidden from screen readers (put it in `label`); `note` is a visible caveat
  * (e.g. "Some lines have no cost"), read as written.
  */
-export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId, size = 'md' }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc; with a goal the arc is the red → amber → good speedometer gradient. Absent = no mark, the tone's own gradient. */ goal?: number | null; testId?: string; /** `sm` = the margin bar's compact dial: 36px wide, name and caption beside it on one row. */ size?: 'md' | 'sm' }) {
+export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId, size = 'md' }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc; with a goal the arc is the red → amber → good speedometer gradient. Absent = no mark, the tone's own gradient. */ goal?: number | null; testId?: string; /** `sm` = the margin bar's compact dial: 36px wide, name and caption beside it on one row; a `note` there replaces name and caption. */ size?: 'md' | 'sm' }) {
   const elRef = useRef<SVGSVGElement>(null)
   const paint = DIAL_TONE[tone]
   const id = useId().replace(/:/g, '')
@@ -142,10 +142,15 @@ export function MarginDial({ share, label, caption, name, note, tone = 'good', g
     return (
       <span className="flex shrink-0 items-center gap-1 text-left" data-testid={testId} data-tone={tone} data-size="sm">
         {svg}
-        <span className="flex flex-col text-sm leading-tight text-[#2c2c2a]">
-          {name ? <span aria-hidden="true" className="max-w-[5.5rem] truncate font-medium" title={name}>{name}</span> : null}
-          <span className="whitespace-nowrap font-semibold tabular-nums"><span className="sr-only">{label} </span>{caption}</span>
-        </span>
+        {note ? (
+          // A caveat replaces the figure (e.g. a margin that is too high because some lines have no cost): never show the guess.
+          <span className="max-w-[6rem] text-sm font-medium leading-tight text-[#2c2c2a]" data-dial-note><span className="sr-only">{label} </span>{note}</span>
+        ) : (
+          <span className="flex flex-col text-sm leading-tight text-[#2c2c2a]">
+            {name ? <span aria-hidden="true" className="max-w-[5.5rem] truncate font-medium" title={name}>{name}</span> : null}
+            <span className="whitespace-nowrap font-semibold tabular-nums"><span className="sr-only">{label} </span>{caption}</span>
+          </span>
+        )}
       </span>
     )
   }

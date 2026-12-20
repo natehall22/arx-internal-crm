@@ -176,7 +176,14 @@ describe('margin bar dials', () => {
   it('one compact dial per section plus Total in the bar; a section with no cost is a gray "No cost" dial with no needle', () => {
     render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={123500} targetPercent={50} overheadCents={0} />)
     const strip = screen.getByTestId('margin-bar-dials')
-    expect(screen.getByTestId('quote-margin-bar').contains(strip)).toBe(true)
+    // The strip sits outside the toggle: touching or swiping it never opens Details; the Details button does.
+    expect(screen.getByTestId('quote-margin-bar').contains(strip)).toBe(false)
+    fireEvent.click(strip)
+    fireEvent.scroll(strip)
+    expect(screen.queryByTestId('quote-margin-detail')).toBeNull()
+    fireEvent.click(screen.getByTestId('quote-margin-details'))
+    expect(screen.getByTestId('quote-margin-detail')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('quote-margin-details'))
     for (const key of ['total', 'plants', 'sod', 'site-work']) expect(strip.contains(screen.getByTestId(`bar-dial-${key}`))).toBe(true)
     expect(screen.getByTestId('bar-dial-plants').getAttribute('data-size')).toBe('sm')
     expect(screen.getByTestId('bar-dial-plants').textContent).toContain('73.0%')
@@ -187,8 +194,12 @@ describe('margin bar dials', () => {
     expect(site.getAttribute('data-tone')).toBe('neutral')
     expect(site.querySelector('[data-dial-needle]')).toBeNull()
     expect(fillStops(site).kind).toBe('tone')
-    // Total is gray too: Site work has no cost, so the overall margin is a guess.
-    expect(screen.getByTestId('bar-dial-total').getAttribute('data-tone')).toBe('neutral')
+    // Total is gray too: Site work has no cost, so the overall margin is a guess; it says so and hides the too-high %.
+    const total = screen.getByTestId('bar-dial-total')
+    expect(total.getAttribute('data-tone')).toBe('neutral')
+    expect(total.querySelector('[data-dial-note]')?.textContent).toContain('Some lines have no cost')
+    expect(total.textContent).not.toMatch(/%$/)
+    expect(total.textContent).not.toContain(screen.getByTestId('margin-percent').textContent ?? 'x')
     // Phones: section dials are hidden below sm and "3 sections" stands in for "Details".
     expect(screen.getByTestId('bar-dial-plants').parentElement?.className).toMatch(/(^|\s)hidden(\s|$)/)
     expect(screen.getByTestId('margin-bar-sections').textContent).toBe('3 sections')
@@ -218,6 +229,8 @@ describe('margin bar dials', () => {
     render(<QuoteMarginPanel lines={lines.slice(0, 1)} itemsById={items} saleCents={37500} targetPercent={0} overheadCents={0} />)
     const total = screen.getByTestId('bar-dial-total')
     expect(fillStops(total).kind).toBe('tone')
+    // Total caption is the same counted value as the Margin column.
+    expect(total.textContent).toContain(screen.getByTestId('margin-percent').textContent ?? 'x')
     expect(total.querySelector('.text-\\[\\#2c2c2a\\]')).toBeTruthy()
   })
 

@@ -92,7 +92,11 @@ export default function QuoteMarginPanel({
   const totalNoCost = m.status !== 'empty' && costCents === 0 && uncosted > 0
   const totalTone: DialTone = m.status === 'empty' || uncosted > 0 ? 'neutral' : m.status === 'below_cost' ? 'danger' : m.status === 'below_target' ? 'amber' : 'good'
   const totalShare = m.status === 'empty' || totalNoCost ? null : marginShare(m.marginBp)
-  const totalCaption = totalNoCost ? NO_COST_CAPTION : formatMarginBp(m.marginBp)
+  // The same counted value as the Margin column, so the two never disagree mid-count.
+  const marginText = formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))
+  const totalCaption = totalNoCost ? NO_COST_CAPTION : marginText
+  // Some (not all) lines lack a cost: the % is too high, so the dial says so instead of showing it.
+  const totalNote = !totalNoCost && m.status !== 'empty' && uncosted > 0 ? 'Some lines have no cost' : undefined
   const themed = tone === 'themed'
 
   const headline =
@@ -165,16 +169,18 @@ export default function QuoteMarginPanel({
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="flex min-h-[44px] w-full flex-col gap-1 rounded-ui text-left"
+          className="flex min-h-[44px] w-full flex-col rounded-ui text-left"
           data-testid="quote-margin-bar"
         >
           <span className="grid w-full grid-cols-4 gap-2 text-sm">
             <span className="flex flex-col"><span>Quote</span><Money cents={m.saleCents} testId="margin-sale" /></span>
             <span className="flex flex-col"><span>Cost</span><Money cents={m.costCents} testId="margin-cost" /></span>
             <span className="flex flex-col"><span>Profit</span><Money cents={m.profitCents} testId="margin-profit" /></span>
-            <span className="flex flex-col"><span>Margin</span><span className="whitespace-nowrap font-semibold tabular-nums" data-testid="margin-percent">{formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))}</span></span>
+            <span className="flex flex-col"><span>Margin</span><span className="whitespace-nowrap font-semibold tabular-nums" data-testid="margin-percent">{marginText}</span></span>
           </span>
-          <span className="flex w-full items-center gap-2">
+        </button>
+        {/* Outside the toggle: a swipe across the dial strip scrolls it, never opens or closes Details. */}
+        <div className="flex w-full items-center gap-2">
             <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{stateWord}</Badge>
             <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden sm:overflow-x-auto" data-testid="margin-bar-dials">
               <MarginDial
@@ -182,6 +188,7 @@ export default function QuoteMarginPanel({
                 share={totalShare}
                 tone={totalTone}
                 caption={totalCaption}
+                note={totalNote}
                 name="Total"
                 goal={totalTone === 'neutral' ? null : goalShare}
                 testId="bar-dial-total"
@@ -202,16 +209,21 @@ export default function QuoteMarginPanel({
                 </span>
               ))}
             </span>
-            <span className="shrink-0 text-sm font-medium">
+            <button
+              type="button"
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+              className="min-h-[44px] min-w-[44px] shrink-0 rounded-ui px-1 text-sm font-medium text-[#2c2c2a]"
+              data-testid="quote-margin-details"
+            >
               {open ? 'Hide' : sections.length > 0 ? (
                 <>
                   <span className="sm:hidden" data-testid="margin-bar-sections">{sections.length === 1 ? '1 section' : `${sections.length} sections`}</span>
                   <span className="hidden sm:inline">Details</span>
                 </>
               ) : 'Details'}
-            </span>
-          </span>
-        </button>
+            </button>
+        </div>
       </div>
     </BottomBar>
   )
