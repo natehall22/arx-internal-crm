@@ -12,6 +12,9 @@ const trades = [
 ]
 
 describe('ScheduleFilterBar', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn(() => new Promise(() => {})) as never // the company-words refresh never answers: first paint only
+  })
   it('no filter: no banner, inactive trades hidden', () => {
     render(<ScheduleFilterBar value={EMPTY_FILTERS} onChange={() => undefined} options={options} trades={trades} total={10} shown={10} />)
     expect(screen.queryByRole('status')).toBeNull()

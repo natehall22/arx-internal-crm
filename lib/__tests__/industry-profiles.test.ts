@@ -40,7 +40,7 @@ describe('roofing profile = the app as it was (the original company is unchanged
     expect(roof.storedVersion).toBeNull()
     expect(roof.features).toEqual(DEFAULT_ORG_FEATURES)
     expect(roof.terms).toEqual(BASE_TERMS)
-    expect(BASE_TERMS).toEqual({ job: 'Job', jobs: 'Jobs', jobBoard: 'Job Board', productionBoard: 'Production Board', inspection: 'Inspection', proposal: 'Proposal', install: 'Install', installed: 'Installed', subs: 'Subcontractors', sub: 'Sub-Contractor', leadName: 'Homeowner Name', addOn: 'Adder', addOns: 'Adders', proposalSettings: 'Proposal Settings', subLabel: 'Sub', customerLabel: 'Homeowner' })
+    expect(BASE_TERMS).toEqual({ job: 'Job', jobs: 'Jobs', jobBoard: 'Job Board', productionBoard: 'Production Board', visit: 'Visit', visits: 'Visits', inspection: 'Inspection', proposal: 'Proposal', install: 'Install', installed: 'Installed', subs: 'Subcontractors', sub: 'Sub-Contractor', leadName: 'Homeowner Name', addOn: 'Adder', addOns: 'Adders', proposalSettings: 'Proposal Settings', subLabel: 'Sub', customerLabel: 'Homeowner' })
     // An explicit roofing profile is the same thing.
     expect(resolveOrgProfile({ profile: { id: 'roofing', version: 1 } }).terms).toEqual(BASE_TERMS)
   })
@@ -116,14 +116,17 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
     expect(t(lawn, 'subs')).toBe('Crews & subcontractors')
     const nav = visibleNav(owner({ features: lawn.features, profile: clientOrgProfile(lawn) }))
     expect(nav.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports'])
-    expect(nav.sections.find((s) => s.id === 'jobs')!.label).toBe('Work')
+    expect(nav.sections.find((s) => s.id === 'jobs')!.label).toBe('Projects')
     const hrefs = nav.sections.flatMap((s) => (s.children.length ? s.children.map((c) => c.href) : [s.href]))
     for (const gone of ['/inside-sales', '/ops/checkups', '/projects', '/sisu', '/opportunities']) expect(hrefs).not.toContain(gone)
     // The visit word names the Appointments entry; roofing keeps "Appointments".
     expect(nav.sections.flatMap((s) => s.children).find((c) => c.href === '/appointments')!.label).toBe('Estimate visits')
     expect(hrefs).toContain('/referral-partners') // Nathan 2026-11-19: lawn companies keep Partners (builders, property managers)
     expect(nav.canvass).toBe(false)
-    expect(nav.sections.find((s) => s.id === 'jobs')!.children[0]).toEqual({ href: '/ops', label: 'Work board' })
+    expect(nav.sections.find((s) => s.id === 'jobs')!.children[0]).toEqual({ href: '/ops', label: 'Project board' })
+    // Lawn: recurring visits are "Service", one-time jobs are "Projects"; roofing keeps Visits / Jobs (Nathan, 2026-12-19).
+    expect([t(lawn, 'visit'), t(lawn, 'visits'), t(lawn, 'job'), t(lawn, 'jobs')]).toEqual(['Service visit', 'Service', 'Project', 'Projects'])
+    expect([t(resolveOrgProfile({}), 'visit'), t(resolveOrgProfile({}), 'visits'), t(resolveOrgProfile({}), 'job'), t(resolveOrgProfile({}), 'jobs')]).toEqual(['Visit', 'Visits', 'Job', 'Jobs'])
   })
 
   it('customer file speaks lawn', () => {

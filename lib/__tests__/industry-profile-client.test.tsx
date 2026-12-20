@@ -23,13 +23,13 @@ describe('first paint', () => {
     global.fetch = jest.fn(() => new Promise(() => {})) as never // the refresh never answers: we only check first paint
   })
   it('server pages pass the resolved profile / features: the first render uses them', () => {
-    expect(renderHook(() => useOrgProfile(clientOrgProfile(lawn))).result.current.terms.productionBoard).toBe('Work board')
+    expect(renderHook(() => useOrgProfile(clientOrgProfile(lawn))).result.current.terms.productionBoard).toBe('Project board')
     expect(renderHook(() => useOrgFeatures(lawn.features)).result.current.canvassing).toBe(false)
   })
   it('the root layout knows the company from the address: every hook starts in its words, no roofing flash', () => {
     const OrgBootstrapProvider = require('@/components/OrgBootstrapProvider').default
     const wrapper = ({ children }: { children: React.ReactNode }) => <OrgBootstrapProvider value={{ profile: clientOrgProfile(lawn), features: lawn.features }}>{children}</OrgBootstrapProvider>
-    expect(renderHook(() => useOrgProfile(), { wrapper }).result.current.terms.productionBoard).toBe('Work board')
+    expect(renderHook(() => useOrgProfile(), { wrapper }).result.current.terms.productionBoard).toBe('Project board')
     expect(renderHook(() => useOrgFeatures(), { wrapper }).result.current.canvassing).toBe(false)
     // a page's own server-resolved value still wins
     expect(renderHook(() => useOrgFeatures(DEFAULT_ORG_FEATURES), { wrapper }).result.current.canvassing).toBe(true)

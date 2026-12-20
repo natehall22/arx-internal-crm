@@ -36,6 +36,7 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
 /**
  * The words a profile can change. Small on purpose (not i18n): each key is used where it is listed.
  * - job / jobs: customer file Job tab, Nav "Jobs" section
+ * - visit / visits: recurring + one-off service visits (Schedule tab, "New visit"); lawn says "Service visit" / "Service" (Nathan, 2026-12-19)
  * - jobBoard: Nav link to /ops · productionBoard: the /ops page heading
  * - inspection / proposal / install / installed: customer file progress steps + "Next:" button
  * - sub: one entry on that list ("Add Sub-Contractor", "Edit Sub-Contractor")
@@ -43,7 +44,7 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
  * - subs: Settings → Subcontractors + the /admin/subs heading. Roofing never says "Crews" here (crews = the per-trade
  *   crews on a job). Lawn says "Crews & subcontractors" (Nathan, 2026-11-30): its own crews live on this list.
  */
-export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel', 'customerLabel'] as const
+export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'visit', 'visits', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel', 'customerLabel'] as const
 export type TermKey = (typeof TERM_KEYS)[number]
 export type Terms = Record<TermKey, string>
 
@@ -53,6 +54,8 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   jobs: 'Jobs menu',
   jobBoard: 'Job board link',
   productionBoard: 'Job board heading',
+  visit: 'One recurring or one-off visit ("New visit")',
+  visits: 'Visits (Schedule tab, lists, Today tile)',
   inspection: 'Inspection step',
   proposal: 'Proposal step',
   install: 'Install step',
@@ -81,6 +84,8 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   jobs: 'Jobs',
   jobBoard: 'Job Board',
   productionBoard: 'Production Board',
+  visit: 'Visit',
+  visits: 'Visits',
   inspection: 'Inspection',
   proposal: 'Proposal',
   install: 'Install',
@@ -402,9 +407,11 @@ const lawnLandscape: IndustryProfile = {
     sub: 'Crew or sub',
     leadName: 'Customer / company name',
     job: 'Project',
-    jobs: 'Work',
-    jobBoard: 'Work board',
-    productionBoard: 'Work board',
+    jobs: 'Projects',
+    jobBoard: 'Project board',
+    productionBoard: 'Project board',
+    visit: 'Service visit',
+    visits: 'Service',
     inspection: 'Estimate visit',
     proposal: 'Quote',
     install: 'Work',

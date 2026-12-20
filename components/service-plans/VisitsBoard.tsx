@@ -22,6 +22,7 @@ import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
 import { MoreMenu } from '@/components/ui/more-menu'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
@@ -62,10 +63,14 @@ function mapHref(v: Pick<VisitView, 'lat' | 'lng' | 'address'>): string {
  * inspection needs green / yellow / red), skip with a reason, move one visit, change its crew, or move a whole day (or
  * days) at once — the rain / hurricane button. Crew phone links are made here too. Data: /api/ops/visits.
  */
-const FOCUS_LABEL: Record<VisitFocus, string> = { week: 'Visits this week', done: 'Done so far', skipped: 'Skipped so far', nocrew: 'No crew yet' }
+const focusLabels = (visits: string): Record<VisitFocus, string> => ({ week: `${visits} this week`, done: 'Done so far', skipped: 'Skipped so far', nocrew: 'No crew yet' })
 
 /** `initialFrom` / `initialFocus`: a ticker tile opened the board on that week and list (?from=&focus=). */
 export default function VisitsBoard({ initialFrom = null, initialFocus = null }: { initialFrom?: string | null; initialFocus?: VisitFocus | null } = {}) {
+  // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
+  const visitWord = useOrgProfile().terms.visit
+  const visitsWord = `${visitWord}s`
+  const FOCUS_LABEL = focusLabels(visitsWord)
   const [from, setFrom] = React.useState<string | null>(initialFrom)
   const [focus, setFocus] = React.useState<VisitFocus | null>(initialFocus)
   // The ticker: the company's week, counted on the server over the very rows this board lists (null = could not load: dashes).
@@ -211,7 +216,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
     setSheet((s) => (s && s.kind === 'photos' && s.visit.id === v.id ? { ...s, photos: out.photos ?? [] } : s))
   }
 
-  if (failed) return <p className="px-4 py-6 text-ui-base text-ink">Visits couldn’t load. Refresh to try again.</p>
+  if (failed) return <p className="px-4 py-6 text-ui-base text-ink">{visitsWord} couldn’t load. Refresh to try again.</p>
   if (!data) return <p className="px-4 py-6 text-ui-base text-ink">Loading visits…</p>
   const d = data
   const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(d.from, i))
@@ -245,9 +250,9 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
           <div className="flex items-center gap-2" role="group" aria-label="Visit actions">
             <MoreMenu
               primary
-              label="+ Add visit"
+              label={`+ Add ${visitWord.toLowerCase()}`}
               items={[
-                { key: 'one-off', label: 'One-off visit', onSelect: () => startOneOff.current?.() },
+                { key: 'one-off', label: `One-off ${visitWord.toLowerCase()}`, onSelect: () => startOneOff.current?.() },
                 ...(newCustomerLabel ? [{ key: 'new-customer', label: newCustomerLabel, onSelect: () => startNewCustomer.current?.() }] : []),
               ]}
             />
@@ -268,7 +273,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
           Showing: {FOCUS_LABEL[focus]}
-          <Button size="sm" variant="secondary" onClick={() => setFocus(null)}>Show all visits</Button>
+          <Button size="sm" variant="secondary" onClick={() => setFocus(null)}>Show all {visitsWord.toLowerCase()}</Button>
         </p>
       ) : null}
       <ScheduleFilterBar
@@ -276,7 +281,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         inline={
           <Select aria-label="Crew" className="max-w-[14rem] text-base" value={crew} onChange={(e) => setCrew(e.target.value)}>
             <option value="">All crews</option>
-            <option value="mine">My visits</option>
+            <option value="mine">My {visitsWord.toLowerCase()}</option>
             <option value="none">No crew</option>
             {d.crews.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>

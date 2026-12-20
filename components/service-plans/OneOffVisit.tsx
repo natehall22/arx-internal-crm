@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { useCustomerSearch } from '@/hooks/useCustomerSearch'
 import { todayLocal, type PlanEditorOptions } from '@/components/service-plans/PlanForm'
 import { addDaysYmd, VISIT_HORIZON_DAYS } from '@/lib/service-plans'
@@ -20,8 +21,11 @@ export type OneOffPrefill = { customerId: string; propertyId?: string | null; da
  * `prefill` = "Make a visit" from a reminder: the customer (and property, when the reminder has one), the day; the reminder text is shown above the form for the office person and is never copied into the crew note.
  * The save also sends the reminder id so the server marks the reminder done. A reminder that names a property keeps the visit at it.
  */
-export default function OneOffVisit({ customerId, onCreated, size = 'sm', variant = 'secondary', prefill, label = '+ One-off visit', className, hideTrigger = false, startRef }: { customerId?: string; onCreated?: () => void; size?: 'sm' | 'md'; variant?: 'primary' | 'secondary'; prefill?: OneOffPrefill; label?: string; className?: string; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
+export default function OneOffVisit({ customerId, onCreated, size = 'sm', variant = 'secondary', prefill, label: labelProp, className, hideTrigger = false, startRef }: { customerId?: string; onCreated?: () => void; size?: 'sm' | 'md'; variant?: 'primary' | 'secondary'; prefill?: OneOffPrefill; label?: string; className?: string; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
   customerId = prefill?.customerId ?? customerId
+  // Company words (lawn: "service visit"; everyone else: "visit").
+  const visitWord = useOrgProfile().terms.visit.toLowerCase()
+  const label = labelProp ?? `+ One-off ${visitWord}`
   const [open, setOpen] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const [customer, setCustomer] = React.useState<Found | null>(customerId ? { id: customerId, name: null } : null)
@@ -95,7 +99,7 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
       {hideTrigger ? null : <Button size={size} variant={variant} className={className} onClick={start}>{label}</Button>}
       {open ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
-          <DialogContent className="scroll-pb-40" title="One-off visit" description="One visit, not a plan. It goes on the crew’s day and is billed like any visit.">
+          <DialogContent className="scroll-pb-40" title={`One-off ${visitWord}`} description={`One ${visitWord}, not a plan. It goes on the crew’s day and is billed like any ${visitWord}.`}>
             {prefill?.text ? <p className="rounded-ui border border-surface-line bg-surface-subtle p-2 text-ui-base text-ink"><span className="font-semibold">Reminder:</span> {prefill.text}</p> : null}
             <form
               className="flex flex-col gap-3 pb-2"
@@ -154,7 +158,7 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
               )}
               <DialogFooter className="sticky bottom-0 bg-surface pt-2">
                 <Button type="button" variant="secondary" className="min-h-tap" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="submit" className="min-h-tap" loading={saving} disabled={!ready}>Add visit</Button>
+                <Button type="submit" className="min-h-tap" loading={saving} disabled={!ready}>Add {visitWord}</Button>
               </DialogFooter>
             </form>
           </DialogContent>

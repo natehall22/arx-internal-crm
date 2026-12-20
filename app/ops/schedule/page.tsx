@@ -17,7 +17,7 @@ import { scheduleViewFor } from '@/lib/schedule-view'
 import { visitFocusFromParam } from '@/lib/visit-tiles'
 import { loadOrgTrades } from '@/lib/org-trades'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { loadOrgProfile } from '@/lib/org-profile'
+import { loadOrgProfile, t } from '@/lib/org-profile'
 import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
 
 function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
@@ -45,6 +45,8 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
 
   // Service-plan visits (lib/service-plans.ts) live here as a third view, for companies with service plans on.
   const visitsOn = await isOrgFeatureOn(profile.org_id, 'servicePlans')
+  // The tab's word follows the company profile (lawn: "Service"; everyone else: "Visits").
+  const visitsWord = visitsOn ? t(await loadOrgProfile(createServiceClient(), profile.org_id), 'visits') : 'Visits'
   // A company with service plans lives in its Visits: that is where /ops/schedule opens. The roofing install Board stays one
   // tap away ("?view=board"), and is still the default for a company without service plans.
   const view = scheduleViewFor(visitsOn, searchParams?.view)
@@ -91,7 +93,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
           <Link href="/ops/schedule?view=all" className={tab(all)} aria-current={all ? 'page' : undefined}>All work</Link>
         ) : null}
         {visitsOn ? (
-          <Link href="/ops/schedule" className={tab(visits)} aria-current={visits ? 'page' : undefined}>Visits</Link>
+          <Link href="/ops/schedule" className={tab(visits)} aria-current={visits ? 'page' : undefined}>{visitsWord}</Link>
         ) : null}
         <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(!calendar && !visits && !all)} aria-current={!calendar && !visits && !all ? 'page' : undefined}>Board</Link>
         <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>

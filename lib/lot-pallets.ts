@@ -52,8 +52,8 @@ export type LotPallets = {
   at: string | null
 }
 
-/** One line for the office: "Sold: 10 pallets · Used: 12 (+2)" or "Sold: 10 pallets · Used: not entered". */
+/** One line for the office: "Scope: 10 pallets · Used: 12 (+2)" or "Scope: 10 pallets · Used: not entered". */
 export function palletsSummary(p: Pick<LotPallets, 'sold' | 'used'>): string {
-  const sold = `Sold: ${fmt(p.sold)} ${p.sold === 1 ? 'pallet' : 'pallets'}`
+  const sold = `Scope: ${fmt(p.sold)} ${p.sold === 1 ? 'pallet' : 'pallets'}`
   return p.used == null ? `${sold} · Used: not entered` : `${sold} · Used: ${fmt(p.used)} (${palletsDiffText(p.sold, p.used)})`
 }
