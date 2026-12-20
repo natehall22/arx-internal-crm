@@ -4,8 +4,10 @@
 --     each = lot i: its work order and its job; element 1 = the entry's own work_order_id / production_job_id). Job time is
 --     split EVENLY over the lots by the app's one job-time rule (lib/time-tracking.ts entryStops / stopShareSeconds); payroll
 --     pays the entry once, as before. NULL = an ordinary one-stop entry (every existing row).
--- (2) rpt_time (report runner): a shared stretch is one row PER LOT with its even share of the hours (column list unchanged).
--- (3) Global search (Cmd-K): a lot job is also found by its lot number and development ("lot 166", "166 wesley"); the
+-- (2) rpt_time (report runner): a shared stretch is one row PER LOT with its even share of the hours (columns unchanged; a
+--     stable id per lot row for paging; the lots' hours add up to the stretch's).
+-- (3) Global search (Cmd-K): a lot job is also found by its lot number and development ("lot 166", "166 wesley": 3+ characters,
+--     matched from the start of a word, so "66" or "ot 1" never hit a lot); the
 --     subtitle of a job on a lot starts with "Lot 166, Wesley Farms". Same signature, same org scope; jobs with no lot are
 --     returned exactly as before. Category limits are applied after the search in the app (lib/global-search.ts), unchanged.
 --
@@ -34,25 +36,30 @@ ALTER TABLE public.time_entries ADD CONSTRAINT time_entries_shared_stops_shape C
 CREATE INDEX IF NOT EXISTS time_entries_shared_job_ids_gin ON public.time_entries USING gin (shared_job_ids) WHERE shared_job_ids IS NOT NULL;
 CREATE INDEX IF NOT EXISTS time_entries_shared_wo_ids_gin ON public.time_entries USING gin (shared_work_order_ids) WHERE shared_work_order_ids IS NOT NULL;
 
--- (2) rpt_time: same columns, same order. A one-stop entry: one row, exactly as before. A shared entry: one row per lot with
--- hours / N (rounded to 2 dp per row, like every row).
+-- (2) rpt_time: same columns, same order, same types. A one-stop entry: one row, exactly as before. A shared entry: one row
+-- per lot. Its `entry_id` is a stable id of its own (md5 of entry + lot, as a uuid) so the report runner's paging order
+-- (work_date, entry_id) never repeats or skips a lot; its hours are the stretch's hundredths split by largest remainder, so
+-- the lots of one stretch add up to exactly the stretch's rounded hours.
 CREATE OR REPLACE VIEW public.rpt_time WITH (security_invoker = true) AS
 SELECT
-  t.id AS entry_id,
+  CASE WHEN s.n = 1 THEN t.id ELSE md5(t.id::text || ':' || s.ord::text)::uuid END AS entry_id,
   t.org_id,
   arx_private.org_date(t.org_id, t.started_at) AS work_date,
   coalesce(u.full_name, 'Unnamed') AS person,
   coalesce(sc.company_name, 'No crew') AS crew,
   j.job_number,
   w.work_order_number AS visit_number,
-  round((extract(epoch FROM (t.ended_at - t.started_at)) / 3600.0 / s.n)::numeric, 2) AS hours
+  CASE WHEN s.n = 1 THEN round((extract(epoch FROM (t.ended_at - t.started_at)) / 3600.0)::numeric, 2)
+       ELSE round(((h.c / s.n) + CASE WHEN s.ord <= h.c % s.n THEN 1 ELSE 0 END)::numeric / 100, 2)
+  END AS hours
 FROM public.time_entries t
+CROSS JOIN LATERAL (SELECT round(extract(epoch FROM (t.ended_at - t.started_at)) / 36.0)::bigint AS c) h
 CROSS JOIN LATERAL (
-  SELECT t.work_order_id AS wo_id, t.production_job_id AS job_id, 1 AS n
+  SELECT t.work_order_id AS wo_id, t.production_job_id AS job_id, 1::bigint AS ord, 1::bigint AS n
   WHERE t.shared_work_order_ids IS NULL
   UNION ALL
-  SELECT x.wo_id, x.job_id, cardinality(t.shared_work_order_ids)
-  FROM unnest(t.shared_work_order_ids, t.shared_job_ids) AS x(wo_id, job_id)
+  SELECT x.wo_id, x.job_id, x.ord, cardinality(t.shared_work_order_ids)::bigint
+  FROM unnest(t.shared_work_order_ids, t.shared_job_ids) WITH ORDINALITY AS x(wo_id, job_id, ord)
   WHERE t.shared_work_order_ids IS NOT NULL
 ) s
 LEFT JOIN public.users u ON u.id = t.user_id
@@ -80,7 +87,9 @@ AS $$
   WITH q AS (
     SELECT lower(btrim(p_q)) AS t,
            regexp_replace(p_q, '\D', '', 'g') AS digits,
-           '%' || replace(replace(replace(lower(btrim(p_q)), '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pat
+           '%' || replace(replace(replace(lower(btrim(p_q)), '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pat,
+           -- lot leg only: the search text as a WORD-START regex (regex characters escaped), so "66" never matches lot 166
+           '\m' || regexp_replace(lower(btrim(p_q)), '([.^$*+?(){}|\\\[\]-])', '\\\1', 'g') AS word_re
   ),
   hits AS (
     -- customers
@@ -102,8 +111,9 @@ AS $$
            greatest(similarity(lower(j.job_number), q.t), word_similarity(q.t, lower(coalesce(j.address_text, ''))),
                     CASE WHEN lower(j.job_number) LIKE q.pat THEN 0.95 ELSE 0 END,
                     -- whole words rank first: "lot 1" puts Lot 1 above Lot 10 / Lot 11
-                    CASE WHEN lp.lot_text IS NOT NULL AND position(' ' || q.t || ' ' IN ' ' || lp.lot_text || ' ') > 0 THEN 0.93
-                         WHEN lp.lot_text IS NOT NULL AND lp.lot_text LIKE q.pat THEN 0.9 ELSE 0 END)
+                    CASE WHEN lp.lot_text IS NULL OR length(q.t) < 3 THEN 0
+                         WHEN position(' ' || q.t || ' ' IN ' ' || lp.lot_text || ' ') > 0 THEN 0.93
+                         WHEN lp.lot_text ~ q.word_re THEN 0.9 ELSE 0 END)
     FROM production_jobs j
     CROSS JOIN q
     LEFT JOIN LATERAL (
@@ -114,7 +124,7 @@ AS $$
     WHERE 'job' = ANY (p_kinds) AND j.org_id = p_org AND j.status <> 'cancelled'
       AND (p_owner IS NULL OR j.salesperson_id = p_owner)
       AND (lower(j.job_number) LIKE q.pat OR lower(coalesce(j.address_text, '')) LIKE q.pat OR (length(q.t) >= 3 AND word_similarity(q.t, lower(coalesce(j.address_text, ''))) >= 0.4)
-           OR (lp.lot_text IS NOT NULL AND lp.lot_text LIKE q.pat))
+           OR (lp.lot_text IS NOT NULL AND length(q.t) >= 3 AND lp.lot_text ~ q.word_re))
     UNION ALL
     -- proposals
     SELECT 'proposal', p.id, coalesce(p.customer_name, 'Proposal') || coalesce(' · #' || p.proposal_number::text, ''), concat_ws(' · ', p.customer_phone, p.status),

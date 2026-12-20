@@ -81,7 +81,7 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   const all: Interval[] = []
   const days = new Set<string>()
   const cells = new Map<string, { subId: string | null; trade: string | null; seconds: number; people: Set<string> }>()
-  const sharedStretches = new Map<string, number>()
+  const sharedSets = new Map<string, { e: TimeEntry; list: Interval[] }>()
   for (const userId of users) {
     const mine = closed.filter((e) => e.userId === userId)
     const own = input.personEntries.get(userId) ?? []
@@ -94,10 +94,13 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
     const myDays = new Set([...whole, ...mine.filter(split).flatMap((e) => rawNet([e]))].map((i) => localYmd(i.start, input.timeZone)))
     myDays.forEach((d) => days.add(d))
     all.push(...whole)
+    // On-site wall clock for several-lots time: per set of lots, everyone's trimmed stretches are merged (overlaps once), then
+    // this lot's share of the union (below).
     for (const e of mine.filter(split)) {
-      const secs = totalSeconds(rawNet([e]))
-      // One crew stretch on N lots counts once (every member's entry has the same times), at this lot's share.
-      sharedStretches.set(`${e.startedAt}|${e.endedAt}|${entryStops(e).map((st) => st.jobId).join(',')}`, Math.max(sharedStretches.get(`${e.startedAt}|${e.endedAt}|${entryStops(e).map((st) => st.jobId).join(',')}`) ?? 0, stopShareSeconds(e, secs, onJob)))
+      const key = entryStops(e).map((st) => st.jobId).join(',')
+      const g = sharedSets.get(key) ?? { e, list: [] as Interval[] }
+      g.list.push(...rawNet([e]))
+      sharedSets.set(key, g)
     }
     // Per (crew, work type): the person's taps of that crew and type only (one open clock per person, so cells never overlap in practice).
     const byCell = new Map<string, { subId: string | null; trade: string | null; list: TimeEntry[] }>()
@@ -139,7 +142,7 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   return {
     people,
     crewSeconds,
-    onSiteSeconds: totalSeconds(mergeIntervals(all)) + Array.from(sharedStretches.values()).reduce((t, x) => t + x, 0),
+    onSiteSeconds: totalSeconds(mergeIntervals(all)) + Array.from(sharedSets.values()).reduce((t, g) => t + stopShareSeconds(g.e, totalSeconds(mergeIntervals(g.list)), onJob), 0),
     crewSize: people.filter((p) => p.seconds > 0).length,
     days: days.size,
     byWorkType: roll((c) => c.trade ?? '')

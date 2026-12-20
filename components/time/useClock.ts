@@ -126,7 +126,7 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
           setState(s)
         }
       }
-      return (s?.people ?? []).filter((p) => p.open && (!workOrderId || p.open.workOrderId === workOrderId)).map((p) => p.userId)
+      return (s?.people ?? []).filter((p) => p.open && (!workOrderId || p.open.workOrderId === workOrderId || !!p.open.workOrderIds?.includes(workOrderId))).map((p) => p.userId)
     },
     [endpoint, state]
   )
@@ -155,7 +155,7 @@ export function optimistic(s: ClockState, action: ClockAction, extra: Where & { 
   const picked = (p: ClockPerson) => !extra.userIds?.length || extra.userIds.includes(p.userId)
   switch (action) {
     case 'clock_in':
-      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderIds?.[0] ?? extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at, ...(extra.workOrderIds && extra.workOrderIds.length > 1 ? { workOrderIds: extra.workOrderIds } : {}) }, onBreak: false, travelling: false, ...(s.dayFirst && !p.shift ? { shift: { entryId: 'pending', startedAt: at } } : {}) } : p)), equipment: s.equipment.filter((e) => e.workOrderId === (extra.workOrderId ?? null)) }
+      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderIds?.[0] ?? extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at, ...(extra.workOrderIds && extra.workOrderIds.length > 1 ? { workOrderIds: extra.workOrderIds } : {}) }, onBreak: false, travelling: false, ...(s.dayFirst && !p.shift ? { shift: { entryId: 'pending', startedAt: at } } : {}) } : p)), equipment: s.equipment.filter((e) => (extra.workOrderIds && extra.workOrderIds.length > 1 ? extra.workOrderIds.includes(e.workOrderId ?? '') : e.workOrderId === (extra.workOrderId ?? null))) }
     case 'clock_out':
       return { ...s, people: s.people.map((p) => (picked(p) && p.open ? { ...p, open: null, onBreak: false, travelling: extra.forTravel === true, ...(s.dayFirst && extra.endOfDay && !extra.forTravel ? { shift: null } : {}) } : p)), equipment: [] }
     case 'break_start':

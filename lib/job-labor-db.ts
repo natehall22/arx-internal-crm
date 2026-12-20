@@ -29,16 +29,16 @@ import { loadOrgTrades, MIXED_JOB_TYPE, tradeLabel, type OrgTrade } from '@/lib/
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { entryFromRow, entryStops, localTimeToInstant, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
-import { isTimeTrackingNotReadyError, loadAnyNames, loadClockConfig, readOnStops } from '@/lib/time-tracking-db'
+import { isTimeTrackingNotReadyError, loadAnyNames, loadClockConfig, readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
 
 const PAGE = 1000
 const MAX_PAGES = 30
 const CHUNK = 200
 const DAY_MS = 86_400_000
 
-const chunks = <T,>(list: readonly T[]): T[][] => {
+const chunks = <T,>(list: readonly T[], size = CHUNK): T[][] => {
   const out: T[][] = []
-  for (let i = 0; i < list.length; i += CHUNK) out.push(list.slice(i, i + CHUNK))
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
   return out
 }
 
@@ -76,7 +76,7 @@ export async function loadJobLabor(
   const [config, trades] = await Promise.all([loadClockConfig(admin, orgId), opts.trades ? Promise.resolve(opts.trades) : loadOrgTrades(admin, orgId)])
   const work: TimeEntry[] = []
   const seen = new Set<string>()
-  for (const chunk of chunks(ids)) {
+  for (const chunk of chunks(ids, STOP_IDS_PER_READ)) {
     // "Start on several lots" entries carrying one of these jobs too (readOnStops); one entry can match two chunks → de-duplicated.
     const rows = await readPaged((from, to) =>
       readOnStops<Array<Record<string, unknown>>>('production_job_id', chunk, (f) => {

@@ -24,7 +24,7 @@
  * Deductions only take back BONUS money: they never go below the person's crew bonuses that week (the rest is dropped).
  */
 import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
-import { entryStops, isSplitEntry, localYmd, stopShareSeconds, type TimeEntry } from '@/lib/time-tracking'
+import { entryStops, isSplitEntry, localYmd, mergeIntervals, stopShareSeconds, totalSeconds, type TimeEntry } from '@/lib/time-tracking'
 
 export const CREW_INCENTIVES_SETTINGS_KEY = 'crewIncentives'
 
@@ -249,9 +249,9 @@ export function timeOnSite(entries: readonly TimeEntry[], workOrderId: string): 
   let first = Infinity
   let last = -Infinity
   let open = false
-  // "Start on several lots": the crew's stretch on N lots side by side counts 1/N here (the crew taps once, so every member's
-  // entry has the same times: one stretch per start/end/lots, never once per person).
-  const sharedStretches = new Map<string, number>()
+  // "Start on several lots": per set of lots, the crew's stretches are merged (members tap together; overlaps count once), then
+  // this visit gets its even share of that wall-clock time.
+  const sharedSets = new Map<string, { e: TimeEntry; list: Array<{ start: number; end: number }> }>()
   for (const e of entries) {
     if (e.kind !== 'work') continue
     const split = isSplitEntry(e)
@@ -261,16 +261,22 @@ export function timeOnSite(entries: readonly TimeEntry[], workOrderId: string): 
       continue
     }
     if (split) {
-      const secs = Math.max(0, Math.round((Date.parse(e.endedAt) - Date.parse(e.startedAt)) / 1000))
-      sharedStretches.set(`${e.startedAt}|${e.endedAt}|${entryStops(e).map((st) => st.workOrderId).join(',')}`, stopShareSeconds(e, secs, (st) => st.workOrderId === workOrderId))
+      const key = entryStops(e).map((st) => st.workOrderId).join(',')
+      const g = sharedSets.get(key) ?? { e, list: [] }
+      g.list.push({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt) })
+      sharedSets.set(key, g)
       continue
     }
     first = Math.min(first, Date.parse(e.startedAt))
     last = Math.max(last, Date.parse(e.endedAt))
   }
   const whole = first === Infinity || last <= first ? null : (last - first) / 3_600_000
-  if (sharedStretches.size === 0) return { hours: whole, open }
-  const shared = Array.from(sharedStretches.values()).reduce((a, b) => a + b, 0) / 3600
+  if (sharedSets.size === 0) return { hours: whole, open }
+  let sharedSeconds = 0
+  sharedSets.forEach((g) => {
+    sharedSeconds += stopShareSeconds(g.e, totalSeconds(mergeIntervals(g.list)), (st) => st.workOrderId === workOrderId)
+  })
+  const shared = sharedSeconds / 3600
   return { hours: (whole ?? 0) + shared > 0 ? (whole ?? 0) + shared : null, open }
 }
 

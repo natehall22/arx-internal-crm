@@ -16,6 +16,7 @@ import { applyClockTap, loadClockState, loadTimeWeek, loadWorkSecondsByJob, load
 import { allocateShiftTime, entryFromRow, entryStops, localTimeToInstant, parseClockTap, stopShareSeconds, type ClockTap, type TimeEntry } from '@/lib/time-tracking'
 import { timeOnSite } from '@/lib/crew-incentives'
 import { averageHoursPerUnit, summarizeJobLabor } from '@/lib/job-labor'
+import { optimistic } from '@/components/time/useClock'
 import { loadJobLabor } from '@/lib/job-labor-db'
 
 const TZ = DEFAULT_TIMEZONE
@@ -244,5 +245,31 @@ describe('job labor (hours per job / per person, averages per pallet)', () => {
     const avg = averageHoursPerUnit([JOB(1), JOB(2)].map((jobId) => ({ jobId, crewSeconds: res!.byJob.get(jobId)!.crewSeconds, crewSize: 2, units: 4, unitSource: 'used' as const, crewKey: 's1', crewName: 'Sod Team' })))
     expect(avg.crewHours).toBe(8)
     expect(avg.hoursPerUnit).toBe(1)
+  })
+})
+
+describe('review fixes', () => {
+  it('readOnStops refuses more than 100 ids in one read (each id is sent twice)', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `id${i}`)
+    await expect(readOnStops('production_job_id', ids, async () => ({ data: [], error: null }))).rejects.toThrow(/at most 100/)
+  })
+
+  it('on-site time merges overlapping several-lots stretches (union), then takes this lot’s share', () => {
+    const row = (u: string, from: string, to: string): TimeEntry =>
+      entryFromRow({ id: `${u}${from}`, user_id: u, sub_id: 's1', work_order_id: WO(1), production_job_id: JOB(1), kind: 'work', started_at: T(from).toISOString(), ended_at: T(to).toISOString(), source: 'lead_tap', shared_work_order_ids: [WO(1), WO(2)], shared_job_ids: [JOB(1), JOB(2)] })
+    // Larry 7–10, Carla 8–11 on the same two lots: on site 7–11 = 4 h, half on each lot = 2 h (not 3 h).
+    const work = [row(U1, '07:00', '10:00'), row(U2, '08:00', '11:00')]
+    expect(timeOnSite(work, WO(2)).hours).toBeCloseTo(2, 6)
+    const s = summarizeJobLabor({ names: new Map(), timeZone: TZ, dayFirst: false, tradeOfStop: () => null, jobTrade: null, tradeLabel: (x: string) => x, personEntries: new Map(), jobWork: work, jobId: JOB(2) })
+    expect(s.onSiteSeconds).toBe(2 * 3600)
+    expect(s.crewSeconds).toBe(3 * 3600) // 1.5 h each
+  })
+
+  it('the phone’s optimistic picture for a several-lots tap: one clock on every lot, machines on those lots kept', () => {
+    const at = T('07:00').toISOString()
+    const base = { ready: true, people: [{ userId: U1, name: 'Larry', isLead: true, open: null, onBreak: false, travelling: false }], equipment: [{ entryId: 'm1', name: 'Tractor', workOrderId: WO(2), startedAt: at }, { entryId: 'm2', name: 'Skid', workOrderId: WO(4), startedAt: at }], equipmentChoices: [], finishQuestions: [], captureLocation: false, timeZone: TZ } as unknown as Parameters<typeof optimistic>[0]
+    const s = optimistic(base, 'clock_in', { workOrderIds: [WO(1), WO(2)], userIds: [U1] }, at)
+    expect(s.people[0].open).toMatchObject({ workOrderId: WO(1), workOrderIds: [WO(1), WO(2)] })
+    expect(s.equipment.map((e) => e.entryId)).toEqual(['m1'])
   })
 })

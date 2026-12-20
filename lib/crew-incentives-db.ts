@@ -39,17 +39,17 @@ import { addWeeks, cutoffYmd, weekCutoffContaining, type PayWeekSchedule } from 
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { TIME_ENTRY_COLUMNS, entryFromRow, entryStops } from '@/lib/time-tracking'
-import { readOnStops } from '@/lib/time-tracking-db'
+import { readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
 
 type Row = Record<string, unknown>
 
 const LOOKBACK_DAYS = 28
 const CHUNK = 200
 
-async function inChunks<T>(ids: readonly string[], run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<T[]> {
+async function inChunks<T>(ids: readonly string[], run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message?: string } | null }>, size = CHUNK): Promise<T[]> {
   const out: T[] = []
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await run(ids.slice(i, i + CHUNK) as string[])
+  for (let i = 0; i < ids.length; i += size) {
+    const { data, error } = await run(ids.slice(i, i + size) as string[])
     if (error) throw new Error(error.message ?? 'read failed')
     out.push(...((data ?? []) as T[]))
   }
@@ -248,7 +248,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
   const [photos, work, roster, charges, marks] = await Promise.all([
     inChunks<{ work_order_id: string; photo_tag: string | null }>(ids, (c) => db.from('photos').select('work_order_id, photo_tag').in('work_order_id', c).is('deleted_at', null)),
     // "Several lots" entries carrying one of these visits too (readOnStops); de-duplicated below (one entry can match two chunks).
-    inChunks<Row>(ids, (c) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null) })),
+    inChunks<Row>(ids, (c) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null) }), STOP_IDS_PER_READ),
     inChunks<{ sub_id: string; user_id: string; created_at?: string | null }>(subIds, (c) => db.from('crew_members').select('sub_id, user_id, created_at').in('sub_id', c)),
     settings.weeklyTarget.on && settings.weeklyTarget.basis === 'dollars'
       ? inChunks<{ work_order_id: string; price: number | string | null }>(ids, (c) => db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', c))

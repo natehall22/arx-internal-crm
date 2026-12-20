@@ -289,4 +289,15 @@ describe("a job's billing setup", () => {
     expect(await saveJobHourlySetup(db.client, ORG, OTHER_ORG_JOB, { mode: 'fixed', estimatedHours: null, rateItemId: null })).toMatchObject({ ok: false, status: 404 })
     expect(db.tables.production_jobs[2].billing_mode).toBe('time_materials')
   })
+
+  it('refuses switching to by the hour while the job has shared (several lots) crew time, open or closed', async () => {
+    for (const ended of [null, '2026-06-10T15:00:00.000Z']) {
+      const db = seed()
+      db.tables.time_entries.push({ id: 'shared-1', org_id: ORG, user_id: 'u-x', kind: 'work', production_job_id: 'other-job', work_order_id: null, shared_job_ids: ['other-job', JOB_FIXED], shared_work_order_ids: ['wo-a', 'wo-b'], started_at: '2026-06-10T11:00:00.000Z', ended_at: ended, removed_at: null })
+      const r = await saveJobHourlySetup(db.client, ORG, JOB_FIXED, { mode: 'time_materials', estimatedHours: 12.5, rateItemId: LABOR })
+      expect(r).toMatchObject({ ok: false, status: 409 })
+      expect((r as { error: string }).error).toMatch(/shared crew time/)
+      expect(db.tables.production_jobs[1].billing_mode).not.toBe('time_materials')
+    }
+  })
 })

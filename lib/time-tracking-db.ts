@@ -246,12 +246,17 @@ export async function loadWorkSecondsByJob(admin: SupabaseClient, orgId: string,
  * shared-stop array overlapping the ids), and is run again with null (the caller's plain filter) when migration 202612190110
  * isn't applied yet (no shared column → no shared entries can exist). `column` null = plain filter only.
  */
+/** Most ids per `readOnStops` request: each id appears twice in the filter (the column and the shared array), so 100 keeps the URL the size of a 200-id `.in()`. Callers chunk their ids at this size. */
+export const STOP_IDS_PER_READ = 100
+
 export async function readOnStops<R>(
   column: 'production_job_id' | 'work_order_id' | null,
   ids: string[],
   run: (orFilter: string | null) => PromiseLike<{ data: R | null; error: { code?: string; message?: string } | null }>
 ): Promise<{ data: R | null; error: { code?: string; message?: string } | null }> {
   if (!column || ids.length === 0) return run(null)
+  // Callers chunk at STOP_IDS_PER_READ (their plain fallback filter is built from the same list, so a split here would not narrow it).
+  if (ids.length > STOP_IDS_PER_READ) throw new Error(`readOnStops: at most ${STOP_IDS_PER_READ} ids per read`)
   const shared = column === 'production_job_id' ? 'shared_job_ids' : 'shared_work_order_ids'
   const res = await run(`${column}.in.(${ids.join(',')}),${shared}.ov.{${ids.join(',')}}`)
   if (res.error && isMissingColumn(res.error, shared)) return run(null)
@@ -262,11 +267,11 @@ async function workSecondsBy(admin: SupabaseClient, orgId: string, column: 'work
   const out = new Map<string, number>()
   const PAGE = 1000
   const MAX_PAGES = 20
-  for (let i = 0; i < ids.length; i += 200) {
+  for (let i = 0; i < ids.length; i += STOP_IDS_PER_READ) {
     // Paged, never cut off: past MAX_PAGES it throws, so the card shows a dash instead of hours that quietly leave entries out.
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new Error('Too many time entries to total')
-      const part = ids.slice(i, i + 200)
+      const part = ids.slice(i, i + STOP_IDS_PER_READ)
       const { data, error } = await readOnStops<Array<Record<string, unknown>>>(column, part, (f) => {
         const q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).eq('kind', 'work')
         return (f ? q.or(f) : q.in(column, part))
