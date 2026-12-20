@@ -24,10 +24,10 @@ export function StageStrip({ tiles, onJump }: { tiles: StripTile[]; onJump: (key
                   e.preventDefault()
                   onJump(t.key)
                 }}
-                className="block min-h-tap rounded-ui border border-surface-line bg-surface p-3 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+                className="look-stat block min-h-tap rounded-ui border border-surface-line bg-surface p-3 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
               >
-                <span className="block text-ui-base font-semibold text-ink">{label}</span>
-                <span className="block text-ui-xl font-bold tabular-nums text-ink"><CountTo value={t.count} /></span>
+                <span className="look-stat-label block text-ui-base font-semibold text-ink">{label}</span>
+                <span className="look-stat-value block text-ui-xl font-bold tabular-nums text-ink"><CountTo value={t.count} /></span>
                 {t.stuck !== null && t.stuck > 0 ? <span data-testid="stage-stuck" className="block text-ui-sm font-semibold text-red-800"><CountTo value={t.stuck} /> stuck</span> : null}
               </a>
             </li>

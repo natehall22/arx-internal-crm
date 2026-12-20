@@ -781,6 +781,11 @@ export async function saveJobHourlySetup(admin: SupabaseClient, orgId: string, j
     // org-scope-ok: the job was read in orgId just above; job_invoices.org_id is set by trigger from the job
     const { data: dep } = await admin.from('job_invoices').select('id').eq('job_id', jobId).eq('invoice_kind', 'deposit').neq('status', 'void').limit(1)
     if ((dep ?? []).length > 0) return { ok: false, status: 409, error: 'This job has a deposit invoice. Void or credit the deposit first, then bill by the hour.' }
+    // "Start on several lots": time shared with other lots is split evenly for costing, but a billed hour can't be split, so a
+    // job with any shared crew time (open or closed) stays as sold. Before migration 202612190110 there is none (no column).
+    const shared = await orgDb(admin, orgId).from('time_entries').select('id').contains('shared_job_ids', [jobId]).is('removed_at', null).limit(1)
+    if (shared.error && !isMissingColumn(shared.error, 'shared_job_ids')) throw new Error(`hourly billing: read shared time: ${shared.error.message}`)
+    if (!shared.error && (shared.data ?? []).length > 0) return { ok: false, status: 409, error: 'This lot has shared crew time (started on several lots at once); hourly billing can’t split it. Keep it as sold.' }
   }
   if (patch.mode === 'fixed') {
     const live = await liveBilledHoursInvoices(admin, orgId, jobId)

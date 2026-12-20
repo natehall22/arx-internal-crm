@@ -16,7 +16,8 @@ import { addDaysYmd, SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { loadVisits } from '@/lib/service-plans-db'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import { loadClockedInUserIds } from '@/lib/time-tracking-db'
+import { loadClockedInUserIds, readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
+import { entryFromRow, entryStops } from '@/lib/time-tracking'
 import { rollWorkOrder } from '@/lib/work-order-roll'
 import { autoRollSpent, canAutoRollTrade, jobAllowsAutoRoll, tradeLastDay } from '@/lib/work-order-rolls'
 import { chunk200, loadAutoRollState, loadCrewWorkNotDone } from '@/lib/auto-roll-state'
@@ -91,9 +92,16 @@ export async function runAutoRollForOrg(admin: SupabaseClient, org: NightlyOrg, 
       }
       for (const part of chunk200(ids)) {
         if (kind === 'visit') {
-          const t = await db.from('time_entries').select('work_order_id').in('work_order_id', part).is('removed_at', null)
-          if (t.error && !isMissingTable(t.error)) return fail('clock-time', t.error.message)
-          if (!t.error) for (const r of (t.data ?? []) as Array<{ work_order_id: string | null }>) if (r.work_order_id) started.add(r.work_order_id)
+          // A lot worked as one of "several lots" has clock time too (readOnStops: the shared-stop list, when that column exists).
+          for (let i = 0; i < part.length; i += STOP_IDS_PER_READ) {
+            const sub = part.slice(i, i + STOP_IDS_PER_READ)
+            const t = await readOnStops<Array<Record<string, unknown>>>('work_order_id', sub, (f) => {
+              const q = db.from('time_entries').select('*')
+              return (f ? q.or(f) : q.in('work_order_id', sub)).is('removed_at', null)
+            })
+            if (t.error && !isMissingTable(t.error)) return fail('clock-time', t.error.message ?? 'read failed')
+            if (!t.error) for (const r of t.data ?? []) for (const st of entryStops(entryFromRow(r))) if (st.workOrderId) started.add(st.workOrderId)
+          }
         }
       }
       let state: Awaited<ReturnType<typeof loadAutoRollState>>

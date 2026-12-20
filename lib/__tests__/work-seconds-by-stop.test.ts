@@ -4,7 +4,7 @@ const ranges: Array<[number, number]> = []
 jest.mock('@/lib/supabase/org-db', () => ({
   orgDb: () => {
     const q: Record<string, unknown> = {}
-    for (const m of ['select', 'is', 'eq', 'in', 'gte', 'lte', 'order']) q[m] = () => q
+    for (const m of ['select', 'is', 'eq', 'in', 'or', 'gte', 'lte', 'order']) q[m] = () => q
     q.range = async (a: number, b: number) => { ranges.push([a, b]); return { data: pages[ranges.length - 1] ?? [], error: null } }
     return { from: () => q }
   },

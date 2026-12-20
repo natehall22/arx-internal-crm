@@ -13,7 +13,7 @@ import RollButton, { type RollOutcome } from '@/components/schedule/RollButton'
 import type { RollReason } from '@/lib/work-order-rolls'
 import type { CrewMoney } from '@/lib/visit-collections'
 import { CrewPhotoButtons } from './CrewPhotoButtons'
-import { ClockHereButton, ClockPanel } from '@/components/time/ClockPanel'
+import { ClockHereButton, ClockPanel, SeveralLotsStart } from '@/components/time/ClockPanel'
 import { DayClockCard } from '@/components/time/DayClockCard'
 import { useClock, usePresence, type ClockState } from '@/components/time/useClock'
 import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
@@ -442,10 +442,17 @@ export default function CrewDayList({
           </p>
         ) : null}
         {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" /> : null}
-        {clockOn ? <ClockPanel clock={clock} selected={present} setSelected={setPresent} placeLabel={(o) => stopLabel(o.workOrderId)} title="Crew time" notices={false} hidePicker /> : null}
+        {clockOn ? <ClockPanel clock={clock} selected={present} setSelected={setPresent} placeLabel={(o) => (o.workOrderIds && o.workOrderIds.length > 1 ? `${o.workOrderIds.map((id) => projects.find((x) => x.id === id)?.lot ?? stopLabel(id) ?? 'a lot').join(' + ')} (time split evenly)` : stopLabel(o.workOrderId))} title="Crew time" notices={false} hidePicker /> : null}
         {projects.length > 0 ? (
           <section aria-label="Project work today" className="flex flex-col gap-3">
             <h2 className="text-lg font-bold">Project work today</h2>
+            {clockOn ? (
+              <SeveralLotsStart
+                clock={clock}
+                selected={present}
+                lots={projects.filter((p) => p.lot && p.status !== 'completed' && !rolledAway.has(p.id)).map((p) => ({ workOrderId: p.id, label: `${p.lot}${p.address ? ` — ${p.address}` : ''}` }))}
+              />
+            ) : null}
             <ul className="flex flex-col gap-3">
               {projects.filter((p) => !rolledAway.has(p.id)).map((p) => {
                 const closed = p.status === 'completed' || stopsDone.has(p.id)

@@ -38,17 +38,18 @@ import { findWeekNear, isPeriodClaimedError, pickOpenWeek } from '@/lib/payroll-
 import { addWeeks, cutoffYmd, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { orgDb } from '@/lib/supabase/org-db'
-import { TIME_ENTRY_COLUMNS, entryFromRow } from '@/lib/time-tracking'
+import { TIME_ENTRY_COLUMNS, entryFromRow, entryStops } from '@/lib/time-tracking'
+import { readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
 
 type Row = Record<string, unknown>
 
 const LOOKBACK_DAYS = 28
 const CHUNK = 200
 
-async function inChunks<T>(ids: readonly string[], run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<T[]> {
+async function inChunks<T>(ids: readonly string[], run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message?: string } | null }>, size = CHUNK): Promise<T[]> {
   const out: T[] = []
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await run(ids.slice(i, i + CHUNK) as string[])
+  for (let i = 0; i < ids.length; i += size) {
+    const { data, error } = await run(ids.slice(i, i + size) as string[])
     if (error) throw new Error(error.message ?? 'read failed')
     out.push(...((data ?? []) as T[]))
   }
@@ -246,14 +247,15 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
 
   const [photos, work, roster, charges, marks] = await Promise.all([
     inChunks<{ work_order_id: string; photo_tag: string | null }>(ids, (c) => db.from('photos').select('work_order_id, photo_tag').in('work_order_id', c).is('deleted_at', null)),
-    inChunks<Row>(ids, (c) => db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work').in('work_order_id', c).is('removed_at', null)),
+    // "Several lots" entries carrying one of these visits too (readOnStops); de-duplicated below (one entry can match two chunks).
+    inChunks<Row>(ids, (c) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null) }), STOP_IDS_PER_READ),
     inChunks<{ sub_id: string; user_id: string; created_at?: string | null }>(subIds, (c) => db.from('crew_members').select('sub_id, user_id, created_at').in('sub_id', c)),
     settings.weeklyTarget.on && settings.weeklyTarget.basis === 'dollars'
       ? inChunks<{ work_order_id: string; price: number | string | null }>(ids, (c) => db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', c))
       : Promise.resolve([] as Array<{ work_order_id: string; price: number | string | null }>),
     inChunks<{ work_order_id: string; kind: string; marked_at: string; marked_by: string | null }>(ids, (c) => db.from('crew_visit_marks').select('work_order_id, kind, marked_at, marked_by').in('work_order_id', c)),
   ])
-  const workEntries = work.map(entryFromRow)
+  const workEntries = Array.from(new Map(work.map((r) => [String(r.id), entryFromRow(r)])).values())
 
   // People: only those still active get a line; names for "marked by".
   const personIds = Array.from(new Set([...workEntries.map((e) => e.userId), ...roster.map((r) => r.user_id), ...marks.map((m) => m.marked_by)].filter((x): x is string => !!x)))
@@ -292,7 +294,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
   const weekAgg = new Map<string, CrewWeekAgg>()
   for (const w of eligible) {
     const completedMs = Date.parse(w.completed_at as string)
-    const clocked = Array.from(new Set(workEntries.filter((e) => e.workOrderId === w.id && e.userId).map((e) => e.userId as string)))
+    const clocked = Array.from(new Set(workEntries.filter((e) => entryStops(e).some((st) => st.workOrderId === w.id) && e.userId).map((e) => e.userId as string)))
     // Who worked it: the clock; else the crew's roster AS OF the visit (people who joined later are not on it). Never someone deactivated.
     const members = (clocked.length ? clocked : w.assigned_sub_id ? (rosterBySub.get(w.assigned_sub_id) ?? []).filter((r) => r.joinedAt <= completedMs).map((r) => r.userId) : []).filter(isActive)
     const site = timeOnSite(workEntries, w.id)
@@ -355,7 +357,7 @@ export type MarkResult = { ok: true } | { ok: false; status: 400 | 403 | 404 | 4
 async function visitCrewIds(admin: SupabaseClient, orgId: string, workOrderId: string, subId: string | null): Promise<Set<string>> {
   const out = new Set<string>()
   const db = orgDb(admin, orgId)
-  const { data: clock } = await db.from('time_entries').select('user_id').eq('work_order_id', workOrderId).is('removed_at', null)
+  const { data: clock } = await readOnStops<Array<{ user_id: string | null }>>('work_order_id', [workOrderId], (f) => { const q = db.from('time_entries').select('user_id'); return (f ? q.or(f) : q.eq('work_order_id', workOrderId)).is('removed_at', null) })
   for (const r of (clock ?? []) as Array<{ user_id: string | null }>) if (r.user_id) out.add(r.user_id)
   if (subId) {
     const { data: roster } = await db.from('crew_members').select('user_id').eq('sub_id', subId)

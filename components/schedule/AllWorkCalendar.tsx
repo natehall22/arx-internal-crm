@@ -85,7 +85,7 @@ export default function AllWorkCalendar() {
     setMode('day')
   }
   const tab = (m: Mode, label: string) => (
-    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${mode === m ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`}>
+    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`look-chip ${mode === m ? 'look-chip-on ' : ''}inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${mode === m ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`}>
       {label}
     </button>
   )
