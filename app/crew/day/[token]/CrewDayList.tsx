@@ -485,7 +485,7 @@ export default function CrewDayList({
                           type="button"
                           data-testid="lot-done"
                           aria-disabled={!!afterPhotosRefusal(afterTags[p.id])}
-                          disabled={busy === p.id}
+                          disabled={busy !== null}
                           className={`${btn} mt-3 min-h-[56px] w-full text-lg look-btn-primary ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
                           onClick={() => {
                             const missing = afterPhotosRefusal(afterTags[p.id])
@@ -587,7 +587,7 @@ export default function CrewDayList({
                     </a>
                   ) : null}
                   {onTheWay && !closed && !told[v.id] ? (
-                    <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy === v.id} onClick={() => void onMyWay(v.id)}>
+                    <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy !== null} onClick={() => void onMyWay(v.id)}>
                       On my way
                     </button>
                   ) : null}
@@ -595,7 +595,7 @@ export default function CrewDayList({
                     <CrewPhotoButtons
                       className="col-span-2"
                       busy={busy === v.id}
-                      disabled={busy === v.id}
+                      disabled={busy !== null}
                       savedCount={v.photoCount}
                       onFiles={(files) => void onPhotos(v.id, files)}
                     />
@@ -605,7 +605,7 @@ export default function CrewDayList({
                       <button
                         type="button"
                         className={`${btn} col-span-2 min-h-[56px] bg-green-800 text-lg text-white look-btn-primary`}
-                        disabled={busy === v.id}
+                        disabled={busy !== null}
                         onClick={() => startDone(v)}
                       >
                         Done
@@ -613,7 +613,7 @@ export default function CrewDayList({
                       <button
                         type="button"
                         className={`${btn} col-span-2 mt-2 border-2 border-[#2c2c2a] bg-white look-btn-secondary`}
-                        disabled={busy === v.id}
+                        disabled={busy !== null}
                         onClick={() => setSkipping({ id: v.id, reason: '', notes: '' })}
                       >
                         Skip
@@ -653,12 +653,12 @@ export default function CrewDayList({
                     {v.money && v.money.dueCents > 0 && panel?.id !== v.id ? (
                       <div className="grid grid-cols-1 gap-2">
                         {v.money.canPayOnline ? (
-                          <button type="button" className={`${btn} bg-[#2c2c2a] text-white`} disabled={busy === v.id} onClick={() => void payLink(v, 'text')}>
+                          <button type="button" className={`${btn} bg-[#2c2c2a] text-white`} disabled={busy !== null} onClick={() => void payLink(v, 'text')}>
                             Text pay link
                           </button>
                         ) : null}
                         {v.money.canPayOnline ? (
-                          <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy === v.id} onClick={() => void payLink(v, 'qr')}>
+                          <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy !== null} onClick={() => void payLink(v, 'qr')}>
                             Show QR code
                           </button>
                         ) : null}
@@ -752,7 +752,7 @@ export default function CrewDayList({
                     <p className="text-base font-bold">{crewHere.length ? 'Done. Add a photo, then clock the crew out' : 'Done. Add a photo?'}</p>
                     <CrewPhotoButtons
                       busy={busy === v.id}
-                      disabled={busy === v.id}
+                      disabled={busy !== null}
                       savedCount={v.photoCount}
                       // With the crew clocked in here the panel stays for the clock choice; otherwise a photo closes it.
                       onFiles={(files) => void onPhotos(v.id, files).then(() => !crewHere.length && setAskPhoto(null))}
@@ -821,7 +821,7 @@ export default function CrewDayList({
                         key={r.key}
                         type="button"
                         className={`${btn} ${RESULT_TONE_CLASS[r.tone]}`}
-                        disabled={busy === v.id}
+                        disabled={busy !== null}
                         onClick={() =>
                           void act(v.id, { action: 'done', result: r.key }).then((ok) => {
                             if (!ok) return

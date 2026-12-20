@@ -111,10 +111,10 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // The office's note for THIS crew and today (read by the link's own crew id, never a request value).
   const officeNote = (await loadCrewDayNote(admin, crew.orgId, crew.subId, today))?.note ?? null
   const lookVars = await loadOrgLookStyle(admin, crew.orgId)
-  // The office's run sheet for each of THIS crew's project stops (job ids come from the crew's own stops, scoped to the link's company).
+  // The office's run sheet for each of THIS crew's project stops, today's only, one build per job, at most 12 (job ids come from the crew's own stops, scoped to the link's company).
   const runSheets: Record<string, CrewRunSheet> = {}
   await Promise.all(
-    Array.from(new Set(projects.map((p) => p.jobId))).map(async (jobId) => {
+    Array.from(new Set(projects.map((p) => p.jobId))).slice(0, 12).map(async (jobId) => {
       try {
         const sheet = await buildJobRunSheet(admin, crew.orgId, jobId)
         const crewSheet = sheet ? toCrewRunSheet(sheet) : null

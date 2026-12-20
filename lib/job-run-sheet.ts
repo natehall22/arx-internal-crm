@@ -1,5 +1,5 @@
 import { isLaborLine } from '@/lib/labor-line'
-import { addOnQuantityText, applyAddOnReplacements, buildAddOnOrderItems, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
+import { addOnQuantityText, applyAddOnReplacements, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
@@ -571,14 +571,21 @@ export function toClientRunSheet(sheet: JobRunSheetData): ClientJobRunSheet {
  * What a CREW sees on its phone for one stop (the same sheet the office prints, from this ONE builder): "Read before you start"
  * notes and the sold scope as names + counts. Never a price, a total, a contact, a contract or a change order's dollars.
  */
-export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; qty: number; unit: string }> }
+export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string }> }
 
 export function toCrewRunSheet(sheet: JobRunSheetData): CrewRunSheet | null {
-  const scope = (sheet.soldScope?.line_items ?? []).filter((l) => l.quantity > 0).map((l) => ({ name: l.name, qty: l.quantity, unit: l.unit }))
-  const scopeText = sheet.fields.scope_of_work?.value?.trim() || null
-  const headsUp = sheet.headsUp.filter((h) => h.body.trim())
+  // The office sheet's own rules (lib/materials-order-addons.ts): no pricing modifiers (percent units, price tiers, discounts), no labor
+  // charges, a real quantity; the count text is the one the office sheet prints. Names lose any dollar amount typed into them.
+  const scope: CrewRunSheet['scope'] = []
+  for (const l of sheet.soldScope?.line_items ?? []) {
+    if (!isPhysicalAddOn({ ...l, is_adder: true })) continue
+    const name = clean(stripDollarAmounts(l.name ?? ''))
+    if (name) scope.push({ name, count: addOnQuantityText(l) })
+  }
+  const scopeText = clean(stripDollarAmounts(sheet.fields.scope_of_work?.value ?? ''))
+  const headsUp = sheet.headsUp.map((h) => ({ label: h.label, body: stripDollarAmounts(h.body).trim() })).filter((h) => h.body)
   if (headsUp.length === 0 && scope.length === 0 && !scopeText) return null
-  return { headsUp, scopeText, scope }
+  return { headsUp, scopeText: scopeText || null, scope }
 }
 
 /** Pre-migration deploys must not 500 the whole job page — treat a missing table as "no edits". */

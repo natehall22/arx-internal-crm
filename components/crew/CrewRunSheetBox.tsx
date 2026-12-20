@@ -12,7 +12,7 @@ export default function CrewRunSheetBox({ sheet }: { sheet: CrewRunSheet }) {
   const [open, setOpen] = useState(false)
   const count = sheet.scope.length + (sheet.scopeText ? 1 : 0)
   return (
-    <div className="mt-3 flex flex-col gap-2 text-[#2c2c2a]" data-testid="crew-run-sheet">
+    <div className="crew-print mt-3 flex flex-col gap-2 text-[#2c2c2a]" data-testid="crew-run-sheet">
       {sheet.headsUp.length > 0 ? (
         <section aria-label="Read before you start" className="crew-panel rounded-ui border-2 border-[#2c2c2a] bg-[#fff4cc] p-3" data-testid="crew-heads-up">
           <h3 className="text-lg font-bold">Read before you start</h3>
@@ -40,7 +40,7 @@ export default function CrewRunSheetBox({ sheet }: { sheet: CrewRunSheet }) {
                 {sheet.scope.map((l, i) => (
                   <li key={i} className="flex items-baseline justify-between gap-3 border-b border-[#2c2c2a]/30 py-1 text-base">
                     <span className="min-w-0 break-words">{l.name}</span>
-                    <span className="shrink-0 font-bold">{`${l.qty} ${l.unit}`.trim()}</span>
+                    <span className="shrink-0 font-bold">{l.count}</span>
                   </li>
                 ))}
               </ul>

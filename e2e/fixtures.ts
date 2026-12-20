@@ -904,7 +904,7 @@ export const HARNESS_CREW_RUN_SHEETS = {
   'job-grade-1': {
     headsUp: [{ label: 'Septic', body: 'Septic line is 1 ft under grade at the back corner. Hand dig there.' }, { label: null, body: 'Park on the street, not the driveway.' }],
     scopeText: null,
-    scope: [{ name: 'Small plant package', qty: 1, unit: 'each' }, { name: 'Pine straw', qty: 24, unit: 'bales' }, { name: 'Sod pallet', qty: 10, unit: 'pallets' }],
+    scope: [{ name: 'Small plant package', count: '1 ea' }, { name: 'Pine straw', count: '24 bales' }, { name: 'Sod pallet', count: '10 pallets' }],
   },
 }
 
