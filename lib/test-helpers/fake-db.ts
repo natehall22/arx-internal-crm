@@ -48,13 +48,18 @@ export function createFakeDb(
   const newId = () => (opts.idFactory ? opts.idFactory() : `gen-${autoId++}`)
   const rel = opts.relations ?? {}
 
+  // Commas inside (…) / {…} lists belong to the list, not the or(): protect them before splitting.
+  const splitOr = (expr: string) => expr.replace(/[({][^)}]*[)}]/g, (list) => list.replace(/,/g, '|')).split(',')
   const matchOr = (row: Row, expr: string) =>
-    expr.split(',').some((part) => {
-      const m = part.trim().match(/^([a-z_]+)\.(is|gte|lte|gt|lt|eq|neq|cs)\.(.*)$/i)
+    splitOr(expr).some((part) => {
+      const m = part.trim().match(/^([a-z_]+)\.(is|gte|lte|gt|lt|eq|neq|cs|in|ov)\.(.*)$/i)
       if (!m) return true
       const [, col, op, rawVal] = m
       const val = rawVal.replace(/^"|"$/g, '')
       const cell = row[col]
+      // `col.in.(a|b)` / array overlap `col.ov.{a|b}` (the list separator inside or() is '|' here, see splitOr).
+      if (op === 'in') return val.replace(/^\(|\)$/g, '').split('|').includes(String(cell))
+      if (op === 'ov') return Array.isArray(cell) && val.replace(/^\{|\}$/g, '').split('|').some((x) => (cell as unknown[]).includes(x))
       // Array contains (`col.cs.{a}`), one element: the only shape the app uses inside or().
       if (op === 'cs') return Array.isArray(cell) && cell.includes(val.replace(/^\{|\}$/g, ''))
       if (op === 'is') return val === 'null' ? cell == null : cell === (val === 'true')

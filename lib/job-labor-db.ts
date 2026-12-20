@@ -28,8 +28,8 @@ import { loadLotPallets } from '@/lib/lot-pallets-db'
 import { loadOrgTrades, MIXED_JOB_TYPE, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import { entryFromRow, localTimeToInstant, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
-import { isTimeTrackingNotReadyError, loadAnyNames, loadClockConfig } from '@/lib/time-tracking-db'
+import { entryFromRow, entryStops, localTimeToInstant, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
+import { isTimeTrackingNotReadyError, loadAnyNames, loadClockConfig, readOnStops } from '@/lib/time-tracking-db'
 
 const PAGE = 1000
 const MAX_PAGES = 30
@@ -75,12 +75,21 @@ export async function loadJobLabor(
   const db = orgDb(admin, orgId)
   const [config, trades] = await Promise.all([loadClockConfig(admin, orgId), opts.trades ? Promise.resolve(opts.trades) : loadOrgTrades(admin, orgId)])
   const work: TimeEntry[] = []
+  const seen = new Set<string>()
   for (const chunk of chunks(ids)) {
+    // "Start on several lots" entries carrying one of these jobs too (readOnStops); one entry can match two chunks → de-duplicated.
     const rows = await readPaged((from, to) =>
-      db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work').is('removed_at', null).in('production_job_id', chunk).order('started_at', { ascending: true }).order('id').range(from, to)
+      readOnStops<Array<Record<string, unknown>>>('production_job_id', chunk, (f) => {
+        const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work').is('removed_at', null)
+        return (f ? q.or(f) : q.in('production_job_id', chunk)).order('started_at', { ascending: true }).order('id').range(from, to)
+      })
     )
     if (rows === null) return null
-    work.push(...rows.map(entryFromRow))
+    for (const e of rows.map(entryFromRow)) {
+      if (seen.has(e.id)) continue
+      seen.add(e.id)
+      work.push(e)
+    }
   }
   // Each person's breaks and day clock around those days: the same entries job costing subtracts / trims by.
   const users = Array.from(new Set(work.map((e) => e.userId).filter((u): u is string => !!u)))
@@ -103,7 +112,7 @@ export async function loadJobLabor(
       }
     }
   }
-  const stopIds = Array.from(new Set(work.map((e) => e.workOrderId).filter((w): w is string => !!w)))
+  const stopIds = Array.from(new Set(work.flatMap((e) => entryStops(e).map((st) => st.workOrderId)).filter((w): w is string => !!w)))
   const stopTrade = new Map<string, string | null>()
   for (const chunk of chunks(stopIds)) {
     const { data, error } = await db.from('work_orders').select('id, trade').in('id', chunk)
@@ -134,7 +143,8 @@ export async function loadJobLabor(
     byJob.set(
       id,
       summarizeJobLabor({
-        jobWork: work.filter((e) => e.jobId === id),
+        jobWork: work.filter((e) => entryStops(e).some((st) => st.jobId === id)),
+        jobId: id,
         personEntries,
         names,
         timeZone: config.timeZone,
@@ -335,10 +345,11 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
   const nextDay = new Date(Date.parse(`${f.to}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10)
   const end = localTimeToInstant(nextDay, '00:00', tz) ?? new Date(endDay.getTime() + DAY_MS)
   const tapped = await readPaged((from, to) =>
-    db.from('time_entries').select('production_job_id, started_at').eq('kind', 'work').is('removed_at', null).not('production_job_id', 'is', null).gte('started_at', start.toISOString()).lt('started_at', end.toISOString()).order('started_at', { ascending: false }).order('id').range(from, to)
+    db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work').is('removed_at', null).not('production_job_id', 'is', null).gte('started_at', start.toISOString()).lt('started_at', end.toISOString()).order('started_at', { ascending: false }).order('id').range(from, to)
   )
   if (tapped === null) return blank
-  const allIds = Array.from(new Set(tapped.map((r) => String(r.production_job_id))))
+  // Every lot of a "several lots" entry is a job with time in the range (newest first, as before).
+  const allIds = Array.from(new Set(tapped.flatMap((r) => entryStops(entryFromRow(r)).map((st) => st.jobId)).filter((j): j is string => !!j)))
   // Cancelled jobs are dropped first, then the newest LABOR_REPORT_MAX_JOBS kept (order = newest job time first).
   const byId = new Map<string, JobRow>()
   for (const chunk of chunks(allIds)) {
