@@ -95,7 +95,12 @@ export async function loadJobLabor(
         db.from('time_entries').select(TIME_ENTRY_COLUMNS).in('kind', ['break', 'shift']).is('removed_at', null).in('user_id', chunk).gte('started_at', fromIso).lte('started_at', toIso).order('started_at', { ascending: true }).order('id').range(from, to)
       )
       if (rows === null) return null
-      for (const e of rows.map(entryFromRow)) if (e.userId) personEntries.set(e.userId, [...(personEntries.get(e.userId) ?? []), e])
+      for (const e of rows.map(entryFromRow)) {
+        if (!e.userId) continue
+        const list = personEntries.get(e.userId) ?? []
+        list.push(e)
+        personEntries.set(e.userId, list)
+      }
     }
   }
   const stopIds = Array.from(new Set(work.map((e) => e.workOrderId).filter((w): w is string => !!w)))
@@ -241,7 +246,11 @@ async function loadSoldLaborLines(admin: SupabaseClient, orgId: string, jobIds: 
     }
     for (const r of (data ?? []) as Array<{ id: string; labor_hours_per_unit: number | string | null }>) hours.set(r.id, num(r.labor_hours_per_unit))
   }
-  for (const l of lines) out.set(l.job_id, [...(out.get(l.job_id) ?? []), { itemId: l.item_id, qty: Number(l.qty), hoursPerUnit: l.item_id ? hours.get(l.item_id) ?? null : null }])
+  for (const l of lines) {
+    const list = out.get(l.job_id) ?? []
+    list.push({ itemId: l.item_id, qty: Number(l.qty), hoursPerUnit: l.item_id ? hours.get(l.item_id) ?? null : null })
+    out.set(l.job_id, list)
+  }
   return out
 }
 
@@ -330,14 +339,16 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
   )
   if (tapped === null) return blank
   const allIds = Array.from(new Set(tapped.map((r) => String(r.production_job_id))))
-  const capped = allIds.length > LABOR_REPORT_MAX_JOBS
-  const jobIds = allIds.slice(0, LABOR_REPORT_MAX_JOBS)
-  const jobs: JobRow[] = []
-  for (const chunk of chunks(jobIds)) {
+  // Cancelled jobs are dropped first, then the newest LABOR_REPORT_MAX_JOBS kept (order = newest job time first).
+  const byId = new Map<string, JobRow>()
+  for (const chunk of chunks(allIds)) {
     const { data, error } = await db.from('production_jobs').select('id, job_number, address_text, status, job_type, customer_id, property_id, estimated_hours, sale_amount, dealer_fee_amount').in('id', chunk)
     if (error) throw error
-    jobs.push(...((data ?? []) as JobRow[]).filter((j) => j.status !== 'cancelled'))
+    for (const j of (data ?? []) as JobRow[]) if (j.status !== 'cancelled') byId.set(j.id, j)
   }
+  const live = allIds.map((id) => byId.get(id)).filter((j): j is JobRow => !!j)
+  const capped = live.length > LABOR_REPORT_MAX_JOBS
+  const jobs = live.slice(0, LABOR_REPORT_MAX_JOBS)
   const ids = jobs.map((j) => j.id)
   const labor = await loadJobLabor(admin, orgId, ids, { jobTypes: new Map(jobs.map((j) => [j.id, j.job_type])), trades })
   if (!labor) return blank
@@ -366,7 +377,11 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
   for (const chunk of chunks(crewIds)) {
     const { data, error } = await db.from('crew_members').select('sub_id, user_id, is_lead').in('sub_id', chunk).eq('is_lead', true)
     if (error) throw error
-    for (const r of (data ?? []) as Array<{ sub_id: string; user_id: string }>) leadsByCrew.set(r.sub_id, [...(leadsByCrew.get(r.sub_id) ?? []), r.user_id])
+    for (const r of (data ?? []) as Array<{ sub_id: string; user_id: string }>) {
+      const list = leadsByCrew.get(r.sub_id) ?? []
+      list.push(r.user_id)
+      leadsByCrew.set(r.sub_id, list)
+    }
   }
   const leadNames = await loadAnyNames(admin, orgId, Array.from(leadsByCrew.values()).flat())
   const pallets = await loadLotPallets(admin, orgId, ids)
@@ -390,14 +405,18 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
     const mainCrew = s.crews[0]?.subId ?? null
     const prop = j.property_id ? props.get(j.property_id) : undefined
     const builderId = builderOf(j)
-    if (f.crewId && !s.crews.some((c) => c.subId === f.crewId)) continue
-    if (f.leadUserId && !(mainCrew && (leadsByCrew.get(mainCrew) ?? []).includes(f.leadUserId))) continue
     if (f.development && (prop?.community ?? null) !== f.development) continue
     if (f.builderId && builderId !== f.builderId) continue
-    const typed = f.workType ? s.byWorkType.find((w) => w.trade === f.workType) : null
-    if (f.workType && !typed) continue
-    const seconds = typed ? typed.seconds : s.crewSeconds
-    const size = typed ? typed.people : s.crewSize
+    // Crew / crew lead / work type filters count ONLY the matching hours on the job (hours attributed per crew the tap was filed
+    // under, and per work type): a job two crews worked shows just the filtered crew's hours. Without them, the whole job.
+    const subs = crewFilter(f, crewIds, leadsByCrew)
+    const filtered = subs !== null || !!f.workType
+    const cells = s.cells.filter((c) => (subs === null || (c.subId !== null && subs.has(c.subId))) && (!f.workType || c.trade === f.workType))
+    if (filtered && cells.length === 0) continue
+    const seconds = filtered ? cells.reduce((t, c) => t + c.seconds, 0) : s.crewSeconds
+    const size = filtered ? peopleIn(cells) : s.crewSize
+    // The row's crew: the matching crew with the most hours (the job's main crew without a filter). The by-crew average uses it.
+    const rowCrew = filtered ? topCrew(cells) : mainCrew
     for (const w of s.byWorkType) {
       const k = w.trade ?? ''
       const t = typeTotals.get(k) ?? { label: w.label, jobs: 0, seconds: 0 }
@@ -422,13 +441,14 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
       address: j.address_text,
       development: prop?.community ?? null,
       builder: builderId ? customerNames.get(builderId) ?? null : null,
-      crew: mainCrew ? labor.crewNames.get(mainCrew) ?? null : null,
+      crew: rowCrew ? labor.crewNames.get(rowCrew) ?? null : null,
       crewSize: size,
       crewHours: hoursOf(seconds),
       onSiteHours: hoursOf(s.onSiteSeconds),
       people: s.people.filter((p) => p.seconds > 0).map((p) => `${p.name} ${hoursOf(p.seconds)} h`).join(', '),
-      estHours: typed ? null : estimate.hours,
-      overHours: typed ? null : hoursOverEstimate(seconds, estimate.hours),
+      // The estimate is for the whole job: compared only when the row is the whole job.
+      estHours: filtered ? null : estimate.hours,
+      overHours: filtered ? null : hoursOverEstimate(seconds, estimate.hours),
       units,
       unitSource,
       hoursPerUnit: units && seconds > 0 ? Math.round((seconds / 3600 / units) * 100) / 100 : null,
@@ -443,7 +463,7 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
       row.profitPerCrewHour = profitPerCrewHour(revenue > 0 ? revenue : null, direct, s.crewSeconds)
     }
     rows.push(row)
-    unitJobs.push({ jobId: j.id, crewSeconds: seconds, crewSize: size, units, unitSource, crewKey: mainCrew, crewName: row.crew })
+    unitJobs.push({ jobId: j.id, crewSeconds: seconds, crewSize: size, units, unitSource, crewKey: rowCrew, crewName: row.crew })
   }
   const unitLabel = unitKey === 'pallet' ? 'pallet' : itemNames.get(unitKey) ?? 'unit'
   return {
@@ -463,6 +483,29 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
     },
     capped,
   }
+}
+
+/** The crews a crew / crew-lead filter allows (both = the crew, if that lead leads it); null = no crew filter. */
+function crewFilter(f: LaborReportFilters, crewIds: readonly string[], leadsByCrew: ReadonlyMap<string, string[]>): Set<string> | null {
+  if (!f.crewId && !f.leadUserId) return null
+  let set = new Set(f.crewId ? [f.crewId] : crewIds)
+  if (f.leadUserId) set = new Set(Array.from(set).filter((id) => (leadsByCrew.get(id) ?? []).includes(f.leadUserId!)))
+  return set
+}
+
+/** Distinct people with time in the matching crew / work type cells. */
+function peopleIn(cells: readonly JobLaborSummary['cells'][number][]): number {
+  return new Set(cells.flatMap((c) => c.userIds)).size
+}
+
+function topCrew(cells: readonly JobLaborSummary['cells'][number][]): string | null {
+  const by = new Map<string, number>()
+  for (const c of cells) if (c.subId) by.set(c.subId, (by.get(c.subId) ?? 0) + c.seconds)
+  let best: string | null = null
+  by.forEach((sec, id) => {
+    if (best === null || sec > (by.get(best) ?? 0) || (sec === by.get(best) && id < best)) best = id
+  })
+  return best
 }
 
 /** CSV of the report rows (money columns only when present). */

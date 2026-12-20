@@ -22,7 +22,7 @@ describe('summarizeJobLabor', () => {
     expect(s.crewSeconds).toBe(4 * 3 * 3600) // "7 pallets took 3 hours with 4 guys" = 12 crew hours
     expect(s.onSiteSeconds).toBe(3 * 3600)
     expect(s.people.map((p) => p.name).sort()).toEqual(['Ana', 'Luis', 'Mo', 'Steve'])
-    expect(s.crews).toEqual([{ subId: 'crewA', seconds: 12 * 3600 }])
+    expect(s.crews).toEqual([{ subId: 'crewA', seconds: 12 * 3600, people: 4 }])
   })
 
   it('adds several start/stop taps in one day, counts overlaps once and takes lunch out', () => {
@@ -61,6 +61,22 @@ describe('summarizeJobLabor', () => {
       { trade: 'landscaping', label: 'Landscaping', seconds: 6 * 3600, people: 2 },
       { trade: 'tractor_land_work', label: 'Tractor / land work', seconds: 2 * 3600, people: 1 },
     ])
+  })
+
+  it('splits hours by (crew, work type) so a crew filter counts only that crew’s hours on a job two crews worked', () => {
+    const work = [
+      e({ userId: 'u1', subId: 'crewA', kind: 'work', workOrderId: 'woSod', startedAt: at('08:00'), endedAt: at('11:00') }),
+      e({ userId: 'u2', subId: 'crewA', kind: 'work', workOrderId: 'woSod', startedAt: at('08:00'), endedAt: at('11:00') }),
+      e({ userId: 'u3', subId: 'crewB', kind: 'work', workOrderId: 'woTractor', startedAt: at('07:00'), endedAt: at('09:00') }),
+      e({ userId: 'u3', subId: 'crewB', kind: 'work', workOrderId: 'woSod', startedAt: at('13:00'), endedAt: at('14:00') }),
+    ]
+    const s = summarizeJobLabor({ ...base, jobWork: work, personEntries: new Map() })
+    const cell = (sub: string, trade: string) => s.cells.find((c) => c.subId === sub && c.trade === trade)
+    expect(cell('crewA', 'landscaping')).toMatchObject({ seconds: 6 * 3600, userIds: ['u1', 'u2'] })
+    expect(cell('crewB', 'tractor_land_work')).toMatchObject({ seconds: 2 * 3600, userIds: ['u3'] })
+    expect(cell('crewB', 'landscaping')).toMatchObject({ seconds: 3600, userIds: ['u3'] })
+    expect(s.crews).toEqual([{ subId: 'crewA', seconds: 6 * 3600, people: 2 }, { subId: 'crewB', seconds: 3 * 3600, people: 1 }])
+    expect(s.byWorkType.find((w) => w.trade === 'landscaping')).toMatchObject({ seconds: 7 * 3600, people: 3 })
   })
 
   it('falls back to the job trade, else "No work type"', () => {

@@ -20,7 +20,9 @@ export const NO_WORK_TYPE = 'No work type'
 
 export type PersonLabor = { userId: string; name: string; seconds: number; days: number; onClockNow: boolean }
 export type WorkTypeLabor = { trade: string | null; label: string; seconds: number; people: number }
-export type CrewLabor = { subId: string; seconds: number }
+export type CrewLabor = { subId: string; seconds: number; people: number }
+/** One crew's hours of one work type on the job (the report's crew + work type filters read this). */
+export type CrewTypeLabor = { subId: string | null; trade: string | null; seconds: number; userIds: string[] }
 
 export type JobLaborSummary = {
   people: PersonLabor[]
@@ -35,6 +37,8 @@ export type JobLaborSummary = {
   byWorkType: WorkTypeLabor[]
   /** Crews (sub_contractors) by job seconds, most first: the first is the job's main crew. */
   crews: CrewLabor[]
+  /** Hours split by (crew the tap was filed under, work type). */
+  cells: CrewTypeLabor[]
   /** Clocks still running on this job (not counted yet). */
   openClocks: number
 }
@@ -64,8 +68,7 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   const people: PersonLabor[] = []
   const all: Interval[] = []
   const days = new Set<string>()
-  const types = new Map<string, { trade: string | null; seconds: number; people: Set<string> }>()
-  const crews = new Map<string, number>()
+  const cells = new Map<string, { subId: string | null; trade: string | null; seconds: number; people: Set<string> }>()
   for (const userId of users) {
     const mine = closed.filter((e) => e.userId === userId)
     const own = input.personEntries.get(userId) ?? []
@@ -75,24 +78,23 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
     const myDays = new Set(whole.map((i) => localYmd(i.start, input.timeZone)))
     myDays.forEach((d) => days.add(d))
     all.push(...whole)
-    // Per work type: the person's taps of that type only (one open clock per person, so types never overlap in practice).
-    const byTrade = new Map<string, TimeEntry[]>()
+    // Per (crew, work type): the person's taps of that crew and type only (one open clock per person, so cells never overlap in practice).
+    const byCell = new Map<string, { subId: string | null; trade: string | null; list: TimeEntry[] }>()
     for (const e of mine) {
-      const k = tradeOf(e) ?? ''
-      byTrade.set(k, [...(byTrade.get(k) ?? []), e])
+      const trade = tradeOf(e)
+      const k = `${e.subId ?? ''}|${trade ?? ''}`
+      const c = byCell.get(k) ?? { subId: e.subId ?? null, trade, list: [] }
+      c.list.push(e)
+      byCell.set(k, c)
     }
-    byTrade.forEach((list, k) => {
-      const s = totalSeconds(net(list))
+    byCell.forEach((c, k) => {
+      const s = totalSeconds(net(c.list))
       if (s <= 0) return
-      const row = types.get(k) ?? { trade: k || null, seconds: 0, people: new Set<string>() }
+      const row = cells.get(k) ?? { subId: c.subId, trade: c.trade, seconds: 0, people: new Set<string>() }
       row.seconds += s
       row.people.add(userId)
-      types.set(k, row)
+      cells.set(k, row)
     })
-    // Per crew: the crew each tap was filed under.
-    const bySub = new Map<string, TimeEntry[]>()
-    for (const e of mine) if (e.subId) bySub.set(e.subId, [...(bySub.get(e.subId) ?? []), e])
-    bySub.forEach((list, subId) => crews.set(subId, (crews.get(subId) ?? 0) + totalSeconds(net(list))))
     if (seconds > 0) people.push({ userId, name: input.names.get(userId) ?? 'Unknown person', seconds, days: myDays.size, onClockNow: false })
   }
   for (const e of openClocks) {
@@ -102,16 +104,31 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   }
   people.sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name))
   const crewSeconds = people.reduce((t, p) => t + p.seconds, 0)
+  const roll = (key: (c: { subId: string | null; trade: string | null }) => string) => {
+    const out = new Map<string, { subId: string | null; trade: string | null; seconds: number; people: Set<string> }>()
+    cells.forEach((c) => {
+      const k = key(c)
+      const row = out.get(k) ?? { subId: c.subId, trade: c.trade, seconds: 0, people: new Set<string>() }
+      row.seconds += c.seconds
+      c.people.forEach((u) => row.people.add(u))
+      out.set(k, row)
+    })
+    return Array.from(out.values())
+  }
   return {
     people,
     crewSeconds,
     onSiteSeconds: totalSeconds(mergeIntervals(all)),
     crewSize: people.filter((p) => p.seconds > 0).length,
     days: days.size,
-    byWorkType: Array.from(types.values())
+    byWorkType: roll((c) => c.trade ?? '')
       .map((t) => ({ trade: t.trade, label: t.trade ? input.tradeLabel(t.trade) : NO_WORK_TYPE, seconds: t.seconds, people: t.people.size }))
       .sort((a, b) => b.seconds - a.seconds || a.label.localeCompare(b.label)),
-    crews: Array.from(crews.entries()).filter(([, s]) => s > 0).map(([subId, seconds]) => ({ subId, seconds })).sort((a, b) => b.seconds - a.seconds || (a.subId < b.subId ? -1 : 1)),
+    crews: roll((c) => c.subId ?? '')
+      .filter((c): c is typeof c & { subId: string } => !!c.subId)
+      .map((c) => ({ subId: c.subId, seconds: c.seconds, people: c.people.size }))
+      .sort((a, b) => b.seconds - a.seconds || (a.subId < b.subId ? -1 : 1)),
+    cells: Array.from(cells.values()).map((c) => ({ subId: c.subId, trade: c.trade, seconds: c.seconds, userIds: Array.from(c.people) })),
     openClocks: openClocks.length,
   }
 }
@@ -201,7 +218,9 @@ export function averageHoursPerUnit(jobs: readonly UnitJob[], opts: { actualOnly
   const crews = new Map<string, UnitJob[]>()
   for (const j of counted) {
     const k = j.crewKey ?? ''
-    crews.set(k, [...(crews.get(k) ?? []), j])
+    const list = crews.get(k) ?? []
+    list.push(j)
+    crews.set(k, list)
   }
   const byCrew: CrewAverage[] = Array.from(crews.entries())
     .map(([k, list]) => {

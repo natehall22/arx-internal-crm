@@ -8,6 +8,7 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadClockConfig } from '@/lib/time-tracking-db'
 import { localYmd } from '@/lib/time-tracking'
+import { addDaysYmd } from '@/lib/payroll-week-schedule'
 
 import LaborReportClient from './LaborReportClient'
 
@@ -21,11 +22,12 @@ export default async function LaborReportPage() {
   const [access, features] = await Promise.all([resolveOpsAccess(admin, authUser.id, profile), loadOrgFeatures(admin, orgId)])
   if (!access.canJobBoard || !features.timeTracking || categoryScopeOf(profile).limited) redirect('/reports')
   const { timeZone } = await loadClockConfig(admin, orgId)
-  const now = Date.now()
+  // The last 30 company days: today in the company zone, minus 29 calendar days (never now − 29 × 24 h, which slips a day around clock changes).
+  const today = localYmd(Date.now(), timeZone)
   return (
     <>
       <Nav />
-      <LaborReportClient defaultFrom={localYmd(now - 29 * 86_400_000, timeZone)} defaultTo={localYmd(now, timeZone)} />
+      <LaborReportClient defaultFrom={addDaysYmd(today, -29)} defaultTo={today} />
     </>
   )
 }
