@@ -830,6 +830,31 @@ describe('signed-in crew lead: me.<crew> reaches only the lead\'s own crew', () 
     expect(res.status).toBe(404)
     expect(findings(mockWorld, await res.text())).toEqual([])
   })
+  test('a refused clock tap is retried only when signed out; a deactivated or other-company session is final', async () => {
+    const clock = require(join(ROOT, 'app/api/crew/day/[token]/clock/route.ts')) as { POST: (r: Request, c: unknown) => Promise<Response> }
+    const tapOnce = async (host: string, opts: { cookie?: boolean; tweak?: (seed: Record<string, Row[]>) => void } = {}) => {
+      mockWorld = createWorld(TABLES, ORG_TABLES, 'admin', undefined, opts.tweak)
+      const withCookie = opts.cookie !== false
+      const headers = new Headers({ host, 'content-type': 'application/json', ...(withCookie ? { cookie: `sb-proj-auth-token=${cookieValue}` } : {}) })
+      mockReq = { headers, cookies: withCookie ? [{ name: 'sb-proj-auth-token', value: cookieValue }] : [] }
+      const token = `me.${BRAVO_ROW_ID}`
+      const res = await clock.POST(new NextRequest(`https://${host}/api/crew/day/${token}/clock`, { method: 'POST', headers, body: JSON.stringify(tap({ action: 'clock_out', userIds: [ATTACKER_ID] }).body) }), { params: { token } })
+      return { status: res.status, body: (await res.json()) as { permanent?: boolean } }
+    }
+    const signedOut = await tapOnce(mode.host, { cookie: false })
+    expect([signedOut.status, signedOut.body.permanent]).toEqual([404, false])
+    const deactivated = await tapOnce(mode.host, { tweak: (seed) => { for (const u of seed.users ?? []) if (u.id === ATTACKER_ID) u.active = false } })
+    expect([deactivated.status, deactivated.body.permanent]).toEqual([404, true])
+    process.env.APP_BASE_DOMAIN = 'crm.test'
+    __resetCompanyHostCacheForTests()
+    try {
+      const otherCompany = await tapOnce('alpha.crm.test')
+      expect([otherCompany.status, otherCompany.body.permanent]).toEqual([404, true])
+    } finally {
+      delete process.env.APP_BASE_DOMAIN
+      __resetCompanyHostCacheForTests()
+    }
+  })
 })
 
 /**

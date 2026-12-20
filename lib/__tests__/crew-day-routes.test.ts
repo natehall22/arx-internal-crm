@@ -11,7 +11,8 @@ jest.mock('@/lib/service-plans-db', () => ({ loadCrewVisit: (...a: unknown[]) =>
 jest.mock('@/lib/visit-collections-db', () => ({ recordPendingCollection: (...a: unknown[]) => mockRecord(...a), loadCrewMoney: (...a: unknown[]) => mockMoney(...a) }))
 jest.mock('@/lib/visit-checklist-db', () => ({ tapVisitChecklist: (...a: unknown[]) => mockTap(...a) }))
 const mockAuth = jest.fn()
-jest.mock('@/lib/auth', () => ({ getAuthContext: () => mockAuth() }))
+const mockSession = jest.fn()
+jest.mock('@/lib/auth', () => ({ getAuthContext: () => mockAuth(), sessionState: () => mockSession() }))
 
 import { POST as collect } from '@/app/api/crew/day/[token]/visits/[id]/collect/route'
 import { POST as checklist } from '@/app/api/crew/day/[token]/visits/[id]/checklist/route'
@@ -165,10 +166,17 @@ describe('crew status route: My day signed out', () => {
   const ME = 'me.11111111-0000-4000-8000-000000000001'
   it('a me. link with no session says signedOut (the page sends them to sign in, not "ask for a new link")', async () => {
     mockAuth.mockResolvedValue(null)
+    mockSession.mockResolvedValue('signed_out')
     expect(await (await status(new Request('http://x'), { params: { token: ME } })).json()).toEqual({ active: false, signedOut: true })
+  })
+  it('a session cookie for a deactivated or another company\'s person is not "signed out"', async () => {
+    mockAuth.mockResolvedValue(null)
+    mockSession.mockResolvedValue('refused')
+    expect(await (await status(new Request('http://x'), { params: { token: ME } })).json()).toEqual({ active: false })
   })
   it('a me. link refused while signed in, and a dead texted link, are plain inactive', async () => {
     mockAuth.mockResolvedValue({ profile: { id: 'u', org_id: 'o', active: true } })
+    mockSession.mockResolvedValue('ok')
     expect(await (await status(new Request('http://x'), { params: { token: ME } })).json()).toEqual({ active: false })
     mockAuth.mockResolvedValue(null)
     expect(await (await status(new Request('http://x'), { params: { token: 'nope' } })).json()).toEqual({ active: false })

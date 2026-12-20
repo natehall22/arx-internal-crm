@@ -21,14 +21,14 @@ async function crewActor(token: string): Promise<{ admin: ReturnType<typeof crea
   return { admin, actor: { via: 'crew_link', orgId: crew.orgId, subId: crew.subId } }
 }
 
-/** Is anyone signed in on this request? A failed lookup (company lookup down) counts as signed out: retry later, never drop. */
-async function hasSession(): Promise<boolean> {
-  try {
-    const { getAuthContext } = await import('@/lib/auth')
-    return (await getAuthContext()) !== null
-  } catch {
-    return false
-  }
+/**
+ * May a refused My day tap be sent again later? Only when the session is missing or ran out (sign in, then it goes) or the
+ * company lookup is down for a moment. A real session that is refused (deactivated, another company's person) is final.
+ */
+async function retryLater(): Promise<boolean> {
+  const { sessionState } = await import('@/lib/auth')
+  const s = await sessionState()
+  return s === 'signed_out' || s === 'unavailable'
 }
 
 /** GET — who on this crew is clocked in, lunch, machines running, and any "what time did you finish?" questions. */
@@ -48,7 +48,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
     // A signed-in lead's My day (`me.<crew>`) with NO session (it ran out while the tap sat offline): the phone keeps the tap and
     // sends it after sign-in. Any other refusal (not lead any more, crew or switch off, someone else signed in) is final, so
     // one dead tap never holds up the queue behind it.
-    const signedOut = params.token.startsWith(MY_DAY_TOKEN_PREFIX) && !(await hasSession())
+    const signedOut = params.token.startsWith(MY_DAY_TOKEN_PREFIX) && (await retryLater())
     return NextResponse.json(
       { error: signedOut ? 'Signed out — sign in again to send this tap.' : 'This link is no longer active — ask the office for a new one.', permanent: !signedOut },
       { status: 404, headers: noStore }

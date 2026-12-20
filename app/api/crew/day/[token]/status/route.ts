@@ -15,6 +15,6 @@ export async function GET(_request: Request, { params }: { params: { token: stri
   const crew = await activeCrewDay(createServiceClient(), params.token)
   // A signed-in lead's My day (`me.<crew>`): say when the reason is "nobody signed in", so the page sends them to sign in
   // instead of calling a session a dead link.
-  const signedOut = !crew && params.token.startsWith(MY_DAY_TOKEN_PREFIX) ? !(await import('@/lib/auth').then((a) => a.getAuthContext()).catch(() => null)) : false
+  const signedOut = !crew && params.token.startsWith(MY_DAY_TOKEN_PREFIX) ? (await import('@/lib/auth').then((a) => a.sessionState())) === 'signed_out' : false
   return NextResponse.json({ active: !!crew, ...(signedOut ? { signedOut: true } : {}) }, { headers: { 'Cache-Control': 'no-store, private' } })
 }
