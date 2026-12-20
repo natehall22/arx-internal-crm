@@ -329,7 +329,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
 [data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(1.15); }
 [data-look="themed"] .look-header { color: var(--theme-heading); }
-[data-look="themed"] .look-header p, [data-look="themed"] .look-header .text-ink-muted { color: var(--theme-heading); }
+[data-look="themed"] .look-header p:not([class*="text-red"]):not([class*="text-amber"]), [data-look="themed"] .look-header .text-ink-muted { color: var(--theme-heading); }
 /* Filter chips / toggles: inactive = cream with a gold border, active = gold gradient with navy text. */
 [data-look="themed"] .look-chip { background-color: var(--theme-card); background-image: none; border: 1px solid var(--theme-accent); color: var(--theme-heading); }
 [data-look="themed"] .look-chip:not(.look-chip-on):hover { background-color: var(--theme-card-deep); }
@@ -344,6 +344,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] aside[aria-label="Main"] .border-l a:not([aria-current="page"]) { color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] .border-l { border-color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
+[data-look="themed"] aside[aria-label="Main"] button.bg-gray-700 { background-color: color-mix(in srgb, var(--theme-nav-active) 16%, transparent); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); color: var(--theme-nav-active); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-color: color-mix(in srgb, var(--theme-nav-active) 16%, transparent); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); }
 [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--theme-accent-fill-mid); }
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
