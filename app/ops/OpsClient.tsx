@@ -339,16 +339,16 @@ export default function OpsClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const chip = (on: boolean) => `min-h-[44px] rounded-lg border px-4 py-2 text-base font-medium ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`
+  const chip = (on: boolean) => `look-chip ${on ? 'look-chip-on ' : ''}min-h-[44px] rounded-lg border px-4 py-2 text-base font-medium ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`
 
   return (
     <div className="min-h-screen bg-gray-100">
       <Nav />
 
       <div className="max-w-[1800px] mx-auto px-4 py-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+        <div className="look-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">{terms.productionBoard}</h1>
+            <h1 className="look-h1 text-2xl font-bold text-gray-900">{terms.productionBoard}</h1>
             <p className="text-gray-800 text-base">Track each {terms.job.toLowerCase()} from sold through payment</p>
             {catchUpFailed && (
               <p role="status" className="mt-1 text-sm text-amber-950">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p>
@@ -357,28 +357,28 @@ export default function OpsClient({
           <div className="flex flex-wrap items-center gap-3">
             <Link
               href={scheduleHref}
-              className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
+              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
             >
               🔨 {scheduleTitle(terms)}
             </Link>
             {orgFeatures.servicePlans && (
               <Link
                 href="/ops/schedule?view=visits"
-                className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
+                className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
               >
                 Visits →
               </Link>
             )}
             <Link
               href="/ops/schedule?view=calendar"
-              className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
+              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
             >
               📅 Calendar View
             </Link>
             {/* Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors. */}
             <Link
               href="/admin/subs"
-              className="inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
+              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
             >
               👷 {manageSubsLabel(terms)}
             </Link>

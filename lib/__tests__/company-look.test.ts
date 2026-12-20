@@ -118,6 +118,8 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(lookStyle({ preset: 'plain' })['--theme-gold-gradient']).toBeUndefined()
     expect(PLAIN_VARS.goldGradient).toBe('none')
     expect(PLAIN_VARS.panelGradient).toBe('none')
+    expect(PLAIN_VARS.headerGradient).toBe('none')
+    expect(lookStyle({ preset: 'plain' })['--theme-header-gradient']).toBeUndefined()
     expect(read('app/layout.tsx')).toContain("data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined}")
     // every rule is scoped to a look attribute, so Plain matches none; themed visual rules outrank a component's own single utility class
     const css = read('app/globals.css').split('/* Company look')[1].split('/* end company look */')[0]
@@ -141,12 +143,16 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #d6a346 0%, #ffe3a0 48%, #d5a047 100%)')
     expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #203954, #11253f)')
     expect(p['--theme-on-accent']).toBe('#12233b')
+    expect(p['--theme-header-gradient']).toBe('linear-gradient(115deg, #fbf1d8 0%, #f6e3b4 45%, #fff6df 100%)')
     for (const stop of ['#d6a346', '#ffe3a0', '#d5a047']) expect(contrast('#12233b', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
   })
   it('every preset and custom look builds gradients from guarded stops', () => {
     for (const preset of ['precision', 'cream_gold', 'navy_gold', 'custom'] as const) {
       const v = themeVars({ preset })!
       expect(v.goldGradient).toContain(v.accentFill)
+      const stops = v.headerGradient.match(/#[0-9a-f]{6}/g)!
+      expect(stops).toHaveLength(3)
+      for (const stop of stops) expect(contrast(v.heading, stop)).toBeGreaterThanOrEqual(7)
       for (const stop of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect(contrast(v.onAccent, stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
     }
   })

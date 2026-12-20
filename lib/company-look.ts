@@ -140,6 +140,8 @@ export type ThemeVars = {
   /** Whole gradients for boxes and buttons across the CRM (gold 115deg, navy 120deg). `none` in Plain: nothing draws. Text on gold is `onAccent`. */
   goldGradient: string
   panelGradient: string
+  /** The page header band's warm gold-cream fill (inside the gold perimeter); navy heading text reads on every stop. `none` in Plain. */
+  headerGradient: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -166,6 +168,7 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   trackTo: '--theme-track-to',
   goldGradient: '--theme-gold-gradient',
   panelGradient: '--theme-panel-gradient',
+  headerGradient: '--theme-header-gradient',
 }
 
 /**
@@ -196,13 +199,14 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   trackTo: '#e3e1db',
   goldGradient: 'none',
   panelGradient: 'none',
+  headerGradient: 'none',
 })
 
 /**
  * Ready-made looks. `precision` = Precision Maintenance's own calculator, its live "Luxury Cream" palette (owner direction
  * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
-type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars> }
+type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string] }
 const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', PresetColors> = {
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
   precision: {
@@ -210,6 +214,7 @@ const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', PresetColo
     card: '#fffdf7',
     accent: '#bb8e41',
     primary: '#203954',
+    header: ['#fbf1d8', '#f6e3b4', '#fff6df'],
     vars: {
       cardTop: '#fffdf7',
       cardDeep: '#f6ebd2',
@@ -273,16 +278,22 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     trackTo: mix(card, c.accent, 0.4),
     goldGradient: 'none',
     panelGradient: 'none',
+    headerGradient: 'none',
   }
-  return withGradients(guardVars(computed, c.vars ?? {}))
+  return withGradients(guardVars(computed, c.vars ?? {}), c.header)
 }
 
 /** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */
-function withGradients(v: ThemeVars): ThemeVars {
+function withGradients(v: ThemeVars, header?: [string, string, string]): ThemeVars {
+  // Derived from the card and the gold stops; a preset's own stops win only when the heading reads on every one.
+  const derived: [string, string, string] = [mix(v.card, v.accentFill, 0.22), mix(v.card, v.accentFillMid, 0.5), mix(v.card, v.accentFillMid, 0.2)]
+  const stops = header && header.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? header : derived
+  const safe = stops.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? stops : ([v.card, v.cardDeep, v.card] as [string, string, string])
   return {
     ...v,
     goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,
+    headerGradient: `linear-gradient(115deg, ${safe[0]} 0%, ${safe[1]} 45%, ${safe[2]} 100%)`,
   }
 }
 
