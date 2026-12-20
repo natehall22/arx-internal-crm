@@ -37,9 +37,9 @@ export default function MyPartnersCard() {
   if (failed) return null
 
   return (
-    <div className="mb-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+    <div className="look-card mb-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-[#2c2c2a]">My Partners</h2>
+        <h2 className="look-card-title text-base font-semibold text-[#2c2c2a]">My Partners</h2>
         <Link href="/referral-partners" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-800 hover:text-brand-900">
           Open Referral Partners →
         </Link>
@@ -87,9 +87,9 @@ export default function MyPartnersCard() {
 
 function Stat({ value, label, warn = false }: { value: number; label: string; warn?: boolean }) {
   return (
-    <div className={`rounded-lg px-2 py-2 ${warn ? 'bg-amber-50' : 'bg-gray-50'}`}>
-      <p className="text-xl font-bold text-[#2c2c2a]">{value}</p>
-      <p className="text-[11px] font-medium text-gray-700">{label}</p>
+    <div className={`rounded-lg px-2 py-2 ${warn ? 'look-plain bg-amber-50' : 'look-stat bg-gray-50'}`}>
+      <p className="look-stat-value text-xl font-bold text-[#2c2c2a]">{value}</p>
+      <p className="look-stat-label text-[11px] font-medium text-gray-700">{label}</p>
     </div>
   )
 }
