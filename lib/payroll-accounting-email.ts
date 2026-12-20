@@ -6,7 +6,11 @@
  * ONE function sends it (`sendApprovedPayToAccounting`): the approve hook (after the Approve transaction committed), the screen's
  * Resend / "Send to accounting" button and, later, the AI connector call the same function. It checks the caller, claims the send in
  * the email ledger (`email_blast_sends`, unique per company + key + week ending: a double tap, two tabs or a retry never send twice),
- * sends, records the result and writes an audit row (`payroll_override_audit`, type `accounting_pay_email`).
+ * sends, records the result and writes an audit row (in the same ledger: `ledgerAudit`, no migration).
+ *
+ * No spam (Nathan, 2026-12-20): Approve is per pay WEEK (everyone at once, owner only, one transaction), so a week is ONE email to
+ * at most MAX_ACCOUNTING_RECIPIENTS addresses (all in To), never one per employee and never per person approved. Big crews: past
+ * PER_PERSON_ATTACH_MAX people only the combined PDF is attached. A manual Resend is limited to one per week per RESEND_GAP_MS.
  *
  * Amounts are the payroll code's own (`loadPayWeek` → week.totals / person.total, the PAY_LINE_SOURCES definition); nothing is
  * re-added here. Email failure never touches the approval: the hook runs after the commit and swallows every error.
@@ -28,10 +32,12 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { formatDateTimeInTimezone, formatTimeInTimezone, orgTimeZone, ymdInZone } from '@/lib/timezone'
 
 export const PAYROLL_ACCOUNTING_SETTINGS_KEY = 'payrollAccounting'
-export const ACCOUNTING_AUDIT_TYPE = 'accounting_pay_email'
-export const ACCOUNTING_RECIPIENTS_AUDIT_TYPE = 'accounting_recipients_change'
-export const MAX_ACCOUNTING_USERS = 10
-export const MAX_ACCOUNTING_EMAILS = 10
+/** People + typed addresses together: one email, all in To. */
+export const MAX_ACCOUNTING_RECIPIENTS = 5
+/** Up to this many people on the week, each person's sheet is attached too; above it, only the combined PDF. */
+export const PER_PERSON_ATTACH_MAX = 10
+/** One manual send (Resend / Send to accounting) per week per this long. */
+export const RESEND_GAP_MS = 10 * 60_000
 /** Raw PDF bytes allowed with every per-person sheet (base64 adds ~37%; most mail servers stop at 20-25 MB). */
 export const ATTACH_ALL_CAP_BYTES = 10 * 1024 * 1024
 /** Raw PDF bytes allowed for the combined file alone; past this the email carries no attachment and says so. */
@@ -51,8 +57,8 @@ export type AccountingRecipients = { userIds: string[]; emails: string[] }
 export function readAccountingRecipients(settings: unknown): AccountingRecipients {
   const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[PAYROLL_ACCOUNTING_SETTINGS_KEY] : null
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const userIds = Array.isArray(o.userIds) ? Array.from(new Set(o.userIds.filter((x): x is string => typeof x === 'string' && UUID_RE.test(x)))).slice(0, MAX_ACCOUNTING_USERS) : []
-  const emails = Array.isArray(o.emails) ? Array.from(new Set(o.emails.map((x) => validEmailOrNull(x)?.toLowerCase()).filter((x): x is string => !!x))).slice(0, MAX_ACCOUNTING_EMAILS) : []
+  const userIds = Array.isArray(o.userIds) ? Array.from(new Set(o.userIds.filter((x): x is string => typeof x === 'string' && UUID_RE.test(x)))).slice(0, MAX_ACCOUNTING_RECIPIENTS) : []
+  const emails = Array.isArray(o.emails) ? Array.from(new Set(o.emails.map((x) => validEmailOrNull(x)?.toLowerCase()).filter((x): x is string => !!x))).slice(0, MAX_ACCOUNTING_RECIPIENTS - userIds.length) : []
   return { userIds, emails }
 }
 
@@ -76,17 +82,25 @@ async function canHandleAccountingPay(admin: SupabaseClient, actor: Actor | null
   return !(await financialsSwitchedOff(admin, { id: actor.id, role: actor.role, custom_role_id: actor.custom_role_id ?? null }))
 }
 
-async function writeAudit(admin: SupabaseClient, orgId: string, row: { type: string; periodId?: string | null; actorUserId: string; reason: string; before?: unknown; after?: unknown }) {
-  const { error } = await orgDb(admin, orgId).from('payroll_override_audit').insert({
-    override_type: row.type,
-    payroll_period_id: row.periodId ?? null,
-    actor_user_id: row.actorUserId,
-    reason: row.reason,
-    before_value: row.before ?? null,
-    after_value: row.after ?? null,
+/**
+ * The audit row, in the email ledger itself (no new table or audit type): one append-only row per send attempt or recipients change.
+ * `blast_type` = `<kind>:<period or ->:<ms>:<actor>:<trigger>:<result>`, `recipients_sent` = how many addresses, `sent_at` = when it
+ * happened. The ms makes every row its own key. Addresses are not stored (the settings hold the current list).
+ */
+export type LedgerAuditKind = 'pay_approved_audit' | 'pay_accounting_recipients'
+export function ledgerAuditType(kind: LedgerAuditKind, input: { periodId?: string | null; at: Date; actorUserId: string; trigger: string; result: string }): string {
+  return `${kind}:${input.periodId ?? '-'}:${input.at.getTime()}:${input.actorUserId}:${input.trigger}:${input.result}`
+}
+
+async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAuditKind, row: { periodId?: string | null; actorUserId: string; trigger: string; result: string; count: number; sendDate: string; at: Date }) {
+  const { error } = await orgDb(admin, orgId).from(LEDGER).insert({
+    blast_type: ledgerAuditType(kind, { periodId: row.periodId, at: row.at, actorUserId: row.actorUserId, trigger: row.trigger, result: row.result }),
+    send_date: row.sendDate,
+    recipients_sent: row.count,
+    claimed_at: row.at.toISOString(),
+    sent_at: row.at.toISOString(),
   })
-  // Until migration 202612200150 widens the audit type CHECK (23514) the row can't be written; the send still stands.
-  if (error) console.error(error.code === '23514' ? 'accounting pay: audit type not allowed yet (apply 202612200150)' : 'accounting pay: audit failed', error)
+  if (error) console.error('accounting pay: audit row not written', error)
 }
 
 type ResolvedRecipient = { email: string; label: string; userId?: string }
@@ -149,7 +163,6 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
   if (!Array.isArray(input.userIds) || !Array.isArray(input.emails)) return { ok: false, status: 400, error: 'Bad request' }
   const userIds = Array.from(new Set(input.userIds.filter((x): x is string => typeof x === 'string')))
   if (userIds.length !== input.userIds.length || userIds.some((id) => !UUID_RE.test(id))) return { ok: false, status: 400, error: 'Pick people from the list.' }
-  if (userIds.length > MAX_ACCOUNTING_USERS) return { ok: false, status: 400, error: `Pick at most ${MAX_ACCOUNTING_USERS} people.` }
   const emails: string[] = []
   for (const raw of input.emails) {
     const trimmed = typeof raw === 'string' ? raw.trim() : ''
@@ -158,7 +171,7 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
     if (!ok || ok !== trimmed) return { ok: false, status: 400, error: `"${trimmed.slice(0, 80)}" is not an email address.` }
     if (!emails.includes(ok.toLowerCase())) emails.push(ok.toLowerCase())
   }
-  if (emails.length > MAX_ACCOUNTING_EMAILS) return { ok: false, status: 400, error: `Type at most ${MAX_ACCOUNTING_EMAILS} addresses.` }
+  if (userIds.length + emails.length > MAX_ACCOUNTING_RECIPIENTS) return { ok: false, status: 400, error: `Pick at most ${MAX_ACCOUNTING_RECIPIENTS} people and addresses in all.` }
   if (userIds.length) {
     // Company-scoped: an id from another company (or a deactivated person) is simply not found here, and the save is refused.
     const { data } = await orgDb(admin, orgId).from('users').select('id, email, active').in('id', userIds)
@@ -169,14 +182,15 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
       if (!validEmailOrNull(u.email)) return { ok: false, status: 400, error: 'One of the people picked has no email address. Add it on their profile first.' }
     }
   }
-  const before = await loadSavedRecipients(admin, orgId)
   const recipients = { userIds, emails }
   const { error } = await mergeOrgSettings(admin, orgId, recipients, { path: [PAYROLL_ACCOUNTING_SETTINGS_KEY] })
   if (error) {
     console.error('accounting recipients save', error)
     return { ok: false, status: 500, error: 'Could not save' }
   }
-  await writeAudit(admin, orgId, { type: ACCOUNTING_RECIPIENTS_AUDIT_TYPE, actorUserId: input.actorUserId, reason: 'Changed who gets approved pay', before, after: recipients })
+  const at = new Date()
+  const { data: org } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
+  await ledgerAudit(admin, orgId, 'pay_accounting_recipients', { actorUserId: input.actorUserId, trigger: 'settings', result: 'saved', count: userIds.length + emails.length, sendDate: ymdInZone(at, orgTimeZone((org as { timezone?: unknown } | null)?.timezone)), at })
   return { ok: true, recipients }
 }
 
@@ -242,7 +256,7 @@ export function accountingBody(input: { week: Pick<PayWeek, 'period' | 'totals' 
     input.attachments === 'all'
       ? 'Attached: a pay sheet for each person and one combined file.'
       : input.attachments === 'combined'
-        ? 'Attached: one combined pay sheet file. The separate sheets were too large to attach together.'
+        ? "Attached: one combined file with every person's pay sheet."
         : 'The pay sheets were too large to attach. Download them from Pay this week.',
     '',
     input.companyName,
@@ -263,6 +277,7 @@ export async function combineSheets(sheets: RenderedSheet[]): Promise<Buffer> {
 
 /** Which attachments fit under the caps. Pure. */
 export function pickAttachmentMode(sheetBytes: number[], combinedBytes: number): AttachmentMode {
+  if (sheetBytes.length > PER_PERSON_ATTACH_MAX) return combinedBytes <= ATTACH_COMBINED_CAP_BYTES ? 'combined' : 'none'
   const all = sheetBytes.reduce((a, b) => a + b, 0) + combinedBytes
   if (all <= ATTACH_ALL_CAP_BYTES) return 'all'
   if (combinedBytes <= ATTACH_COMBINED_CAP_BYTES) return 'combined'
@@ -282,7 +297,8 @@ export type AccountingSendResult =
 
 /**
  * THE send. `trigger`: 'approve' (the hook right after the commit) or 'manual' (Resend / Send to accounting). Payroll admins and
- * owners only (from the database). Idempotent per approval of the week: an approval already emailed answers `already_sent`.
+ * owners only (from the database). Idempotent per approval of the week: an approval already emailed answers `already_sent`. A manual
+ * send that would really send is limited to one per week per RESEND_GAP_MS (429).
  */
 export async function sendApprovedPayToAccounting(
   admin: SupabaseClient,
@@ -302,6 +318,14 @@ export async function sendApprovedPayToAccounting(
 
   const week = await loadPayWeek(admin, orgId, now, periodId)
   const key = accountingSendKey(periodId, period.locked_at as string | null)
+  if (input.trigger === 'manual') {
+    const db = orgDb(admin, orgId)
+    const { data: done } = await db.from(LEDGER).select('id').eq('blast_type', key).not('sent_at', 'is', null).limit(1)
+    if ((done ?? []).length) return { ok: true, status: 'already_sent' }
+    const since = new Date(now.getTime() - RESEND_GAP_MS).toISOString()
+    const { data: recent } = await db.from(LEDGER).select('claimed_at').like('blast_type', `pay_approved_audit:${periodId}:%:manual:%`).gte('claimed_at', since).limit(1)
+    if ((recent ?? []).length) return { ok: false, status: 429, error: `Sent a moment ago. Try again in ${Math.round(RESEND_GAP_MS / 60_000)} minutes.`, code: 'rate_limited' }
+  }
   const claim = await claimSend(admin, orgId, key, week.period.weekEnding, now)
   if (claim.kind === 'sent') return { ok: true, status: 'already_sent' }
   if (claim.kind === 'sending') return { ok: true, status: 'sending' }
@@ -344,19 +368,12 @@ export async function sendApprovedPayToAccounting(
       attachments: files,
     })
     await finishClaim(admin, orgId, claim.rowId, { sent: to.length }, new Date())
-    await writeAudit(admin, orgId, {
-      type: ACCOUNTING_AUDIT_TYPE,
-      periodId,
-      actorUserId: actor!.id,
-      reason: updated ? 'Updated approved pay emailed to accounting' : 'Approved pay emailed to accounting',
-      after: { to, names: recipients.map((r) => r.label), trigger: input.trigger, updated, attachments, total: week.totals.amount, people: week.totals.people, key },
-    })
+    await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: updated ? 'sent_updated' : 'sent', count: to.length, sendDate: week.period.weekEnding, at: now })
     return { ok: true, status: 'sent', to, updated, attachments }
   } catch (e) {
-    const message = (e as Error)?.message || 'Could not send'
-    console.error('accounting pay email failed', e)
+    console.error('accounting pay email failed', (e as Error)?.message || e)
     await finishClaim(admin, orgId, claim.rowId, 'failed', new Date())
-    await writeAudit(admin, orgId, { type: ACCOUNTING_AUDIT_TYPE, periodId, actorUserId: actor!.id, reason: 'Could not email approved pay to accounting', after: { to, trigger: input.trigger, error: message.slice(0, 300), key } })
+    await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: 'failed', count: to.length, sendDate: week.period.weekEnding, at: now })
     return { ok: false, status: 502, error: "Couldn't send the approved pay email.", code: 'send_failed' }
   }
 }

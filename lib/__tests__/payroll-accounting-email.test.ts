@@ -20,6 +20,7 @@ import { mergeOrgSettings, mergeSettingsAt } from '@/lib/org-settings'
 import { settingsForBrowser } from '@/lib/org-settings-browser'
 import {
   ATTACH_ALL_CAP_BYTES,
+  accountingBody,
   loadAccountingState,
   pickAttachmentMode,
   readAccountingRecipients,
@@ -79,6 +80,8 @@ function build(opts: { recipients?: { userIds: string[]; emails: string[] } } = 
 }
 
 const BECKY_ONLY = { userIds: [BECKY], emails: [] as string[] }
+const sends = (db: ReturnType<typeof build>) => (db.tables.email_blast_sends ?? []).filter((r) => String(r.blast_type).startsWith('pay_approved:'))
+const audits = (db: ReturnType<typeof build>, kind: string) => (db.tables.email_blast_sends ?? []).map((r) => String(r.blast_type)).filter((t) => t.startsWith(`${kind}:`))
 
 async function approve(db: ReturnType<typeof build>) {
   const week = await loadPayWeek(db.client, ORG, NOW)
@@ -129,8 +132,10 @@ describe('pay approved email to accounting', () => {
     }
     expect(combinedPages).toBe(2)
 
-    // The audit row names the send.
-    expect((db.tables.payroll_override_audit ?? []).find((r) => r.override_type === 'accounting_pay_email')).toMatchObject({ org_id: ORG, actor_user_id: 'admin' })
+    // The audit row (in the email ledger, no migration) names the send: who, how, result, how many addresses.
+    expect(audits(db, 'pay_approved_audit')).toEqual([expect.stringMatching(new RegExp(`^pay_approved_audit:${week.period.id}:\\d+:admin:approve:sent$`))])
+    // One email to accounting only: nobody on the crew gets anything from this feature.
+    expect(sendMail.mock.calls.flatMap((c) => c[0].to)).toEqual(['becky@greenlawn.test'])
     // The screen shows it.
     const state = await loadAccountingState(db.client, ORG, week.period.id, new Date())
     expect(state).toMatchObject({ configured: true, toWords: 'Becky', status: 'sent' })
@@ -177,14 +182,14 @@ describe('pay approved email to accounting', () => {
     ])
     expect([r1, r2]).toEqual([{ ok: true, status: 'already_sent' }, { ok: true, status: 'already_sent' }])
     expect(sendMail).toHaveBeenCalledTimes(1)
-    expect(db.tables.email_blast_sends).toHaveLength(1)
+    expect(sends(db)).toHaveLength(1)
   })
 
   it('two taps racing on a never-sent approved week send once', async () => {
     const db = build()
     const { week } = await approve(db) // nobody set: nothing sent at approve
     expect(sendMail).not.toHaveBeenCalled()
-    expect(db.tables.email_blast_sends).toHaveLength(0)
+    expect(sends(db)).toHaveLength(0)
     await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [] })
     const results = await Promise.all([1, 2].map(() => sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual' })))
     expect(results.filter((r) => r.ok && r.status === 'sent')).toHaveLength(1)
@@ -201,6 +206,24 @@ describe('pay approved email to accounting', () => {
     expect(sendMail).toHaveBeenCalledTimes(2)
     expect(sendMail.mock.calls[1][0].subject.startsWith('Updated pay approved: ')).toBe(true)
     expect(sendMail.mock.calls[1][0].text).toContain('This replaces the earlier')
+  })
+
+  it('Resend is limited to one per week per 10 minutes, and never re-sends a sent week', async () => {
+    const db = build({ recipients: BECKY_ONLY })
+    sendMail.mockRejectedValueOnce(new Error('down')) // the approve hook fails
+    const { week } = await approve(db)
+    const t0 = new Date()
+    sendMail.mockRejectedValueOnce(new Error('still down'))
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: t0 })).toMatchObject({ ok: false, status: 502 })
+    // A second tap right away is refused without touching the mail server.
+    const t1 = new Date(t0.getTime() + 60_000)
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: t1 })).toMatchObject({ ok: false, status: 429, code: 'rate_limited' })
+    expect(sendMail).toHaveBeenCalledTimes(2)
+    const t2 = new Date(t0.getTime() + 11 * 60_000)
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: t2 })).toMatchObject({ ok: true, status: 'sent' })
+    const t3 = new Date(t2.getTime() + 1000)
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: t3 })).toEqual({ ok: true, status: 'already_sent' })
+    expect(sendMail).toHaveBeenCalledTimes(3)
   })
 
   it('no one set = nothing sent and no ledger row', async () => {
@@ -235,7 +258,7 @@ describe('who gets it (settings)', () => {
     const r = await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: ['Books@CPA.test'] })
     expect(r).toEqual({ ok: true, recipients: { userIds: [BECKY], emails: ['books@cpa.test'] } })
     expect(readAccountingRecipients(db.tables.orgs[0].settings)).toEqual({ userIds: [BECKY], emails: ['books@cpa.test'] })
-    expect((db.tables.payroll_override_audit ?? []).some((a) => a.override_type === 'accounting_recipients_change')).toBe(true)
+    expect(audits(db, 'pay_accounting_recipients')).toEqual([expect.stringMatching(/^pay_accounting_recipients:-:\d+:ops:settings:saved$/)])
   })
 
   it('refuses people from another company, deactivated people and bad addresses', async () => {
@@ -245,6 +268,15 @@ describe('who gets it (settings)', () => {
     expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [], emails: ['not-an-email'] })).toMatchObject({ ok: false, status: 400 })
     expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [], emails: ['a@b.test, c@d.test'] })).toMatchObject({ ok: false, status: 400 })
     expect(db.tables.orgs[0].settings).toEqual({})
+  })
+
+  it('at most 5 people and addresses in all (one email, all in To)', async () => {
+    const db = build()
+    const five = ['a@x.test', 'b@x.test', 'c@x.test', 'd@x.test']
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: five })).toMatchObject({ ok: true })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [...five, 'e@x.test'] })).toMatchObject({ ok: false, status: 400 })
+    // A hand-edited setting past the cap is read capped.
+    expect(readAccountingRecipients({ payrollAccounting: { userIds: [BECKY], emails: [...five, 'e@x.test', 'f@x.test'] } }).emails).toEqual(five)
   })
 
   it('a non-payroll-admin can neither change who gets it nor send', async () => {
@@ -271,6 +303,14 @@ describe('who gets it (settings)', () => {
 })
 
 describe('attachment size', () => {
+  it('more than 10 people: only the combined PDF, and the body says so', () => {
+    expect(pickAttachmentMode(Array(10).fill(1000), 10_000)).toBe('all')
+    expect(pickAttachmentMode(Array(11).fill(1000), 11_000)).toBe('combined')
+    expect(pickAttachmentMode(Array(40).fill(1000), 20 * 1024 * 1024)).toBe('none')
+    const week = { period: { weekStart: '2026-10-15', weekEnding: '2026-10-21', payDate: '2026-10-23' }, totals: { amount: 100, people: 11 }, people: [] } as never
+    expect(accountingBody({ week, approverName: 'Owner', approvedAtWords: 'Thu', updated: false, attachments: 'combined', companyName: 'Green Lawn Co' })).toContain("one combined file with every person's pay sheet")
+  })
+
   it('all sheets when small, combined only when large, none past the combined cap', () => {
     expect(pickAttachmentMode([1000, 1000], 2000)).toBe('all')
     expect(pickAttachmentMode([ATTACH_ALL_CAP_BYTES / 2, ATTACH_ALL_CAP_BYTES / 2], ATTACH_ALL_CAP_BYTES / 2)).toBe('combined')

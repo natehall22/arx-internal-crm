@@ -147,7 +147,7 @@ function RecipientsSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose() }}>
-      <DialogContent title="Send approved pay to" description="When an owner approves a pay week, these people get an email with the total, each person's pay and the pay sheets.">
+      <DialogContent title="Send approved pay to" description="When an owner approves a pay week, up to 5 people get one email with the total, each person's pay and the pay sheets. Nobody else is emailed.">
         {!view ? (
           <p className="text-ui-base text-ink">{error ?? 'Loading…'}</p>
         ) : (
