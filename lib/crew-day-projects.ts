@@ -43,6 +43,8 @@ export type CrewProjectStop = {
   scheduledDate: string
   /** Times this crew work was rolled to a later day. */
   rolls?: number
+  /** The trade slug of this crew work (`work_orders.trade`). */
+  trade?: string | null
   /** The office's saved stop number (`work_orders.stop_order`); null = none (numbered after the visits, crewDayNumbers). */
   position?: number | null
   /** The lot's development (`developmentKey` of the property's community; property tools on). Side-by-side lots share it. */
@@ -138,6 +140,7 @@ export async function loadCrewProjectStops(admin: SupabaseClient, crew: { orgId:
         scheduledDate: r.scheduled_date as string,
         rolls: rolls.get(r.id) ?? 0,
         position: r.stop_order ?? null,
+        trade: r.trade,
         development: r.property_id ? devs.get(r.property_id)?.development ?? null : null,
         siteLat: r.property_id ? devs.get(r.property_id)?.lat ?? null : null,
         siteLng: r.property_id ? devs.get(r.property_id)?.lng ?? null : null,

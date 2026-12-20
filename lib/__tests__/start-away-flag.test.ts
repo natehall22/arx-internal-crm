@@ -3,6 +3,7 @@
  * location is "No location", nothing is written with the setting off, and a missing column (migration not applied) never fails a tap.
  */
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+jest.mock('@/lib/org-features', () => ({ ...jest.requireActual('@/lib/org-features'), loadOrgFeatures: async () => ({ servicePlans: true }) }))
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 jest.mock('@/lib/payroll-hours', () => ({
@@ -19,6 +20,7 @@ const WO = '11111111-1111-4111-8111-000000000001'
 const JOB = '22222222-2222-4222-8222-000000000001'
 const PROP = '33333333-3333-4333-8333-000000000001'
 const crew: ClockActor = { via: 'crew_link', orgId: 'org1', subId: 's1' }
+const signedIn: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
 const LOT = { lat: 35.4087, lng: -80.5795 }
 
 function seed(startAway: boolean | null) {
@@ -68,6 +70,18 @@ describe('start away from the lot', () => {
     await applyClockTap(db.client as never, crew, tap({ lat: 35.5, lng: -80.5 }), now)
     expect(work(db)[0].start_flag ?? null).toBeNull()
     expect(work(db)[0].start_lat ?? null).toBeNull()
+  })
+  it('never on a signed-in (job card) clock-in: crew link job starts only, and no location kept', async () => {
+    const db = seed(true)
+    await applyClockTap(db.client as never, signedIn, tap({ lat: 35.5, lng: -80.5 }), now)
+    expect(work(db)).toHaveLength(1)
+    expect(work(db)[0].start_flag ?? null).toBeNull()
+    expect(work(db)[0].start_lat ?? null).toBeNull()
+  })
+  it('setting never saved (company default) is OFF', async () => {
+    const db = seed(null)
+    await applyClockTap(db.client as never, crew, tap({}), now)
+    expect(work(db)[0].start_flag ?? null).toBeNull()
   })
   it('before the migration (no start_flag column) the tap still succeeds', async () => {
     const db = seed(true)

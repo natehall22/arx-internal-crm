@@ -11,6 +11,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { flowStopsOf, parsePalletsLoaded, problemBell, startRefusal, type CrewProblem, type ScopeLine } from '@/lib/crew-flow'
 import { formatDateWeekday } from '@/lib/format'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { detectTradesFromLineItems, loadOrgTrades } from '@/lib/org-trades'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { ymdInZone } from '@/lib/service-plans'
 import { loadVisits } from '@/lib/service-plans-db'
@@ -106,26 +107,45 @@ export async function loadRememberedCrew(admin: SupabaseClient, crew: Crew, toda
 
 /**
  * A lot job's live work lines as crew scope (name, quantity, unit — never a price): a lot has no quote, so its run sheet has no sold
- * scope; this is what the crew lays. The automatic small-order charge is left out. A failed read = nothing for that job.
+ * scope; this is what the crew lays. Left out: the automatic small-order charge, lines already billed, and items a crew added in the field
+ * (extras, not the plan). A line whose words name a trade (the company's own trade detection, `detectTradesFromLineItems`) shows only to
+ * the crew doing that trade on the job, so the sod crew never sees the grading. A failed read = nothing for that job.
  */
-export async function loadCrewLotScope(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Record<string, ScopeLine[]>> {
+export async function loadCrewLotScope(admin: SupabaseClient, orgId: string, stops: ReadonlyArray<{ jobId: string; trade: string | null }>): Promise<Record<string, ScopeLine[]>> {
   const out: Record<string, ScopeLine[]> = {}
-  const ids = Array.from(new Set(jobIds))
+  const ids = Array.from(new Set(stops.map((x) => x.jobId)))
   if (ids.length === 0) return out
   const db = orgDb(admin, orgId)
-  let res = await db.from('lot_work_lines').select('job_id, description, unit, qty, auto_kind').in('job_id', ids).is('removed_at', null).order('created_at', { ascending: true })
-  if (res.error && isMissingColumn(res.error, 'auto_kind')) res = await db.from('lot_work_lines').select('job_id, description, unit, qty').in('job_id', ids).is('removed_at', null).order('created_at', { ascending: true })
+  const read = (cols: string) => db.from('lot_work_lines').select(cols).in('job_id', ids).is('removed_at', null).is('invoice_id', null).order('created_at', { ascending: true })
+  let res = await read('job_id, description, unit, qty, auto_kind, crew_sub_id')
+  if (res.error && (isMissingColumn(res.error, 'crew_sub_id') || isMissingColumn(res.error, 'auto_kind'))) res = await read('job_id, description, unit, qty')
   if (res.error) {
     if (!isMissingTable(res.error)) console.error('[crew-flow] lot scope not read', res.error.message)
     return out
   }
-  for (const r of (res.data ?? []) as Array<{ job_id: string; description: string | null; unit: string | null; qty: number | string; auto_kind?: string | null }>) {
-    if (r.auto_kind) continue
+  const trades = await loadOrgTrades(admin, orgId).catch(() => null)
+  const crewTrades = new Map<string, Set<string>>()
+  for (const st of stops) if (st.trade) (crewTrades.get(st.jobId) ?? crewTrades.set(st.jobId, new Set()).get(st.jobId)!).add(st.trade)
+  for (const r of (res.data ?? []) as unknown as Array<{ job_id: string; description: string | null; unit: string | null; qty: number | string; auto_kind?: string | null; crew_sub_id?: string | null }>) {
+    if (r.auto_kind || r.crew_sub_id) continue
     const name = (r.description ?? '').trim()
     if (!name) continue
+    const named = trades ? detectTradesFromLineItems([{ name }], trades) : []
+    const mine = crewTrades.get(r.job_id)
+    if (named.length > 0 && mine && !named.some((t) => mine.has(t))) continue
     ;(out[r.job_id] ??= []).push({ name, qty: Number(r.qty) || 0, unit: r.unit })
   }
   return out
+}
+
+/**
+ * Is this link's crew our own clocking crew (`sub_contractors.tracks_time`)? A sub link is not. Used to keep subs from adding lot items
+ * (open owner decision, 2026-12-19: hidden and refused for subs until the owner says otherwise). A read error = not ours (fails closed).
+ */
+export async function crewIsOwnCrew(admin: SupabaseClient, crew: Crew): Promise<boolean> {
+  const { data, error } = await orgDb(admin, crew.orgId).from('sub_contractors').select('tracks_time').eq('id', crew.subId).maybeSingle()
+  if (error) return false
+  return (data as { tracks_time?: boolean | null } | null)?.tracks_time === true
 }
 
 export type CrewDayLoad = { ready: boolean; palletsLoaded: number | null }

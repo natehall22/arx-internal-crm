@@ -16,7 +16,8 @@ const upserts: unknown[] = []
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: async () => ({ orgId: 'org1', subId: 's1', crewName: 'Green Team' }) }))
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
-jest.mock('@/lib/service-plans-db', () => ({ loadVisits: async () => visits, loadCrewVisit: async () => null }))
+let crewVisit: { id: string; status: string; customerId: string | null } | null = null
+jest.mock('@/lib/service-plans-db', () => ({ loadVisits: async () => visits, loadCrewVisit: async () => crewVisit }))
 jest.mock('@/lib/crew-day-projects', () => ({ loadCrewProjectStops: async () => projects }))
 jest.mock('@/lib/work-order-roll', () => ({
   rollWorkOrder: async (_a: unknown, _o: string, id: string, o: unknown) => {
@@ -70,6 +71,7 @@ beforeEach(() => {
   upserts.length = 0
   upsertError = null
   visits = []
+  crewVisit = null
   entries = []
   projects = [lot(W1, 1), lot(W2, 2), { ...lot(W3, 3), development: 'pine hill', lot: 'Lot 3 · Pine Hill' }]
 })
@@ -110,6 +112,12 @@ describe('Can’t finish rolls the stop and tells the office', () => {
     expect(rolled[0]).toMatchObject({ id: W1, o: { reason: 'other', onlySubId: 's1', expectFrom: '2026-12-18' } })
     expect(rung).toHaveLength(1)
     expect(rung[0]).toEqual([expect.anything(), { orgId: 'org1', subId: 's1', crewName: 'Green Team' }, { problem: { kind: 'cant_finish', label: 'Material short', palletsSoFar: 6, note: null }, stopLabel: 'Lot 1 · Oak Ridge', toDay: '2026-12-21', jobId: `job-${W1}` }])
+  })
+  it('a visit names the customer and address in the bell (never "A visit")', async () => {
+    crewVisit = { id: 'v9', status: 'scheduled', customerId: 'c1' }
+    visits = [{ id: 'v9', status: 'scheduled', routePosition: 1, address: '12 Elm St', customerName: 'Pat Lee', planName: 'Mowing' } as never]
+    await roll.POST(post({ id: 'v9', from: '2026-12-18', reason: 'weather', problem: { kind: 'cant_finish', reason: 'weather' } }), { params: { token: 't' } })
+    expect((rung[0] as unknown[])[2]).toMatchObject({ stopLabel: 'Pat Lee — 12 Elm St', jobId: null })
   })
   it('a plain roll (no problem) rings nobody', async () => {
     await roll.POST(post({ id: W1, from: '2026-12-18', reason: 'weather' }), { params: { token: 't' } })

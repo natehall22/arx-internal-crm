@@ -727,7 +727,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   const period = await clockWeekCutoff(admin, actor.orgId, time.at, config.payWeek).then((c) => findWeekNear(admin, actor.orgId, c, config.payWeek)).catch(() => null)
   if (!periodIsEditable(period)) flag = [flag, 'Came in after that week was approved — paid on the next open week'].filter(Boolean).join('. ')
 
-  const startAway = tap.action === 'clock_in' && (await loadStartAwayOn(admin, actor.orgId))
+  // Only the crew phone link's job starts (never the signed-in job card or office edits), and only when the owner turned it on.
+  const startAway = tap.action === 'clock_in' && actor.via === 'crew_link' && (await loadStartAwayOn(admin, actor.orgId))
   const ctx: TapCtx = {
     admin,
     orgId: actor.orgId,
@@ -1205,7 +1206,7 @@ export type ClockState = {
 /** What the clock buttons show. Stops forgotten clocks first, so the lead is asked the same morning. */
 export async function loadClockState(admin: SupabaseClient, actor: ClockActor, now = new Date()): Promise<ClockState> {
   const config = await loadClockConfig(admin, actor.orgId)
-  const locateStarts = await loadStartAwayOn(admin, actor.orgId)
+  const locateStarts = actor.via === 'crew_link' && (await loadStartAwayOn(admin, actor.orgId))
   const empty: ClockState = { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: config.settings.captureLocation, timeZone: config.timeZone, dayFirst: config.settings.dayFirst, locateStarts }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return empty

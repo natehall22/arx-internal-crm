@@ -7,7 +7,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { ymdInZone } from '@/lib/service-plans'
 import { activeCrewDay } from '@/lib/service-plans-access'
-import { loadCrewVisit } from '@/lib/service-plans-db'
+import { loadCrewVisit, loadVisits } from '@/lib/service-plans-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { rollWorkOrder } from '@/lib/work-order-roll'
 import { parseRollReason } from '@/lib/work-order-rolls'
@@ -46,7 +46,12 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const res = await rollWorkOrder(admin, crew.orgId, id, { reason, by: { userId: null, subId: crew.subId }, schedulingUserId: '', onlySubId: crew.subId, expectFrom: from })
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
   if (problem) {
-    const stopLabel = stop ? [stop.lot ?? stop.tradeLabel, stop.jobNumber ? `Job ${stop.jobNumber}` : null].filter(Boolean).join(' · ') : 'A visit'
+    // Office-only words: the lot / job for a job stop; the customer and address for a visit (read for this crew and the day it was on).
+    let stopLabel = stop ? [stop.lot ?? stop.tradeLabel, stop.jobNumber ? `Job ${stop.jobNumber}` : null].filter(Boolean).join(' · ') : 'A visit'
+    if (!stop) {
+      const v = (await loadVisits(admin, crew.orgId, { from, to: from, subId: crew.subId, accessNotes: false }).catch(() => [])).find((x) => x.id === id)
+      if (v) stopLabel = [v.customerName, v.address].filter(Boolean).join(' — ') || v.planName || stopLabel
+    }
     await notifyOfficeCrewProblem(admin, { orgId: crew.orgId, subId: crew.subId, crewName: crew.crewName }, { problem, stopLabel, toDay: res.to, jobId: stop?.jobId ?? null })
   }
   return NextResponse.json({ ok: true, to: res.to, rolls: res.rolls })

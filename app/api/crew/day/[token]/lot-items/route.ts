@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { crewIsOwnCrew } from '@/lib/crew-flow-db'
 import { cleanClientKey, cleanLotNote, type LotCrewActor } from '@/lib/lot-work'
 import { addLotWorkLine, loadCrewAddItemsOn, removeLotWorkLine, updateLotWorkLine } from '@/lib/lot-work-db'
 import { ymdInZone } from '@/lib/service-plans'
@@ -23,6 +24,8 @@ async function crewGate(request: Request, token: string): Promise<Gate> {
   const link = await activeCrewDay(admin, token)
   if (!link) return fail('This link is no longer active — ask the office for a new one.', 404)
   if (!(await loadCrewAddItemsOn(admin, link.orgId))) return fail('Adding items is turned off. Ask the office.', 403)
+  // Subcontractor links don't add lot items (open owner decision; hidden on their page too).
+  if (!(await crewIsOwnCrew(admin, { orgId: link.orgId, subId: link.subId }))) return fail('Ask the office to add items.', 403)
   const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>
   const id = typeof body.id === 'string' ? body.id : ''
   if (!id) return fail('Pick the stop', 400)

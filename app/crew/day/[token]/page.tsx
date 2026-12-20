@@ -90,7 +90,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // Pallets used on a lot stop (a count only, never a price). A failed read or a missing migration just hides the field.
   const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
   // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
-  const lotItems = projects.length > 0 && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
+  // Subs don't add lot items (open owner decision): only our own clocking crews get "+ Add item".
+  const lotItems = projects.length > 0 && hasClock && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
   // "Required after photos": for each OPEN lot stop / service visit the company requires them on, which of the four tagged photos are already in
   // (photos already uploaded count). A key = the item is gated. The routes enforce it again; a failed read shows empty slots until Done answers.
   const afterRules = await loadAfterPhotoRules(admin, crew.orgId)
@@ -124,7 +125,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // The office's run sheet for each of THIS crew's project stops, today's only, one build per job, at most 12 (job ids come from the crew's own stops, scoped to the link's company).
   // A builder's lot has no quote: its live lot work lines are its crew scope (names and counts, never prices), so the Scope box and the
   // Load list show what the crew lays.
-  const lotScope = await loadCrewLotScope(admin, crew.orgId, projects.filter((p) => p.lot).map((p) => p.jobId))
+  const lotScope = await loadCrewLotScope(admin, crew.orgId, projects.filter((p) => p.lot).map((p) => ({ jobId: p.jobId, trade: p.trade ?? null })))
   const runSheets: Record<string, CrewRunSheet> = {}
   await Promise.all(
     Array.from(new Set(projects.map((p) => p.jobId))).slice(0, 12).map(async (jobId) => {

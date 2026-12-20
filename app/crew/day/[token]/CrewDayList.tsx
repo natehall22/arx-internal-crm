@@ -536,21 +536,23 @@ export default function CrewDayList({
           if (r) setError(`The photo didn’t save (${r}). The problem is still sent.`)
         }
       }
+      // Roll FIRST, holding the claim (a second Send waits): if it fails (no signal, already moved) the job clock keeps running and the
+      // stop stays open with the sheet up, so Send again is the retry. Only a moved stop stops the clock.
+      const reason: RollReasonKey | null = kind === 'cant' ? CANT_FINISH_ROLL_REASON[input.reason as CantFinishReason] ?? 'other' : (ROLL_REASONS as readonly string[]).includes(input.reason) ? (input.reason as RollReasonKey) : 'other'
+      const out = await rollStop(id, p?.scheduledDate ?? v?.scheduledDate, labelOf(id), reason, {
+        kind: kind === 'cant' ? 'cant_finish' : 'problem',
+        reason: input.reason,
+        palletsSoFar: input.palletsSoFar === '' ? null : input.palletsSoFar,
+        note: input.note || null,
+      })
+      if (!out.ok) {
+        setError(`${out.error}. The job is still open — tap Send again.`)
+        return false
+      }
     } finally {
       release()
     }
     await stopClockAt(id)
-    const reason: RollReasonKey | null = kind === 'cant' ? CANT_FINISH_ROLL_REASON[input.reason as CantFinishReason] ?? 'other' : (ROLL_REASONS as readonly string[]).includes(input.reason) ? (input.reason as RollReasonKey) : 'other'
-    const out = await rollStop(id, p?.scheduledDate ?? v?.scheduledDate, labelOf(id), reason, {
-      kind: kind === 'cant' ? 'cant_finish' : 'problem',
-      reason: input.reason,
-      palletsSoFar: input.palletsSoFar === '' ? null : input.palletsSoFar,
-      note: input.note || null,
-    })
-    if (!out.ok) {
-      setError(out.error)
-      return false
-    }
     setMode(null)
     return true
   }

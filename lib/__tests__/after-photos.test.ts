@@ -8,6 +8,7 @@ const mockProfile = jest.fn(async (..._a: unknown[]) => ({ id: 'lawn_landscape' 
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: (...a: unknown[]) => mockProfile(...a) }))
 const mockFeature = jest.fn(async (..._a: unknown[]) => true)
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: (...a: unknown[]) => mockFeature(...a) }))
+jest.mock('@/lib/org-features', () => ({ ...jest.requireActual('@/lib/org-features'), loadOrgFeatures: async (_c: unknown, orgId: string) => ({ servicePlans: await mockFeature(orgId, 'servicePlans') }) }))
 let mockDb: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.client }))
 const mockCrew = jest.fn()
@@ -53,7 +54,7 @@ beforeEach(() => {
 describe('the setting', () => {
   it('lawn & landscape default ON (both boxes), every other company OFF (ARX unchanged)', async () => {
     mockDb = createFakeDb(seed())
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true, startAway: true })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true, startAway: false })
     mockProfile.mockResolvedValue({ id: 'roofing' })
     expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
     expect(afterPhotosOn(null, 'roofing')).toBe(false)
@@ -61,16 +62,21 @@ describe('the setting', () => {
   })
   it('the owner switch wins per box, either way', async () => {
     mockDb = createFakeDb(seed({ afterPhotos: { lot: false, visits: true } }))
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true, startAway: true })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true, startAway: false })
     mockProfile.mockResolvedValue({ id: 'roofing' })
     mockDb.tables.orgs[0].settings = { afterPhotos: { lot: true } }
     expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false, startAway: false })
   })
+  it('"Flag job starts away from the lot" is OFF by default for every company; ON only when ticked AND service plans is on', async () => {
+    mockDb = createFakeDb(seed({ afterPhotos: { startAway: true } }))
+    expect((await loadAfterPhotoRules(mockDb.client as never, O)).startAway).toBe(true)
+    mockFeature.mockResolvedValue(false)
+    expect((await loadAfterPhotoRules(mockDb.client as never, O)).startAway).toBe(false)
+  })
   it('is OFF when the service plans module is off (the card can not be reached)', async () => {
     mockDb = createFakeDb(seed())
     mockFeature.mockResolvedValue(false)
-    // The start check guards the time clock, not service plans: it keeps the company default.
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: true })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
     expect(mockFeature).toHaveBeenCalledWith(O, 'servicePlans')
   })
   it('an unreadable setting is OFF', async () => {

@@ -1311,6 +1311,20 @@ const SCREENS: Screen[] = [
         if (body.reason !== 'weather' || body.problem?.kind !== 'cant_finish' || body.problem?.palletsSoFar !== '4') throw new Error(JSON.stringify(body))
         await p.waitForSelector('text=rolled to')
       } },
+      // A failed roll (no signal / already moved) keeps the job open and its clock running: nothing reads Done, Send again retries.
+      { name: 'cant-finish-roll-fails', run: async (p) => {
+        await p.route('**/api/crew/day/*/roll', (route) => route.fulfill(json({ error: 'Already moved' }, 409)))
+        const clockPosts: string[] = []
+        p.on('request', (r) => { if (r.url().includes('/clock') && r.method() === 'POST') clockPosts.push(r.postData() || '') })
+        await p.getByRole('button', { name: 'Can’t finish' }).first().click()
+        await p.getByRole('button', { name: 'Weather' }).click()
+        await p.getByRole('button', { name: 'Send' }).click()
+        await p.waitForSelector('[role=alert] >> text=The job is still open')
+        await p.waitForTimeout(500)
+        if (clockPosts.length) throw new Error(`the clock must not stop when the roll fails: ${clockPosts.join(' ')}`)
+        if ((await p.getByTestId('done-stop').count()) !== 0) throw new Error('nothing should read Done')
+        await p.getByTestId('problem-sheet').getByRole('button', { name: 'Send' }).waitFor()
+      } },
       { name: 'end-day-open-job', run: async (p) => { await p.getByRole('button', { name: 'End day', exact: true }).click(); await p.waitForSelector('text=Lot 14 · Oak Ridge still open — finish or leave for tomorrow?') } },
     ] },
   // The same crew page in a company's skin (gold look on screen): passes the same sweep, and PRINTS black on white (no gradients, no controls).
