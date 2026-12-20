@@ -30,7 +30,11 @@ export type ApproveResult =
  */
 export async function approvePayWeek(
   admin: SupabaseClient,
-  input: { orgId: string; actorUserId: string; periodId: string; expectedTotal: number; now?: Date }
+  input: {
+    orgId: string; actorUserId: string; periodId: string; expectedTotal: number; now?: Date
+    /** The routes pass `waitUntil` (static import, called in the same tick) so the accounting email outlives the response. */
+    defer?: (p: Promise<unknown>) => void
+  }
 ): Promise<ApproveResult> {
   const { orgId, periodId } = input
   const now = input.now ?? new Date()
@@ -60,7 +64,7 @@ export async function approvePayWeek(
   if (!lock.ok) return { ok: false, status: lock.status, body: lock.body }
   // The week is committed. Now (never inside the transaction) email accounting the approved pay, if the company set someone. The hook
   // returns at once and the send runs behind the answer: a mail problem can't fail, undo or slow the approval (lib/payroll-accounting-email.ts).
-  const accounting = afterApproveEmailAccounting(admin, { orgId, periodId, actorUserId: input.actorUserId, now })
+  const accounting = afterApproveEmailAccounting(admin, { orgId, periodId, actorUserId: input.actorUserId, now }, input.defer)
   // What is reported is what the database wrote (the commit refuses unless it equals the approved total), never the preview.
   return { ok: true, total: lock.summary.total, people: lock.summary.people, message: lock.message, accounting }
 }

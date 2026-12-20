@@ -407,3 +407,14 @@ describe('attachment size', () => {
     expect(pickAttachmentMode([1], 20 * 1024 * 1024)).toBe('none')
   })
 })
+
+describe('the approve routes hand the send to waitUntil in the same tick', () => {
+  it('both routes import waitUntil statically and pass it to approvePayWeek', () => {
+    const fs = jest.requireActual('fs') as typeof import('fs')
+    for (const f of ['app/api/admin/payroll/pay-week/approve/route.ts', 'app/api/payroll/approve-link/route.ts']) {
+      const src = fs.readFileSync(f, 'utf8')
+      expect(src).toMatch(/^import \{ waitUntil \} from '@vercel\/functions'$/m)
+      expect(src).toMatch(/approvePayWeek\([^)]*defer: waitUntil \}\)/)
+    }
+  })
+})

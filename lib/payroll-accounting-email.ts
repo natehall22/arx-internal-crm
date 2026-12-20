@@ -411,8 +411,8 @@ export async function sendApprovedPayToAccounting(
 }
 
 /**
- * Hands the send to `waitUntil` so the function stays alive for it. Loaded when needed (as lib/quote-pricing-db.ts loads push):
- * @vercel/functions pulls in a JWT library that every importer of approvePayWeek must not drag in. The send is already running.
+ * Fallback only, for a caller that passes no `defer`: the approve routes pass their statically imported `waitUntil`, called in the same
+ * tick. Loaded lazily here because @vercel/functions pulls in a JWT library every importer of approvePayWeek must not drag in.
  */
 function deferToPlatform(p: Promise<unknown>) {
   import('@vercel/functions')
