@@ -65,7 +65,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         {data.points.held > 0 && <p className="text-sm text-ink-muted">{data.points.held} on requests waiting · {data.points.balance} total</p>}
       </Card>
 
-      <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Prizes">
+      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Prizes">
         <h2 className="text-lg font-bold text-ink">Prizes</h2>
         {data.items.length === 0 ? (
           <p className="mt-2 text-base text-ink-muted">No prizes in the store yet.</p>
@@ -76,7 +76,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
                 <span className="min-w-0 flex-1 break-words text-base font-semibold text-ink">{it.name}{!it.active ? ' (hidden)' : ''}</span>
                 <span className="text-base tabular-nums text-ink">{it.points} pts</span>
                 {it.active && (
-                  <button type="button" disabled={data.points.available < it.points} onClick={() => post({ action: 'request', itemId: it.id }, 'Request sent')} className="min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink">
+                  <button type="button" disabled={data.points.available < it.points} onClick={() => post({ action: 'request', itemId: it.id }, 'Request sent')} className="look-btn-primary min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink">
                     Get it
                   </button>
                 )}
@@ -88,7 +88,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
       </section>
 
       {data.canRunStore && (
-        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Requests waiting">
+        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Requests waiting">
           <h2 className="text-lg font-bold text-ink">Requests waiting</h2>
           {data.queue.length === 0 ? (
             <p className="mt-2 text-base text-ink-muted">Nothing waiting.</p>
@@ -99,9 +99,9 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
                   <p className="break-words text-base text-ink"><span className="font-semibold">{r.who}</span> · {r.item_name} · {r.points} pts</p>
                   <p className="text-sm text-ink-muted">{STATUS[r.status]}</p>
                   <div className="flex flex-wrap gap-2">
-                    {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'approve', id: r.id }, 'Approved')} className="min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Approve</button>}
+                    {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'approve', id: r.id }, 'Approved')} className="look-btn-primary min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Approve</button>}
                     {r.status === 'approved' && <Button onClick={() => post({ action: 'hand_out', id: r.id }, 'Handed out · points taken off')}>Handed out</Button>}
-                    <button type="button" onClick={() => post({ action: 'decline', id: r.id }, 'Declined')} className="min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Decline</button>
+                    <button type="button" onClick={() => post({ action: 'decline', id: r.id }, 'Declined')} className="look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Decline</button>
                   </div>
                 </li>
               ))}
@@ -110,7 +110,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         </section>
       )}
 
-      <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="My requests">
+      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="My requests">
         <h2 className="text-lg font-bold text-ink">My requests</h2>
         {data.mine.length === 0 ? (
           <p className="mt-2 text-base text-ink-muted">None yet.</p>
@@ -120,7 +120,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
               <li key={r.id} className="flex min-h-[44px] flex-wrap items-center gap-2 py-2">
                 <span className="min-w-0 flex-1 break-words text-base text-ink">{r.item_name} · {r.points} pts</span>
                 <span className="text-sm text-ink-muted">{STATUS[r.status]}</span>
-                {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'cancel', id: r.id }, 'Cancelled')} className="min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">Cancel</button>}
+                {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'cancel', id: r.id }, 'Cancelled')} className="look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">Cancel</button>}
               </li>
             ))}
           </ul>
@@ -128,7 +128,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
       </section>
 
       {data.points.history.length > 0 && (
-        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Points history">
+        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Points history">
           <h2 className="text-lg font-bold text-ink">Points history</h2>
           <ul className="mt-2 divide-y divide-surface-line">
             {data.points.history.map((h, i) => (
@@ -157,7 +157,7 @@ function ItemEditor({ onSave }: { onSave: (b: { name: string; points: number }) 
         Points
         <input className={input} inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value)} />
       </label>
-      <button type="button" onClick={() => { onSave({ name, points: Number(points) }); setName(''); setPoints('') }} className="min-h-[44px] rounded-ui border border-brand-700 bg-white px-4 text-base font-semibold text-brand-800 sm:col-span-3">
+      <button type="button" onClick={() => { onSave({ name, points: Number(points) }); setName(''); setPoints('') }} className="look-btn-secondary min-h-[44px] rounded-ui border border-brand-700 bg-white px-4 text-base font-semibold text-brand-800 sm:col-span-3">
         Add to store
       </button>
     </div>

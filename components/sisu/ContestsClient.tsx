@@ -56,7 +56,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         className="pb-0"
         title="Contests"
         subtitle="Blitzes, rep vs rep, team vs team and seasons"
-        actions={<Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>}
+        actions={<Link href="/sisu/store" className="look-btn-secondary inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>}
         primary={data.form?.canCreate ? <Button onClick={() => setOpen((v) => !v)}>{open ? 'Close' : 'New contest'}</Button> : undefined}
       />
       {open && data.form && <CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} />}
@@ -66,7 +66,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         <ul className="space-y-2" aria-label="Contests">
           {data.contests.map((c) => (
             <li key={c.id}>
-              <Link href={`/sisu/contests/${c.id}`} className="block rounded-ui border border-surface-line bg-white p-4 shadow-sm">
+              <Link href={`/sisu/contests/${c.id}`} className="look-card block rounded-ui border border-surface-line bg-white p-4 shadow-sm">
                 <span className="flex items-start justify-between gap-2">
                   <span className="min-w-0 break-words text-lg font-bold text-ink">{c.name}</span>
                   <Badge tone={c.phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{PHASE[c.phase]}</Badge>
@@ -130,7 +130,7 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
   }
 
   return (
-    <section className="space-y-4 rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="New contest">
+    <section className="look-card space-y-4 rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="New contest">
       <label className="block text-sm font-semibold text-ink">
         Name
         <input className={input} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Friday door blitz" />
@@ -139,7 +139,7 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
         <legend className="text-sm font-semibold text-ink">Format</legend>
         <div className="mt-1 grid grid-cols-2 gap-2">
           {formats.map((f) => (
-            <button key={f.id} type="button" onClick={() => setFormat(f.id)} aria-pressed={format === f.id} className={`min-h-[44px] rounded-ui border px-3 py-2 text-left text-base ${format === f.id ? 'border-brand-700 bg-brand-50 text-ink' : 'border-surface-line bg-white text-ink'}`}>
+            <button key={f.id} type="button" onClick={() => setFormat(f.id)} aria-pressed={format === f.id} className={`look-chip ${format === f.id ? 'look-chip-on ' : ''}min-h-[44px] rounded-ui border px-3 py-2 text-left text-base ${format === f.id ? 'border-brand-700 bg-brand-50 text-ink' : 'border-surface-line bg-white text-ink'}`}>
               <span className="block font-bold">{f.label}</span>
               <span className="block text-sm text-ink-muted">{f.hint}</span>
             </button>
@@ -169,7 +169,7 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
           <legend className="text-sm font-semibold text-ink">Teams (2 to 6)</legend>
           <div className="mt-1 flex flex-wrap gap-2">
             {form.teams.map((t) => (
-              <button key={t.id} type="button" aria-pressed={teams.includes(t.id)} onClick={() => toggle(teams, setTeams, t.id)} className={`min-h-[44px] rounded-ui border px-3 text-base ${teams.includes(t.id) ? 'border-brand-700 bg-brand-50 font-semibold text-ink' : 'border-surface-line bg-white text-ink'}`}>
+              <button key={t.id} type="button" aria-pressed={teams.includes(t.id)} onClick={() => toggle(teams, setTeams, t.id)} className={`look-chip ${teams.includes(t.id) ? 'look-chip-on ' : ''}min-h-[44px] rounded-ui border px-3 text-base ${teams.includes(t.id) ? 'border-brand-700 bg-brand-50 font-semibold text-ink' : 'border-surface-line bg-white text-ink'}`}>
                 {t.name}
               </button>
             ))}
@@ -180,7 +180,7 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
           <legend className="text-sm font-semibold text-ink">{format === 'h2h' ? 'Pick two people' : 'Who is in (none picked = everyone you can include)'}</legend>
           <div className="mt-1 flex max-h-64 flex-wrap gap-2 overflow-y-auto">
             {form.reps.map((r) => (
-              <button key={r.id} type="button" aria-pressed={people.includes(r.id)} onClick={() => toggle(people, setPeople, r.id)} className={`min-h-[44px] rounded-ui border px-3 text-base ${people.includes(r.id) ? 'border-brand-700 bg-brand-50 font-semibold text-ink' : 'border-surface-line bg-white text-ink'}`}>
+              <button key={r.id} type="button" aria-pressed={people.includes(r.id)} onClick={() => toggle(people, setPeople, r.id)} className={`look-chip ${people.includes(r.id) ? 'look-chip-on ' : ''}min-h-[44px] rounded-ui border px-3 text-base ${people.includes(r.id) ? 'border-brand-700 bg-brand-50 font-semibold text-ink' : 'border-surface-line bg-white text-ink'}`}>
                 {r.name}
               </button>
             ))}
@@ -209,7 +209,7 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
           </div>
         ))}
         {format !== 'h2h' && tiers.length < 5 && (
-          <button type="button" onClick={() => setTiers((t) => [...t, { place: t.length + 1, cash: '', points: '', prize: '' }])} className="min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">
+          <button type="button" onClick={() => setTiers((t) => [...t, { place: t.length + 1, cash: '', points: '', prize: '' }])} className="look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">
             Add a place
           </button>
         )}

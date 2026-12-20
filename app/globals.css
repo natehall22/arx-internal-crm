@@ -337,6 +337,25 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] .look-seg { border-color: var(--theme-accent); }
 [data-look="themed"] .look-seg .look-chip { border-width: 0; border-radius: 0; }
 [data-look="themed"] .look-chip.look-chip-on { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); }
+/* Pill / segmented toggles (Sisu): the wrapper turns cream with a gold border, each chip takes the wrapper's rounding. */
+[data-look="themed"] .look-seg-pill { background-color: var(--theme-card); border-color: var(--theme-accent); }
+[data-look="themed"] .look-seg-pill .look-chip { border-radius: inherit; }
+/* Text inside a selected chip reads on the gold fill: every muted/gray descendant takes the on-accent color. */
+[data-look="themed"] .look-chip-on :is(.text-ink-muted, .text-ink, .text-gray-600, .text-gray-700, .text-gray-800, .text-gray-900) { color: var(--theme-on-accent); }
+/* Sisu welcome card keeps its own rounding and sits in a spaced stack (no extra margin). */
+[data-look="themed"] .look-header.look-header-flat { margin-bottom: 0; border-radius: 1rem; }
+/* A highlighted stat tile stays distinct from the plain ones: gold-tinted fill inside the same gold perimeter. */
+[data-look="themed"] .look-stat.look-stat-accent:not(.look-plain) { background: linear-gradient(color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card)), color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card))) padding-box, var(--theme-gold-gradient) border-box; }
+/* Thin accent strip on top of a card, and olive accent text, in the company's colors (heading ink is dark on cream). */
+[data-look="themed"] .look-accent-bar { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
+[data-look="themed"] .look-ink-text { color: var(--theme-heading); }
+/* Team scoreboard (components/dashboard/TeamScoreboardView.tsx): cream/gold header row, top-3 rows a soft gold tint, gold-tinted avatars, navy numbers. */
+[data-look="themed"] .look-thead { background-color: var(--theme-card-deep); }
+[data-look="themed"] .look-thead th { color: var(--theme-heading); }
+[data-look="themed"] .look-rank-top { background-color: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-card)); }
+[data-look="themed"] .look-avatar { background-color: color-mix(in srgb, var(--theme-accent) 30%, var(--theme-card)); }
+[data-look="themed"] .look-avatar span { color: var(--theme-heading); }
+[data-look="themed"] .look-num { color: var(--theme-heading); }
 /* Sidebar: navy panel gradient, the current page gets a gold left bar and gold text. */
 [data-look="themed"] aside[aria-label="Main"], [data-look="themed"] nav[aria-label="Main"] { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); }
 [data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-on-primary); }
