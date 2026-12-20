@@ -2365,9 +2365,44 @@ export function newCrewDayToken(): string {
 
 export type CrewDay = { orgId: string; subId: string; crewName: string }
 
+/** A signed-in crew lead's own "My day" (app/my-day): `me.<crew id>`. Never stored; the session is the key. */
+export const MY_DAY_TOKEN_PREFIX = 'me.'
+const MY_DAY_TOKEN_RE = /^me\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+/**
+ * `me.<crew id>`: only for the signed-in person (active user, this company address — lib/auth.ts) who is a LEAD of that
+ * active crew in their own company. Every other case is null (no session, a member who is not lead, another crew's or
+ * another company's crew, a turned-off crew). No crew_day_links row is read, made or replaced.
+ */
+async function resolveMyDayCrew(admin: SupabaseClient, subId: string): Promise<CrewDay | null> {
+  let orgId: string
+  let userId: string
+  try {
+    const { getAuthContext } = await import('@/lib/auth')
+    const auth = await getAuthContext()
+    if (!auth || auth.profile.active === false) return null
+    orgId = auth.profile.org_id
+    userId = auth.profile.id
+  } catch {
+    // Company lookup down, a support write refused, no request scope: no crew.
+    return null
+  }
+  if (!orgId || !userId) return null
+  const db = orgDb(admin, orgId)
+  const { data: member, error } = await db.from('crew_members').select('sub_id').eq('sub_id', subId).eq('user_id', userId).eq('is_lead', true).maybeSingle()
+  if (error || !member) return null
+  const { data: sub } = await db.from('sub_contractors').select('id, company_name, active').eq('id', subId).maybeSingle()
+  const s = sub as { id: string; company_name: string | null; active: boolean | null } | null
+  if (!s || s.active === false) return null
+  return { orgId, subId: s.id, crewName: s.company_name ?? 'Crew' }
+}
+
 /** Who a crew phone link belongs to, or null (bad or rotated token, or a crew that was turned off). */
 export async function resolveCrewDay(admin: SupabaseClient, token: string, now = new Date()): Promise<CrewDay | null> {
-  if (typeof token !== 'string' || !CREW_DAY_TOKEN_RE.test(token)) return null
+  if (typeof token !== 'string') return null
+  const mine = MY_DAY_TOKEN_RE.exec(token)
+  if (mine) return resolveMyDayCrew(admin, mine[1].toLowerCase())
+  if (!CREW_DAY_TOKEN_RE.test(token)) return null
   // org-scope-ok: lookup by a secret token column; the row names its own company, which every later query uses
   const { data, error } = await admin.from('crew_day_links').select('org_id, sub_id, expires_at').eq('token', token).maybeSingle()
   if (error || !data) return null

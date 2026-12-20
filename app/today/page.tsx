@@ -33,7 +33,8 @@ import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { todayKindFor, type TodayKind } from '@/lib/today'
+import { opensMyDay, todayKindFor, type TodayKind } from '@/lib/today'
+import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadOrgProfile } from '@/lib/org-profile'
@@ -65,6 +66,10 @@ export default async function TodayPage() {
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
   const canvassOn = kind === 'setter' && orgProfile.features.canvassing
   if (canvassOn && /iPhone|Android|Mobile/i.test(headers().get('user-agent') ?? '')) redirect('/canvass')
+  // A crew lead: crew-lead-only people land on My day (their crew's day, app/my-day); anyone with more gets a link to it.
+  // Only where crew days exist (service plans on); a failed read is "no crews" (no redirect, no link).
+  const ledCrews = orgProfile.features.servicePlans ? await loadCrewSubIds(admin, profile.org_id, profile.id).then((c) => c.led.length).catch(() => 0) : 0
+  if (opensMyDay({ ledCrews, canJobBoard: canAccessJobBoardFromPermissionNames(perms), kind })) redirect('/my-day')
 
   // Everything below depends only on who is signed in, their kind and the profile, never on each other: all of it starts now and
   // the page waits once, for the slowest read (it used to wait for each in turn). Same loaders, same gates, same catches.
@@ -136,8 +141,9 @@ export default async function TodayPage() {
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
         <PageHeader
           title={TITLE[kind]}
-          actions={canvassOn || orgProfile.features.reminders ? (
+          actions={canvassOn || orgProfile.features.reminders || ledCrews > 0 ? (
             <>
+              {ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : null}
               {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
               {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
               {orgProfile.features.reminders ? <RemindButton refreshPage /> : null}

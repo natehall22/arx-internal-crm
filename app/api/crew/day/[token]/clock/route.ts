@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { parseClockTap } from '@/lib/time-tracking'
 import { applyClockTap, loadClockState, type ClockActor } from '@/lib/time-tracking-db'
@@ -33,7 +34,10 @@ export async function GET(_request: Request, { params }: { params: { token: stri
  */
 export async function POST(request: Request, { params }: { params: { token: string } }) {
   const c = await crewActor(params.token)
-  if (!c) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.', permanent: true }, { status: 404, headers: noStore })
+  // A signed-in lead's My day (`me.<crew>`): a refusal is most often a session that ran out while the tap sat offline, so the
+  // phone keeps the tap and sends it again once the session is fresh (never dropped as "failed").
+  const mine = params.token.startsWith(MY_DAY_TOKEN_PREFIX)
+  if (!c) return NextResponse.json({ error: mine ? 'Sign in again to send this tap.' : 'This link is no longer active — ask the office for a new one.', permanent: !mine }, { status: 404, headers: noStore })
   const parsed = parseClockTap(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error, permanent: true }, { status: 400, headers: noStore })
   const res = await applyClockTap(c.admin, c.actor, parsed.tap)

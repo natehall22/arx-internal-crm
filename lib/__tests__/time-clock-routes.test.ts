@@ -70,6 +70,13 @@ describe('crew phone link clock', () => {
     expect((await crewClock.GET(new Request('http://x'), { params: { token: 't' } })).status).toBe(404)
     expect(applied).toHaveLength(0)
   })
+  it("a refused tap on a signed-in lead's My day (me.<crew>) is kept for a retry (a session that ran out), never dropped", async () => {
+    crew = null
+    const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(r.status).toBe(404)
+    expect(await r.json()).toMatchObject({ permanent: false })
+    expect(applied).toHaveLength(0)
+  })
   it('a malformed tap is a permanent 400', async () => {
     const res = await crewClock.POST(post({ action: 'clock_in' }), { params: { token: 't' } })
     expect(res.status).toBe(400)
