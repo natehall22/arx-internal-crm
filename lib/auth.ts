@@ -265,6 +265,24 @@ export async function getRealAuthContext(): Promise<AuthContext | null> {
 }
 
 /**
+ * Why there is (or isn't) a usable session, for callers that must tell "sign in again" from "refused": `signed_out` = no session
+ * cookie, or its token is invalid / expired; `refused` = a real session whose person may not be here (deactivated, another
+ * company's profile on this address, no profile); `unavailable` = the company lookup is down (try later). Never throws.
+ */
+export async function sessionState(): Promise<'ok' | 'signed_out' | 'refused' | 'unavailable'> {
+  try {
+    const r = await resolveAuth()
+    if (r.status === 'ok') return 'ok'
+    if (r.status === 'no_session' || r.status === 'invalid_token') return 'signed_out'
+    if (r.status === 'company_unavailable' || r.status === 'config_error') return 'unavailable'
+    return 'refused'
+  } catch {
+    // A support write refused (lib/auth.ts enforceSupportWrites): a real session that may not do this.
+    return 'refused'
+  }
+}
+
+/**
  * Use in Server Components and pages - redirects to login on failure. `next` (a same-site path, checked by
  * `safeNextPath`) brings the person back to that page after they sign in.
  */

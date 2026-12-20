@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next'
+import { cache } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import './globals.css'
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
@@ -13,6 +14,8 @@ import SessionOnly from '@/components/SessionOnly'
 import { Toaster } from '@/components/ui/toast'
 import { ConfirmHost } from '@/components/ui/confirm-dialog'
 import { getRequestHostFence } from '@/lib/company-host-server'
+import { getOrgBrand } from '@/lib/org-brand'
+import { createServiceClient } from '@/lib/supabase/service'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
@@ -45,23 +48,31 @@ const LEGACY_METADATA: Metadata = {
   },
 }
 
+/** The company's home-screen title (its short name), read once per request. */
+const companyAppTitle = cache(async (orgId: string): Promise<string> => {
+  const brand = await getOrgBrand(createServiceClient(), orgId)
+  return (brand.shortName.trim() || brand.name.trim() || 'CRM').slice(0, 30)
+})
+
 /**
  * Per address (lib/company-host.ts, host only): unfenced legacy address → the original metadata, unchanged. Any
  * company copy (company address or DEPLOYMENT_ORG_ID) → neutral title/description, the company's own browser icon
  * (via the host-scoped /api/company-icon, never the org id),
- * and no root manifest (the static manifests still carry the original name; a per-company manifest is a follow-up).
- * Cheap: the fence comes from middleware's signed lookup (or the cached one) — no org row read.
+ * and the company's own home-screen app: its manifest (/manifest.webmanifest, host-scoped: its name and icon) and its short
+ * name as the iPhone home-screen title. An address that is no company: neutral, no manifest.
+ * The fence comes from middleware's signed lookup (or the cached one); a company address reads its brand row once.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const fence = await getRequestHostFence()
   if (fence.kind === 'open') return LEGACY_METADATA
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
   const icon = fence.kind === 'org' ? '/api/company-icon' : null
+  const appTitle = fence.kind === 'org' ? await companyAppTitle(fence.orgId) : 'CRM'
   return {
     title: 'CRM',
     description: 'CRM and estimating',
-    ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] } } : {}),
-    appleWebApp: { capable: true, statusBarStyle: 'default', title: 'CRM' },
+    ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] }, manifest: '/manifest.webmanifest' } : {}),
+    appleWebApp: { capable: true, statusBarStyle: 'default', title: appTitle },
     formatDetection: { telephone: true },
   }
 }

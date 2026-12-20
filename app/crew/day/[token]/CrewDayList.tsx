@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { formatDateWeekday } from '@/lib/format'
 import { directionsHref } from '@/lib/route-order'
-import { SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
+import { MY_DAY_TOKEN_PREFIX, SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
 import { uploadVisitPhotos } from '@/lib/visit-photo-upload'
 import { checklistSummary, unchecked, type ChecklistItem } from '@/lib/visit-checklist'
 import { formatCents } from '@/lib/format'
@@ -218,10 +218,15 @@ export default function CrewDayList({
   // A replaced or expired link must not keep showing addresses and gate codes on a phone that still has the page open:
   // re-check on focus, on return to the tab / back-forward cache, and every few minutes; wipe everything when it's dead.
   const recheck = useCallback(async () => {
+    // A signed-in lead's My day (`me.<crew>`): freshen the session first (the same call as SessionKeepalive).
+    const mine = token.startsWith(MY_DAY_TOKEN_PREFIX)
+    if (mine) await fetch('/api/auth/refresh', { method: 'POST' }).catch(() => null)
     const res = await fetch(`/api/crew/day/${token}/status`, { cache: 'no-store' }).catch(() => null)
     if (!res) return // no signal: keep what is on screen until we know
-    const out = (await res.json().catch(() => ({}))) as { active?: boolean }
+    const out = (await res.json().catch(() => ({}))) as { active?: boolean; signedOut?: boolean }
     if (res.ok && out.active === true) return
+    // Still signed out: sign in again and come back here (never the dead-link text).
+    if (mine && out.signedOut) return void window.location.assign('/login?next=%2Fmy-day')
     if (pendingSkip.current) window.clearTimeout(pendingSkip.current.timer)
     pendingSkip.current = null
     setVisits([])

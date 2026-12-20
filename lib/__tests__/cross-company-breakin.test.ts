@@ -779,6 +779,85 @@ describe('middleware + route: company web address', () => {
 
 
 /**
+ * A signed-in crew lead's "My day" (app/my-day → /crew/day/me.<crew id>): the session is the key. B's owner (a lead of B's own
+ * crew) reaches only B's crew; A's crew is refused even when an A row names B's user as its lead, and B's own crew is refused
+ * once B's user is not its lead. The crew day routes (status here; every /api/crew/day route goes through activeCrewDay).
+ */
+describe('signed-in crew lead: me.<crew> reaches only the lead\'s own crew', () => {
+  const status = require(join(ROOT, 'app/api/crew/day/[token]/status/route.ts')) as { GET: (r: Request, c: unknown) => Promise<Response> }
+  const visit = require(join(ROOT, 'app/api/crew/day/[token]/visits/[id]/route.ts')) as { POST: (r: Request, c: unknown) => Promise<Response> }
+  const cookieValue = encodeURIComponent(JSON.stringify({ access_token: ATTACKER_TOKEN }))
+  beforeAll(() => {
+    mode = MODES[0]
+    __resetCompanyHostCacheForTests()
+  })
+  const ask = async (sub: string, opts: { signedIn?: boolean; tweak?: (seed: Record<string, Row[]>) => void } = {}) => {
+    mockWorld = createWorld(TABLES, ORG_TABLES, 'admin', undefined, (seed) => {
+      for (const r of seed.sub_contractors ?? []) Object.assign(r, { active: true })
+      for (const r of seed.crew_members ?? []) Object.assign(r, { is_lead: true })
+      opts.tweak?.(seed)
+    })
+    const signedIn = opts.signedIn !== false
+    const headers = new Headers({ host: mode.host, ...(signedIn ? { cookie: `sb-proj-auth-token=${cookieValue}` } : {}) })
+    mockReq = { headers, cookies: signedIn ? [{ name: 'sb-proj-auth-token', value: cookieValue }] : [] }
+    const url = `https://${mode.host}/api/crew/day/me.${sub}/status`
+    const res = await status.GET(new NextRequest(url, { headers }), { params: { token: `me.${sub}` } })
+    const text = await res.text()
+    return { status: res.status, active: (JSON.parse(text) as { active: boolean }).active, text }
+  }
+  test('control: B\'s lead reaches B\'s own crew', async () => {
+    expect((await ask(BRAVO_ROW_ID)).active).toBe(true)
+  })
+  test('A\'s crew: refused, nothing of A read back', async () => {
+    const r = await ask(VICTIM_ID)
+    expect(r.active).toBe(false)
+    expect(findings(mockWorld, r.text)).toEqual([])
+    // An A crew_members row naming B's user as its lead still does not open A's crew (the session's company decides).
+    const planted = await ask(VICTIM_ID, { tweak: (seed) => { seed.crew_members = [...(seed.crew_members ?? []), { id: 'planted', org_id: ORG_A, sub_id: VICTIM_ID, user_id: ATTACKER_ID, is_lead: true }] } })
+    expect(planted.active).toBe(false)
+  })
+  test('B\'s own crew: refused with no session, for a member who is not lead, and for a turned-off crew', async () => {
+    expect((await ask(BRAVO_ROW_ID, { signedIn: false })).active).toBe(false)
+    expect((await ask(BRAVO_ROW_ID, { tweak: (seed) => { for (const r of seed.crew_members ?? []) r.is_lead = false } })).active).toBe(false)
+    expect((await ask(BRAVO_ROW_ID, { tweak: (seed) => { for (const r of seed.sub_contractors ?? []) r.active = false } })).active).toBe(false)
+  })
+  test('a write through me.<A crew> is refused and changes nothing of A', async () => {
+    mockWorld = createWorld(TABLES, ORG_TABLES, 'admin')
+    const headers = new Headers({ host: mode.host, cookie: `sb-proj-auth-token=${cookieValue}`, 'content-type': 'application/json' })
+    mockReq = { headers, cookies: [{ name: 'sb-proj-auth-token', value: cookieValue }] }
+    const url = `https://${mode.host}/api/crew/day/me.${VICTIM_ID}/visits/${VICTIM_ID}`
+    const res = await visit.POST(new NextRequest(url, { method: 'POST', headers, body: JSON.stringify({ action: 'done' }) }), { params: { token: `me.${VICTIM_ID}`, id: VICTIM_ID } })
+    expect(res.status).toBe(404)
+    expect(findings(mockWorld, await res.text())).toEqual([])
+  })
+  test('a refused clock tap is retried only when signed out; a deactivated or other-company session is final', async () => {
+    const clock = require(join(ROOT, 'app/api/crew/day/[token]/clock/route.ts')) as { POST: (r: Request, c: unknown) => Promise<Response> }
+    const tapOnce = async (host: string, opts: { cookie?: boolean; tweak?: (seed: Record<string, Row[]>) => void } = {}) => {
+      mockWorld = createWorld(TABLES, ORG_TABLES, 'admin', undefined, opts.tweak)
+      const withCookie = opts.cookie !== false
+      const headers = new Headers({ host, 'content-type': 'application/json', ...(withCookie ? { cookie: `sb-proj-auth-token=${cookieValue}` } : {}) })
+      mockReq = { headers, cookies: withCookie ? [{ name: 'sb-proj-auth-token', value: cookieValue }] : [] }
+      const token = `me.${BRAVO_ROW_ID}`
+      const res = await clock.POST(new NextRequest(`https://${host}/api/crew/day/${token}/clock`, { method: 'POST', headers, body: JSON.stringify(tap({ action: 'clock_out', userIds: [ATTACKER_ID] }).body) }), { params: { token } })
+      return { status: res.status, body: (await res.json()) as { permanent?: boolean } }
+    }
+    const signedOut = await tapOnce(mode.host, { cookie: false })
+    expect([signedOut.status, signedOut.body.permanent]).toEqual([404, false])
+    const deactivated = await tapOnce(mode.host, { tweak: (seed) => { for (const u of seed.users ?? []) if (u.id === ATTACKER_ID) u.active = false } })
+    expect([deactivated.status, deactivated.body.permanent]).toEqual([404, true])
+    process.env.APP_BASE_DOMAIN = 'crm.test'
+    __resetCompanyHostCacheForTests()
+    try {
+      const otherCompany = await tapOnce('alpha.crm.test')
+      expect([otherCompany.status, otherCompany.body.permanent]).toEqual([404, true])
+    } finally {
+      delete process.env.APP_BASE_DOMAIN
+      __resetCompanyHostCacheForTests()
+    }
+  })
+})
+
+/**
  * The customer portal: a signed-in PORTAL customer (not staff) of company B — the other side of the door. Customers are
  * not users, so the staff sweep above only proves staff routes refuse a portal-less caller; here a real portal session
  * of B's customer B1 calls every portal route with company A's ids (A's invoices, documents, photos, A's customer in the

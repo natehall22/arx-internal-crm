@@ -10,6 +10,8 @@ export const dynamic = 'force-dynamic'
 
 const ICON_SIZE = 256
 const APPLE_SIZE = 180
+/** Home-screen app sizes the company manifest (app/manifest.webmanifest) asks for: `?size=192|512`. */
+const APP_SIZES = [192, 512] as const
 /** Same guards as lib/solar-rgb-overlay.ts: an uploaded PNG can be hundreds of megapixels. */
 const MAX_INPUT_PIXELS = 40_000_000
 const SHARP_TIMEOUT_SECONDS = 5
@@ -25,8 +27,8 @@ function notFound() {
  * (256 px) stays transparent; the Apple home-screen icon (180 px) is flattened onto white, because iOS turns see-through
  * areas black.
  */
-async function fitToSquare(bytes: ArrayBuffer | Buffer, apple: boolean): Promise<Buffer> {
-  const size = apple ? APPLE_SIZE : ICON_SIZE
+async function fitToSquare(bytes: ArrayBuffer | Buffer, apple: boolean, appSize?: number): Promise<Buffer> {
+  const size = apple ? APPLE_SIZE : appSize ?? ICON_SIZE
   const pad = Math.round(size * 0.09)
   const inner = size - pad * 2
   // Apple: the letterbox and the padding are painted white too (sharp flattens before it extends).
@@ -50,7 +52,9 @@ function image(bytes: ArrayBuffer | Buffer, type: string) {
  * (contain, never stretched); if the logo cannot be processed, the logo as is. Only this company's own files are read.
  */
 export async function GET(request: Request) {
-  const forApple = new URL(request.url).searchParams.get('for') === 'apple'
+  const query = new URL(request.url).searchParams
+  const forApple = query.get('for') === 'apple'
+  const appSize = APP_SIZES.find((n) => String(n) === query.get('size'))
   const fence = await getRequestHostFence()
   if (fence.kind !== 'org') return notFound()
   try {
@@ -64,11 +68,11 @@ export async function GET(request: Request) {
     })())
     if (!source) return notFound()
     try {
-      return image(await fitToSquare(source.bytes, forApple), 'image/png')
+      return image(await fitToSquare(source.bytes, forApple, appSize), 'image/png')
     } catch (error) {
       console.error('[company-icon] could not fit the image:', error)
       // Only an already-small image is served raw; a huge or hostile one is refused (404).
-      if (!forApple && source.bytes.byteLength <= SMALL_RAW_BYTES) return image(source.bytes, source.type)
+      if (!forApple && !appSize && source.bytes.byteLength <= SMALL_RAW_BYTES) return image(source.bytes, source.type)
       return notFound()
     }
   } catch (error) {

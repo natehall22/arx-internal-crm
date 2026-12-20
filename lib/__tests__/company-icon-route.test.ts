@@ -126,3 +126,12 @@ test("another company's address never gets this company's icon or logo", async (
   expect((await get()).status).toBe(404)
   expect(asked.every((a) => a.endsWith(B))).toBe(true)
 })
+
+test('home-screen app sizes (the company manifest): ?size=192 and ?size=512; any other size is the tab icon', async () => {
+  for (const [q, size] of [['?size=192', 192], ['?size=512', 512], ['?size=999', 256]] as const) {
+    const res = await get(q)
+    expect(res.status).toBe(200)
+    const out = await decode(res)
+    expect([out.info.width, out.info.height]).toEqual([size, size])
+  }
+})

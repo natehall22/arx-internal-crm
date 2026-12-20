@@ -8,6 +8,8 @@ let featureOn = true
 let crew: { orgId: string; subId: string } | null = { orgId: 'org1', subId: 's1' }
 let profile: Record<string, unknown> | null = { id: 'u1', org_id: 'org1', role: 'admin', is_super_admin: false, active: true }
 const applied: unknown[] = []
+/** lib/auth.ts sessionState for the My day clock refusals. */
+let session: 'ok' | 'signed_out' | 'refused' | 'unavailable' = 'ok'
 
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: async () => crew }))
 jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }),
@@ -20,6 +22,7 @@ jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => 
 // The money OFF switch read (payrollAdminAllowed) is not what this test is about; real code fails closed when it cannot be read.
 jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), financialsSwitchedOff: async () => false }))
 jest.mock('@/lib/auth', () => ({
+  sessionState: async () => session,
   requireAuthApi: async () => {
     if (!profile) throw new Error('no session')
     return { profile, authUser: { id: profile.id } }
@@ -52,6 +55,7 @@ beforeEach(() => {
   crew = { orgId: 'org1', subId: 's1' }
   profile = { id: 'u1', org_id: 'org1', role: 'admin', is_super_admin: false, active: true }
   applied.length = 0
+  session = 'ok'
 })
 
 describe('crew phone link clock', () => {
@@ -68,6 +72,34 @@ describe('crew phone link clock', () => {
     crew = { orgId: 'org1', subId: 's1' }
     featureOn = false
     expect((await crewClock.GET(new Request('http://x'), { params: { token: 't' } })).status).toBe(404)
+    expect(applied).toHaveLength(0)
+  })
+  it("My day (me.<crew>) with no session (it ran out offline): the tap is kept for a retry after sign-in", async () => {
+    crew = null
+    for (const s of ['signed_out', 'unavailable'] as const) {
+      session = s
+      const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+      expect(r.status).toBe(404)
+      expect(await r.json()).toMatchObject({ permanent: false })
+    }
+    expect(applied).toHaveLength(0)
+  })
+  it('My day with a session cookie for a deactivated or another company\'s person: final (never retried forever)', async () => {
+    crew = null
+    session = 'refused'
+    const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(r.status).toBe(404)
+    expect(await r.json()).toMatchObject({ permanent: true })
+  })
+  it('My day refused while signed in (not lead any more, crew or switch off, someone else): final, so it never blocks the queue', async () => {
+    crew = null
+    const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(r.status).toBe(404)
+    expect(await r.json()).toMatchObject({ permanent: true })
+    crew = { orgId: 'org1', subId: 's1' }
+    featureOn = false
+    const off = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(await off.json()).toMatchObject({ permanent: true })
     expect(applied).toHaveLength(0)
   })
   it('a malformed tap is a permanent 400', async () => {

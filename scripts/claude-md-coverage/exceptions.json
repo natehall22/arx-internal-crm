@@ -163,5 +163,9 @@
   {
     "old": "no `schedule_visit`.",
     "reason": "Reversed by owner decision 2026-12-18 (Nathan): the AI may prepare one-off visits, job crew scheduling and visit crew changes (docs/rules/ai-connector.md, Scheduling tools)."
+  },
+  {
+    "old": "**Not built:** a signed-in \"My day\" screen — a Field Tech's day is the crew phone link (`/crew/day/[token]`).",
+    "reason": "Built by owner decision 2026-12-20 (crew leads sign in and land on /my-day): docs/rules/access-and-permissions.md Field Tech entry and service-plans-and-visits.md My day."
   }
 ]

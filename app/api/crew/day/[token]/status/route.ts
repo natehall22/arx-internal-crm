@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -12,5 +13,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(_request: Request, { params }: { params: { token: string } }) {
   const crew = await activeCrewDay(createServiceClient(), params.token)
-  return NextResponse.json({ active: !!crew }, { headers: { 'Cache-Control': 'no-store, private' } })
+  // A signed-in lead's My day (`me.<crew>`): say when the reason is "nobody signed in", so the page sends them to sign in
+  // instead of calling a session a dead link.
+  const signedOut = !crew && params.token.startsWith(MY_DAY_TOKEN_PREFIX) ? (await import('@/lib/auth').then((a) => a.sessionState())) === 'signed_out' : false
+  return NextResponse.json({ active: !!crew, ...(signedOut ? { signedOut: true } : {}) }, { headers: { 'Cache-Control': 'no-store, private' } })
 }

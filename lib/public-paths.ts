@@ -44,6 +44,7 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     pathname === '/mcp' ||
     pathname.startsWith('/_next/') ||
     pathname === '/favicon.ico' ||
+    pathname === '/manifest.webmanifest' || // the company's home-screen app (name + icon only; browsers fetch it without the session)
     pathname.endsWith('.json') ||
     pathname.endsWith('.js') ||
     pathname.endsWith('.png') ||
