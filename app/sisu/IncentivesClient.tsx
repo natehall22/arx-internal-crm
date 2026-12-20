@@ -374,11 +374,11 @@ function StatChip({
 }) {
   return (
     <div
-      className={`min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
+      className={`look-stat min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
         accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
-      <div className="text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{typeof value === 'number' ? <CountTo value={value} /> : value}</div>
+      <div className="look-stat-value text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{typeof value === 'number' ? <CountTo value={value} /> : value}</div>
       <div className="text-xs text-gray-700 mt-0.5 break-words">{label}</div>
       {updatedAt != null && (
         <div className="mt-1">
@@ -449,20 +449,20 @@ function ThisWeekHero({
 
   return (
     <section
-      className="rounded-2xl overflow-hidden border border-surface-line bg-gradient-to-br from-white via-indigo-50 to-surface-subtle"
+      className="look-card rounded-2xl overflow-hidden border border-surface-line bg-gradient-to-br from-white via-indigo-50 to-surface-subtle"
     >
       {/* Top accent strip */}
-      <div className="h-1 w-full bg-brand-700" />
+      <div className="look-accent-bar h-1 w-full bg-brand-700" />
 
       <div className="p-6">
         {/* Dominant earnings display */}
         <div className="text-center mb-5">
           <p
-            className="text-5xl sm:text-6xl font-black text-amber-800 leading-none tracking-tight"
+            className="look-stat-value text-5xl sm:text-6xl font-black text-amber-800 leading-none tracking-tight"
           >
             <CountTo value={earnedFromHeats} format="money" />
           </p>
-          <p className="text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
+          <p className="look-ink-text text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
             won in heats · pays after approval
           </p>
           <div className="mt-2">
@@ -475,13 +475,13 @@ function ThisWeekHero({
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="w-full mb-6 rounded-xl border border-brand-600 bg-brand-50 px-4 py-3 text-left transition hover:border-brand-700 hover:bg-brand-100 active:scale-[0.99]"
+            className="look-card w-full mb-6 rounded-xl border border-brand-600 bg-brand-50 px-4 py-3 text-left transition hover:border-brand-700 hover:bg-brand-100 active:scale-[0.99]"
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-ink">
                 #<CountTo value={myRankEntry.rank} instant /> {words.lane(roleTab)}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
-                  <span className="text-brand-700 font-medium">
+                  <span className="look-ink-text text-brand-700 font-medium">
                     {' '}
                     · <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
                   </span>
@@ -490,7 +490,7 @@ function ThisWeekHero({
                   <span className="text-amber-800 font-medium"> · Leading the pack</span>
                 )}
               </p>
-              <span className="text-xs font-semibold text-brand-700 shrink-0">View →</span>
+              <span className="look-ink-text text-xs font-semibold text-brand-700 shrink-0">View →</span>
             </div>
             {leaderboardAsOf != null && (
               <p className="mt-1.5 text-[10px] text-brand-800 uppercase tracking-wide">
@@ -500,14 +500,14 @@ function ThisWeekHero({
           </button>
         )}
 
-        <p className="text-xs font-semibold uppercase tracking-widest text-brand-700 mb-4">
+        <p className="look-ink-text text-xs font-semibold uppercase tracking-widest text-brand-700 mb-4">
           This Week
         </p>
 
         {/* Primary metric with electric indigo glow */}
         <div className="flex flex-wrap items-end gap-2 sm:gap-3 mb-1">
           <span
-            className="text-5xl sm:text-6xl font-black text-ink leading-none tabular-nums"
+            className="look-stat-value text-5xl sm:text-6xl font-black text-ink leading-none tabular-nums"
           >
             <CountTo value={primaryValue} />
           </span>
@@ -846,7 +846,7 @@ function SpiffCard({
 
   return (
     <div
-      className={`relative flex-shrink-0 w-[min(18rem,85vw)] sm:w-72 rounded-2xl border p-5 flex flex-col gap-3 transition-all ${
+      className={`${spiff.qualified || urgencyBorderClass !== 'border-gray-300' ? '' : 'look-card '}relative flex-shrink-0 w-[min(18rem,85vw)] sm:w-72 rounded-2xl border p-5 flex flex-col gap-3 transition-all ${
         spiff.qualified
           ? 'border-emerald-600 bg-gradient-to-br from-emerald-50 to-white shadow-[0_0_20px_rgba(16,185,129,0.15)]'
           : `${urgencyBorderClass} bg-white`
@@ -1156,7 +1156,7 @@ function LeaderboardRow({
       type="button"
       data-rank-key={rankKey}
       onClick={onTap}
-      className={`group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
+      className={`${isCurrentUser ? '' : 'look-card '}group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
         isCurrentUser
           ? 'border-brand-600 bg-brand-50'
           : 'border-surface-line bg-white'
@@ -1235,7 +1235,7 @@ function LeaderboardMoverRow({
 
   return (
     <div
-      className={`rounded-2xl border p-4 ${
+      className={`${isCurrentUser ? '' : 'look-card '}rounded-2xl border p-4 ${
         isCurrentUser
           ? 'border-brand-600 bg-brand-50'
           : 'border-surface-line bg-white'
@@ -1462,13 +1462,13 @@ export function LeaderboardSection({
             </p>
           )}
         </div>
-        <div className="grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold shrink-0">
+        <div className="look-seg-pill grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold shrink-0">
           {(['setters', 'closers'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setActiveRoleTab(tab)}
-              className={`min-h-tap rounded-full px-3 py-1.5 transition ${
+              className={`look-chip ${activeRoleTab === tab ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
                 activeRoleTab === tab
                   ? 'bg-brand-700 text-white'
                   : 'text-gray-600 hover:text-ink'
@@ -1480,14 +1480,14 @@ export function LeaderboardSection({
         </div>
       </div>
 
-      <div role="group" aria-label="Leaderboard scope" className="grid grid-cols-3 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
+      <div role="group" aria-label="Leaderboard scope" className="look-seg-pill grid grid-cols-3 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
         {LEADERBOARD_SCOPES.map((scope) => (
           <button
             key={scope}
             type="button"
             aria-pressed={activeScope === scope}
             onClick={() => setFilter({ ...filter, scope })}
-            className={`min-h-tap rounded-full px-3 py-1.5 transition ${
+            className={`look-chip ${activeScope === scope ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
               activeScope === scope ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
             }`}
           >
@@ -1498,7 +1498,7 @@ export function LeaderboardSection({
 
       <LeaderboardFilterControls filter={filter} onChange={setFilter} />
 
-      <div className="grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
+      <div className="look-seg-pill grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
         {([
           ['rankings', 'Rankings'],
           ['movers', 'Top Movers'],
@@ -1507,7 +1507,7 @@ export function LeaderboardSection({
             key={tab}
             type="button"
             onClick={() => setViewTab(tab)}
-            className={`min-h-tap rounded-full px-3 py-1.5 transition ${
+            className={`look-chip ${viewTab === tab ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
               viewTab === tab
                 ? 'bg-violet-600 text-white'
                 : 'text-gray-600 hover:text-ink'
@@ -1870,7 +1870,7 @@ export default function IncentivesClient({
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
-        <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
+        <div className="look-header relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
             aria-hidden="true"
@@ -1918,7 +1918,7 @@ export default function IncentivesClient({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold ">
+        <div className="look-seg-pill grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold ">
           {([
             ['stats', 'My Sisu'],
             ['leaderboard', 'Leaderboard'],
@@ -1927,7 +1927,7 @@ export default function IncentivesClient({
               key={view}
               type="button"
               onClick={() => setMainView(view)}
-              className={`min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
+              className={`look-chip ${mainView === view ? 'look-chip-on ' : ''}min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
                 mainView === view
                   ? 'bg-brand-700 text-white shadow-sm ring-1 ring-brand-500/30'
                   : 'text-gray-600 hover:bg-gray-100 hover:text-ink'
