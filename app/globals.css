@@ -328,12 +328,24 @@ select.bg-slate-950:-webkit-autofill {
 /* Header actions: Evan-style tiles. Secondary = navy gradient + cream text + gold border; the primary (look-btn-primary) is the gold gradient above. */
 [data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
 [data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(1.15); }
+[data-look="themed"] .look-header { color: var(--theme-heading); }
+[data-look="themed"] .look-header p, [data-look="themed"] .look-header .text-ink-muted { color: var(--theme-heading); }
 /* Filter chips / toggles: inactive = cream with a gold border, active = gold gradient with navy text. */
 [data-look="themed"] .look-chip { background-color: var(--theme-card); background-image: none; border: 1px solid var(--theme-accent); color: var(--theme-heading); }
+[data-look="themed"] .look-chip:not(.look-chip-on):hover { background-color: var(--theme-card-deep); }
+[data-look="themed"] .look-chip[aria-disabled="true"] { background-color: var(--theme-card-deep); border-style: dashed; border-color: var(--theme-edge); color: var(--theme-heading); cursor: default; font-weight: 500; }
+[data-look="themed"] .look-seg { border-color: var(--theme-accent); }
+[data-look="themed"] .look-seg .look-chip { border-width: 0; border-radius: 0; }
 [data-look="themed"] .look-chip.look-chip-on { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); }
 /* Sidebar: navy panel gradient, the current page gets a gold left bar and gold text. */
-[data-look="themed"] aside[aria-label="Main"] { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); }
-[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-color: rgba(255, 227, 160, 0.12); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); color: var(--theme-accent-fill-mid); }
+[data-look="themed"] aside[aria-label="Main"], [data-look="themed"] nav[aria-label="Main"] { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); }
+[data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-on-primary); }
+[data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: color-mix(in srgb, var(--theme-on-primary) 14%, transparent); }
+[data-look="themed"] aside[aria-label="Main"] .border-l a:not([aria-current="page"]) { color: var(--theme-nav-muted); }
+[data-look="themed"] aside[aria-label="Main"] .border-l { border-color: var(--theme-nav-muted); }
+[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
+[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-color: color-mix(in srgb, var(--theme-nav-active) 16%, transparent); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); }
+[data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--theme-accent-fill-mid); }
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(0.93); }

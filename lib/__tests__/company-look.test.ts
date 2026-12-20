@@ -155,6 +155,14 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     for (const stop of ['#a99d6c', '#ddd5ad', '#b3a878']) expect(contrast('#222222', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
     for (const stop of ['#4a4a4a', '#2b2b2b']) expect(contrast('#fffaf0', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
   })
+  it('sidebar text colors read on both panel stops, for every preset and for light or mid custom colors', () => {
+    const looks = [{ preset: 'precision' }, { preset: 'arx_charcoal' }, { preset: 'cream_gold' }, { preset: 'navy_gold' }, { preset: 'custom' }, { preset: 'custom', primary: '#f5d76e', accent: '#ffe08a', card: '#ffffff' }, { preset: 'custom', primary: '#8a8a40', accent: '#c4a35a', card: '#f7f3e8' }] as const
+    for (const l of looks) {
+      const v = themeVars(l as never)!
+      for (const c of [v.onPrimary, v.navActive, v.navMuted]) for (const f of [v.primary, v.primaryTo]) expect(contrast(c, f)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+      for (const stop of v.headerGradient.match(/#[0-9a-f]{6}/g)!) expect(contrast(v.heading, stop)).toBeGreaterThanOrEqual(7)
+    }
+  })
   it('every preset and custom look builds gradients from guarded stops', () => {
     for (const preset of ['precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'custom'] as const) {
       const v = themeVars({ preset })!

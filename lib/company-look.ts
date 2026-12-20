@@ -143,6 +143,9 @@ export type ThemeVars = {
   panelGradient: string
   /** The page header band's warm gold-cream fill (inside the gold perimeter); navy heading text reads on every stop. `none` in Plain. */
   headerGradient: string
+  /** Sidebar / phone bar: the current page's text (gold when it reads on both panel stops, else the panel text) and the muted link text. */
+  navActive: string
+  navMuted: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -170,6 +173,8 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   goldGradient: '--theme-gold-gradient',
   panelGradient: '--theme-panel-gradient',
   headerGradient: '--theme-header-gradient',
+  navActive: '--theme-nav-active',
+  navMuted: '--theme-nav-muted',
 }
 
 /**
@@ -201,6 +206,8 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   goldGradient: 'none',
   panelGradient: 'none',
   headerGradient: 'none',
+  navActive: '#ffffff',
+  navMuted: '#d1d5db',
 })
 
 /**
@@ -301,6 +308,8 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     goldGradient: 'none',
     panelGradient: 'none',
     headerGradient: 'none',
+    navActive: '#ffffff',
+    navMuted: '#d1d5db',
   }
   return withGradients(guardVars(computed, c.vars ?? {}), c.header)
 }
@@ -310,9 +319,15 @@ function withGradients(v: ThemeVars, header?: [string, string, string]): ThemeVa
   // Derived from the card and the gold stops; a preset's own stops win only when the heading reads on every one.
   const derived: [string, string, string] = [mix(v.card, v.accentFill, 0.22), mix(v.card, v.accentFillMid, 0.5), mix(v.card, v.accentFillMid, 0.2)]
   const stops = header && header.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? header : derived
-  const safe = stops.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? stops : ([v.card, v.cardDeep, v.card] as [string, string, string])
+  const safe = stops.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? stops : ([v.card, v.card, v.card] as [string, string, string])
+  const onPanel = (c: string) => contrast(c, v.primary) >= MIN_CHIP_CONTRAST && contrast(c, v.primaryTo) >= MIN_CHIP_CONTRAST
+  const navActive = onPanel(v.accentFillMid) ? v.accentFillMid : v.onPrimary
+  const mutedTry = mix(v.onPrimary, v.primary, 0.2)
+  const navMuted = onPanel(mutedTry) ? mutedTry : v.onPrimary
   return {
     ...v,
+    navActive,
+    navMuted,
     goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,
     headerGradient: `linear-gradient(115deg, ${safe[0]} 0%, ${safe[1]} 45%, ${safe[2]} 100%)`,

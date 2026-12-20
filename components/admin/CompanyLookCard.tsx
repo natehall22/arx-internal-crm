@@ -59,7 +59,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
                   role="radio"
                   aria-checked={draft.preset === p}
                   onClick={() => setDraft({ ...draft, preset: p })}
-                  className={`flex w-40 flex-col gap-2 rounded-ui border p-2 text-left text-ui-base font-semibold text-ink ${draft.preset === p ? 'border-ink bg-surface-subtle ring-2 ring-ink' : 'border-surface-line bg-surface'}`}
+                  className={`flex w-[calc(50%-0.25rem)] flex-col sm:w-40 gap-2 rounded-ui border p-2 text-left text-ui-base font-semibold text-ink ${draft.preset === p ? 'border-ink bg-surface-subtle ring-2 ring-ink' : 'border-surface-line bg-surface'}`}
                 >
                   <span aria-hidden="true" className="flex h-12 overflow-hidden rounded-ui border border-surface-line">
                     <span className="w-1/4" style={{ background: sv ? sv.panelGradient : '#374151' }} />
