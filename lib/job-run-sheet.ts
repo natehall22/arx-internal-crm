@@ -567,6 +567,20 @@ export function toClientRunSheet(sheet: JobRunSheetData): ClientJobRunSheet {
   return rest
 }
 
+/**
+ * What a CREW sees on its phone for one stop (the same sheet the office prints, from this ONE builder): "Read before you start"
+ * notes and the sold scope as names + counts. Never a price, a total, a contact, a contract or a change order's dollars.
+ */
+export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; qty: number; unit: string }> }
+
+export function toCrewRunSheet(sheet: JobRunSheetData): CrewRunSheet | null {
+  const scope = (sheet.soldScope?.line_items ?? []).filter((l) => l.quantity > 0).map((l) => ({ name: l.name, qty: l.quantity, unit: l.unit }))
+  const scopeText = sheet.fields.scope_of_work?.value?.trim() || null
+  const headsUp = sheet.headsUp.filter((h) => h.body.trim())
+  if (headsUp.length === 0 && scope.length === 0 && !scopeText) return null
+  return { headsUp, scopeText, scope }
+}
+
 /** Pre-migration deploys must not 500 the whole job page — treat a missing table as "no edits". */
 function isMissingOverridesTable(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false

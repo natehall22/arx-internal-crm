@@ -41,7 +41,7 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
   }
 
   return (
-    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3" data-testid="pallets-used">
+    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 crew-panel" data-testid="pallets-used">
       <p className="text-base font-bold">
         Pallets used
         <span className="font-normal">{` · ${saved.sold} in scope`}</span>
@@ -55,7 +55,7 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
         <input className={`${input} mt-1`} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="corner lot, ditch…" />
       </label>
       {saved.used != null && !dirty ? <p className="mt-2 text-base font-bold">{`Saved: ${saved.used} used (${palletsDiffText(saved.sold, saved.used)})`}</p> : null}
-      <button type="button" className="mt-2 inline-flex min-h-[52px] w-full items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-lg font-semibold text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]" disabled={busy || !dirty || used.trim() === ''} onClick={() => void save()}>
+      <button type="button" className="look-btn-primary mt-2 inline-flex min-h-[52px] w-full items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-lg font-semibold text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]" disabled={busy || !dirty || used.trim() === ''} onClick={() => void save()}>
         {busy ? 'Saving…' : 'Save pallets'}
       </button>
       {msg ? <p className="mt-2 text-base font-bold" role="status">{msg}</p> : null}

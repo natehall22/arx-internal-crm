@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic'
 
+import { createServiceClient } from '@/lib/supabase/service'
+import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
@@ -33,6 +35,7 @@ export default async function SubJobDetailPage({ params }: PageProps) {
     .from('production_jobs')
     .select(`
       id,
+      org_id,
       job_number,
       job_type,
       status,
@@ -56,6 +59,16 @@ export default async function SubJobDetailPage({ params }: PageProps) {
 
   if (jobError || !job) {
     notFound()
+  }
+
+  // The office's run sheet (notes + scope counts, no prices): built only AFTER the query above proved this job is assigned to this sub,
+  // for the job's own company; a failed read just leaves it out.
+  let runSheet: CrewRunSheet | null = null
+  try {
+    const sheet = await buildJobRunSheet(createServiceClient(), job.org_id as string, job.id)
+    runSheet = sheet ? toCrewRunSheet(sheet) : null
+  } catch (e) {
+    console.error('[subs] run sheet failed', e)
   }
 
   // Fetch accepted proposal line items
@@ -126,6 +139,7 @@ export default async function SubJobDetailPage({ params }: PageProps) {
   return (
     <SubJobDetailClient 
       job={jobDetail} 
+      runSheet={runSheet}
       companyName={subInfo?.company_name || 'Sub Portal'}
     />
   )

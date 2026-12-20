@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { lookStyle } from '@/lib/company-look'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -28,7 +29,7 @@ import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
-import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
+import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
 import MyDayClock from '@/components/time/MyDayClock'
 import TimeWeekClient from '@/components/time/TimeWeekClient'
@@ -640,6 +641,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <SigningStatus kind="change-order" id="co-1" />
         </div>
       )
+    case 'crew-capture-themed':
+      return <CrewPhotoCapture token="tok" tradeLabel="Roofing" addressText="12 Elm Street, Concord NC 28025" jobNumber="26-0042" initialCounts={{ final_front: 1 }} brand={DEFAULT_DOCUMENT_BRAND} runSheet={HARNESS_CREW_RUN_SHEETS['job-grade-1']} lookVars={lookStyle({ preset: 'precision' })} />
     case 'crew-capture':
       return <CrewPhotoCapture token="tok" tradeLabel="Roofing" addressText="12 Elm Street, Concord NC 28025" jobNumber="26-0042" initialCounts={{ final_front: 1 }} brand={DEFAULT_DOCUMENT_BRAND} />
     case 'payroll-attribution':
@@ -1313,6 +1316,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4"><MyDayClock /></div>
     case 'crew-day-shift':
       return <CrewDayList token="harness-token-harness-token-harness-4" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_DAY as unknown as ClockState} />
+    case 'crew-day-lot-themed':
+      return <CrewDayList runSheets={HARNESS_CREW_RUN_SHEETS} lookVars={lookStyle({ preset: 'precision' })} token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
     case 'crew-day-lot':
       return <CrewDayList token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
     case 'crew-day-project':

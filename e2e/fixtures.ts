@@ -899,6 +899,15 @@ export const HARNESS_CREW_LOT = {
   afterTags: { 'wo-grade-1': ['final_front', 'final_back'] },
 }
 
+/** The office's run sheet for a lot stop as a crew sees it: notes + scope counts, no prices. */
+export const HARNESS_CREW_RUN_SHEETS = {
+  'job-grade-1': {
+    headsUp: [{ label: 'Septic', body: 'Septic line is 1 ft under grade at the back corner. Hand dig there.' }, { label: null, body: 'Park on the street, not the driveway.' }],
+    scopeText: null,
+    scope: [{ name: 'Small plant package', qty: 1, unit: 'each' }, { name: 'Pine straw', qty: 24, unit: 'bales' }, { name: 'Sod pallet', qty: 10, unit: 'pallets' }],
+  },
+}
+
 /** Crew day with the v2 pieces: office notes, a checklist (one unchecked) and money owed (card payment ready). */
 export const HARNESS_CREW_DAY_MONEY = [
   { ...HARNESS_CREW_DAY[0], officeNotes: 'Customer wants the side beds done first.', checklist: [{ label: 'Mow', done: true }, { label: 'Edge', done: true }, { label: 'Blow off drive', done: false }], money: { dueCents: 7000, pendingCents: 0, canPayOnline: true } },

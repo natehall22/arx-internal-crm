@@ -27,6 +27,8 @@ import AfterPhotosChecklist from './AfterPhotosChecklist'
 import { afterPhotosRefusal } from '@/lib/after-photos'
 import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import PalletsUsed from './PalletsUsed'
+import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
+import type { CrewRunSheet } from '@/lib/job-run-sheet'
 
 export type CrewDayVisit = {
   id: string
@@ -85,6 +87,8 @@ export default function CrewDayList({
   onTheWay = false,
   scoreboard = null,
   officeNote = null,
+  lookVars = null,
+  runSheets = {},
 }: {
   token: string
   crewName: string
@@ -107,10 +111,30 @@ export default function CrewDayList({
   scoreboard?: Scoreboard | null
   /** The office's note to this crew for today (the same words the printed sheet carries). */
   officeNote?: string | null
+  /** The company's look as CSS variables (lib/company-look-server.ts loadOrgLookStyle); null = Plain, which renders as before. */
+  lookVars?: Record<string, string> | null
+  /** The office's run sheet per project job id (notes + scope counts; never prices). */
+  runSheets?: Record<string, CrewRunSheet>
 }) {
   const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   const [busy, setBusy] = useState<string | null>(null)
+  /** One save at a time across the whole page (money, texts, photos, Done): a second tap while one is out is refused, never doubled. */
+  const errorRef = useRef<HTMLParagraphElement>(null)
   const actInFlight = useRef(false)
+  function claim(id: string): boolean {
+    if (actInFlight.current) {
+      setError('Wait — saving the other stop. Try again in a moment.')
+      return false
+    }
+    actInFlight.current = true
+    setBusy(id)
+    setError(null)
+    return true
+  }
+  function release() {
+    actInFlight.current = false
+    setBusy(null)
+  }
   const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
   /** A Done that came back "photos missing" (or a page whose photo read failed): show the checklist now, with what the server says is in. */
   const learnFromRefusal = (id: string, missing: unknown) => {
@@ -124,6 +148,10 @@ export default function CrewDayList({
   const [rolledAway, setRolledAway] = useState<Set<string>>(new Set())
   const [rolledNote, setRolledNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A new error scrolls into view (it sits at the top of the page, the tap was far below); it never floats over a field being typed in.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [error])
   const [skipping, setSkipping] = useState<{ id: string; reason: SkipReason | ''; notes: string } | null>(null)
   const [finishing, setFinishing] = useState<string | null>(null)
   const [confirmEndDay, setConfirmEndDay] = useState(false)
@@ -269,15 +297,10 @@ export default function CrewDayList({
   }
 
   async function act(id: string, body: Record<string, unknown>): Promise<boolean> {
-    // One send at a time: a second tap on a weak signal must not fire the same action twice (state is too slow to guard it).
-    if (actInFlight.current) return false
-    actInFlight.current = true
-    setBusy(id)
-    setError(null)
+    if (!claim(id)) return false
     const res = await fetch(base(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
-    actInFlight.current = false
-    setBusy(null)
+    release()
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
       learnFromRefusal(id, out.missingPhotoTags)
@@ -312,11 +335,10 @@ export default function CrewDayList({
   }
 
   async function payLink(v: CrewDayVisit, mode: 'text' | 'qr') {
-    setBusy(v.id)
-    setError(null)
+    if (!claim(v.id)) return
     const res = await fetch(`${base(v.id)}/pay-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; message?: string; url?: string; amountCents?: number; status?: string }
-    setBusy(null)
+    release()
     if (res && res.status === 404) return void recheck()
     if (mode === 'qr') {
       if (!res || !res.ok || !out.url) return setError(out.error || 'No signal? Try again in a moment.')
@@ -331,12 +353,11 @@ export default function CrewDayList({
   }
 
   async function saveCollection(v: CrewDayVisit, p: MoneyPanel) {
-    setBusy(v.id)
-    setError(null)
+    if (!claim(v.id)) return
     const body = { amount: p.amount, method: p.method, checkNumber: p.method === 'check' ? p.checkNumber : undefined, tapId: p.tapId }
     const res = await fetch(`${base(v.id)}/collect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; money?: CrewMoney }
-    setBusy(null)
+    release()
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
       return setError(out.error || 'No signal? Try again in a moment.')
@@ -347,11 +368,10 @@ export default function CrewDayList({
   }
 
   async function onMyWay(id: string) {
-    setBusy(id)
-    setError(null)
+    if (!claim(id)) return
     const res = await fetch(`${base(id)}/on-the-way`, { method: 'POST' }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { message?: string; error?: string }
-    setBusy(null)
+    release()
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
       setError(out.message || out.error || 'No signal? Try again in a moment.')
@@ -361,11 +381,10 @@ export default function CrewDayList({
   }
 
   async function markStopDone(p: CrewProjectStop) {
-    setBusy(p.id)
-    setError(null)
+    if (!claim(p.id)) return
     const res = await fetch(`/api/crew/day/${token}/stops/${p.id}/done`, { method: 'POST' }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
-    setBusy(null)
+    release()
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
       learnFromRefusal(p.id, out.missingPhotoTags)
@@ -376,18 +395,17 @@ export default function CrewDayList({
 
   async function onPhotos(id: string, files: File[]) {
     if (files.length === 0) return
-    setBusy(id)
-    setError(null)
+    if (!claim(id)) return
     const r = await uploadVisitPhotos(`${base(id)}/photos`, files)
-    setBusy(null)
+    release()
     if (r.uploaded) setVisits((vs) => vs.map((v) => (v.id === id ? { ...v, photoCount: v.photoCount + r.uploaded } : v)))
     if (r.error) setError(`${r.uploaded ? `${r.uploaded} photo${r.uploaded === 1 ? '' : 's'} saved. ` : ''}${r.error}`)
   }
 
   return (
-    <main className="min-h-dvh bg-[#f7f6f2] px-4 pb-10 pt-5 text-[#2c2c2a]">
+    <main className={`crew-skin min-h-dvh px-4 pb-10 pt-5 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
       <div className="mx-auto flex max-w-md flex-col gap-4">
-        <header>
+        <header className="look-header">
           <p className="text-base font-semibold">{companyName}</p>
           <h1 className="text-2xl font-bold">
             {crewName} — {dateLabel}
@@ -414,7 +432,7 @@ export default function CrewDayList({
           </section>
         ) : null}
         {error ? (
-          <p role="alert" className="sticky top-2 z-20 rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800 shadow-md">
+          <p ref={errorRef} role="alert" className="rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800">
             {error}
           </p>
         ) : null}
@@ -432,7 +450,7 @@ export default function CrewDayList({
               {projects.filter((p) => !rolledAway.has(p.id)).map((p) => {
                 const closed = p.status === 'completed' || stopsDone.has(p.id)
                 return (
-                  <li key={p.id} className={`rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`} data-testid="project-stop">
+                  <li key={p.id} className={`look-card crew-stop rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`} data-testid="project-stop">
                     <p className="text-base font-semibold uppercase tracking-wide">
                       {p.tradeLabel}
                       {p.dayCount ? ` · day ${p.dayNumber} of ${p.dayCount}` : ''}
@@ -450,6 +468,7 @@ export default function CrewDayList({
                         </ul>
                       </div>
                     ) : null}
+                    {runSheets[p.jobId] ? <CrewRunSheetBox sheet={runSheets[p.jobId]} /> : null}
                     {pallets[p.jobId] ? <PalletsUsed token={token} stopId={p.id} pallets={pallets[p.jobId]} /> : null}
                     {lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
                     {!closed && afterTags[p.id] ? (
@@ -460,7 +479,7 @@ export default function CrewDayList({
                           data-testid="lot-done"
                           aria-disabled={!!afterPhotosRefusal(afterTags[p.id])}
                           disabled={busy === p.id}
-                          className={`${btn} mt-3 min-h-[56px] w-full text-lg ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
+                          className={`${btn} mt-3 min-h-[56px] w-full text-lg look-btn-primary ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
                           onClick={() => {
                             const missing = afterPhotosRefusal(afterTags[p.id])
                             if (missing) return setError(missing)
@@ -498,7 +517,7 @@ export default function CrewDayList({
             const closed = v.status !== 'scheduled'
             const crewHere = crewAt(v.id)
             return (
-              <li key={v.id} className={`rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`}>
+              <li key={v.id} className={`look-card crew-stop rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`}>
                 <p className="text-base font-semibold uppercase tracking-wide">Stop {numberOf.get(v.id) ?? v.routePosition}</p>
                 <p className="text-lg font-bold break-words">{v.address ?? 'No address on file'}</p>
                 <p className="text-base">{v.planName}</p>
@@ -578,7 +597,7 @@ export default function CrewDayList({
                     <>
                       <button
                         type="button"
-                        className={`${btn} col-span-2 min-h-[56px] bg-green-800 text-lg text-white`}
+                        className={`${btn} col-span-2 min-h-[56px] bg-green-800 text-lg text-white look-btn-primary`}
                         disabled={busy === v.id}
                         onClick={() => startDone(v)}
                       >
@@ -586,7 +605,7 @@ export default function CrewDayList({
                       </button>
                       <button
                         type="button"
-                        className={`${btn} col-span-2 mt-2 border-2 border-[#2c2c2a] bg-white`}
+                        className={`${btn} col-span-2 mt-2 border-2 border-[#2c2c2a] bg-white look-btn-secondary`}
                         disabled={busy === v.id}
                         onClick={() => setSkipping({ id: v.id, reason: '', notes: '' })}
                       >

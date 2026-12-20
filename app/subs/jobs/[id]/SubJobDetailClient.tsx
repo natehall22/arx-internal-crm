@@ -1,5 +1,7 @@
 'use client'
 
+import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
+import type { CrewRunSheet } from '@/lib/job-run-sheet'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -57,11 +59,12 @@ interface SubJobDetail {
 }
 
 interface SubJobDetailClientProps {
+  runSheet?: CrewRunSheet | null
   job: SubJobDetail
   companyName: string
 }
 
-export default function SubJobDetailClient({ job, companyName }: SubJobDetailClientProps) {
+export default function SubJobDetailClient({ job, companyName, runSheet = null }: SubJobDetailClientProps) {
   const { t, getStatusLabel } = useSubPortalLanguage()
   const router = useRouter()
   const [updating, setUpdating] = useState(false)
@@ -270,6 +273,7 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
         )}
 
         {/* Special Instructions */}
+        {runSheet ? <CrewRunSheetBox sheet={runSheet} /> : null}
         {job.special_instructions && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
             <h2 className="font-semibold text-yellow-800 mb-2">{t('specialInstructions')}</h2>

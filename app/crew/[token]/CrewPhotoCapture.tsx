@@ -1,5 +1,7 @@
 'use client'
 
+import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
+import type { CrewRunSheet } from '@/lib/job-run-sheet'
 import { useRef, useState } from 'react'
 
 import { createClientBrowser } from '@/lib/supabase/client'
@@ -24,6 +26,10 @@ const STEP_LABELS: Record<string, string> = {
 
 type Props = {
   token: string
+  /** The company's look as CSS variables (null = Plain). */
+  lookVars?: Record<string, string> | null
+  /** The office's run sheet for this job (notes + scope counts; never prices). */
+  runSheet?: CrewRunSheet | null
   tradeLabel: string
   /** "Lot 14 · Oak Ridge" (property tools on); null = none. */
   lot?: string | null
@@ -53,7 +59,7 @@ async function postJson(url: string, body: unknown): Promise<Record<string, unkn
   return data
 }
 
-export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false }: Props) {
+export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false, lookVars = null, runSheet = null }: Props) {
   const [counts, setCounts] = useState<Record<string, number>>(initialCounts)
   const [started, setStarted] = useState(false)
   const [upload, setUpload] = useState<UploadState>({ status: 'idle' })
@@ -139,12 +145,16 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f6f2] px-4 pb-10 pt-6 text-[#2c2c2a]">
+    <main className={`crew-skin min-h-screen px-4 pb-10 pt-6 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
       <div className="mx-auto max-w-md">
-        <p className="text-sm font-semibold uppercase tracking-wide text-[#57574f]">{brand.casualName} · Job #{jobNumber}</p>
+        <div className="look-header">
+        <p className="text-base font-semibold uppercase tracking-wide text-[#2c2c2a]">{brand.casualName} · Job #{jobNumber}</p>
         <h1 className="mt-1 text-2xl font-bold">{tradeLabel} photos</h1>
         {lot && <p className="mt-1 text-lg font-bold">{lot}</p>}
         {addressText && <p className="mt-1 text-lg">{addressText}</p>}
+        </div>
+
+        {runSheet ? <CrewRunSheetBox sheet={runSheet} /> : null}
 
         {crewNotes && crewNotes.length > 0 && (
           <section aria-label={`Notes from ${brand.shortName}`} className="mt-4 rounded-lg border-2 border-amber-500 bg-amber-50 p-4">
@@ -209,7 +219,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
                 setStarted(true)
                 cameraInputRef.current?.click()
               }}
-              className="min-h-[64px] w-full rounded-xl bg-[#2c2c2a] px-4 text-xl font-bold text-white active:bg-black"
+              className="look-btn-primary min-h-[64px] w-full rounded-xl bg-[#2c2c2a] px-4 text-xl font-bold text-white active:bg-black"
             >
               {started || missing.length < REQUIRED_FINAL_PHOTO_TAGS.length
                 ? `Take photo: ${STEP_LABELS[currentStep as string]}`

@@ -7,8 +7,8 @@ import { lineNameWithOption, unitLabel } from '@/lib/price-list'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
 const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a] disabled:border-[#e5e3dc] disabled:text-[#2c2c2a]`
-const solid = `${btn} bg-[#2c2c2a] text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]`
+const outline = `look-btn-secondary ${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a] disabled:border-[#e5e3dc] disabled:text-[#2c2c2a]`
+const solid = `look-btn-primary ${btn} bg-[#2c2c2a] text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]`
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** One key per add attempt: a retry after a lost answer sends the same key, so the server never makes a second line. */
 const newKey = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`)
@@ -103,7 +103,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
   const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
 
   return (
-    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a]" data-testid="lot-add-items">
+    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a] crew-panel" data-testid="lot-add-items">
       <p className="text-base font-bold">Extra items for this house</p>
       {mine.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2">
@@ -181,7 +181,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                 <input className={`${input} mt-1`} type="search" enterKeyHint="search" autoComplete="off" autoCapitalize="none" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="plants, sod, mulch…" />
               </label>
               {items.catalog.length === 0 ? <p className="text-base font-semibold">This lot has no price list yet. Call the office.</p> : null}
-              <ul className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto">
+              <ul className="flex max-h-[45vh] supports-[height:1dvh]:max-h-[45dvh] flex-col gap-2 overflow-y-auto">
                 {shown.map((i) => (
                   <li key={i.id}>
                     <button type="button" className={`${outline} w-full justify-start text-left`} onClick={() => { setItemId(i.id); setQty('1'); attemptKey.current = newKey() }}>

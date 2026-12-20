@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { buildJobRunSheet, toCrewRunSheet } from '@/lib/job-run-sheet'
+import { loadOrgLookStyle } from '@/lib/company-look-server'
 import { cache } from 'react'
 
 import { createServiceClient } from '@/lib/supabase/service'
@@ -78,8 +80,13 @@ export default async function CrewPhotoPage({ params }: { params: { token: strin
     }
   }
 
+  const lookVars = await loadOrgLookStyle(admin, link.ctx.orgId)
+  // The office's run sheet for THIS link's job only (job and company come from the resolved link, never the request).
+  const runSheet = await buildJobRunSheet(admin, link.ctx.orgId, link.ctx.jobId).then((x) => (x ? toCrewRunSheet(x) : null)).catch(() => null)
   return (
     <CrewPhotoCapture
+      runSheet={runSheet}
+      lookVars={Object.keys(lookVars).length > 0 ? lookVars : null}
       lot={lot}
       token={params.token}
       tradeLabel={tradeLabel(link.ctx.trade, orgTrades)}

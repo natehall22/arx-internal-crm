@@ -1231,6 +1231,56 @@ const SCREENS: Screen[] = [
       } },
       { name: 'done-refused', run: async (p) => { await p.getByTestId('lot-done').click({ force: true }); await p.waitForSelector('[role=alert] >> text=photos first') } },
     ] },
+  // The same crew page in a company's skin (gold look on screen): passes the same sweep, and PRINTS black on white (no gradients, no controls).
+  { name: 'crew-day-lot-themed', path: '/dev-harness/crew-day-lot-themed', ready: 'text=Pallets used',
+    mock: async (p) => { await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true }))) },
+    states: [
+      { name: 'skin-on', run: async (p) => {
+        const look = await p.locator('main.crew-skin').getAttribute('data-look')
+        if (look !== 'themed') throw new Error(`crew page should carry data-look=themed, has ${look}`)
+        const img = await p.locator('.look-btn-primary:not([aria-disabled=true]):not(:disabled)').first().evaluate((el) => getComputedStyle(el).backgroundImage)
+        if (!/gradient/.test(img)) throw new Error('primary crew button should have the gold gradient')
+      } },
+      { name: 'run-sheet', run: async (p) => {
+        await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
+        const body = await p.getByTestId('crew-run-sheet').innerText()
+        if (!/Septic line is 1 ft under grade/.test(body)) throw new Error('heads-up note missing')
+        if (/\$|price|total/i.test(body)) throw new Error('a crew run sheet must never show money')
+        const t = p.getByRole('button', { name: /^Scope/ }); const tb = await t.boundingBox()
+        if (!tb || tb.height < 48) throw new Error(`Scope toggle is ${tb?.height}px tall`)
+        if (await p.getByText('Pine straw').isVisible()) throw new Error('scope should start collapsed')
+        await t.click(); await p.getByText('24 bales').waitFor()
+        // above the Pallets box (and so above Start)
+        const a = await p.getByTestId('crew-heads-up').boundingBox(); const b = await p.getByTestId('pallets-used').boundingBox()
+        if (!a || !b || a.y > b.y) throw new Error('Read before you start must sit above the stop actions')
+      } },
+      { name: 'print-black-white', run: async (p) => {
+        await p.emulateMedia({ media: 'print' })
+        const bad = await p.evaluate(() => {
+          const out: string[] = []
+          document.querySelectorAll('main.crew-skin, main.crew-skin *').forEach((el) => {
+            const cs = getComputedStyle(el)
+            if (cs.display === 'none') return
+            if (cs.backgroundImage !== 'none') out.push(`${el.tagName} bg-image`)
+            const bg = cs.backgroundColor
+            if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgb(255, 255, 255)') out.push(`${el.tagName} bg ${bg}`)
+            if (cs.color !== 'rgb(0, 0, 0)') out.push(`${el.tagName} color ${cs.color}`)
+          })
+          return out.slice(0, 6)
+        })
+        if (bad.length) throw new Error(`print is not plain black on white: ${bad.join('; ')}`)
+        if ((await p.locator('main.crew-skin button:visible').count()) > 0) throw new Error('buttons should not print')
+        await p.emulateMedia({ media: 'screen' })
+      } },
+    ] },
+  // A sub's per-job crew link shows the same "Read before you start" + Scope (counts only), above the photo steps.
+  { name: 'crew-capture-themed', path: '/dev-harness/crew-capture-themed', ready: 'text=Front of house',
+    states: [{ name: 'run-sheet', run: async (p) => {
+      await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
+      const t = await p.getByTestId('crew-run-sheet').innerText()
+      if (/\$/.test(t)) throw new Error('no money on a crew run sheet')
+      await p.getByRole('button', { name: /^Scope/ }).click(); await p.getByText('24 bales').waitFor()
+    } }] },
   { name: 'job-clock', path: '/dev-harness/job-clock', ready: 'text=My time',
     // Stateful like the server: after the tap, the re-read shows the person clocked in on this job.
     mock: async (p) => {
