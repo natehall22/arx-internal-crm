@@ -85,7 +85,7 @@ describe('role presets follow the company', () => {
 
   it('the Field Tech card is written in the company’s own word for a job', () => {
     const ft = SYSTEM[5]
-    expect(presetDescription(ft, { jobs: INDUSTRY_PROFILES.lawn_landscape.terms.jobs ?? 'Jobs' })).toContain('their own work')
+    expect(presetDescription(ft, { jobs: INDUSTRY_PROFILES.lawn_landscape.terms.jobs ?? 'Jobs' })).toContain('their own projects')
     expect(presetDescription(ft, { jobs: 'Projects' })).toContain('their own projects')
     expect(presetDescription(ft, { jobs: 'Jobs' })).toContain('their own jobs')
     // other presets keep their stored text
