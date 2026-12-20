@@ -118,6 +118,8 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(lookStyle({ preset: 'plain' })['--theme-gold-gradient']).toBeUndefined()
     expect(PLAIN_VARS.goldGradient).toBe('none')
     expect(PLAIN_VARS.panelGradient).toBe('none')
+    expect(PLAIN_VARS.headerGradient).toBe('none')
+    expect(lookStyle({ preset: 'plain' })['--theme-header-gradient']).toBeUndefined()
     expect(read('app/layout.tsx')).toContain("data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined}")
     // every rule is scoped to a look attribute, so Plain matches none; themed visual rules outrank a component's own single utility class
     const css = read('app/globals.css').split('/* Company look')[1].split('/* end company look */')[0]
@@ -141,12 +143,33 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #d6a346 0%, #ffe3a0 48%, #d5a047 100%)')
     expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #203954, #11253f)')
     expect(p['--theme-on-accent']).toBe('#12233b')
+    expect(p['--theme-header-gradient']).toBe('linear-gradient(115deg, #fbf1d8 0%, #f6e3b4 45%, #fff6df 100%)')
     for (const stop of ['#d6a346', '#ffe3a0', '#d5a047']) expect(contrast('#12233b', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
   })
+  it('ARX Charcoal & Gold skin keeps its exact values and passes the guard', () => {
+    const p = lookStyle({ preset: 'arx_charcoal' })
+    expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #a99d6c 0%, #ddd5ad 48%, #b3a878 100%)')
+    expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #4a4a4a, #2b2b2b)')
+    expect(p['--theme-page']).toBe('#f4f2ec')
+    expect(p['--theme-on-accent']).toBe('#222222')
+    for (const stop of ['#a99d6c', '#ddd5ad', '#b3a878']) expect(contrast('#222222', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+    for (const stop of ['#4a4a4a', '#2b2b2b']) expect(contrast('#fffaf0', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+  })
+  it('sidebar text colors read on both panel stops, for every preset and for light or mid custom colors', () => {
+    const looks = [{ preset: 'precision' }, { preset: 'arx_charcoal' }, { preset: 'cream_gold' }, { preset: 'navy_gold' }, { preset: 'custom' }, { preset: 'custom', primary: '#f5d76e', accent: '#ffe08a', card: '#ffffff' }, { preset: 'custom', primary: '#8a8a40', accent: '#c4a35a', card: '#f7f3e8' }] as const
+    for (const l of looks) {
+      const v = themeVars(l as never)!
+      for (const c of [v.onPrimary, v.navActive, v.navMuted]) for (const f of [v.primary, v.primaryTo]) expect(contrast(c, f)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+      for (const stop of v.headerGradient.match(/#[0-9a-f]{6}/g)!) expect(contrast(v.heading, stop)).toBeGreaterThanOrEqual(7)
+    }
+  })
   it('every preset and custom look builds gradients from guarded stops', () => {
-    for (const preset of ['precision', 'cream_gold', 'navy_gold', 'custom'] as const) {
+    for (const preset of ['precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'custom'] as const) {
       const v = themeVars({ preset })!
       expect(v.goldGradient).toContain(v.accentFill)
+      const stops = v.headerGradient.match(/#[0-9a-f]{6}/g)!
+      expect(stops).toHaveLength(3)
+      for (const stop of stops) expect(contrast(v.heading, stop)).toBeGreaterThanOrEqual(7)
       for (const stop of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect(contrast(v.onAccent, stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
     }
   })

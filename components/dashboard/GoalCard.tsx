@@ -34,9 +34,9 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
         {canToggle ? (
-          <div role="group" aria-label="Goal measured by" className="inline-flex rounded-ui border border-gray-300 overflow-hidden">
+          <div role="group" aria-label="Goal measured by" className="look-seg inline-flex rounded-ui border border-gray-300 overflow-hidden">
             {(['dollars', 'sales'] as const).map((x) => (
-              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
+              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`look-chip ${mode === x ? 'look-chip-on ' : ''}min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
                 {x === 'dollars' ? 'Dollars' : 'Sales'}
               </button>
             ))}
