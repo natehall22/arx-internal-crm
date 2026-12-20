@@ -68,7 +68,7 @@ function inScope(pathname) {
 }
 
 self.addEventListener('install', () => {
-  // Nothing to fetch up front: the page saves itself and its files once this worker runs. Take over at once (the worker
+  // NO_PRECACHE — nothing to fetch up front: the page saves itself and its files once this worker runs. Take over at once (the worker
   // only reads; there is no half-typed form it could interrupt — taps live in the page's outbox in local storage).
   self.skipWaiting();
 });

@@ -28,6 +28,8 @@ describe('public PWA assets', () => {
 
   it.each(workers)('%s: precached files exist', (name) => {
     const src = readFileSync(join(PUBLIC, name), 'utf8')
+    // A worker that saves files as the page uses them (no install-time list) says so with this marker.
+    if (src.includes('NO_PRECACHE')) return
     const arrays = Array.from(src.matchAll(/const\s+\w*(?:PRECACHE|STATIC)\w*\s*=\s*\[([\s\S]*?)\]/g))
     expect(arrays.length).toBeGreaterThan(0)
     const paths = arrays.flatMap((a) => Array.from(a[1].matchAll(/['"](\/[^'"]*)['"]/g)).map((m) => m[1]))
