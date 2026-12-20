@@ -50,7 +50,8 @@ export function dialStops(tone: DialTone): { from: string; to: string } {
 /** Dial sizes: rendered width in px. `sm` = a section dial in the margin bar, `lg` = the bar's Margin dial and the Details panel, `md` = cards. */
 const DIAL_WIDTH = { sm: 64, lg: 80, md: 104 } as const
 
-/** Center and radius of the arc in the 120 x 70 drawing. */
+/** Center and radius of the arc in the 120 x 70 drawing (stroke 12: inner edge r42, outer r54). The figure (font ≤ 22, baseline
+ * just above the center) stays inside r42 with room to spare, even "100%". */
 const CX = 60
 const CY = 62
 const R = 48
@@ -90,8 +91,9 @@ export function MarginDial({ share, label, caption, name, note, detail, tone = '
   const { shown: moving, ready } = useCountMotion(target, { elRef })
   const shown = moving ?? target
   const len = Math.PI * R
-  const goalOuter = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), R + 9)
-  const goalInner = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), R - 9)
+  // The goal tick sits on the outer half of the arc and past it (r45–58): it never reaches inside the arc, where the figure is.
+  const goalOuter = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), R + 10)
+  const goalInner = goal === null ? null : dialPoint(Math.max(0, Math.min(1, goal)), R - 3)
   const width = DIAL_WIDTH[size]
   const inside = note ? '—' : fitsInside(caption) ? insideText(caption) : '—'
   const below = note ?? (fitsInside(caption) ? null : caption)
@@ -108,7 +110,7 @@ export function MarginDial({ share, label, caption, name, note, detail, tone = '
         <path d={arc} fill="none" style={{ stroke: themeVar('trackFrom') }} strokeWidth="12" strokeLinecap="round" data-dial-track />
         {blank ? null : <path d={arc} fill="none" stroke={`url(#${id}-fill)`} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(len * shown).toFixed(1)} ${len.toFixed(1)}`} data-dial-fill />}
         {goalOuter && goalInner ? <line x1={goalInner.x} y1={goalInner.y} x2={goalOuter.x} y2={goalOuter.y} stroke="#1f2937" strokeWidth="3" strokeLinecap="round" data-dial-goal /> : null}
-        <text x={CX} y={CY - 4} textAnchor="middle" fontSize={inside.length > 3 ? 22 : 26} fontWeight="700" fill="#1f1f1d" className="tabular-nums" data-dial-value>{inside}</text>
+        <text x={CX} y={CY - 1} textAnchor="middle" fontSize={inside.length > 3 ? 19 : 22} fontWeight="700" fill="#1f1f1d" className="tabular-nums" data-dial-value>{inside}</text>
       </svg>
       <span className="sr-only">{label} {note ?? caption}</span>
       {name ? <span aria-hidden="true" className="max-w-[7rem] truncate font-semibold" title={name}>{name}</span> : null}
