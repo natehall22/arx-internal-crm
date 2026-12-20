@@ -400,6 +400,8 @@ const HARNESS_QP_ITEMS = [
   { id: 'c-pad', name: 'Pad (includes lot scrape)', unit: 'lot', unit_price: 650, category: 'Site work' },
 ]
 const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1, line_total: 375, category: 'Plants' }]
+/** The margin bar gets three sections (Site work has no cost) so the phone check sees the dial strip at its widest. */
+const HARNESS_QP_MARGIN_LINES = [...HARNESS_QP_LINES, { id: 'l2', pricebook_item_id: 'c-sod', quantity: 2, line_total: 420, category: 'Sod' }, { id: 'l3', pricebook_item_id: 'c-pad', quantity: 1, line_total: 650, category: 'Site work' }]
 
 const HARNESS_QUOTE_VIEW: QuoteView = {
   state: 'open',
@@ -1274,7 +1276,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto max-w-5xl p-4 pb-40">
           <QuickPricing items={HARNESS_QP_ITEMS} lines={HARNESS_QP_LINES} categoryLabel={(c) => c} saleCents={37500} showCosts problems={[{ key: 'phone', label: 'Phone number is missing', onFix: () => undefined }]} onSetQty={() => undefined} onChooseSize={() => undefined} />
-          <QuoteMarginPanel lines={HARNESS_QP_LINES} itemsById={new Map(HARNESS_QP_ITEMS.map((i) => [i.id, i]))} saleCents={37500} targetPercent={30} overheadCents={0} />
+          <QuoteMarginPanel lines={HARNESS_QP_MARGIN_LINES} itemsById={new Map(HARNESS_QP_ITEMS.map((i) => [i.id, i]))} saleCents={144500} targetPercent={30} overheadCents={0} />
         </div>
       )
     case 'quote-send-card':

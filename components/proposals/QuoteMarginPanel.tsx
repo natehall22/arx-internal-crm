@@ -1,25 +1,26 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Card } from '@/components/ui/card'
-import { FillBar } from '@/components/ui/fill-bar'
 import { MarginDial, type DialTone } from '@/components/ui/goal-ring'
 import { useCountTo } from '@/components/ui/count-to'
 import { cn } from '@/lib/cn'
 import { formatCents } from '@/lib/format'
-import { computeQuoteMargin, formatMarginBp, linesCostCents, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
+import { computeQuoteMargin, formatMarginBp, linesCostCents, marginShare, NO_COST_CAPTION, quoteSectionDials, type CostedItem, type MarginLine, type MarginStatus, type SectionDial } from '@/lib/quote-margin'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
 /**
  * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
  * (company switch on AND the viewer may see price-book costs). Never stored, never on the customer's quote or PDF.
  *
- * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin, the state and the goal line. Tap it
- * to open the full panel: break-even, "charge $X to reach your goal", this quote's overhead, and one speedometer per
- * price-list section (Plants, Sod, Site work, …). The dials live in the panel, not the bar, so the bar stays slim on a phone.
+ * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin, then the state and a row of small
+ * speedometers: the whole quote ("Total") and one per price-list section (Plants, Sod, Site work, …), each against the company's
+ * margin goal. On a phone the row collapses to the Total dial and "N sections" (the bar opens Details); from `sm` up the section
+ * dials show, scrolling inside the bar when there are many. Tap the bar to open the full panel: break-even, "charge $X to reach
+ * your goal", this quote's overhead, and the same section dials at full size (one dial component, `MarginDial`).
  * Numbers count to their new value when lines change
  * (the shared motion kit: no memory key, so the numbers count from 0 on open, from the shown value on a change, and nothing is remembered on the device; reduced
  * motion = no count).
@@ -82,11 +83,16 @@ export default function QuoteMarginPanel({
   const { costCents, uncosted } = linesCostCents(lines, itemsById)
   const m = computeQuoteMargin({ saleCents, costCents: costCents + overhead, targetPercent })
   const marginShown = useCountTo(m.marginBp)
-  // How far toward the goal margin this quote is (the bar fills to the goal; past it, full).
-  const fill = m.marginBp === null || targetPercent <= 0 ? (m.marginBp !== null && m.marginBp > 0 ? 100 : 0) : Math.max(0, Math.min(100, (m.marginBp / (targetPercent * 100)) * 100))
-  // Per-section dials, shown in the panel only. No line totals on the lines = no dials (the bar's line is the reading).
-  const sections = open ? quoteSectionDials(lines, itemsById, targetPercent, sectionLabel) : []
+  // Per-section dials (bar and panel). No line totals on the lines = no section dials (the Total dial is the reading).
+  const sections = useMemo(() => quoteSectionDials(lines, itemsById, targetPercent, sectionLabel), [lines, itemsById, targetPercent, sectionLabel])
   const hasGoal = targetPercent > 0
+  const goalShare = hasGoal ? targetPercent / 100 : null
+  // The Total dial: gray (no reading) when there are no lines or no line has a cost; gray too when some lines lack a cost
+  // (the margin shown is too high), never a goal-met color on a guess. Same rule as a section dial.
+  const totalNoCost = m.status !== 'empty' && costCents === 0 && uncosted > 0
+  const totalTone: DialTone = m.status === 'empty' || uncosted > 0 ? 'neutral' : m.status === 'below_cost' ? 'danger' : m.status === 'below_target' ? 'amber' : 'good'
+  const totalShare = m.status === 'empty' || totalNoCost ? null : marginShare(m.marginBp)
+  const totalCaption = totalNoCost ? NO_COST_CAPTION : formatMarginBp(m.marginBp)
   const themed = tone === 'themed'
 
   const headline =
@@ -144,7 +150,7 @@ export default function QuoteMarginPanel({
                         caption={d.caption}
                         name={d.label}
                         note={d.cost === 'some_missing' ? 'Some lines have no cost' : undefined}
-                        goal={hasGoal && d.cost === 'all' ? targetPercent / 100 : null}
+                        goal={hasGoal && d.cost === 'all' ? goalShare : null}
                         testId={`margin-dial-${d.key}`}
                         label={hasGoal ? `${d.label} margin, goal ${targetPercent}%:` : `${d.label} margin:`}
                       />
@@ -170,8 +176,40 @@ export default function QuoteMarginPanel({
           </span>
           <span className="flex w-full items-center gap-2">
             <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{stateWord}</Badge>
-            <FillBar share={fill / 100} className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
-            <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden sm:overflow-x-auto" data-testid="margin-bar-dials">
+              <MarginDial
+                size="sm"
+                share={totalShare}
+                tone={totalTone}
+                caption={totalCaption}
+                name="Total"
+                goal={totalTone === 'neutral' ? null : goalShare}
+                testId="bar-dial-total"
+                label={hasGoal ? `Total margin, goal ${targetPercent}%:` : 'Total margin:'}
+              />
+              {sections.map((d) => (
+                <span key={d.key} className="hidden shrink-0 sm:flex">
+                  <MarginDial
+                    size="sm"
+                    share={d.share}
+                    tone={dialTone(d)}
+                    caption={d.caption}
+                    name={d.label}
+                    goal={hasGoal && d.cost === 'all' ? goalShare : null}
+                    testId={`bar-dial-${d.key}`}
+                    label={hasGoal ? `${d.label} margin, goal ${targetPercent}%:` : `${d.label} margin:`}
+                  />
+                </span>
+              ))}
+            </span>
+            <span className="shrink-0 text-sm font-medium">
+              {open ? 'Hide' : sections.length > 0 ? (
+                <>
+                  <span className="sm:hidden" data-testid="margin-bar-sections">{sections.length === 1 ? '1 section' : `${sections.length} sections`}</span>
+                  <span className="hidden sm:inline">Details</span>
+                </>
+              ) : 'Details'}
+            </span>
           </span>
         </button>
       </div>
