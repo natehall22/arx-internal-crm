@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import QuickPricing, { type CalcItem } from '@/components/proposals/QuickPricing'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
@@ -95,7 +95,7 @@ describe('margin bar', () => {
     expect(total.textContent).toContain('15.7%')
     expect(total.getAttribute('data-tone')).toBe('amber')
     // Below the goal: the bar names it. No line totals = no section dials.
-    expect(screen.getByTestId('margin-warnings').textContent).toBe('Margin 15.7% — below 30% goal')
+    expect(screen.getByTestId('margin-warnings').textContent).toBe('Margin 15.7% below 30% goal')
     expect(screen.queryByTestId('margin-bar-dials')).toBeNull()
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     expect(screen.getByTestId('margin-target-price').textContent).toBe('Charge $144.58 to reach your 30% goal.')
@@ -200,7 +200,7 @@ describe('margin bar dials', () => {
     expect(site.querySelector('[data-dial-needle]')).toBeNull()
     expect(fillStops(site).kind).toBe('tone')
     // Only the below-goal section is named; the no-cost one is not a "below goal" claim.
-    expect(screen.getByTestId('margin-warnings').textContent).toBe('Sod 40.5% — below 50% goal')
+    expect(screen.getByTestId('margin-warnings').textContent).toBe('Sod 40.5% below 50% goal')
     // Total (the Margin dial) is gray: Site work has no cost, so it says so instead of a too-high %.
     const total = screen.getByTestId('bar-dial-total')
     expect(total.getAttribute('data-tone')).toBe('neutral')
@@ -227,7 +227,10 @@ describe('margin bar dials', () => {
     const cut = [{ ...priced[0], unit_price: 300, line_total: 300 }, { ...priced[1], unit_price: 200, line_total: 200 }, { quantity: 1, unit_price: 1, category: 'Plants' }]
     expect(linesBelowBook(cut, items)).toBe(2)
     rerender(<QuoteMarginPanel lines={cut} itemsById={items} saleCents={50100} targetPercent={30} overheadCents={0} />)
-    expect(screen.getByTestId('margin-warnings').textContent).toContain('2 lines priced below book')
+    expect(screen.getByTestId('margin-warnings').textContent).toContain('2 lines below book')
+    // One summary line in the bar, however many problems: the bar's height stays steady.
+    expect(screen.getByTestId('margin-warnings').tagName).toBe('P')
+    expect(screen.getByTestId('margin-warnings').className).toMatch(/truncate/)
   })
 
   it('the arc is a red → amber → good gradient placed on the goal, in the bar and the Details panel alike', () => {
@@ -263,6 +266,35 @@ describe('margin bar dials', () => {
     const page = fs.readFileSync(path.join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
     expect(page).toMatch(/\{quoteMargin && step !== 6 && \([\s\S]{0,200}<QuoteMarginPanel/)
     expect(page.match(/<QuoteMarginPanel/g)).toHaveLength(1)
+  })
+})
+
+describe('margin bar fit', () => {
+  const items = new Map(ITEMS.map((i) => [i.id, i]))
+  it('six-figure amounts: stacked one per row on phones, columns from sm up; the dial keeps its own space', () => {
+    render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12345678} targetPercent={30} overheadCents={0} />)
+    expect(screen.getByTestId('margin-sale').textContent).toBe('$123,456.78')
+    const figures = screen.getByTestId('margin-figures')
+    expect(figures.className).toMatch(/(^|\s)flex-col(\s|$)/)
+    expect(figures.className).toMatch(/sm:flex-row/)
+    expect(figures.className).toMatch(/min-w-0/)
+    expect(screen.getByTestId('bar-dial-total').className).toMatch(/shrink-0/)
+  })
+  it('the page spacer follows the bar\'s measured height (no fixed spacer in the builder)', () => {
+    let cb: ResizeObserverCallback | null = null
+    const RO = global.ResizeObserver
+    global.ResizeObserver = class { constructor(c: ResizeObserverCallback) { cb = c } observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+    try {
+      render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} />)
+      const bar = screen.getByTestId('quote-margin-bar').parentElement as HTMLElement
+      bar.getBoundingClientRect = () => ({ height: 200 } as DOMRect)
+      act(() => { cb?.([], {} as ResizeObserver) })
+      expect(screen.getByTestId('margin-bar-spacer').style.height).toBe('224px')
+    } finally {
+      global.ResizeObserver = RO
+    }
+    const page = require('fs').readFileSync(require('path').join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8') as string
+    expect(page).not.toMatch(/className="h-(36|56)"/)
   })
 })
 
