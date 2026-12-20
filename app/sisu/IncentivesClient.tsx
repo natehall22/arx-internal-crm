@@ -374,7 +374,7 @@ function StatChip({
 }) {
   return (
     <div
-      className={`look-stat min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
+      className={`look-stat ${accent ? 'look-stat-accent ' : ''}min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
         accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
@@ -1870,7 +1870,7 @@ export default function IncentivesClient({
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
-        <div className="look-header relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
+        <div className="look-header look-header-flat relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
             aria-hidden="true"
