@@ -72,7 +72,7 @@ export async function POST(
     // (front, back, left, right) are in, taken through the crew photo link. OFF = unchanged. The office has the audited override.
     if (workOrder.job_id && workOrder.work_order_type === 'install' && (await loadAfterPhotoRules(serviceClient, workOrder.org_id)).lot && (await jobIsOnLot(serviceClient, workOrder.org_id, workOrder.job_id))) {
       const gate = await checkAfterPhotoGate(serviceClient, workOrder.org_id, workOrder.id, true)
-      if (!gate.ok) return NextResponse.json({ error: gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
+      if (!gate.ok) return NextResponse.json({ error: gate.status === 409 ? `${gate.error} Take the front, back, left and right photos from your crew photo link (the link in your schedule email), then complete this.` : gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
     }
 
     // Parse form data

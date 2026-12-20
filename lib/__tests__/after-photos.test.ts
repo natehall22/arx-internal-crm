@@ -6,7 +6,8 @@
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 const mockProfile = jest.fn(async (..._a: unknown[]) => ({ id: 'lawn_landscape' }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: (...a: unknown[]) => mockProfile(...a) }))
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true }))
+const mockFeature = jest.fn(async (..._a: unknown[]) => true)
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: (...a: unknown[]) => mockFeature(...a) }))
 let mockDb: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.client }))
 const mockCrew = jest.fn()
@@ -40,6 +41,7 @@ const lotP = { params: { token: 't', id: 'w1' } }
 const visitP = (id = 'v1') => ({ params: { token: 't', id } })
 
 beforeEach(() => {
+  mockFeature.mockReset().mockResolvedValue(true)
   mockProfile.mockReset().mockResolvedValue({ id: 'lawn_landscape' })
   mockCrew.mockReset().mockResolvedValue({ orgId: O, subId: 's1', crewName: 'Crew' })
   mockStops.mockReset().mockResolvedValue([{ id: 'w1', jobId: 'j1', lot: 'Lot 14 · Oak Ridge', status: 'scheduled' }, { id: 'w2', jobId: 'j2', lot: null, status: 'scheduled' }])
@@ -63,6 +65,12 @@ describe('the setting', () => {
     mockProfile.mockResolvedValue({ id: 'roofing' })
     mockDb.tables.orgs[0].settings = { afterPhotos: { lot: true } }
     expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false })
+  })
+  it('is OFF when the service plans module is off (the card can not be reached)', async () => {
+    mockDb = createFakeDb(seed())
+    mockFeature.mockResolvedValue(false)
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false })
+    expect(mockFeature).toHaveBeenCalledWith(O, 'servicePlans')
   })
   it('an unreadable setting is OFF', async () => {
     mockDb = createFakeDb(seed())

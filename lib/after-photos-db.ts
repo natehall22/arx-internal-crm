@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { AFTER_PHOTOS_SETTINGS_KEY, afterPhotosOn, afterPhotosRefusal, readAfterPhotosSettings } from '@/lib/after-photos'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { lotLabel } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -16,6 +17,8 @@ export type AfterPhotoRules = { lot: boolean; visits: boolean }
 /** The owner's two checkboxes, else the profile default (ON for lawn & landscape). An unreadable setting is OFF (fails closed to "no new rule"). */
 export async function loadAfterPhotoRules(admin: SupabaseClient, orgId: string): Promise<AfterPhotoRules> {
   try {
+    // The setting card lives under service plans: with that module off it can't be changed, so the rule is off everywhere.
+    if (!(await isOrgFeatureOn(orgId, 'servicePlans'))) return { lot: false, visits: false }
     const { data, error } = await admin.from('orgs').select(`ap:settings->${AFTER_PHOTOS_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
     if (error) throw error
     const s = readAfterPhotosSettings((data as { ap?: unknown } | null)?.ap ?? {})
