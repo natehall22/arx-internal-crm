@@ -189,7 +189,7 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
 
 /**
  * What a variable reads when none is set (Plain, or a page outside the signed-in app): today's plain colors. The dial's
- * "good" color in Plain is the same green as the margin bar's goal line.
+ * "good" color in Plain is a vivid green (#16A34A → #22C55E) on a gray-200 track.
  */
 export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   page: '#f9fafb',
@@ -207,12 +207,12 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   accentFillMid: '#6a6119',
   accentFillTo: '#6a6119',
   onAccent: '#ffffff',
-  dialFrom: '#065f46',
-  dialMid: '#059669',
-  dialTo: '#34d399',
+  dialFrom: '#16a34a',
+  dialMid: '#16a34a',
+  dialTo: '#22c55e',
   needle: '#2c2c2a',
-  trackFrom: '#f1f0ec',
-  trackTo: '#e3e1db',
+  trackFrom: '#e5e7eb',
+  trackTo: '#e5e7eb',
   goldGradient: 'none',
   panelGradient: 'none',
   headerGradient: 'none',
@@ -250,6 +250,9 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       accentFillTo: '#d5a047',
       onAccent: '#12233b',
       needle: '#142945',
+      dialFrom: '#b8860b',
+      dialMid: '#cfa333',
+      dialTo: '#e6c25a',
     },
   },
   // Charcoal & Gold skin (built from a client brand: charcoal + muted gold), same intensity as Luxury Cream. Offered, never applied automatically.
@@ -272,6 +275,9 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       accentFillTo: '#b3a878',
       onAccent: '#222222',
       needle: '#2b2b2b',
+      dialFrom: '#8a7a2e',
+      dialMid: '#a8964a',
+      dialTo: '#c9b45e',
     },
   },
   cream_gold: { page: '#F6F1E7', card: '#F7F3E8', accent: '#C4A35A', primary: '#152238' },
@@ -315,12 +321,13 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     accentFillMid: accentChip.fill,
     accentFillTo: accentChip.fill,
     onAccent: accentChip.text,
-    dialFrom: mix(c.accent, '#000000', 0.35),
+    // The dial's "at goal" arc: a rich version of the accent (deeper start, brighter end), on a soft cream track.
+    dialFrom: mix(c.accent, '#000000', 0.12),
     dialMid: c.accent.toLowerCase(),
-    dialTo: mix(c.accent, WHITE, 0.4),
+    dialTo: mix(c.accent, WHITE, 0.22),
     needle: mix(c.primary, '#000000', 0.1),
-    trackFrom: mix(card, c.accent, 0.15),
-    trackTo: mix(card, c.accent, 0.4),
+    trackFrom: mix(card, c.accent, 0.22),
+    trackTo: mix(card, c.accent, 0.22),
     goldGradient: 'none',
     panelGradient: 'none',
     headerGradient: 'none',

@@ -273,6 +273,8 @@ export type SectionDial = {
   cost: SectionCostState
   /** This section's own line amounts in cents (what the dial's margin is measured on). */
   saleCents: number
+  /** This section's margin in basis points (null = no sale); colors the dial near/below the goal. */
+  marginBp: number | null
 }
 
 /** The caption for a section whose lines all lack a cost. */
@@ -319,8 +321,8 @@ export function quoteSectionDials(
     const costable = groupLines.filter((l) => !l.auto_kind && l.unit !== 'percent' && l.price_type !== 'percentage').length
     const cost: SectionCostState = uncosted === 0 ? 'all' : uncosted >= costable ? 'none' : 'some_missing'
     const dial: SectionDial = cost === 'none'
-      ? { key, label: g.label, share: null, caption: NO_COST_CAPTION, status: m.status, uncosted, cost, saleCents }
-      : { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status, uncosted, cost, saleCents }
+      ? { key, label: g.label, share: null, caption: NO_COST_CAPTION, status: m.status, uncosted, cost, saleCents, marginBp: m.marginBp }
+      : { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status, uncosted, cost, saleCents, marginBp: m.marginBp }
     return dial
   })
 }
