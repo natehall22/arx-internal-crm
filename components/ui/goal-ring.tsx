@@ -20,7 +20,7 @@ export function GoalRing({ share, label, size = 140, instant }: { share: number 
   return (
     <svg ref={elRef} width={size} height={size} viewBox="0 0 150 150" role="img" aria-label={label} className={cn('shrink-0', countPre(ready, instant))}>
       <circle cx="75" cy="75" r={r} fill="none" strokeWidth="16" className="stroke-gray-200" />
-      <circle cx="75" cy="75" r={r} fill="none" strokeWidth="16" strokeLinecap="round" className="stroke-brand-700" strokeDasharray={`${(circ * shown).toFixed(1)} ${circ.toFixed(1)}`} transform="rotate(-90 75 75)" />
+      <circle cx="75" cy="75" r={r} fill="none" strokeWidth="16" strokeLinecap="round" className="look-ring-progress stroke-brand-700" strokeDasharray={`${(circ * shown).toFixed(1)} ${circ.toFixed(1)}`} transform="rotate(-90 75 75)" />
       <text x="75" y="84" textAnchor="middle" fontSize="30" fontWeight="700" className="fill-gray-900">{share === null ? '—' : `${Math.round(shown * 100)}%`}</text>
     </svg>
   )

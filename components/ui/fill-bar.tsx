@@ -16,7 +16,7 @@ export function FillBar({ share, className, barClassName }: { share: number; cla
   const shown = moving ?? target
   return (
     <div ref={elRef} className={cn('h-3 w-full overflow-hidden rounded-full bg-gray-200', countPre(ready), className)} aria-hidden="true">
-      <div className={cn('h-full rounded-full bg-brand-700', barClassName)} style={{ width: `${Math.max(0, Math.min(1, shown)) * 100}%` }} />
+      <div className={cn('look-bar-fill h-full rounded-full bg-brand-700', barClassName)} style={{ width: `${Math.max(0, Math.min(1, shown)) * 100}%` }} />
     </div>
   )
 }

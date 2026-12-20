@@ -146,6 +146,12 @@ export type ThemeVars = {
   /** Sidebar / phone bar: the current page's text (gold when it reads on both panel stops, else the panel text) and the muted link text. */
   navActive: string
   navMuted: string
+  /** Sidebar / top bar surfaces (one deeper, calmer base so the seam disappears): sidebar vertical gradient, top bar solid, inactive link text. `none` / Plain values draw nothing. */
+  sideGradient: string
+  topBar: string
+  navText: string
+  /** Faint lighter hover fill on the sidebar and top bar. */
+  navHover: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -175,6 +181,10 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   headerGradient: '--theme-header-gradient',
   navActive: '--theme-nav-active',
   navMuted: '--theme-nav-muted',
+  sideGradient: '--theme-side-gradient',
+  topBar: '--theme-top-bar',
+  navText: '--theme-nav-text',
+  navHover: '--theme-nav-hover',
 }
 
 /**
@@ -208,13 +218,17 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   headerGradient: 'none',
   navActive: '#ffffff',
   navMuted: '#d1d5db',
+  sideGradient: 'none',
+  topBar: '#1f2937',
+  navText: '#ffffff',
+  navHover: '#374151',
 })
 
 /**
  * Ready-made looks. `precision` = Precision Maintenance's own calculator, its live "Luxury Cream" palette (owner direction
  * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
-type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string] }
+type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string]; /** Deeper sidebar/top-bar surfaces [sidebar top, sidebar bottom, top bar] and the soft inactive link text; kept only if every text color reads at 4.5:1 on all three. */ side?: { from: string; to: string; bar: string; text: string } }
 const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold', PresetColors> = {
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
   precision: {
@@ -223,6 +237,7 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
     accent: '#bb8e41',
     primary: '#203954',
     header: ['#fbf1d8', '#f6e3b4', '#fff6df'],
+    side: { from: '#16273d', to: '#0e1c2f', bar: '#132438', text: '#efe6d2' },
     vars: {
       cardTop: '#fffdf7',
       cardDeep: '#f6ebd2',
@@ -244,6 +259,7 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
     accent: '#8f8458',
     primary: '#4a4a4a',
     header: ['#f1ecd9', '#e6dfc0', '#faf6e8'],
+    side: { from: '#2e2e2e', to: '#1f1f1f', bar: '#292929', text: '#efe6d2' },
     vars: {
       cardTop: '#fffdf8',
       cardDeep: '#f1ecdc',
@@ -310,12 +326,16 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     headerGradient: 'none',
     navActive: '#ffffff',
     navMuted: '#d1d5db',
+    sideGradient: 'none',
+    topBar: chip.fill,
+    navText: chip.text,
+    navHover: chip.fill,
   }
-  return withGradients(guardVars(computed, c.vars ?? {}), c.header)
+  return withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
 }
 
 /** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */
-function withGradients(v: ThemeVars, header?: [string, string, string]): ThemeVars {
+function withGradients(v: ThemeVars, header?: [string, string, string], side?: { from: string; to: string; bar: string; text: string }): ThemeVars {
   // Derived from the card and the gold stops; a preset's own stops win only when the heading reads on every one.
   const derived: [string, string, string] = [mix(v.card, v.accentFill, 0.22), mix(v.card, v.accentFillMid, 0.5), mix(v.card, v.accentFillMid, 0.2)]
   const stops = header && header.every((c) => contrast(v.heading, c) >= MIN_TEXT_CONTRAST) ? header : derived
@@ -324,10 +344,20 @@ function withGradients(v: ThemeVars, header?: [string, string, string]): ThemeVa
   const navActive = onPanel(v.accentFillMid) ? v.accentFillMid : v.onPrimary
   const mutedTry = mix(v.onPrimary, v.primary, 0.2)
   const navMuted = onPanel(mutedTry) ? mutedTry : v.onPrimary
+  // Sidebar / top bar: the preset's deeper surfaces when every nav text color (soft text, full cream, gold active) reads on all three; else the panel colors.
+  const sideOk = !!side && [side.from, side.to, side.bar].every((s) => [side.text, v.onPrimary, v.accentFillMid].every((t) => contrast(t, s) >= MIN_CHIP_CONTRAST))
+  const sf = sideOk ? side!.from.toLowerCase() : v.primary
+  const st = sideOk ? side!.to.toLowerCase() : v.primaryTo
+  const bar = sideOk ? side!.bar.toLowerCase() : v.primary
+  const navText = sideOk ? side!.text.toLowerCase() : v.onPrimary
   return {
     ...v,
-    navActive,
-    navMuted,
+    navActive: sideOk ? v.accentFillMid : navActive,
+    navMuted: sideOk ? navText : navMuted,
+    sideGradient: `linear-gradient(180deg, ${sf}, ${st})`,
+    topBar: bar,
+    navText,
+    navHover: sideOk ? mix(sf, v.onPrimary, 0.1) : mix(v.primary, v.onPrimary, 0.14),
     goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,
     headerGradient: `linear-gradient(115deg, ${safe[0]} 0%, ${safe[1]} 45%, ${safe[2]} 100%)`,

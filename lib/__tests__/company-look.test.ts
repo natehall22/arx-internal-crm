@@ -83,6 +83,8 @@ describe('company look: one setting, Plain by default', () => {
       expect([look, contrast(v.heading, v.card) >= MIN_TEXT_CONTRAST && contrast(v.heading, v.page) >= MIN_TEXT_CONTRAST]).toEqual([look, true])
       for (const f of [v.primary, v.primaryTo]) expect([look, f, contrast(v.onPrimary, f) >= MIN_CHIP_CONTRAST]).toEqual([look, f, true])
       for (const f of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect([look, f, contrast(v.onAccent, f) >= MIN_CHIP_CONTRAST]).toEqual([look, f, true])
+      const sideStops = ((v.sideGradient.match(/#[0-9a-f]{6}/g) ?? []) as string[]).concat(v.topBar)
+      for (const f of sideStops) for (const t of [v.navText, v.onPrimary, v.navActive, v.navMuted]) expect([look, f, t, contrast(t, f) >= MIN_CHIP_CONTRAST]).toEqual([look, f, t, true])
     }
   })
 

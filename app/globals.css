@@ -357,9 +357,9 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] .look-avatar span { color: var(--theme-heading); }
 [data-look="themed"] .look-num { color: var(--theme-heading); }
 /* Sidebar: navy panel gradient, the current page gets a gold left bar and gold text. */
-[data-look="themed"] aside[aria-label="Main"], [data-look="themed"] nav[aria-label="Main"] { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); }
-[data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-on-primary); }
-[data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: color-mix(in srgb, var(--theme-on-primary) 14%, transparent); }
+[data-look="themed"] aside[aria-label="Main"], [data-look="themed"] nav[aria-label="Main"] { background-image: var(--theme-side-gradient); background-color: var(--theme-top-bar); color: var(--theme-nav-text); }
+[data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-nav-text); }
+[data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: var(--theme-nav-hover); }
 [data-look="themed"] aside[aria-label="Main"] .border-l a:not([aria-current="page"]) { color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] .border-l { border-color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
@@ -376,4 +376,16 @@ select.bg-slate-950:-webkit-autofill {
 /* Plain scope (the Look card's preview of Plain inside a themed page): draw nothing extra. */
 [data-look="plain"] .look-card.look-card.look-card { border: 1px solid #e3e1db; background: #ffffff; }
 [data-look="plain"] .look-card-title.look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
+/* Top bar: same base as the sidebar (--theme-top-bar) so the seam disappears, thin gold bottom rule, lighter-navy search, cream icons, gold "+ Partner" (look-btn-primary). */
+[data-look="themed"] header.look-topbar { background-color: var(--theme-top-bar); background-image: none; color: var(--theme-nav-text); border-bottom: 1px solid var(--theme-accent); }
+[data-look="themed"] header.look-topbar :is(a, button):not(.look-btn-primary) { color: var(--theme-on-primary); }
+[data-look="themed"] header.look-topbar .look-topsearch { background-color: var(--theme-nav-hover); border: 1px solid transparent; }
+[data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 80%, var(--theme-on-primary)); }
+[data-look="themed"] header.look-topbar .look-topsearch:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; border-color: var(--theme-accent); }
+[data-look="themed"] header.look-topbar .look-topkbd { background-color: var(--theme-top-bar); color: var(--theme-on-primary); }
+[data-look="themed"] header.look-topbar .look-toptabs { border-color: var(--theme-nav-muted); }
+[data-look="themed"] header.look-topbar .look-toptabs a { color: var(--theme-on-primary); }
+/* Progress fills: gold on themed looks (goal ring stroke, profit/margin bars; the amber cost bar keeps its color). */
+[data-look="themed"] .look-ring-progress { stroke: var(--theme-accent-fill-mid); }
+[data-look="themed"] .look-bar-fill:not([class*="bg-amber"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
 /* end company look */

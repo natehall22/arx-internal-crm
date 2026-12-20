@@ -333,7 +333,7 @@ export default function Nav() {
       </aside>
 
       {/* Top bar: search, quick actions, bell (all sizes) */}
-      <header className="bg-gray-800 text-white print:hidden">
+      <header className="look-topbar bg-gray-800 text-white print:hidden">
         <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6">
           {/* min-w-0 on the link and its logo: a wide company logo shrinks instead of pushing the top bar past 375px */}
           <Link href={homeHref} className="flex min-h-[44px] min-w-0 items-center gap-2 md:hidden [&>img]:min-w-0 [&>span]:min-w-0">
@@ -341,24 +341,24 @@ export default function Nav() {
           </Link>
           <button
             onClick={openSearch}
-            className="hidden min-h-[44px] w-full max-w-md items-center gap-2 rounded-md bg-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-600 md:flex"
+            className="look-topsearch hidden min-h-[44px] w-full max-w-md items-center gap-2 rounded-md bg-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-600 md:flex"
             aria-label="Search"
           >
             <Search className="h-4 w-4" aria-hidden />
             <span className="flex-1 text-left">Search customers, jobs, phone numbers…</span>
-            <kbd className="rounded bg-gray-800 px-1.5 py-0.5 text-sm text-gray-200">⌘K</kbd>
+            <kbd className="look-topkbd rounded bg-gray-800 px-1.5 py-0.5 text-sm text-gray-200">⌘K</kbd>
           </button>
           <div className="flex flex-shrink-0 items-center gap-0.5 sm:gap-1">
-            <button onClick={openSearch} aria-label="Search" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-200 hover:bg-gray-700 md:hidden">
+            <button onClick={openSearch} aria-label="Search" className="look-topicon inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-200 hover:bg-gray-700 md:hidden">
               <Search className="h-5 w-5" aria-hidden />
             </button>
             {canAddPartner && (
-              <Link href="/referral-partners?add=1" className="inline-flex min-h-[44px] items-center rounded-md bg-amber-400 px-3 text-sm font-semibold text-gray-900 hover:bg-amber-300" title="Add a Referral Partner">
+              <Link href="/referral-partners?add=1" className="look-btn-primary inline-flex min-h-[44px] items-center rounded-md bg-amber-400 px-3 text-sm font-semibold text-gray-900 hover:bg-amber-300" title="Add a Referral Partner">
                 + Partner
               </Link>
             )}
             {aiLauncher?.available && (
-              <button onClick={aiLauncher.open} aria-label="Ask AI" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-200 hover:bg-gray-700 md:hidden">
+              <button onClick={aiLauncher.open} aria-label="Ask AI" className="look-topicon inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-200 hover:bg-gray-700 md:hidden">
                 <Lightbulb className="h-5 w-5" aria-hidden />
               </button>
             )}
@@ -368,7 +368,7 @@ export default function Nav() {
         </div>
         {/* Phone / tablet: the active section's pages as a scrolling tab strip (desktop has them in the sidebar) */}
         {activeSection && sectionHasSubNav(activeSection) && (
-          <div className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden" role="tablist" aria-label={activeSection.label}>
+          <div className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden look-toptabs" role="tablist" aria-label={activeSection.label}>
             {activeSection.children.map((c) => (
               <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium ${isActive(c.href) ? 'border-amber-400 text-white' : 'border-transparent text-gray-300'}`}>
                 {c.label}
