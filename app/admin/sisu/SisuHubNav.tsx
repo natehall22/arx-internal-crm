@@ -40,7 +40,7 @@ export default function SisuHubNav({ showIncentives = true }: { showIncentives?:
           <Link
             key={tab.href}
             href={tab.href}
-            className={`inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-semibold transition ${
+            className={`look-chip ${active ? 'look-chip-on ' : ''}inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-semibold transition ${
               active ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
             }`}
           >

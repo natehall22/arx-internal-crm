@@ -99,7 +99,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
       </Card>
 
       {board.teams && (
-        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Teams">
+        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Teams">
           <h2 className="text-lg font-bold text-ink">Teams</h2>
           <ol className="mt-2 divide-y divide-surface-line">
             {board.teams.map((t) => (
@@ -113,7 +113,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         </section>
       )}
 
-      <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Standings">
+      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Standings">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-lg font-bold text-ink">Standings</h2>
           <span className="text-sm text-ink-muted">{board.valueLabel}</span>
@@ -138,7 +138,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
       </section>
 
       {board.weeks.length > 0 && (
-        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Weekly heats">
+        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Weekly heats">
           <h2 className="text-lg font-bold text-ink">Weekly heats</h2>
           <p className="text-sm text-ink-muted">1st = 3 season points, 2nd = 2, 3rd = 1.</p>
           <ul className="mt-2 divide-y divide-surface-line">

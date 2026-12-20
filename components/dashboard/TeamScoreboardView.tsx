@@ -81,9 +81,9 @@ export default function TeamScoreboardView({
 }: TeamScoreboardViewProps) {
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   return (
-    <div ref={rootRef} className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">{/* ui-ok: moved verbatim from DashboardClient; the classic golden pins this markup */}
+    <div ref={rootRef} className="look-card bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">{/* ui-ok: moved verbatim from DashboardClient; the classic golden pins this markup */}
       <div className="p-3 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
-        <h2 className="text-base sm:text-lg font-semibold text-gray-900">Team scoreboard</h2>
+        <h2 className="look-ink-text text-base sm:text-lg font-semibold text-gray-900">Team scoreboard</h2>
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="text-xs sm:text-sm text-gray-700 text-right sm:text-left">
             <span className="whitespace-nowrap">{teamMemberCount} reps</span>
@@ -120,7 +120,7 @@ export default function TeamScoreboardView({
                   <div
                     key={member.id}
                     data-rank-key={member.id}
-                    className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
+                    className={`p-3 ${index === 0 ? 'look-rank-top bg-yellow-50' : index === 1 ? 'look-rank-top bg-gray-50' : index === 2 ? 'look-rank-top bg-orange-50/50' : ''}`}
                   >
                     <div className="flex items-center gap-3 mb-3">
                       <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
@@ -134,7 +134,7 @@ export default function TeamScoreboardView({
                           <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
                         )}
                       </div>
-                      <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                      <div className="w-8 h-8 look-avatar bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
                         <span className="text-sm font-medium text-brand-700">
                           {member.name.charAt(0).toUpperCase()}
                         </span>
@@ -146,7 +146,7 @@ export default function TeamScoreboardView({
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'look-num text-blue-600' : 'text-gray-600'}`}>
                           <Cell v={member.doorsKnocked} />
                         </p>
                         <p className="text-xs text-gray-700">
@@ -155,7 +155,7 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.contacts > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                           <Cell v={member.contacts || 0} />
                         </p>
                         <p className="text-xs text-gray-700">
@@ -164,19 +164,19 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.inspectionsSet > 0 ? 'look-num text-amber-600' : 'text-gray-600'}`}>
                           <Cell v={member.inspectionsSet} />
                         </p>
                         <p className="text-xs text-gray-700">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'look-num text-cyan-600' : 'text-gray-600'}`}>
                           <Cell v={member.sits ?? 0} />
                         </p>
                         <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'look-num text-green-600' : 'text-gray-600'}`}>
                           <Cell v={member.sales} />
                         </p>
                         <p className="text-xs text-gray-700">Sales</p>
@@ -187,7 +187,7 @@ export default function TeamScoreboardView({
               </div>
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gray-50">
+                  <thead className="look-thead bg-gray-50">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
@@ -213,7 +213,7 @@ export default function TeamScoreboardView({
                       <tr
                         key={member.id}
                         data-rank-key={member.id}
-                        className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
+                        className={index === 0 ? 'look-rank-top bg-yellow-50' : index === 1 ? 'look-rank-top bg-gray-50' : index === 2 ? 'look-rank-top bg-orange-50/50' : ''}
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-center w-8 h-8">
@@ -230,7 +230,7 @@ export default function TeamScoreboardView({
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                            <div className="w-8 h-8 look-avatar bg-brand-100 rounded-full flex items-center justify-center">
                               <span className="text-sm font-medium text-brand-700">
                                 {member.name.charAt(0).toUpperCase()}
                               </span>
@@ -242,27 +242,27 @@ export default function TeamScoreboardView({
                           </div>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'look-num text-blue-600' : 'text-gray-600'}`}>
                             <Cell v={member.doorsKnocked} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.contacts > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                             <Cell v={member.contacts || 0} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.inspectionsSet > 0 ? 'look-num text-amber-600' : 'text-gray-600'}`}>
                             <Cell v={member.inspectionsSet} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'look-num text-cyan-600' : 'text-gray-600'}`}>
                             <Cell v={member.sits ?? 0} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'look-num text-green-600' : 'text-gray-600'}`}>
                             <Cell v={member.sales} />
                           </span>
                         </td>
@@ -282,7 +282,7 @@ export default function TeamScoreboardView({
                   <div
                     key={member.id}
                     data-rank-key={member.id}
-                    className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
+                    className={`p-3 ${index === 0 ? 'look-rank-top bg-yellow-50' : index === 1 ? 'look-rank-top bg-gray-50' : index === 2 ? 'look-rank-top bg-orange-50/50' : ''}`}
                   >
                     <div className="flex items-center gap-3 mb-3">
                       <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
@@ -296,7 +296,7 @@ export default function TeamScoreboardView({
                           <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
                         )}
                       </div>
-                      <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                      <div className="w-8 h-8 look-avatar bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
                         <span className="text-sm font-medium text-brand-700">
                           {member.name.charAt(0).toUpperCase()}
                         </span>
@@ -310,7 +310,7 @@ export default function TeamScoreboardView({
                       {/* Doors, contacts and appointments set / received exist only where the company knocks doors. */}
                       {canvassing && (<>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'look-num text-blue-600' : 'text-gray-600'}`}>
                           <Cell v={member.doorsKnocked} />
                         </p>
                         <p className="text-xs text-gray-700">
@@ -319,7 +319,7 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                           <Cell v={member.contacts ?? 0} />
                         </p>
                         <p className="text-xs text-gray-700">
@@ -328,26 +328,26 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'look-num text-orange-500' : 'text-gray-600'}`}>
                           <Cell v={member.inspectionsSet ?? 0} />
                         </p>
                         <p className="text-xs text-gray-700">Set</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'look-num text-sky-600' : 'text-gray-600'}`}>
                           <Cell v={member.inspectionsReceived ?? 0} />
                         </p>
                         <p className="text-xs text-gray-700">Recv.</p>
                       </div>
                       </>)}
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'look-num text-cyan-600' : 'text-gray-600'}`}>
                           <Cell v={member.sits ?? 0} />
                         </p>
                         <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'look-num text-green-600' : 'text-gray-600'}`}>
                           <Cell v={member.sales} />
                         </p>
                         <p className="text-xs text-gray-700">Sales</p>
@@ -362,7 +362,7 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                        <p className={`text-base font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                           <Pct text={member.efficiency} />
                         </p>
                         <p className="text-xs text-gray-700">
@@ -376,7 +376,7 @@ export default function TeamScoreboardView({
               </div>
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gray-50">
+                  <thead className="look-thead bg-gray-50">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
@@ -423,7 +423,7 @@ export default function TeamScoreboardView({
                       <tr
                         key={member.id}
                         data-rank-key={member.id}
-                        className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
+                        className={index === 0 ? 'look-rank-top bg-yellow-50' : index === 1 ? 'look-rank-top bg-gray-50' : index === 2 ? 'look-rank-top bg-orange-50/50' : ''}
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-center w-8 h-8">
@@ -440,7 +440,7 @@ export default function TeamScoreboardView({
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                            <div className="w-8 h-8 look-avatar bg-brand-100 rounded-full flex items-center justify-center">
                               <span className="text-sm font-medium text-brand-700">
                                 {member.name.charAt(0).toUpperCase()}
                               </span>
@@ -453,33 +453,33 @@ export default function TeamScoreboardView({
                         </td>
                         {canvassing && (<>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'look-num text-blue-600' : 'text-gray-600'}`}>
                             <Cell v={member.doorsKnocked} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                             <Cell v={member.contacts ?? 0} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'look-num text-orange-500' : 'text-gray-600'}`}>
                             <Cell v={member.inspectionsSet ?? 0} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'look-num text-sky-600' : 'text-gray-600'}`}>
                             <Cell v={member.inspectionsReceived ?? 0} />
                           </span>
                         </td>
                         </>)}
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'look-num text-cyan-600' : 'text-gray-600'}`}>
                             <Cell v={member.sits ?? 0} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'look-num text-green-600' : 'text-gray-600'}`}>
                             <Cell v={member.sales} />
                           </span>
                         </td>
@@ -489,7 +489,7 @@ export default function TeamScoreboardView({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <span className={`text-lg font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'look-num text-purple-600' : 'text-gray-600'}`}>
                             <Pct text={member.efficiency} />
                           </span>
                         </td>

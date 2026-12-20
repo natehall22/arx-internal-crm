@@ -221,8 +221,8 @@ export default async function IncentivesPage() {
           (their pages tell them what is waiting); reps and managers see nothing new. */}
       {(contestsOn || isContestAdmin(profile)) && (
       <nav aria-label="Contests and prizes" className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4">
-        <Link href="/sisu/contests" className="inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
-        <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
+        <Link href="/sisu/contests" className="look-chip look-chip-on inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
+        <Link href="/sisu/store" className="look-chip inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
       </nav>
       )}
         <IncentivesClient

@@ -41,11 +41,11 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Link href="/sisu/contests" className="inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
-        <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store and requests</Link>
+        <Link href="/sisu/contests" className="look-chip look-chip-on inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
+        <Link href="/sisu/store" className="look-chip inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store and requests</Link>
       </div>
       {data.cashWaiting.length > 0 && (
-        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Contest cash waiting">
+        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Contest cash waiting">
           <h2 className="text-lg font-bold text-ink">Contest cash waiting for a pay week</h2>
           <p className="text-sm text-ink-muted">These contests are settled. Their cash goes on payroll as soon as a week is open (checked every hour).</p>
           <ul className="mt-2 divide-y divide-surface-line">
@@ -55,7 +55,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
           </ul>
         </section>
       )}
-      <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Prizes to hand out">
+      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Prizes to hand out">
         <h2 className="text-lg font-bold text-ink">Contest prizes to hand out</h2>
         {data.prizes.length === 0 ? (
           <p className="mt-2 text-base text-ink-muted">Nothing to hand out.</p>
@@ -70,7 +70,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
           </ul>
         )}
       </section>
-      <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Wins with a cancelled sale">
+      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Wins with a cancelled sale">
         <h2 className="text-lg font-bold text-ink">Wins with a cancelled sale</h2>
         <p className="text-sm text-ink-muted">A sale that counted toward a win was cancelled afterwards. Nothing is taken back automatically; check payroll before approving.</p>
         {data.flags.length === 0 ? (
