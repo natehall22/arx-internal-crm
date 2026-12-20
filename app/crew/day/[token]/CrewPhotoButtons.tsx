@@ -26,12 +26,12 @@ export function CrewPhotoButtons({
   const cameraRef = React.useRef<HTMLInputElement>(null)
   const saved = savedCount ? ` (${savedCount} saved)` : ''
   return (
-    <div className={`grid grid-cols-2 gap-2 ${className ?? ''}`} data-testid="crew-photo-buttons">
+    <div className={`grid grid-cols-2 gap-2 [&_button]:min-h-[3.25rem] ${className ?? ''}`} data-testid="crew-photo-buttons">
       <button
         type="button"
         disabled={disabled}
         onClick={() => cameraRef.current?.click()}
-        className="flex min-h-[2.75rem] w-full items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+        className="flex min-h-[3.25rem] w-full items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
       >
         {busy ? busyLabel : `Take photo${saved}`}
       </button>

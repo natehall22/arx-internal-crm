@@ -377,3 +377,16 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="plain"] .look-card.look-card.look-card { border: 1px solid #e3e1db; background: #ffffff; }
 [data-look="plain"] .look-card-title.look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
 /* end company look */
+
+/* Crew phone pages (/crew/day/[token], /crew/[token]) printed: black on white, US Letter, no skin, no on-screen controls, a stop stays on one page. */
+/* A NAMED page: only crew pages print on portrait Letter; every other print (pay sheets, invoices, reports) keeps its own size. */
+@page crew { size: letter; margin: 0.5in; }
+@media print {
+  .crew-skin { page: crew; }
+  .crew-skin, .crew-skin *, .crew-print, .crew-print * { background: #ffffff !important; background-image: none !important; color: #000000 !important; box-shadow: none !important; text-shadow: none !important; filter: none !important; }
+  .crew-skin .look-card, .crew-skin .look-header, .crew-skin .crew-panel, .crew-skin .crew-stop { border: 1px solid #555555 !important; border-radius: 0 !important; }
+  .crew-skin button, .crew-skin input, .crew-skin select, .crew-skin textarea, .crew-skin a[role="button"], .crew-skin [role="alert"], .crew-skin [role="status"] { display: none !important; }
+  .crew-skin .crew-scope-body, .crew-print .crew-scope-body { display: block !important; }
+  .crew-print button { display: none !important; }
+  .crew-skin .crew-stop { break-inside: avoid; page-break-inside: avoid; margin-bottom: 0.15in; }
+}

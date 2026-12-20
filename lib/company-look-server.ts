@@ -8,6 +8,22 @@ import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
+ * ONE company's look as CSS variables, by company id: the root layout's company-address branch above and the crew phone links
+ * (/crew/day/[token], /crew/[token]), which have no session: the company comes from the resolved link, never from the request.
+ * Plain or any failed read = {}.
+ */
+export async function loadOrgLookStyle(admin: ReturnType<typeof createServiceClient>, orgId: string | null): Promise<Record<string, string>> {
+  if (!orgId) return {}
+  try {
+    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    return lookStyle(readCompanyLook((data as { settings?: unknown } | null)?.settings))
+  } catch (e) {
+    console.error('[company-look] not readable; plain look', e)
+    return {}
+  }
+}
+
+/**
  * The company look as CSS variables for <html> (root layout), once per request. Only staff screens use the `theme-*`
  * classes, so customer pages are unaffected. No session, Plain, or any failed read = {} (the Plain fallbacks).
  *
@@ -28,8 +44,7 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
     const fence = await getRequestHostFence()
     let settings: unknown
     if (fence.kind === 'org') {
-      const { data } = await admin.from('orgs').select('settings').eq('id', fence.orgId).maybeSingle()
-      settings = (data as { settings?: unknown } | null)?.settings
+      return await loadOrgLookStyle(admin, fence.orgId)
     } else {
       const userId = unverifiedTokenSubject(token)
       if (!userId) return {}

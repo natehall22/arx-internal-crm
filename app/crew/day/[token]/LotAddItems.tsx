@@ -7,8 +7,8 @@ import { lineNameWithOption, unitLabel } from '@/lib/price-list'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
 const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a] disabled:border-[#e5e3dc] disabled:text-[#2c2c2a]`
-const solid = `${btn} bg-[#2c2c2a] text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]`
+const outline = `look-btn-secondary ${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a] disabled:border-[#e5e3dc] disabled:text-[#2c2c2a]`
+const solid = `look-btn-primary ${btn} bg-[#2c2c2a] text-white disabled:bg-[#e5e3dc] disabled:text-[#2c2c2a]`
 const round2 = (n: number) => Math.round(n * 100) / 100
 /** One key per add attempt: a retry after a lost answer sends the same key, so the server never makes a second line. */
 const newKey = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`)
@@ -103,7 +103,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
   const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
 
   return (
-    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a]" data-testid="lot-add-items">
+    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a] crew-panel" data-testid="lot-add-items">
       <p className="text-base font-bold">Extra items for this house</p>
       {mine.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2">
@@ -113,14 +113,14 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
               <p className="text-base">{`${l.qty}${units(l.unit)}`}</p>
               {l.note ? <p className="break-words text-base">{`Note: ${l.note}`}</p> : null}
               {l.canChange ? (
-                <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="mt-2 grid grid-cols-2 gap-2">
                   <button type="button" className={outline} aria-label={`One less ${l.description}`} disabled={busy || l.qty - 1 <= 0} onClick={() => void changeQty(l, l.qty - 1)}>
                     −
                   </button>
                   <button type="button" className={outline} aria-label={`One more ${l.description}`} disabled={busy || l.qty + 1 > MAX_CREW_LINE_QTY} onClick={() => void changeQty(l, l.qty + 1)}>
                     +
                   </button>
-                  <button type="button" className={outline} disabled={busy} onClick={() => void remove(l)}>
+                  <button type="button" className={`${outline} col-span-2 mt-3`} disabled={busy} onClick={() => void remove(l)}>
                     Remove
                   </button>
                 </div>
@@ -160,7 +160,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                 <button type="button" className={outline} aria-label="Less" onClick={() => step(-1)}>
                   −
                 </button>
-                <input className={`${input} text-center`} inputMode={item.fraction ? 'decimal' : 'numeric'} value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Quantity" />
+                <input className={`${input} text-center`} autoComplete="off" inputMode={item.fraction ? 'decimal' : 'numeric'} value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Quantity" />
                 <button type="button" className={outline} aria-label="More" onClick={() => step(1)}>
                   +
                 </button>
@@ -170,7 +170,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                 Note (optional)
                 <input className={`${input} mt-1`} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="why this house needed more" />
               </label>
-              <button type="button" className={solid} disabled={busy || !qtyOk || (item.options.length > 0 && !optionKey)} onClick={() => void add()}>
+              <button type="button" className={`${solid} sticky bottom-3 z-10 shadow-md`} disabled={busy || !qtyOk || (item.options.length > 0 && !optionKey)} onClick={() => void add()}>
                 {busy ? 'Saving…' : 'Add item'}
               </button>
             </>
@@ -178,10 +178,10 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
             <>
               <label className="block text-base font-semibold">
                 Find an item
-                <input className={`${input} mt-1`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="plants, sod, mulch…" />
+                <input className={`${input} mt-1`} type="search" enterKeyHint="search" autoComplete="off" autoCapitalize="none" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="plants, sod, mulch…" />
               </label>
               {items.catalog.length === 0 ? <p className="text-base font-semibold">This lot has no price list yet. Call the office.</p> : null}
-              <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+              <ul className="flex max-h-[45vh] supports-[height:1dvh]:max-h-[45dvh] flex-col gap-2 overflow-y-auto">
                 {shown.map((i) => (
                   <li key={i.id}>
                     <button type="button" className={`${outline} w-full justify-start text-left`} onClick={() => { setItemId(i.id); setQty('1'); attemptKey.current = newKey() }}>

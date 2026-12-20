@@ -888,6 +888,26 @@ export const HARNESS_CREW_DAY_PROJECTS = [
   { id: 'wo-grade-1', jobId: 'job-grade-1', jobNumber: '26-0141', tradeLabel: 'Grading', address: '412 Pasture Ln, Crawfordville, FL 32327', lat: 30.18, lng: -84.4, status: 'scheduled', photoLinkPath: '/crew/harness-grading-token-aaaaaaaa', dayNumber: 2, dayCount: 2, lot: 'Lot 14 · Oak Ridge', scheduledDate: '2026-11-09', before: [{ trade: 'tractor', label: 'Tractor work', done: true, date: '2026-11-12' }, { trade: 'sod', label: 'Sod', done: false, date: null }] },
 ]
 
+/** A builder's lot stop with the lot pieces (pallets, extra items, required after photos): keyed by job id / stop id like the real page. */
+export const HARNESS_CREW_LOT = {
+  pallets: { 'job-grade-1': { sold: 10, used: null, note: null } },
+  lotItems: { 'job-grade-1': { catalog: [
+    { id: 'it1', name: 'Pine straw bale, long-lasting premium blend for beds', unit: 'bale', fraction: false, options: [] },
+    { id: 'it2', name: 'Sod pallet', unit: 'pallet', fraction: false, options: [{ key: 's', label: 'Small' }, { key: 'l', label: 'Large' }] },
+    { id: 'it3', name: 'Topsoil', unit: 'yard', fraction: true, options: [] },
+  ], mine: [{ id: 'l1', description: 'Mulch, dark brown', unit: 'yard', qty: 2, note: 'Corner lot needed more', fraction: true, canChange: true }] } },
+  afterTags: { 'wo-grade-1': ['final_front', 'final_back'] },
+}
+
+/** The office's run sheet for a lot stop as a crew sees it: notes + scope counts, no prices. */
+export const HARNESS_CREW_RUN_SHEETS = {
+  'job-grade-1': {
+    headsUp: [{ label: 'Septic', body: 'Septic line is 1 ft under grade at the back corner. Hand dig there.' }, { label: null, body: 'Park on the street, not the driveway.' }],
+    scopeText: null,
+    scope: [{ name: 'Small plant package', count: '1 ea' }, { name: 'Pine straw', count: '24 bales' }, { name: 'Sod pallet', count: '10 pallets' }],
+  },
+}
+
 /** Crew day with the v2 pieces: office notes, a checklist (one unchecked) and money owed (card payment ready). */
 export const HARNESS_CREW_DAY_MONEY = [
   { ...HARNESS_CREW_DAY[0], officeNotes: 'Customer wants the side beds done first.', checklist: [{ label: 'Mow', done: true }, { label: 'Edge', done: true }, { label: 'Blow off drive', done: false }], money: { dueCents: 7000, pendingCents: 0, canPayOnline: true } },
