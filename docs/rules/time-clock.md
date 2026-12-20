@@ -22,7 +22,7 @@ Switch `timeTracking` (`ORG_FEATURE_DEFS`, **default OFF**; ARX unchanged). Migr
   price-book items with unit `hour` — empty until migration 202611100090) stop when the crew moves / leaves.
   Phone outbox `lib/time-clock-queue.ts` (Zustand persist, in order, `tapId` makes a resend a no-op); phone time is used,
   corrected and flagged when the phone clock is > 5 min off; taps > 7 days old refused. One open work + one open break
-  per person (partial unique indexes). Location only at the tap and only with `settings.timeTracking.captureLocation` — or, for a crew phone link's job clock-in only (never the signed-in job card, never office edits), when the owner turned on "Flag job starts away from the lot" (`settings.afterPhotos.startAway`, OFF for every company until ticked, and OFF while service plans is off; amended 2026-12-19, owner decision).
+  per person (partial unique indexes). Location only at the tap and only with `settings.timeTracking.captureLocation`. Amended 2026-12-19: also for a crew phone link's job clock-in only (never the signed-in job card, never office edits), when the owner turned on "Flag job starts away from the lot" (`settings.afterPhotos.startAway`, OFF for every company until ticked, and OFF while service plans is off; amended 2026-12-19, owner decision).
 
 - **Forgot to clock out:** `autoCloseForgotten` (crew page / job card / office list load + morning cron, switch on) stops a
   clock older than `autoCloseHours` (default 12) at the person's last tap, `end_source auto_closed`, flagged; the lead is
