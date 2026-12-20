@@ -14,11 +14,22 @@ const mockNotify = jest.fn()
 const mockStops = jest.fn()
 const mockPallets = jest.fn()
 
-jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
+let mockWo: Record<string, unknown> | null = null
+const mockAdmin = {
+  from: () => {
+    const q: Record<string, unknown> = {}
+    for (const m of ['select', 'eq']) q[m] = () => q
+    q.maybeSingle = async () => ({ data: mockWo, error: null })
+    return q
+  },
+}
+const mockComplete = jest.fn()
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockAdmin }))
+jest.mock('@/lib/job-status-events', () => ({ completeTradeFromCrewPhotos: (...a: unknown[]) => mockComplete(...a) }))
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: (...a: unknown[]) => mockCrew(...a) }))
 jest.mock('@/lib/auth', () => ({ sessionState: () => mockSession() }))
 jest.mock('@/lib/service-plans-db', () => ({ loadCrewVisit: (...a: unknown[]) => mockVisit(...a), applyVisitAction: (...a: unknown[]) => mockApply(...a), loadVisits: async () => [] }))
-jest.mock('@/lib/after-photos-db', () => ({ loadAfterPhotoRules: async () => ({ visits: false, lot: false }), checkAfterPhotoGate: async () => ({ ok: true }) }))
+jest.mock('@/lib/after-photos-db', () => ({ loadAfterPhotoRules: async () => ({ visits: false, lot: true }), checkAfterPhotoGate: async () => ({ ok: true }) }))
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/crew-day-projects', () => ({ loadCrewProjectStops: (...a: unknown[]) => mockStops(...a) }))
@@ -30,6 +41,7 @@ jest.mock('@/lib/lot-pallets-db', () => ({ writeLotPalletsUsed: (...a: unknown[]
 import { POST as visitAction } from '@/app/api/crew/day/[token]/visits/[id]/route'
 import { POST as roll } from '@/app/api/crew/day/[token]/roll/route'
 import { POST as pallets } from '@/app/api/crew/day/[token]/pallets/route'
+import { POST as stopDone } from '@/app/api/crew/day/[token]/stops/[id]/done/route'
 
 const req = (body: unknown) => new Request('http://x', { method: 'POST', body: JSON.stringify(body) })
 const CREW = { orgId: 'o1', subId: 's1', crewName: 'Green Team' }
@@ -42,6 +54,8 @@ beforeEach(() => {
   mockRoll.mockResolvedValue({ ok: true, from: '2026-12-20', to: '2026-12-21', rolls: 1 })
   mockFindRoll.mockResolvedValue(null)
   mockPallets.mockResolvedValue({ ok: true, changed: false })
+  mockComplete.mockResolvedValue({ completed: true })
+  mockWo = null
 })
 
 describe('visit Done / Skip', () => {
@@ -88,7 +102,7 @@ describe('roll / Can’t finish', () => {
     const r = await roll(req(body), { params: { token: 't1' } })
     expect(r.status).toBe(200)
     expect(await r.json()).toEqual({ ok: true, to: '2026-12-21', replay: true })
-    expect(mockFindRoll).toHaveBeenCalledWith({}, 'o1', 'wo1', 's1', '2026-12-20')
+    expect(mockFindRoll).toHaveBeenCalledWith(mockAdmin, 'o1', 'wo1', 's1', '2026-12-20')
     expect(mockRoll).not.toHaveBeenCalled()
     expect(mockNotify).not.toHaveBeenCalled()
   })
@@ -126,5 +140,40 @@ describe('a dead link vs a signed-out My day', () => {
     await pallets(req({ id: 'wo1', used: '10' }), { params: { token: 't1' } })
     await pallets(req({ id: 'wo1', used: '10' }), { params: { token: 't1' } })
     expect(mockPallets.mock.calls.map((c) => c[3])).toEqual([mockPallets.mock.calls[0][3], mockPallets.mock.calls[0][3]])
+  })
+})
+
+describe('review fixes: next-morning sync, office moved first', () => {
+  const nyDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d)
+  it('a lot Done tapped yesterday afternoon and sent this morning is checked against YESTERDAY’s stops (accepted, not 404)', async () => {
+    const now = Date.now()
+    const tapped = new Date(now - 20 * 3600_000)
+    mockStops.mockImplementation(async (_a: unknown, _c: unknown, day: string) => (day === nyDay(tapped) ? [{ id: 'wo1', jobId: 'j1', lot: 'Lot 14', status: 'scheduled' }] : []))
+    const r = await stopDone(req({ at: tapped.toISOString(), deviceNow: new Date(now).toISOString() }), { params: { token: 't1', id: 'wo1' } })
+    expect(r.status).toBe(200)
+    expect(mockComplete).toHaveBeenCalledTimes(1)
+  })
+  it('pallets likewise use the tap day; a tap older than yesterday is checked against today', async () => {
+    const now = Date.now()
+    const tapped = new Date(now - 20 * 3600_000)
+    await pallets(req({ id: 'wo1', used: 3, at: tapped.toISOString(), deviceNow: new Date(now).toISOString() }), { params: { token: 't1' } })
+    expect(mockStops.mock.calls[0][2]).toBe(nyDay(tapped))
+    await pallets(req({ id: 'wo1', used: 3, at: new Date(now - 5 * 86400_000).toISOString(), deviceNow: new Date(now).toISOString() }), { params: { token: 't1' } })
+    expect(mockStops.mock.calls[1][2]).toBe(nyDay(new Date(now)))
+  })
+  it('the office moved this crew’s stop first: the refusal says alreadyMoved (the phone still stops the clock)', async () => {
+    mockRoll.mockResolvedValue({ ok: false, status: 409, error: 'Already moved' })
+    mockWo = { status: 'scheduled', scheduled_date: '2026-12-23', assigned_sub_id: 's1' }
+    const r = await roll(req({ id: 'wo1', from: '2026-12-20' }), { params: { token: 't1' } })
+    expect(r.status).toBe(409)
+    expect(await r.json()).toEqual({ error: 'Already moved', alreadyMoved: true })
+  })
+  it('a stop handed to another crew is not "settled" for this crew; one never this crew’s stays 404 with no flag', async () => {
+    mockRoll.mockResolvedValue({ ok: false, status: 409, error: 'Already moved' })
+    mockWo = { status: 'scheduled', scheduled_date: '2026-12-23', assigned_sub_id: 'other' }
+    expect((await (await roll(req({ id: 'wo1', from: '2026-12-20' }), { params: { token: 't1' } })).json()).alreadyMoved).toBeUndefined()
+    mockStops.mockResolvedValue([])
+    const r = await roll(req({ id: 'wo9', from: '2026-12-20' }), { params: { token: 't1' } })
+    expect(r.status).toBe(404)
   })
 })

@@ -8,6 +8,7 @@
  * A tap that the server refused leaves the outbox's pending / sent lists, so its effect drops off and the page falls back
  * to the server's answer (the refusal is listed in the banner with "Ask the office").
  */
+import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { resolveTapTime } from '@/lib/time-tracking'
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -27,6 +28,19 @@ export function crewTapTime(body: Record<string, unknown> | null | undefined, se
   return 'error' in r ? null : r.at
 }
 
+/**
+ * The company day a crew page write belongs to: the day it was TAPPED (`crewTapTime`, company zone), so a tap made at 4:30 PM
+ * with no signal and sent the next morning is checked against yesterday's stops. Only today or yesterday (as for visits);
+ * no / bad / older tap time = today.
+ */
+export function crewTapDay(body: Record<string, unknown> | null | undefined, timeZone: string, now = new Date()): string {
+  const today = ymdInZone(now, timeZone)
+  const t = crewTapTime(body, now)
+  if (!t) return today
+  const day = ymdInZone(t, timeZone)
+  return day >= addDaysYmd(today, -1) && day <= today ? day : today
+}
+
 /** A crew Done / Skip on a visit that is already in that state: a resend (lost answer, double tap) — answer OK, change nothing. */
 export function crewVisitReplay(action: string, status: string): boolean {
   return (action === 'done' && status === 'completed') || (action === 'skip' && status === 'skipped')
@@ -36,7 +50,7 @@ export function crewVisitReplay(action: string, status: string): boolean {
 // Phone side: what the waiting / just-sent taps change on screen
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type OutboxItem = { id: string; endpoint: string; body: Record<string, unknown>; method?: string; label?: string; sentAt?: string; result?: Record<string, unknown> | null }
+export type OutboxItem = { id: string; endpoint: string; body: Record<string, unknown>; method?: string; label?: string; sentAt?: string; result?: Record<string, unknown> | null; owner?: string }
 
 export type VisitOverlay = { status?: 'completed' | 'skipped'; skipReason?: string; result?: string; checklist?: Record<string, boolean> }
 export type CrewDayOverlay = {
@@ -59,13 +73,15 @@ export function crewApiPrefix(token: string): string {
 
 /**
  * The taps that change this page: everything still waiting, plus taps sent AFTER the page's data was read (`renderedAt`),
- * in tap order. A tap sent before the render is already in the server's answer.
+ * in tap order. A tap sent before the render is already in the server's answer. `viewerId` (My day): another person's
+ * waiting taps on this phone are never shown.
  */
-export function overlayItems<T extends OutboxItem>(pending: readonly T[], sent: readonly T[], token: string, renderedAt: string): T[] {
+export function overlayItems<T extends OutboxItem>(pending: readonly T[], sent: readonly T[], token: string, renderedAt: string, viewerId: string | null = null): T[] {
   const prefix = crewApiPrefix(token)
+  const mine = (t: T) => !t.owner || t.owner === viewerId
   const rendered = Date.parse(renderedAt)
   const late = sent.filter((t) => t.endpoint.startsWith(prefix) && (!Number.isFinite(rendered) || Date.parse(t.sentAt ?? '') > rendered))
-  return [...late, ...pending.filter((t) => t.endpoint.startsWith(prefix))]
+  return [...late, ...pending.filter((t) => t.endpoint.startsWith(prefix))].filter(mine)
 }
 
 const num = (v: unknown): number | null => {

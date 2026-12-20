@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { enqueuePhotos, flushPhotoQueue, indexedDbPhotoStore, MAX_ATTEMPTS, memoryPhotoStore, type FlushResult, type PhotoQueueStore, type QueuedPhoto } from '@/lib/job-photo-queue'
+import { getOutboxOwner } from '@/lib/time-clock-queue'
 import { visitPhotoUploadSteps } from '@/lib/visit-photo-upload'
 import { shrinkQueuedPhoto } from '@/components/job/useJobPhotoQueue'
 
@@ -34,10 +35,11 @@ export function setCrewPhotoStoreForTests(s: PhotoQueueStore | null) {
 
 export type StopPhotos = { count: number; tags: string[]; failed: number; lastError: string | null }
 
-/** What is still on the phone, per stop: how many, which tags (queued = taken), and how many stopped retrying. */
-export function summarize(list: QueuedPhoto[]): Record<string, StopPhotos> {
+/** What is still on the phone, per stop: how many, which tags (queued = taken), and how many stopped retrying. Another person's My day photos are left out. */
+export function summarize(list: QueuedPhoto[], viewer: string | null = null): Record<string, StopPhotos> {
   const out: Record<string, StopPhotos> = {}
   for (const p of list) {
+    if (p.owner && p.owner !== viewer) continue
     const s = (out[p.jobId] ??= { count: 0, tags: [], failed: 0, lastError: null })
     s.count += 1
     if (p.tag && !s.tags.includes(p.tag)) s.tags.push(p.tag)
@@ -57,7 +59,9 @@ function changed() {
 export async function queueCrewPhotos(stopId: string, base: string, files: File[], tag: string | null): Promise<number> {
   const usable = files.filter((f) => f.size > 0)
   if (usable.length === 0) return 0
-  await enqueuePhotos(crewPhotoStore(), usable.map((f) => ({ jobId: stopId, file: f, tag, workOrderId: null, filename: f.name || 'photo.jpg', base })))
+  // A My day photo is tagged with its person: it uploads only while that person is signed in here (a shared truck phone).
+  const owner = base.startsWith('/api/crew/day/me.') ? getOutboxOwner() : null
+  await enqueuePhotos(crewPhotoStore(), usable.map((f) => ({ jobId: stopId, file: f, tag, workOrderId: null, filename: f.name || 'photo.jpg', base, owner })))
   changed()
   void flushCrewPhotos()
   return usable.length
@@ -69,6 +73,7 @@ export function flushCrewPhotos(): Promise<FlushResult> {
   if (running) return running
   running = flushPhotoQueue(crewPhotoStore(), visitPhotoUploadSteps(''), {
     stepsFor: (item) => visitPhotoUploadSteps(item.base ?? '', item.tag ?? undefined),
+    skip: (item) => !!item.owner && item.owner !== getOutboxOwner(),
     prepare: shrinkQueuedPhoto,
     // The page counts it as on the server now (photo count, required angle in).
     onUploaded: (item) => {
@@ -87,7 +92,7 @@ export function flushCrewPhotos(): Promise<FlushResult> {
 /** True while a stop still has photos on the phone that are going to be sent (not the ones that stopped retrying). The outbox gate. */
 export async function crewPhotosBusy(stopId: string): Promise<boolean> {
   const list = await crewPhotoStore().list(stopId).catch(() => [] as QueuedPhoto[])
-  return list.some((p) => p.attempts < MAX_ATTEMPTS)
+  return list.some((p) => p.attempts < MAX_ATTEMPTS) // a waiting Done still goes after WAIT_MAX_MS (lib/time-clock-queue.ts)
 }
 
 /** Photos that stopped retrying: try them again (a person tapped "Try again"). */
@@ -102,7 +107,7 @@ export async function retryCrewPhotos(): Promise<void> {
 export function useCrewPhotoQueue() {
   const [byStop, setByStop] = useState<Record<string, StopPhotos>>({})
   const refresh = useCallback(async () => {
-    setByStop(summarize(await crewPhotoStore().list().catch(() => [] as QueuedPhoto[])))
+    setByStop(summarize(await crewPhotoStore().list().catch(() => [] as QueuedPhoto[]), getOutboxOwner()))
   }, [])
   useEffect(() => {
     void refresh()

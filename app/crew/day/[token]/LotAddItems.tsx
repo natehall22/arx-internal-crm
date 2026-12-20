@@ -25,13 +25,13 @@ type Mine = CrewLotItems['mine'][number] & { waiting?: boolean }
  * Every add / change / remove goes through the phone's outbox (lib/time-clock-queue.ts): it shows at once and sends when there is
  * signal; an add still on the phone says "Waiting to send" and can't be changed until it has the server's line id.
  */
-export default function LotAddItems({ token, stopId, items, renderedAt = '' }: { token: string; stopId: string; items: CrewLotItems; renderedAt?: string }) {
+export default function LotAddItems({ token, stopId, items, renderedAt = '', viewerId = null }: { token: string; stopId: string; items: CrewLotItems; renderedAt?: string; viewerId?: string | null }) {
   const enqueue = useTimeClockQueue((s) => s.enqueue)
   const pendingAll = useTimeClockQueue((s) => s.pending)
   const sentAll = useTimeClockQueue((s) => s.sent)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
-  const mine = useMemo<Mine[]>(() => (mounted ? lotLinesOverlay(items.mine, overlayItems(pendingAll, sentAll, token, renderedAt), stopId, items.catalog) : items.mine), [mounted, items, pendingAll, sentAll, token, renderedAt, stopId])
+  const mine = useMemo<Mine[]>(() => (mounted ? lotLinesOverlay(items.mine, overlayItems(pendingAll, sentAll, token, renderedAt, viewerId), stopId, items.catalog) : items.mine), [mounted, items, pendingAll, sentAll, token, renderedAt, stopId, viewerId])
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [itemId, setItemId] = useState('')

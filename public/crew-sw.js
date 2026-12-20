@@ -6,9 +6,22 @@
 // with no signal the saved copy opens, and the page says "Offline — showing the day as of …". Static files (/_next/static,
 // hashed): saved on first use. API calls are never touched: the page's outbox (lib/time-clock-queue.ts) handles them.
 // Cache names start with "crew-" and this worker only ever deletes its own. Keep the names in step with
-// lib/service-worker-scope.ts (CREW_PAGE_CACHE / CREW_STATIC_CACHE).
+// lib/service-worker-scope.ts (CREW_PAGE_CACHE / CREW_STATIC_CACHE / CREW_MY_CACHE_PREFIX / CREW_META_CACHE / CREW_OWNER_KEY).
+//
+// My day (/my-day, a signed-in lead) is saved PER PERSON: the page moves its copy into "crew-my-<person>" and writes who is
+// signed in to "crew-meta"; with no signal this worker opens only the signed-in person's copy (never another lead's day on a
+// shared truck phone). Sign-out deletes every crew- cache (lib/crew-sign-out.ts). Texted links stay per link.
+//
+// Kill switch: on activate and at most every 6 h on a page open, GET /api/crew/day-sw; { off: true } (env CREW_SW_OFF=1)
+// unregisters this worker and deletes every crew- cache.
 const PAGE_CACHE = 'crew-pages-v1';
 const STATIC_CACHE = 'crew-static-v1';
+const MY_PREFIX = 'crew-my-';
+const META_CACHE = 'crew-meta';
+const OWNER_KEY = '/__crew-owner';
+const KILL_URL = '/api/crew/day-sw';
+const KILL_EVERY_MS = 6 * 3600 * 1000;
+let lastKillCheck = 0;
 const STATIC_MAX_ENTRIES = 300;
 const PAGE_MAX_ENTRIES = 10;
 
@@ -20,6 +33,34 @@ async function trim(cacheName, max) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
+}
+
+function isMyDay(pathname) {
+  return pathname === '/my-day' || pathname.startsWith('/my-day/');
+}
+
+async function killCheck() {
+  lastKillCheck = Date.now();
+  try {
+    const res = await fetch(KILL_URL, { cache: 'no-store' });
+    if (!res.ok) return;
+    const out = await res.json();
+    if (!out || out.off !== true) return;
+    const names = await caches.keys();
+    await Promise.all(names.filter((n) => n.startsWith('crew-')).map((n) => caches.delete(n)));
+    await self.registration.unregister();
+  } catch (e) {
+    // no signal: try again later
+  }
+}
+
+/** The signed-in person's saved My day, or undefined (nobody known = nothing opens). */
+async function myDayCopy(key) {
+  const owner = await caches.match(OWNER_KEY, { cacheName: META_CACHE });
+  if (!owner) return undefined;
+  const id = (await owner.text()).trim();
+  if (!id) return undefined;
+  return caches.match(key, { cacheName: MY_PREFIX + id });
 }
 
 function inScope(pathname) {
@@ -36,8 +77,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((names) => Promise.all(names.filter((n) => n.startsWith('crew-') && n !== PAGE_CACHE && n !== STATIC_CACHE).map((n) => caches.delete(n))))
+      .then((names) => Promise.all(names.filter((n) => n.startsWith('crew-') && n !== PAGE_CACHE && n !== STATIC_CACHE && n !== META_CACHE && !n.startsWith(MY_PREFIX)).map((n) => caches.delete(n))))
       .then(() => self.clients.claim())
+      .then(() => killCheck())
   );
 });
 
@@ -70,11 +112,14 @@ self.addEventListener('fetch', (event) => {
   if (request.mode !== 'navigate' || !inScope(url.pathname)) return;
   // The page itself: network first; the saved copy only when the network fails.
   const key = url.origin + url.pathname + url.search;
+  const myDay = isMyDay(url.pathname);
+  if (Date.now() - lastKillCheck > KILL_EVERY_MS) event.waitUntil(killCheck());
   event.respondWith(
     fetch(request)
       .then((response) => {
         const save = caches.open(PAGE_CACHE).then((cache) => {
           // Signed out / sent elsewhere: forget the saved day instead of keeping it on the phone.
+          // (My day: the page moves this copy into the signed-in person's own cache; this slot is never opened offline.)
           if (response.redirected || response.type === 'opaqueredirect' || response.status === 401 || response.status === 403 || response.status === 404) return cache.delete(key);
           if (isCacheable(response)) return cache.put(key, response.clone()).then(() => trim(PAGE_CACHE, PAGE_MAX_ENTRIES));
           return undefined;
@@ -83,7 +128,7 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() =>
-        caches.match(key, { cacheName: PAGE_CACHE }).then(
+        (myDay ? myDayCopy(key) : caches.match(key, { cacheName: PAGE_CACHE })).then(
           (hit) =>
             hit ||
             new Response(

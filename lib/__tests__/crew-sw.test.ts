@@ -3,7 +3,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import vm from 'vm'
 
-import { CANVASS_SW_SCOPE, CREW_PAGE_CACHE, CREW_STATIC_CACHE, crewSwScopeFor } from '@/lib/service-worker-scope'
+import { CANVASS_SW_SCOPE, CREW_META_CACHE, CREW_MY_CACHE_PREFIX, CREW_OWNER_KEY, CREW_PAGE_CACHE, CREW_STATIC_CACHE, CREW_SW_KILL_URL, crewSwScopeFor } from '@/lib/service-worker-scope'
 
 type Handler = (e: unknown) => void
 const SRC = readFileSync(join(process.cwd(), 'public/crew-sw.js'), 'utf8')
@@ -23,7 +23,7 @@ function load(seed: Record<string, Record<string, unknown>> = {}) {
     }
   }
   const sandbox: Record<string, unknown> = {
-    self: { location: { origin: 'https://crm.test' }, addEventListener: (n: string, h: Handler) => { handlers[n] = h }, skipWaiting: jest.fn(), clients: { claim: jest.fn(async () => undefined) } },
+    self: { location: { origin: 'https://crm.test' }, addEventListener: (n: string, h: Handler) => { handlers[n] = h }, skipWaiting: jest.fn(), clients: { claim: jest.fn(async () => undefined) }, registration: { unregister: jest.fn(async () => true) } },
     caches: {
       open,
       keys: async () => Object.keys(stores),
@@ -112,5 +112,35 @@ describe('crew worker scope', () => {
   it('the cache names match the worker file', () => {
     expect(SRC).toContain(`'${CREW_PAGE_CACHE}'`)
     expect(SRC).toContain(`'${CREW_STATIC_CACHE}'`)
+  })
+})
+
+describe('crew-sw.js — My day per person, kill switch', () => {
+  const MY = 'https://crm.test/my-day'
+  const owner = (id: string) => ({ [CREW_META_CACHE]: { [CREW_OWNER_KEY]: { text: async () => id } } })
+  it('with no signal, My day opens only the signed-in person’s own copy — never another lead’s, never by address alone', async () => {
+    const a = { day: 'lead A' }
+    const b = { day: 'lead B' }
+    const seed = { [CREW_PAGE_CACHE]: { [MY]: a }, [`${CREW_MY_CACHE_PREFIX}lead-a`]: { [MY]: a }, [`${CREW_MY_CACHE_PREFIX}lead-b`]: { [MY]: b } }
+    expect((await run(MY, new TypeError('Failed to fetch'), 'navigate', { ...seed, ...owner('lead-b') })).answer).toBe(b)
+    const nobody = await run(MY, new TypeError('Failed to fetch'), 'navigate', seed)
+    expect((nobody.answer as { status: number }).status).toBe(503) // nobody known on this phone (signed out): nothing opens
+  })
+  it('kill switch: { off: true } unregisters the worker and deletes every crew- cache (never the canvass ones)', async () => {
+    const { handlers, stores, sandbox } = load({ [CREW_PAGE_CACHE]: { x: 1 }, [`${CREW_MY_CACHE_PREFIX}u1`]: { x: 1 }, 'canvass-v4': {} })
+    ;(sandbox.fetch as jest.Mock).mockImplementation(async (u: string) => (u === CREW_SW_KILL_URL ? { ok: true, json: async () => ({ off: true }) } : resp()))
+    const waits: Promise<unknown>[] = []
+    handlers.activate({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
+    await Promise.all(waits)
+    expect(Object.keys(stores)).toEqual(['canvass-v4'])
+    expect((sandbox.self as { registration: { unregister: jest.Mock } }).registration.unregister).toHaveBeenCalled()
+  })
+  it('kill switch off (or no signal): nothing changes', async () => {
+    const { handlers, stores, sandbox } = load({ [CREW_PAGE_CACHE]: { x: 1 } })
+    ;(sandbox.fetch as jest.Mock).mockImplementation(async () => ({ ok: true, json: async () => ({ off: false }) }))
+    const waits: Promise<unknown>[] = []
+    handlers.activate({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
+    await Promise.all(waits)
+    expect(Object.keys(stores)).toEqual([CREW_PAGE_CACHE])
   })
 })

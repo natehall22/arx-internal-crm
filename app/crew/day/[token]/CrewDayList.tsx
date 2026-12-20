@@ -17,7 +17,7 @@ import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
 import type { Scoreboard } from '@/lib/crew-incentives-db'
 import { beforeYouText } from '@/lib/before-you'
 import { CANT_FINISH_ROLL_REASON, durationText, flowStopsOf, loadList, sideBySideGroup, type CantFinishReason, type FlowStop } from '@/lib/crew-flow'
-import { newTapId as newOutboxTapId, setOutboxGate, useTimeClockQueue } from '@/lib/time-clock-queue'
+import { newTapId as newOutboxTapId, setOutboxGate, setOutboxOwner, useTimeClockQueue } from '@/lib/time-clock-queue'
 import { UPLOADED_EVENT as CREW_PHOTO_UPLOADED, crewPhotosBusy, flushCrewPhotos, queueCrewPhotos, useCrewPhotoQueue } from '@/lib/crew-photo-queue'
 import { applyVisitOverlay, crewDayOverlay, offlineNote, overlayItems } from '@/lib/crew-offline'
 import { forgetCrewPage, registerCrewServiceWorker } from '@/lib/service-worker-scope'
@@ -100,6 +100,7 @@ export default function CrewDayList({
   palletsLoaded = { ready: false, value: null },
   renderedAt = '',
   timeZone = 'UTC',
+  viewerId = null,
 }: {
   token: string
   crewName: string
@@ -136,6 +137,8 @@ export default function CrewDayList({
   renderedAt?: string
   /** The company's time zone (times shown to the crew). */
   timeZone?: string
+  /** My day only: the signed-in person (their taps and saved page are theirs alone on a shared phone). Null on a texted link. */
+  viewerId?: string | null
 }) {
   const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
@@ -150,17 +153,19 @@ export default function CrewDayList({
     const off = () => setOnline(false)
     window.addEventListener('online', on)
     window.addEventListener('offline', off)
-    void registerCrewServiceWorker()
+    // My day: this phone's signed-in person sends their own waiting taps (another lead's wait for that lead).
+    if (viewerId) setOutboxOwner(viewerId)
+    void registerCrewServiceWorker(viewerId)
     return () => {
       window.removeEventListener('online', on)
       window.removeEventListener('offline', off)
     }
-  }, [])
+  }, [viewerId])
   const enqueue = useTimeClockQueue((s) => s.enqueue)
   const pendingAll = useTimeClockQueue((s) => s.pending)
   const sentAll = useTimeClockQueue((s) => s.sent)
   // Empty until mounted: the server never saw the phone's outbox (no hydration mismatch).
-  const outboxMine = useMemo(() => (mounted ? overlayItems(pendingAll, sentAll, token, renderedAt) : []), [mounted, pendingAll, sentAll, token, renderedAt])
+  const outboxMine = useMemo(() => (mounted ? overlayItems(pendingAll, sentAll, token, renderedAt, viewerId) : []), [mounted, pendingAll, sentAll, token, renderedAt, viewerId])
   const overlay = useMemo(() => crewDayOverlay(outboxMine, token), [outboxMine, token])
   const photoQ = useCrewPhotoQueue()
   /** Photos that reached the server since this page was read (a queued photo counts as taken until then). */
@@ -307,20 +312,20 @@ export default function CrewDayList({
     if (res.ok && out.active === true) return
     // Still signed out: sign in again and come back here (never the dead-link text). The saved copy is forgotten first.
     if (mine && out.signedOut) {
-      await forgetCrewPage(window.location.href)
+      await forgetCrewPage(window.location.href, viewerId)
       return void window.location.assign('/login?next=%2Fmy-day')
     }
     if (pendingSkip.current) window.clearTimeout(pendingSkip.current.timer)
     pendingSkip.current = null
     setDraftSkip(null)
-    void forgetCrewPage(window.location.href)
+    void forgetCrewPage(window.location.href, viewerId)
     setVisits([])
     setSkipping(null)
     setMode(null)
     setPanel(null)
     setUndoFor(null)
     setDead(true)
-  }, [token])
+  }, [token, viewerId])
   useEffect(() => {
     const onShow = () => void recheck()
     const onVisible = () => document.visibilityState === 'visible' && void recheck()
@@ -735,7 +740,7 @@ export default function CrewDayList({
             ) : null}
             {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
             {v ? <>{visitChecklist(v)}</> : null}
-            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} /> : null}
+            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /> : null}
             {m === 'finish' ? finishPanel(s.id) : m ? null : (
               <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
                 Finish job
@@ -1025,7 +1030,7 @@ export default function CrewDayList({
             ) : null}
           </div>
         ) : null}
-        <CrewOutboxBanner token={token} photos={photoQ.byStop} onRetryPhotos={() => void photoQ.retry()} />
+        <CrewOutboxBanner token={token} viewerId={viewerId} photos={photoQ.byStop} onRetryPhotos={() => void photoQ.retry()} />
         {rolledNote ? (
           <p role="status" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base font-semibold">
             {rolledNote}

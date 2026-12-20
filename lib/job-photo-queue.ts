@@ -20,6 +20,8 @@ export type QueuedPhoto = {
    * `/api/crew/day/<token>/visits/<id>/photos` or a lot trade's `/api/crew/<token>/photos`); `jobId` then holds the stop id.
    */
   base?: string | null
+  /** A crew photo taken on a My day page: the signed-in person; it uploads only while that person is signed in here. */
+  owner?: string | null
   /**
    * Claim evidence (a photo for an insurance job): BOTH files go up. `blob` becomes the shrunk display copy (what screens, the
    * portal and the claim package use); `original` is the untouched file, uploaded to its own slot as evidence. Stored with the photo
@@ -66,7 +68,7 @@ export function isOfflineError(error: unknown): boolean {
 
 export async function enqueuePhotos(
   store: PhotoQueueStore,
-  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string; keepOriginal?: boolean; base?: string | null }>,
+  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string; keepOriginal?: boolean; base?: string | null; owner?: string | null }>,
   now = Date.now()
 ): Promise<QueuedPhoto[]> {
   const out: QueuedPhoto[] = []
@@ -79,6 +81,7 @@ export async function enqueuePhotos(
     }
     if (it.keepOriginal) q.keepOriginal = true
     if (it.base) q.base = it.base
+    if (it.owner) q.owner = it.owner
     await store.put(q)
     out.push(q)
   }
@@ -100,6 +103,8 @@ export async function flushPhotoQueue(
     prepare?: (item: QueuedPhoto) => Promise<Pick<QueuedPhoto, 'blob' | 'mime' | 'size' | 'filename'> & Partial<Pick<QueuedPhoto, 'original' | 'originalMime' | 'originalFilename'>> | null>
     /** Per-photo network steps (crew photos go to different photo APIs); `steps` is used when absent. */
     stepsFor?: (item: QueuedPhoto) => UploadSteps
+    /** Leave this photo where it is for now (a My day photo whose person is not signed in here). */
+    skip?: (item: QueuedPhoto) => boolean
   } = {}
 ): Promise<FlushResult> {
   const items = (await store.list(opts.jobId)).sort((a, b) => a.createdAt - b.createdAt)
@@ -109,6 +114,7 @@ export async function flushPhotoQueue(
   for (const queued of items) {
     let item = queued
     if (item.attempts >= MAX_ATTEMPTS) { failed++; continue }
+    if (opts.skip?.(item)) continue
     const steps = opts.stepsFor ? opts.stepsFor(item) : baseSteps
     try {
       if (!item.reg && opts.prepare) {

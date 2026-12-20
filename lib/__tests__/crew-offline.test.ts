@@ -4,8 +4,8 @@
  * the same tap, permanent refusals vs retry, a clock stop that follows only a roll that went through, a Done that waits for its
  * photos), the tap time a late tap carries, and the page's picture rebuilt from the outbox after a reload with no signal.
  */
-import { AFTER_FAILED_ERROR, setOutboxGate, useTimeClockQueue } from '@/lib/time-clock-queue'
-import { applyVisitOverlay, crewDayOverlay, crewTapTime, crewVisitReplay, lotLinesOverlay, offlineNote, overlayItems, STALE_PAGE_MS } from '@/lib/crew-offline'
+import { AFTER_FAILED_ERROR, SENT_KEEP, WAIT_MAX_MS, setOutboxGate, setOutboxOwner, useTimeClockQueue } from '@/lib/time-clock-queue'
+import { applyVisitOverlay, crewDayOverlay, crewTapDay, crewTapTime, crewVisitReplay, lotLinesOverlay, offlineNote, overlayItems, STALE_PAGE_MS } from '@/lib/crew-offline'
 import { summarize } from '@/lib/crew-photo-queue'
 
 jest.mock('@/lib/visit-photo-upload', () => ({ visitPhotoUploadSteps: () => ({}) }))
@@ -21,6 +21,7 @@ beforeEach(() => {
   sent.length = 0
   answers = {}
   setOutboxGate(null)
+  setOutboxOwner(null)
   useTimeClockQueue.setState({ pending: [], failed: [], sent: [], sending: false })
   global.fetch = jest.fn(async (u: unknown, init?: { body?: string; method?: string }) => {
     const url = String(u)
@@ -214,5 +215,93 @@ describe('the page rebuilt from the outbox (a reload with no signal shows what w
     ])
     expect(s.wo1).toEqual({ count: 2, tags: ['final_front', 'final_back'], failed: 1, lastError: 'Too many photos' })
     expect(s.v1.count).toBe(1)
+  })
+})
+
+describe('review fixes (2026-12-20): no global head-of-line block, per-person taps, sign-out', () => {
+  it('a Done waiting for its photos holds only that stop: the clock tap and another stop’s taps behind it still go', async () => {
+    setOutboxGate(async (key) => key === 'photos:wo1')
+    q().enqueue(`${T}stops/wo1/done`, {}, undefined, { waitFor: 'photos:wo1' })
+    q().enqueue(`${T}clock`, { action: 'clock_out' })
+    q().enqueue(`${T}stops/wo2/done`, {}, undefined, { waitFor: 'photos:wo2' })
+    q().enqueue('/api/time/clock', { action: 'clock_in' })
+    await q().flush()
+    expect(sent.map((x) => x.url)).toEqual([`${T}clock`, `${T}stops/wo2/done`, '/api/time/clock'])
+    expect(q().pending.map((t) => t.endpoint)).toEqual([`${T}stops/wo1/done`])
+  })
+  it('after WAIT_MAX_MS the Done goes anyway and the server’s own photo check decides', async () => {
+    setOutboxGate(async () => true)
+    q().enqueue(`${T}stops/wo1/done`, {}, undefined, { waitFor: 'photos:wo1' })
+    await q().flush()
+    expect(sent).toHaveLength(0)
+    useTimeClockQueue.setState((st) => ({ pending: st.pending.map((t) => ({ ...t, queuedAt: new Date(Date.now() - WAIT_MAX_MS - 1000).toISOString() })) }))
+    await q().flush()
+    expect(sent.map((x) => x.url)).toEqual([`${T}stops/wo1/done`])
+  })
+  it('a My day tap is sent only while the person who made it is signed in; another lead’s session holds it (and that link’s later taps); texted links go', async () => {
+    const ME = '/api/crew/day/me.crew1/'
+    setOutboxOwner('lead-a')
+    answers[`${ME}clock`] = ['offline']
+    q().enqueue(`${ME}clock`, { action: 'day_start' })
+    q().enqueue(`${ME}pallets`, { id: 'wo1', used: 3 })
+    await tick()
+    expect(q().pending.map((t) => t.owner)).toEqual(['lead-a', 'lead-a'])
+    answers[`${ME}clock`] = [{ status: 200, body: { ok: true } }]
+    setOutboxOwner('lead-b')
+    q().enqueue(`${T}load`, { palletsLoaded: '30' })
+    await q().flush()
+    expect(sent.map((x) => x.url)).toEqual([`${T}load`])
+    setOutboxOwner(null)
+    await q().flush()
+    expect(sent).toHaveLength(1)
+    setOutboxOwner('lead-a')
+    await q().flush()
+    expect(sent.map((x) => x.url)).toEqual([`${T}load`, `${ME}clock`, `${ME}pallets`])
+  })
+  it('sign-out forgets the sent and failed lists but never a waiting tap', async () => {
+    answers[`${T}roll`] = [{ status: 409, body: { error: 'Already moved' } }]
+    q().enqueue(`${T}roll`, { id: 'wo1' })
+    q().enqueue(`${T}pallets`, { id: 'wo1', used: 3 })
+    await tick()
+    answers[`${T}load`] = ['offline']
+    q().enqueue(`${T}load`, { palletsLoaded: 1 })
+    await tick()
+    expect(q().sent).toHaveLength(1)
+    expect(q().failed).toHaveLength(1)
+    q().forgetOnSignOut()
+    expect(q().sent).toEqual([])
+    expect(q().failed).toEqual([])
+    expect(q().pending.map((t) => t.endpoint)).toEqual([`${T}load`])
+  })
+  it('the sent list keeps no note text and only a few taps', async () => {
+    q().enqueue(`${T}pallets`, { id: 'wo1', used: 3, note: 'Dog bit Marcus' })
+    q().enqueue(`${T}roll`, { id: 'wo2', problem: { note: 'Customer yelled' } })
+    await q().flush()
+    expect(JSON.stringify(q().sent)).not.toMatch(/Dog bit|yelled/)
+    for (let i = 0; i < SENT_KEEP + 5; i++) q().enqueue(`${T}load`, { palletsLoaded: i })
+    await q().flush()
+    expect(q().sent.length).toBe(SENT_KEEP)
+    expect(SENT_KEEP).toBeLessThanOrEqual(40)
+  })
+  it('the office moved the stop first (alreadyMoved): the clock stop riding after the roll still goes', async () => {
+    answers[`${T}roll`] = [{ status: 409, body: { error: 'Already moved', alreadyMoved: true } }]
+    const rollId = q().enqueue(`${T}roll`, { id: 'wo1', from: '2026-12-20' })
+    q().enqueue(`${T}clock`, { action: 'clock_out' }, undefined, { after: rollId })
+    await tick()
+    expect(sent.map((x) => x.url)).toEqual([`${T}roll`, `${T}clock`])
+    expect(q().failed).toHaveLength(1)
+  })
+  it('the tap day: a 4:30 PM tap sent next morning belongs to yesterday; older or missing = today', () => {
+    const now = new Date('2026-12-21T13:00:00.000Z') // 8 AM New York
+    expect(crewTapDay({ at: '2026-12-20T21:30:00.000Z', deviceNow: now.toISOString() }, 'America/New_York', now)).toBe('2026-12-20')
+    expect(crewTapDay({ at: '2026-12-18T21:30:00.000Z', deviceNow: now.toISOString() }, 'America/New_York', now)).toBe('2026-12-21')
+    expect(crewTapDay({}, 'America/New_York', now)).toBe('2026-12-21')
+  })
+  it('another person’s waiting My day taps never show on this page', () => {
+    const items = [{ id: 'a', endpoint: '/api/crew/day/me.c1/visits/v1', body: { action: 'done' }, owner: 'lead-a' }]
+    expect(overlayItems(items, [], 'me.c1', '', 'lead-b')).toEqual([])
+    expect(overlayItems(items, [], 'me.c1', '', 'lead-a')).toHaveLength(1)
+    const base = { workOrderId: null, filename: 'a.jpg', mime: 'image/jpeg', size: 1, createdAt: 1, lastError: null, blob: new Blob(), attempts: 0, tag: null }
+    expect(summarize([{ ...base, id: '1', jobId: 'v1', owner: 'lead-a' }], 'lead-b')).toEqual({})
   })
 })

@@ -14,15 +14,16 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg bor
  * refused is listed with its words and "Ask the office" until someone taps OK: nothing is ever dropped without a word.
  * Dark text on light ground (read in the sun). Renders nothing until mounted (the server never sees the phone's outbox).
  */
-export default function CrewOutboxBanner({ token, photos, onRetryPhotos }: { token: string; photos: Record<string, StopPhotos>; onRetryPhotos: () => void }) {
+export default function CrewOutboxBanner({ token, viewerId = null, photos, onRetryPhotos }: { token: string; viewerId?: string | null; photos: Record<string, StopPhotos>; onRetryPhotos: () => void }) {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
   const prefix = crewApiPrefix(token)
   const pendingAll = useTimeClockQueue((s) => s.pending)
   const failedAll = useTimeClockQueue((s) => s.failed)
   const dismiss = useTimeClockQueue((s) => s.dismissFailed)
-  const pending = useMemo(() => pendingAll.filter((t) => t.endpoint.startsWith(prefix)).length, [pendingAll, prefix])
-  const failed = useMemo(() => failedAll.filter((t) => t.endpoint.startsWith(prefix)), [failedAll, prefix])
+  // Another person's waiting My day taps on this phone are theirs: never counted or shown here.
+  const pending = useMemo(() => pendingAll.filter((t) => t.endpoint.startsWith(prefix) && (!t.owner || t.owner === viewerId)).length, [pendingAll, prefix, viewerId])
+  const failed = useMemo(() => failedAll.filter((t) => t.endpoint.startsWith(prefix) && (!t.owner || t.owner === viewerId)), [failedAll, prefix, viewerId])
   const photoList = Object.values(photos)
   const photosWaiting = photoList.reduce((t, p) => t + p.count - p.failed, 0)
   const photosFailed = photoList.reduce((t, p) => t + p.failed, 0)

@@ -4,7 +4,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { mayLogPallets, parsePalletsUsed } from '@/lib/lot-pallets'
 import { writeLotPalletsUsed } from '@/lib/lot-pallets-db'
-import { ymdInZone } from '@/lib/service-plans'
+import { crewTapDay } from '@/lib/crew-offline'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -20,13 +20,14 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
   if (!crew) return NextResponse.json(await crewLinkGone(params.token), { status: 404 })
-  const body = (await request.json().catch(() => null)) as { id?: unknown } | null
+  const body = (await request.json().catch(() => null)) as ({ id?: unknown } & Record<string, unknown>) | null
   const id = typeof body?.id === 'string' ? body.id : ''
   if (!id) return NextResponse.json({ error: 'Pick the stop' }, { status: 400 })
   const parsed = parsePalletsUsed(body)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })
-  const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
-  const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today).catch(() => null)
+  // The day it was tapped (sent late from the phone's queue: that day's stops; today or yesterday).
+  const day = crewTapDay(body, await loadOrgTimeZone(admin, crew.orgId))
+  const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
   const stop = stops.find((s) => s.id === id)
   if (!mayLogPallets({ kind: 'crew', assigned: !!stop })) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
