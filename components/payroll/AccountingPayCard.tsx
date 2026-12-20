@@ -74,6 +74,11 @@ export default function AccountingPayCard({ periodId, approved, refreshKey }: { 
             <p className="text-ui-base text-ink" role="status">Sent to {who || 'accounting'}{state.atWords ? ` · ${state.atWords}` : ''}</p>
           ) : state.status === 'sending' ? (
             <p className="text-ui-base text-ink" role="status">Sending to {who}…</p>
+          ) : state.status === 'unconfirmed' ? (
+            <>
+              <p className="text-ui-base text-ink" role="status">Sending to {who}… not confirmed. Check with {who || 'them'} before resending.</p>
+              <Button variant="secondary" size="sm" loading={sending} disabled={!state.configured} onClick={sendNow}>Resend</Button>
+            </>
           ) : state.status === 'failed' ? (
             <>
               <p className="text-ui-base font-semibold text-danger" role="status">Couldn&apos;t send</p>
@@ -147,7 +152,7 @@ function RecipientsSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose() }}>
-      <DialogContent title="Send approved pay to" description="When an owner approves a pay week, up to 5 people get one email with the total, each person's pay and the pay sheets. Nobody else is emailed.">
+      <DialogContent title="Send approved pay to" description="When an owner approves a pay week, up to 5 people get one email with the total, each person's pay and the pay sheets. Nobody else is emailed. Only an owner can add an outside address.">
         {!view ? (
           <p className="text-ui-base text-ink">{error ?? 'Loading…'}</p>
         ) : (

@@ -3,6 +3,15 @@ jest.mock('jspdf', () => jest.requireActual('jspdf/dist/jspdf.node.min.js'))
 jest.mock('@/lib/payroll-statement-email', () => ({ sendPayrollStatementEmail: jest.fn() }))
 jest.mock('@/lib/financials-access', () => ({ financialsSwitchedOff: jest.fn(async () => false) }))
 const sendMail = jest.fn()
+const deferred: Array<Promise<unknown>> = []
+jest.mock('@vercel/functions', () => ({ waitUntil: (p: Promise<unknown>) => { deferred.push(p) } }))
+/** Wait for every send the approve hook handed to waitUntil. */
+const flush = async () => {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0)) // the hook loads waitUntil lazily: let it hand the send over
+    while (deferred.length) await deferred.shift()
+  }
+}
 jest.mock('@/lib/setter-email', () => ({
   ...jest.requireActual('@/lib/setter-email'),
   getMailTransport: jest.fn(() => ({ sendMail })),
@@ -83,13 +92,15 @@ const BECKY_ONLY = { userIds: [BECKY], emails: [] as string[] }
 const sends = (db: ReturnType<typeof build>) => (db.tables.email_blast_sends ?? []).filter((r) => String(r.blast_type).startsWith('pay_approved:'))
 const audits = (db: ReturnType<typeof build>, kind: string) => (db.tables.email_blast_sends ?? []).map((r) => String(r.blast_type)).filter((t) => t.startsWith(`${kind}:`))
 
-async function approve(db: ReturnType<typeof build>) {
+async function approve(db: ReturnType<typeof build>, opts: { wait?: boolean } = {}) {
   const week = await loadPayWeek(db.client, ORG, NOW)
   const res = await approvePayWeek(db.client, { orgId: ORG, actorUserId: 'admin', periodId: week.period.id, expectedTotal: week.totals.amount, now: NOW })
+  if (opts.wait !== false) await flush()
   return { week, res }
 }
 
 beforeEach(() => {
+  deferred.length = 0
   sendMail.mockReset()
   sendMail.mockResolvedValue({})
   process.env.SMTP_HOST = 'smtp.test'
@@ -106,7 +117,7 @@ describe('pay approved email to accounting', () => {
     const { week, res } = await approve(db)
     expect(res.ok).toBe(true)
     if (!res.ok) return
-    expect(res.accounting).toMatchObject({ status: 'sent', to: ['becky@greenlawn.test'] })
+    expect(res.accounting).toEqual({ ok: true, status: 'pending' })
     expect(sendMail).toHaveBeenCalledTimes(1)
     expect(statusAtSend).toBe('locked')
 
@@ -133,11 +144,11 @@ describe('pay approved email to accounting', () => {
     expect(combinedPages).toBe(2)
 
     // The audit row (in the email ledger, no migration) names the send: who, how, result, how many addresses.
-    expect(audits(db, 'pay_approved_audit')).toEqual([expect.stringMatching(new RegExp(`^pay_approved_audit:${week.period.id}:\\d+:admin:approve:sent$`))])
+    expect(audits(db, 'pay_approved_audit')).toEqual([expect.stringMatching(new RegExp(`^pay_approved_audit:${week.period.id}:\\d+:admin:approve:sent:becky@greenlawn.test$`))])
     // One email to accounting only: nobody on the crew gets anything from this feature.
     expect(sendMail.mock.calls.flatMap((c) => c[0].to)).toEqual(['becky@greenlawn.test'])
     // The screen shows it.
-    const state = await loadAccountingState(db.client, ORG, week.period.id, new Date())
+    const state = await loadAccountingState(db.client, ORG, week.period.id, 'admin', new Date())
     expect(state).toMatchObject({ configured: true, toWords: 'Becky', status: 'sent' })
     expect(state?.atWords).toMatch(/\d:\d\d [AP]M/)
   })
@@ -148,13 +159,12 @@ describe('pay approved email to accounting', () => {
     const { week, res } = await approve(db)
     expect(res.ok).toBe(true)
     expect(db.tables.payroll_periods[0].status).toBe('locked')
-    if (res.ok) expect(res.accounting).toMatchObject({ ok: false, code: 'send_failed' })
-    expect((await loadAccountingState(db.client, ORG, week.period.id))?.status).toBe('failed')
+    expect((await loadAccountingState(db.client, ORG, week.period.id, 'ops'))?.status).toBe('failed')
 
     const again = await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual' })
     expect(again).toMatchObject({ ok: true, status: 'sent' })
     expect(sendMail).toHaveBeenCalledTimes(2)
-    expect((await loadAccountingState(db.client, ORG, week.period.id))?.status).toBe('sent')
+    expect((await loadAccountingState(db.client, ORG, week.period.id, 'ops'))?.status).toBe('sent')
   })
 
   it('a thrown error anywhere in the hook still approves', async () => {
@@ -226,10 +236,74 @@ describe('pay approved email to accounting', () => {
     expect(sendMail).toHaveBeenCalledTimes(3)
   })
 
+  it('approve answers at once; the email is sent behind it ("Sending…" until it lands)', async () => {
+    const db = build({ recipients: BECKY_ONLY })
+    let release: () => void = () => {}
+    sendMail.mockImplementation(() => new Promise((r) => { release = () => r({}) }))
+    const { week, res } = await approve(db, { wait: false })
+    expect(res.ok && res.accounting).toEqual({ ok: true, status: 'pending' })
+    for (let i = 0; i < 50 && sendMail.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 10))
+    const soon = new Date(NOW.getTime() + 60_000)
+    expect((await loadAccountingState(db.client, ORG, week.period.id, 'ops', soon))?.status).toBe('sending')
+    // A Resend tap meanwhile does not send a second one.
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: soon })).toEqual({ ok: true, status: 'sending' })
+    release()
+    await flush()
+    expect((await loadAccountingState(db.client, ORG, week.period.id, 'ops'))?.status).toBe('sent')
+    expect(sendMail).toHaveBeenCalledTimes(1)
+  })
+
+  it('sent but the result could not be recorded: never shown as failed, never taken over inside 15 minutes', async () => {
+    const db = build({ recipients: BECKY_ONLY })
+    const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const orig = client.from.bind(client)
+    let failUpdates = false
+    client.from = (t: string) => {
+      const b = orig(t)
+      if (t === 'email_blast_sends' && failUpdates) {
+        const down: Record<string, unknown> = { eq: () => down, then: (ok: (v: unknown) => unknown) => ok({ error: { message: 'down' } }) }
+        b.update = () => down
+      }
+      return b
+    }
+    sendMail.mockImplementation(async () => { failUpdates = true; return {} })
+    const { week } = await approve(db)
+    failUpdates = false
+    expect(sendMail).toHaveBeenCalledTimes(1)
+    expect(audits(db, 'pay_approved_audit')[0]).toMatch(/:approve:sent_unrecorded:becky@greenlawn.test$/)
+    const state = await loadAccountingState(db.client, ORG, week.period.id, 'ops', new Date(NOW.getTime() + 60_000))
+    expect(state?.status).toBe('sending')
+    expect(await sendApprovedPayToAccounting(db.client, { orgId: ORG, periodId: week.period.id, actorUserId: 'ops', trigger: 'manual', now: new Date(NOW.getTime() + 10 * 60_000) })).toEqual({ ok: true, status: 'sending' })
+    expect(sendMail).toHaveBeenCalledTimes(1)
+    expect((await loadAccountingState(db.client, ORG, week.period.id, 'ops', new Date(NOW.getTime() + 16 * 60_000)))?.status).toBe('unconfirmed')
+  })
+
+  it('the body lists everyone counted, $0 and carried balances included, so it adds up', () => {
+    const week = {
+      period: { weekStart: '2026-10-15', weekEnding: '2026-10-21', payDate: '2026-10-23' },
+      totals: { amount: 1400, people: 1 },
+      people: [
+        { name: 'Jordan Vale', total: 1400, raw: 1400, lines: [{}] },
+        { name: 'Riley Moss', total: 0, raw: -250, lines: [{}] },
+        { name: 'Nobody', total: 0, raw: 0, lines: [] },
+      ],
+    } as never
+    const text = accountingBody({ week, approverName: 'Owner', approvedAtWords: 'Thu', updated: false, attachments: 'all', companyName: 'Green Lawn Co' })
+    expect(text).toContain(`Jordan Vale: ${formatPayrollMoney(1400)}`)
+    expect(text).toContain(`Riley Moss: ${formatPayrollMoney(0)} (${formatPayrollMoney(-250)} carried to next week)`)
+    expect(text).not.toContain('Nobody')
+  })
+
+  it('the screen state is for payroll admins only', async () => {
+    const db = build({ recipients: BECKY_ONLY })
+    const { week } = await approve(db)
+    expect(await loadAccountingState(db.client, ORG, week.period.id, 's1')).toBeNull()
+  })
+
   it('no one set = nothing sent and no ledger row', async () => {
     const db = build()
     const { res } = await approve(db)
-    expect(res.ok && res.accounting).toMatchObject({ status: 'no_recipients' })
+    expect(res.ok).toBe(true)
     expect(sendMail).not.toHaveBeenCalled()
     expect(db.tables.email_blast_sends).toHaveLength(0)
   })
@@ -255,26 +329,41 @@ describe('pay approved email to accounting', () => {
 describe('who gets it (settings)', () => {
   it('saves people of this company and valid addresses; audits the change', async () => {
     const db = build()
-    const r = await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: ['Books@CPA.test'] })
+    const r = await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [BECKY], emails: ['Books@CPA.test'] })
     expect(r).toEqual({ ok: true, recipients: { userIds: [BECKY], emails: ['books@cpa.test'] } })
     expect(readAccountingRecipients(db.tables.orgs[0].settings)).toEqual({ userIds: [BECKY], emails: ['books@cpa.test'] })
-    expect(audits(db, 'pay_accounting_recipients')).toEqual([expect.stringMatching(/^pay_accounting_recipients:-:\d+:ops:settings:saved$/)])
+    expect(audits(db, 'pay_accounting_recipients')).toEqual([expect.stringMatching(/^pay_accounting_recipients:-:\d+:admin:settings:saved:becky@greenlawn.test,books@cpa.test$/)])
   })
 
   it('refuses people from another company, deactivated people and bad addresses', async () => {
     const db = build()
     expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [OUTSIDER], emails: [] })).toMatchObject({ ok: false, status: 400 })
     expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [GONE], emails: [] })).toMatchObject({ ok: false, status: 400 })
-    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [], emails: ['not-an-email'] })).toMatchObject({ ok: false, status: 400 })
-    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [], emails: ['a@b.test, c@d.test'] })).toMatchObject({ ok: false, status: 400 })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [], emails: ['not-an-email'] })).toMatchObject({ ok: false, status: 400 })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [], emails: ['a@b.test, c@d.test'] })).toMatchObject({ ok: false, status: 400 })
     expect(db.tables.orgs[0].settings).toEqual({})
+  })
+
+  it('only an owner adds an outside address; the office picks company people and may remove one; owners get one bell item', async () => {
+    const db = build()
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [], emails: ['books@cpa.test'] })).toMatchObject({ ok: false, status: 403 })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [] })).toMatchObject({ ok: true })
+    expect(db.tables.notifications).toEqual([expect.objectContaining({ recipient_user_id: 'admin', actor_user_id: 'ops', type: 'payroll_accounting_recipients', link_url: '/admin/payroll' })])
+    expect(String(db.tables.notifications[0].body)).toContain('becky@greenlawn.test')
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [BECKY], emails: ['books@cpa.test'] })).toMatchObject({ ok: true })
+    expect(db.tables.notifications).toHaveLength(1) // the owner who changed it is not rung
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [] })).toMatchObject({ ok: true })
+    expect(db.tables.notifications).toHaveLength(2)
+    // Saving the same list again rings nobody.
+    await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [] })
+    expect(db.tables.notifications).toHaveLength(2)
   })
 
   it('at most 5 people and addresses in all (one email, all in To)', async () => {
     const db = build()
     const five = ['a@x.test', 'b@x.test', 'c@x.test', 'd@x.test']
-    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: five })).toMatchObject({ ok: true })
-    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'ops', userIds: [BECKY], emails: [...five, 'e@x.test'] })).toMatchObject({ ok: false, status: 400 })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [BECKY], emails: five })).toMatchObject({ ok: true })
+    expect(await saveAccountingRecipients(db.client, { orgId: ORG, actorUserId: 'admin', userIds: [BECKY], emails: [...five, 'e@x.test'] })).toMatchObject({ ok: false, status: 400 })
     // A hand-edited setting past the cap is read capped.
     expect(readAccountingRecipients({ payrollAccounting: { userIds: [BECKY], emails: [...five, 'e@x.test', 'f@x.test'] } }).emails).toEqual(five)
   })
@@ -292,7 +381,8 @@ describe('who gets it (settings)', () => {
   it('a person deactivated after being picked is skipped at send time', async () => {
     const db = build({ recipients: { userIds: [GONE], emails: [] } })
     const { res } = await approve(db)
-    expect(res.ok && res.accounting).toMatchObject({ status: 'no_recipients' })
+    expect(res.ok).toBe(true)
+    expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('is never sent to browsers whole and never written at the top level', async () => {

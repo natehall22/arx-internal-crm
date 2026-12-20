@@ -42,10 +42,11 @@ export const RESEND_GAP_MS = 10 * 60_000
 export const ATTACH_ALL_CAP_BYTES = 10 * 1024 * 1024
 /** Raw PDF bytes allowed for the combined file alone; past this the email carries no attachment and says so. */
 export const ATTACH_COMBINED_CAP_BYTES = 14 * 1024 * 1024
-/** A claim older than this with no result is treated as a failed send (the process died mid-send): Resend may take it over. */
-export const STALE_CLAIM_MS = 5 * 60_000
-/** The approve hook waits at most this long for the email before answering the owner; the send itself keeps its claim. */
-export const APPROVE_HOOK_WAIT_MS = 20_000
+/**
+ * A claim older than this with no result may be taken over by Resend. Far above every route's maxDuration (60-120 s) and Vercel's
+ * waitUntil limit, so a slow send still running is never taken over (that would email twice).
+ */
+export const STALE_CLAIM_MS = 15 * 60_000
 
 const LEDGER = 'email_blast_sends'
 const FAILED = -1
@@ -84,19 +85,19 @@ async function canHandleAccountingPay(admin: SupabaseClient, actor: Actor | null
 
 /**
  * The audit row, in the email ledger itself (no new table or audit type): one append-only row per send attempt or recipients change.
- * `blast_type` = `<kind>:<period or ->:<ms>:<actor>:<trigger>:<result>`, `recipients_sent` = how many addresses, `sent_at` = when it
- * happened. The ms makes every row its own key. Addresses are not stored (the settings hold the current list).
+ * `blast_type` = `<kind>:<period or ->:<ms>:<actor>:<trigger>:<result>:<address,address…>` (the addresses it went to, or the list
+ * saved; at most 5), `recipients_sent` = how many, `sent_at` = when it happened. The ms makes every row its own key.
  */
 export type LedgerAuditKind = 'pay_approved_audit' | 'pay_accounting_recipients'
-export function ledgerAuditType(kind: LedgerAuditKind, input: { periodId?: string | null; at: Date; actorUserId: string; trigger: string; result: string }): string {
-  return `${kind}:${input.periodId ?? '-'}:${input.at.getTime()}:${input.actorUserId}:${input.trigger}:${input.result}`
+export function ledgerAuditType(kind: LedgerAuditKind, input: { periodId?: string | null; at: Date; actorUserId: string; trigger: string; result: string; addresses: string[] }): string {
+  return `${kind}:${input.periodId ?? '-'}:${input.at.getTime()}:${input.actorUserId}:${input.trigger}:${input.result}:${input.addresses.join(',')}`
 }
 
-async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAuditKind, row: { periodId?: string | null; actorUserId: string; trigger: string; result: string; count: number; sendDate: string; at: Date }) {
+async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAuditKind, row: { periodId?: string | null; actorUserId: string; trigger: string; result: string; addresses: string[]; sendDate: string; at: Date }) {
   const { error } = await orgDb(admin, orgId).from(LEDGER).insert({
-    blast_type: ledgerAuditType(kind, { periodId: row.periodId, at: row.at, actorUserId: row.actorUserId, trigger: row.trigger, result: row.result }),
+    blast_type: ledgerAuditType(kind, row),
     send_date: row.sendDate,
-    recipients_sent: row.count,
+    recipients_sent: row.addresses.length,
     claimed_at: row.at.toISOString(),
     sent_at: row.at.toISOString(),
   })
@@ -159,7 +160,8 @@ export type SaveRecipientsResult = { ok: true; recipients: AccountingRecipients 
  */
 export async function saveAccountingRecipients(admin: SupabaseClient, input: { orgId: string; actorUserId: string; userIds: unknown; emails: unknown }): Promise<SaveRecipientsResult> {
   const { orgId } = input
-  if (!(await canHandleAccountingPay(admin, await loadActor(admin, orgId, input.actorUserId)))) return { ok: false, status: 403, error: 'Only payroll admins can change who gets approved pay.' }
+  const actor = await loadActor(admin, orgId, input.actorUserId)
+  if (!(await canHandleAccountingPay(admin, actor))) return { ok: false, status: 403, error: 'Only payroll admins can change who gets approved pay.' }
   if (!Array.isArray(input.userIds) || !Array.isArray(input.emails)) return { ok: false, status: 400, error: 'Bad request' }
   const userIds = Array.from(new Set(input.userIds.filter((x): x is string => typeof x === 'string')))
   if (userIds.length !== input.userIds.length || userIds.some((id) => !UUID_RE.test(id))) return { ok: false, status: 400, error: 'Pick people from the list.' }
@@ -172,6 +174,11 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
     if (!emails.includes(ok.toLowerCase())) emails.push(ok.toLowerCase())
   }
   if (userIds.length + emails.length > MAX_ACCOUNTING_RECIPIENTS) return { ok: false, status: 400, error: `Pick at most ${MAX_ACCOUNTING_RECIPIENTS} people and addresses in all.` }
+  const before = await loadSavedRecipients(admin, orgId)
+  // Everyone's pay leaving the company: only an owner may ADD an outside (typed) address. The office picks company people and may
+  // remove an address an owner added.
+  if (emails.some((e) => !before.emails.includes(e)) && !isSuperAdmin(actor)) return { ok: false, status: 403, error: 'Only an owner can add an outside email address. Pick people from your company.' }
+  let userEmails: string[] = []
   if (userIds.length) {
     // Company-scoped: an id from another company (or a deactivated person) is simply not found here, and the save is refused.
     const { data } = await orgDb(admin, orgId).from('users').select('id, email, active').in('id', userIds)
@@ -181,6 +188,7 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
       if (!u || u.active === false) return { ok: false, status: 400, error: 'Pick active people from your company.' }
       if (!validEmailOrNull(u.email)) return { ok: false, status: 400, error: 'One of the people picked has no email address. Add it on their profile first.' }
     }
+    userEmails = userIds.map((id) => (validEmailOrNull(found.get(id)!.email) as string).toLowerCase())
   }
   const recipients = { userIds, emails }
   const { error } = await mergeOrgSettings(admin, orgId, recipients, { path: [PAYROLL_ACCOUNTING_SETTINGS_KEY] })
@@ -190,8 +198,20 @@ export async function saveAccountingRecipients(admin: SupabaseClient, input: { o
   }
   const at = new Date()
   const { data: org } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
-  await ledgerAudit(admin, orgId, 'pay_accounting_recipients', { actorUserId: input.actorUserId, trigger: 'settings', result: 'saved', count: userIds.length + emails.length, sendDate: ymdInZone(at, orgTimeZone((org as { timezone?: unknown } | null)?.timezone)), at })
+  await ledgerAudit(admin, orgId, 'pay_accounting_recipients', { actorUserId: input.actorUserId, trigger: 'settings', result: 'saved', addresses: [...userEmails, ...emails], sendDate: ymdInZone(at, orgTimeZone((org as { timezone?: unknown } | null)?.timezone)), at })
+  if (JSON.stringify(before) !== JSON.stringify(recipients)) await bellOwners(admin, orgId, actor!, [...userEmails, ...emails])
   return { ok: true, recipients }
+}
+
+/** One bell item per owner (not the one who made the change) when "Send approved pay to" changes. No email, no push. */
+async function bellOwners(admin: SupabaseClient, orgId: string, actor: Actor, addresses: string[]) {
+  const { data: owners } = await orgDb(admin, orgId).from('users').select('id').eq('is_super_admin', true).eq('active', true)
+  const to = ((owners ?? []) as Array<{ id: string }>).map((o) => o.id).filter((id) => id !== actor.id)
+  if (!to.length) return
+  const title = 'Approved pay email recipients changed'
+  const body = `${actor.full_name || 'Someone'} changed who gets approved pay: ${addresses.length ? addresses.join(', ') : 'no one'}.`
+  const { error } = await orgDb(admin, orgId).from('notifications').insert(to.map((id) => ({ recipient_user_id: id, actor_user_id: actor.id, type: 'payroll_accounting_recipients', title, body: body.slice(0, 200), link_url: '/admin/payroll', data: { addresses } })))
+  if (error) console.error('accounting recipients: bell failed', error.message)
 }
 
 // ── Ledger (claim / result) ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -223,10 +243,20 @@ async function claimSend(admin: SupabaseClient, orgId: string, key: string, send
   return (taken ?? []).length === 1 ? { kind: 'claimed', rowId: row.id } : { kind: 'sending' }
 }
 
-async function finishClaim(admin: SupabaseClient, orgId: string, rowId: string, result: { sent: number } | 'failed', now: Date) {
+/** Records the result, three tries. False = the result could not be written (the claim stays "sending", then "not confirmed"). */
+async function finishClaim(admin: SupabaseClient, orgId: string, rowId: string, result: { sent: number } | 'failed', now: Date): Promise<boolean> {
   const patch = result === 'failed' ? { recipients_sent: FAILED } : { recipients_sent: result.sent, sent_at: now.toISOString() }
-  const { error } = await orgDb(admin, orgId).from(LEDGER).update(patch).eq('id', rowId)
-  if (error) console.error('accounting pay: ledger result not saved', error)
+  for (let i = 0; i < 3; i++) {
+    try {
+      const { error } = await orgDb(admin, orgId).from(LEDGER).update(patch).eq('id', rowId)
+      if (!error) return true
+      console.error('accounting pay: ledger result not saved', error)
+    } catch (e) {
+      console.error('accounting pay: ledger result not saved', e)
+    }
+    if (i < 2) await new Promise((r) => setTimeout(r, 200 * (i + 1)))
+  }
+  return false
 }
 
 // ── Email content ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -244,14 +274,15 @@ export type AttachmentMode = 'all' | 'combined' | 'none'
 /** The email body: plain text, short. The amounts are the week's own (week.totals, person.total). Pure. */
 export function accountingBody(input: { week: Pick<PayWeek, 'period' | 'totals' | 'people'>; approverName: string; approvedAtWords: string; updated: boolean; attachments: AttachmentMode; companyName: string }): string {
   const { week } = input
-  const paid = week.people.filter((p) => p.total > 0)
+  // Everyone on the week, $0 and carried balances included, so the list adds up to the total.
+  const counted = week.people.filter((p) => p.total !== 0 || p.raw !== 0 || p.lines.length > 0)
   const lines = [
     input.updated ? 'This replaces the earlier "pay approved" email for this week.' : null,
     `${input.approverName} approved pay for ${accountingPeriodWords(week)} on ${input.approvedAtWords}.`,
     `Payday: ${dateWords(week.period.payDate)}`,
     `Total: ${formatPayrollMoney(week.totals.amount)} for ${week.totals.people} ${week.totals.people === 1 ? 'person' : 'people'}`,
     '',
-    ...paid.map((p) => `${p.name}: ${formatPayrollMoney(p.total)}`),
+    ...counted.map((p) => `${p.name}: ${formatPayrollMoney(p.total)}${p.raw < 0 ? ` (${formatPayrollMoney(p.raw)} carried to next week)` : ''}`),
     '',
     input.attachments === 'all'
       ? 'Attached: a pay sheet for each person and one combined file.'
@@ -367,33 +398,47 @@ export async function sendApprovedPayToAccounting(
       text: accountingBody({ week, approverName: approver?.full_name?.trim() || 'An owner', approvedAtWords: formatDateTimeInTimezone(approvedAt, tz), updated, attachments, companyName: brand.name }),
       attachments: files,
     })
-    await finishClaim(admin, orgId, claim.rowId, { sent: to.length }, new Date())
-    await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: updated ? 'sent_updated' : 'sent', count: to.length, sendDate: week.period.weekEnding, at: now })
-    return { ok: true, status: 'sent', to, updated, attachments }
   } catch (e) {
     console.error('accounting pay email failed', (e as Error)?.message || e)
     await finishClaim(admin, orgId, claim.rowId, 'failed', new Date())
-    await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: 'failed', count: to.length, sendDate: week.period.weekEnding, at: now })
+    await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: 'failed', addresses: to, sendDate: week.period.weekEnding, at: now })
     return { ok: false, status: 502, error: "Couldn't send the approved pay email.", code: 'send_failed' }
   }
+  // The mail went out. Nothing after this line may mark it failed (a Resend would email twice).
+  const recorded = await finishClaim(admin, orgId, claim.rowId, { sent: to.length }, new Date())
+  await ledgerAudit(admin, orgId, 'pay_approved_audit', { periodId, actorUserId: actor!.id, trigger: input.trigger, result: recorded ? (updated ? 'sent_updated' : 'sent') : 'sent_unrecorded', addresses: to, sendDate: week.period.weekEnding, at: now })
+  return { ok: true, status: 'sent', to, updated, attachments }
 }
 
 /**
- * The approve hook: runs only after `approvePayWeek` committed. Never throws and never waits longer than APPROVE_HOOK_WAIT_MS, so a
- * slow or broken mail server can't fail or hang an approval (a send that outlives the wait keeps its claim; the screen shows it).
+ * Hands the send to `waitUntil` so the function stays alive for it. Loaded when needed (as lib/quote-pricing-db.ts loads push):
+ * @vercel/functions pulls in a JWT library that every importer of approvePayWeek must not drag in. The send is already running.
  */
-export async function afterApproveEmailAccounting(admin: SupabaseClient, input: { orgId: string; periodId: string; actorUserId: string; now?: Date }, waitMs = APPROVE_HOOK_WAIT_MS): Promise<AccountingSendResult | { ok: true; status: 'pending' }> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+function deferToPlatform(p: Promise<unknown>) {
+  import('@vercel/functions')
+    .then((m) => m.waitUntil(p))
+    .catch((e) => console.error('accounting pay: waitUntil not available', e))
+}
+
+/**
+ * The approve hook: runs only after `approvePayWeek` committed, and returns at once. The send runs behind the answer (`waitUntil`
+ * keeps the function alive for it), so a big crew's PDFs or a slow mail server never slow, time out or fail an approval; the
+ * screen shows "Sending…" until it lands. Never throws. `defer` is injectable for tests.
+ */
+export function afterApproveEmailAccounting(
+  admin: SupabaseClient,
+  input: { orgId: string; periodId: string; actorUserId: string; now?: Date },
+  defer: (p: Promise<unknown>) => void = deferToPlatform
+): { ok: true; status: 'pending' } {
   try {
-    const send = sendApprovedPayToAccounting(admin, { ...input, trigger: 'approve' }).catch((e): AccountingSendResult => {
+    const send = sendApprovedPayToAccounting(admin, { ...input, trigger: 'approve' }).catch((e) => {
       console.error('accounting pay hook failed', e)
-      return { ok: false, status: 500, error: "Couldn't send the approved pay email.", code: 'send_failed' }
     })
-    const wait = new Promise<{ ok: true; status: 'pending' }>((resolve) => { timer = setTimeout(() => resolve({ ok: true, status: 'pending' }), waitMs) })
-    return await Promise.race([send, wait])
-  } finally {
-    if (timer) clearTimeout(timer)
+    defer(send)
+  } catch (e) {
+    console.error('accounting pay hook not started', e)
   }
+  return { ok: true, status: 'pending' }
 }
 
 // ── State for the Pay this week screen ──────────────────────────────────────────────────────────────────────────────────────
@@ -404,13 +449,15 @@ export type AccountingState = {
   /** Who it goes to now, in words ("Becky"). */
   toWords: string
   /** For the current approval of this week. */
-  status: 'none' | 'sending' | 'sent' | 'failed'
+  /** `unconfirmed`: a send started long ago and its result was never recorded (it may have gone out): check before resending. */
+  status: 'none' | 'sending' | 'sent' | 'failed' | 'unconfirmed'
   /** When it was sent, on the company's clock ("8:31 AM" today, else "Fri, Dec 19 at 8:31 AM"). */
   atWords: string | null
 }
 
-/** Payroll admins only (the route gate); read-only. A week that is not approved has nothing to show. */
-export async function loadAccountingState(admin: SupabaseClient, orgId: string, periodId: string, now: Date = new Date()): Promise<AccountingState | null> {
+/** Payroll admins and owners only (checked here too); read-only. A week that is not approved has nothing to show. */
+export async function loadAccountingState(admin: SupabaseClient, orgId: string, periodId: string, actorUserId: string, now: Date = new Date()): Promise<AccountingState | null> {
+  if (!(await canHandleAccountingPay(admin, await loadActor(admin, orgId, actorUserId)))) return null
   const [{ data: period }, saved, { data: org }] = await Promise.all([
     orgDb(admin, orgId).from('payroll_periods').select('id, status, locked_at').eq('id', periodId).maybeSingle(),
     loadSavedRecipients(admin, orgId),
@@ -428,7 +475,7 @@ export async function loadAccountingState(admin: SupabaseClient, orgId: string, 
     status = 'sent'
     atWords = ymdInZone(new Date(row.sent_at), tz) === ymdInZone(now, tz) ? formatTimeInTimezone(row.sent_at, tz) : formatDateTimeInTimezone(row.sent_at, tz)
   } else if (row) {
-    status = Number(row.recipients_sent) === FAILED || now.getTime() - new Date(row.claimed_at).getTime() > STALE_CLAIM_MS ? 'failed' : 'sending'
+    status = Number(row.recipients_sent) === FAILED ? 'failed' : now.getTime() - new Date(row.claimed_at).getTime() > STALE_CLAIM_MS ? 'unconfirmed' : 'sending'
   }
   return { configured: recipients.length > 0, toWords: recipientWords(recipients.map((r) => r.label)), status, atWords }
 }

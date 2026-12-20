@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const periodId = request.nextUrl.searchParams.get('period')
   if (!isUuid(periodId)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   try {
-    return NextResponse.json({ state: await loadAccountingState(a.admin, a.profile.org_id, periodId as string) }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ state: await loadAccountingState(a.admin, a.profile.org_id, periodId as string, a.profile.id) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     console.error('GET pay-week accounting', e)
     return NextResponse.json({ error: 'Could not load' }, { status: 500 })
