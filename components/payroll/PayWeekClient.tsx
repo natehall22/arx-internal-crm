@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn'
 import { formatDateWeekday, formatMoney } from '@/lib/format'
 import type { PayWeek as PayWeekData, PayWeekLine, PayWeekNeed, PayWeekPerson } from '@/lib/payroll-pay-week'
 
+import AccountingPayCard from './AccountingPayCard'
 import JobSplitSheet from './JobSplitSheet'
 import PayWeekScheduleSheet from './PayWeekScheduleSheet'
 import { AdvancesSection, PayWeekExports, PaySheetButton } from './PayWeekExtras'
@@ -201,6 +202,8 @@ export default function PayWeekClient() {
           <Button variant="secondary" size="sm" loading={emailing} onClick={() => sendEmails(week.period.id)}>Email statements{emailed ? ' again' : ''}</Button>
         </div>
       ) : null}
+
+      <AccountingPayCard periodId={week.period.id} approved={!draft} refreshKey={week.state} />
 
       {draft && (openNeeds.length > 0 || week.warnings.length > 0) ? (
         <section className="rounded-ui border border-amber-400 bg-amber-50" aria-labelledby="needs-h">

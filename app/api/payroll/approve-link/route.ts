@@ -6,6 +6,7 @@
  * Same answer for a wrong, used, expired or someone else's link (no hints).
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { waitUntil } from '@vercel/functions'
 
 import { requireAuthApi } from '@/lib/auth'
 import { consumeApprovalLink, findApprovalLink } from '@/lib/payroll-approve-link'
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
     if (Math.round(live.totals.amount * 100) !== Math.round(Number(a.link.notified_total) * 100)) {
       return NextResponse.json({ error: 'Pay changed since this message. Open the week.', code: 'changed_since_message' }, { status: 409 })
     }
-    const r = await approvePayWeek(a.admin, { orgId: a.link.org_id, actorUserId: a.profile.id, periodId: a.link.payroll_period_id, expectedTotal: expected })
+    const r = await approvePayWeek(a.admin, { orgId: a.link.org_id, actorUserId: a.profile.id, periodId: a.link.payroll_period_id, expectedTotal: expected, defer: waitUntil })
     if (!r.ok) return NextResponse.json(r.body, { status: r.status })
     await consumeApprovalLink(a.admin, a.link.id)
     // Same step the Pay screen runs after Approve (default on). The week is already approved: a mail problem only shows in the answer.

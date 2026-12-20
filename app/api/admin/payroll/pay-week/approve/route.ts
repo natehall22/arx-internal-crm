@@ -5,6 +5,7 @@
  * or fail the approval.
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { waitUntil } from '@vercel/functions'
 
 import { requirePayrollAdminApi } from '@/lib/payroll-admin-api'
 import { approvePayWeek } from '@/lib/payroll-approve'
@@ -20,9 +21,9 @@ export async function POST(request: NextRequest) {
   const expected = Number(body?.expectedTotal)
   if (!isUuid(body?.periodId) || !Number.isFinite(expected)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   try {
-    const result = await approvePayWeek(a.admin, { orgId: a.profile.org_id, actorUserId: a.profile.id, periodId: body.periodId as string, expectedTotal: expected })
+    const result = await approvePayWeek(a.admin, { orgId: a.profile.org_id, actorUserId: a.profile.id, periodId: body.periodId as string, expectedTotal: expected, defer: waitUntil })
     if (!result.ok) return NextResponse.json(result.body, { status: result.status })
-    return NextResponse.json({ ok: true, total: result.total, people: result.people, message: result.message })
+    return NextResponse.json({ ok: true, total: result.total, people: result.people, message: result.message, accounting: result.accounting?.status ?? null })
   } catch (e) {
     if ((e as Error).message === 'Pay period not found') return NextResponse.json({ error: 'Week not found' }, { status: 404 })
     console.error('POST pay-week approve', e)
