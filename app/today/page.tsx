@@ -106,7 +106,7 @@ export default async function TodayPage() {
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
   const profileTileList = (profileTiles ?? []).flatMap<{ key: string; label: string; value: string | number }>((key) => {
     // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
-    if (key === 'visits-left-today') return visitsOn ? [{ key: 'visits-left', label: `${orgProfile.terms.visit}s left today`, value: visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
+    if (key === 'visits-left-today') return visitsOn ? [{ key: 'visits-left', label: `${orgProfile.terms.visits} left today`, value: visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
     if (key === 'unpaid-invoices') return unpaidInvoices ? [{ key: 'unpaid-invoices', label: 'Unpaid invoices', value: unpaidInvoices.empty.includes('couldn’t load') ? '—' : unpaidInvoices.count }] : []
     return billedWeek === undefined ? [] : [{ key: 'billed-7d', label: 'Billed, last 7 days', value: billedWeek === null ? '—' : usd(billedWeek) }]
   })

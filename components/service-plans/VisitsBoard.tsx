@@ -68,8 +68,7 @@ const focusLabels = (visits: string): Record<VisitFocus, string> => ({ week: `${
 /** `initialFrom` / `initialFocus`: a ticker tile opened the board on that week and list (?from=&focus=). */
 export default function VisitsBoard({ initialFrom = null, initialFocus = null }: { initialFrom?: string | null; initialFocus?: VisitFocus | null } = {}) {
   // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
-  const visitWord = useOrgProfile().terms.visit
-  const visitsWord = `${visitWord}s`
+  const { visit: visitWord, visits: visitsWord } = useOrgProfile().terms
   const FOCUS_LABEL = focusLabels(visitsWord)
   const [from, setFrom] = React.useState<string | null>(initialFrom)
   const [focus, setFocus] = React.useState<VisitFocus | null>(initialFocus)
@@ -217,7 +216,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   }
 
   if (failed) return <p className="px-4 py-6 text-ui-base text-ink">{visitsWord} couldn’t load. Refresh to try again.</p>
-  if (!data) return <p className="px-4 py-6 text-ui-base text-ink">Loading visits…</p>
+  if (!data) return <p className="px-4 py-6 text-ui-base text-ink">Loading {visitsWord.toLowerCase()}…</p>
   const d = data
   const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(d.from, i))
   // The shared filter bar narrows the visits loaded for this week (crew stays the server-side dropdown: it also drives Print sheet).

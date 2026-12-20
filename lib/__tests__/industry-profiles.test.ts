@@ -125,7 +125,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
     expect(nav.canvass).toBe(false)
     expect(nav.sections.find((s) => s.id === 'jobs')!.children[0]).toEqual({ href: '/ops', label: 'Project board' })
     // Lawn: recurring visits are "Service", one-time jobs are "Projects"; roofing keeps Visits / Jobs (Nathan, 2026-12-19).
-    expect([t(lawn, 'visit'), t(lawn, 'visits'), t(lawn, 'job'), t(lawn, 'jobs')]).toEqual(['Service visit', 'Service', 'Project', 'Projects'])
+    expect([t(lawn, 'visit'), t(lawn, 'visits'), t(lawn, 'job'), t(lawn, 'jobs')]).toEqual(['Service visit', 'Service visits', 'Project', 'Projects'])
     expect([t(resolveOrgProfile({}), 'visit'), t(resolveOrgProfile({}), 'visits'), t(resolveOrgProfile({}), 'job'), t(resolveOrgProfile({}), 'jobs')]).toEqual(['Visit', 'Visits', 'Job', 'Jobs'])
   })
 

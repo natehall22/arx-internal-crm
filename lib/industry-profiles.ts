@@ -411,7 +411,7 @@ const lawnLandscape: IndustryProfile = {
     jobBoard: 'Project board',
     productionBoard: 'Project board',
     visit: 'Service visit',
-    visits: 'Service',
+    visits: 'Service visits',
     inspection: 'Estimate visit',
     proposal: 'Quote',
     install: 'Work',
