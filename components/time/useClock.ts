@@ -8,7 +8,7 @@ import type { ClockPerson, ClockState } from '@/lib/time-tracking-db'
 
 export type { ClockPerson, ClockState }
 
-type Where = { workOrderId?: string | null; jobId?: string | null }
+type Where = { workOrderId?: string | null; jobId?: string | null; /** "Start on several lots" (clock_in): 2+ lot stops, one clock split evenly. */ workOrderIds?: string[] }
 
 /** Wall-clock "7:02 AM" in the company's time zone. */
 export function clockTime(iso: string, timeZone: string): string {
@@ -126,7 +126,7 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
           setState(s)
         }
       }
-      return (s?.people ?? []).filter((p) => p.open && (!workOrderId || p.open.workOrderId === workOrderId)).map((p) => p.userId)
+      return (s?.people ?? []).filter((p) => p.open && (!workOrderId || p.open.workOrderId === workOrderId || !!p.open.workOrderIds?.includes(workOrderId))).map((p) => p.userId)
     },
     [endpoint, state]
   )
@@ -155,7 +155,7 @@ export function optimistic(s: ClockState, action: ClockAction, extra: Where & { 
   const picked = (p: ClockPerson) => !extra.userIds?.length || extra.userIds.includes(p.userId)
   switch (action) {
     case 'clock_in':
-      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at }, onBreak: false, travelling: false, ...(s.dayFirst && !p.shift ? { shift: { entryId: 'pending', startedAt: at } } : {}) } : p)), equipment: s.equipment.filter((e) => e.workOrderId === (extra.workOrderId ?? null)) }
+      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderIds?.[0] ?? extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at, ...(extra.workOrderIds && extra.workOrderIds.length > 1 ? { workOrderIds: extra.workOrderIds } : {}) }, onBreak: false, travelling: false, ...(s.dayFirst && !p.shift ? { shift: { entryId: 'pending', startedAt: at } } : {}) } : p)), equipment: s.equipment.filter((e) => (extra.workOrderIds && extra.workOrderIds.length > 1 ? extra.workOrderIds.includes(e.workOrderId ?? '') : e.workOrderId === (extra.workOrderId ?? null))) }
     case 'clock_out':
       return { ...s, people: s.people.map((p) => (picked(p) && p.open ? { ...p, open: null, onBreak: false, travelling: extra.forTravel === true, ...(s.dayFirst && extra.endOfDay && !extra.forTravel ? { shift: null } : {}) } : p)), equipment: [] }
     case 'break_start':
@@ -180,7 +180,13 @@ export function optimistic(s: ClockState, action: ClockAction, extra: Where & { 
   }
 }
 
-function sameWhere(open: { workOrderId: string | null; jobId: string | null }, w: Where): boolean {
+function sameWhere(open: { workOrderId: string | null; jobId: string | null; workOrderIds?: string[] }, w: Where): boolean {
+  // Several lots: the same set (order aside) — the server keeps that clock running; any other change starts a new one.
+  if ((w.workOrderIds?.length ?? 0) > 1 || (open.workOrderIds?.length ?? 0) > 1) {
+    const a = [...(open.workOrderIds ?? [open.workOrderId])].sort()
+    const b = [...(w.workOrderIds ?? [w.workOrderId ?? null])].sort()
+    return a.length === b.length && a.every((x, i) => x === b[i])
+  }
   return w.workOrderId ? open.workOrderId === w.workOrderId : open.jobId === (w.jobId ?? null) && !open.workOrderId
 }
 

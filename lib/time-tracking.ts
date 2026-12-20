@@ -38,7 +38,19 @@ export type TimeEntry = {
   endedBy: string | null
   /** When the end was recorded on the server (a late close of an approved week is paid on the next week). */
   endedRecordedAt?: string | null
+  /**
+   * "Start on several lots": every stop this ONE work entry is on (2+, its own `workOrderId` / `jobId` first). Its job time
+   * is split EVENLY over them (`entryStops` / `stopShareSeconds`); pay never reads this (one entry = one stretch of paid
+   * time). null / absent = an ordinary one-stop entry.
+   */
+  sharedStops?: EntryStop[] | null
 }
+
+/** One stop a work entry is on. */
+export type EntryStop = { workOrderId: string | null; jobId: string | null }
+
+/** Most lots one "Start on several lots" tap may carry (sod crews work 2–3 side by side). */
+export const MAX_SHARED_STOPS = 6
 
 export function entryFromRow(r: Record<string, unknown>): TimeEntry {
   return {
@@ -59,11 +71,48 @@ export function entryFromRow(r: Record<string, unknown>): TimeEntry {
     tappedBy: (r.tapped_by_user_id as string | null) ?? null,
     endedBy: (r.ended_by_user_id as string | null) ?? null,
     endedRecordedAt: (r.ended_recorded_at as string | null) ?? null,
+    sharedStops: sharedStopsFromRow(r),
   }
 }
 
-export const TIME_ENTRY_COLUMNS =
-  'id, user_id, sub_id, work_order_id, production_job_id, kind, started_at, ended_at, source, end_source, closed_for_travel, needs_review, review_note, pricebook_item_id, tapped_by_user_id, ended_by_user_id, ended_recorded_at'
+/** The shared-stop columns (migration 202612190110) as stops; null when absent (not applied yet) or not a shared entry. */
+function sharedStopsFromRow(r: Record<string, unknown>): EntryStop[] | null {
+  const wos = r.shared_work_order_ids
+  const jobs = r.shared_job_ids
+  if (!Array.isArray(wos) || !Array.isArray(jobs) || wos.length < 2 || wos.length !== jobs.length) return null
+  return wos.map((w, i) => ({ workOrderId: (w as string | null) ?? null, jobId: (jobs[i] as string | null) ?? null }))
+}
+
+/** The stops one work entry's time belongs to: its own, or every lot of a "Start on several lots" entry (split evenly). */
+export function entryStops(e: Pick<TimeEntry, 'workOrderId' | 'jobId' | 'sharedStops'>): EntryStop[] {
+  return e.sharedStops && e.sharedStops.length >= 2 ? e.sharedStops : [{ workOrderId: e.workOrderId, jobId: e.jobId }]
+}
+
+/**
+ * The part of `seconds` (whole seconds) that belongs to the stops of an entry matching `on`: an even split over the entry's
+ * stops, the remainder spread so the parts of all stops add up to `seconds` EXACTLY (no second lost or doubled). A one-stop
+ * entry on the stop → all of it; not on it → 0.
+ */
+export function stopShareSeconds(e: Pick<TimeEntry, 'workOrderId' | 'jobId' | 'sharedStops'>, seconds: number, on: (s: EntryStop) => boolean): number {
+  const stops = entryStops(e)
+  const n = stops.length
+  let part = 0
+  stops.forEach((s, i) => {
+    if (on(s)) part += Math.floor((seconds * (i + 1)) / n) - Math.floor((seconds * i) / n)
+  })
+  return part
+}
+
+/** True when the entry is on several stops whose time goes to different places (so it is split, not whole). */
+export function isSplitEntry(e: Pick<TimeEntry, 'workOrderId' | 'jobId' | 'sharedStops'>): boolean {
+  return entryStops(e).length > 1
+}
+
+/**
+ * Every column (`*`, server-side reads only — rows always go through `entryFromRow`): the shared-stop columns of migration
+ * 202612190110 are read when they exist and simply absent before it, so no reader breaks if the code ships first.
+ */
+export const TIME_ENTRY_COLUMNS = '*'
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Company settings (orgs.settings.timeTracking)
@@ -416,7 +465,8 @@ export function allocateShiftTime(
     const inWin = new Map<string, { workOrderId: string | null; jobId: string | null }>()
     for (const e of stopEntries) {
       if (ms(e.endedAt!) <= win.start || ms(e.startedAt) >= win.end) continue
-      inWin.set(e.workOrderId ?? `job:${e.jobId}`, { workOrderId: e.workOrderId, jobId: e.jobId })
+      // A "several lots" entry counts every lot as a stop worked inside the shift.
+      for (const st of entryStops(e)) if (st.workOrderId || st.jobId) inWin.set(st.workOrderId ?? `job:${st.jobId}`, { workOrderId: st.workOrderId, jobId: st.jobId })
     }
     if (inWin.size === 0) {
       unallocated += seconds
@@ -523,6 +573,11 @@ export type ClockTap = {
   deviceNow: string
   workOrderId: string | null
   jobId: string | null
+  /**
+   * clock_in only — "Start on several lots": 2+ of today's lot stops worked side by side. One work entry carries them all and
+   * its job time is split evenly; `workOrderId` is the first of them. Empty for an ordinary one-stop clock-in.
+   */
+  workOrderIds: string[]
   /** Who (crew members ticked). Required for clock in / out / break / start day / end day; never empty for those. */
   userIds: string[]
   /** clock_out: leaving for the next stop (the drive is paid). */
@@ -561,7 +616,15 @@ export function parseClockTap(body: unknown): { tap: ClockTap } | { error: strin
   const num = (v: unknown, lim: number) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim ? v : null)
   const finishTime = typeof b.finishTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.finishTime) ? b.finishTime : null
   const action = b.action as ClockAction
-  if (action === 'clock_in' && !workOrderId && !jobId) return { error: 'Which stop or job?' }
+  // Several lots at once: clock_in only, real ids, de-duplicated (one id is an ordinary clock-in on that stop).
+  const rawStops = b.workOrderIds == null ? [] : b.workOrderIds
+  if (!Array.isArray(rawStops) || !rawStops.every(isUuidLike)) return { error: 'Bad stop list' }
+  const workOrderIds = Array.from(new Set(rawStops as string[]))
+  if (workOrderIds.length > MAX_SHARED_STOPS) return { error: `Pick up to ${MAX_SHARED_STOPS} lots` }
+  if (workOrderIds.length > 1 && action !== 'clock_in') return { error: 'Bad stop list' }
+  if (workOrderIds.length > 1 && (jobId || (workOrderId && workOrderId !== workOrderIds[0]))) return { error: 'Bad stop list' }
+  const firstStop = workOrderIds.length ? workOrderIds[0] : workOrderId
+  if (action === 'clock_in' && !firstStop && !jobId) return { error: 'Which stop or job?' }
   // Who, always by name: an empty list never means "everyone".
   if (PEOPLE_ACTIONS.includes(action) && userIds.length === 0) return { error: 'Pick who' }
   if (action === 'equipment_start' && !pricebookItemId) return { error: 'Which equipment?' }
@@ -573,8 +636,9 @@ export function parseClockTap(body: unknown): { tap: ClockTap } | { error: strin
       action,
       at: new Date(b.at).toISOString(),
       deviceNow: new Date(b.deviceNow).toISOString(),
-      workOrderId,
+      workOrderId: firstStop,
       jobId,
+      workOrderIds: workOrderIds.length > 1 ? workOrderIds : [],
       userIds: Array.from(new Set(userIds as string[])),
       forTravel: b.forTravel === true,
       endOfDay: b.endOfDay === true,

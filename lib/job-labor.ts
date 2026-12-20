@@ -14,7 +14,7 @@
  * Averages (`averageHoursPerUnit`) are the ONE place "hours per pallet / per unit" is worked out: weighted by units (Σ crew hours ÷
  * Σ units), never an average of per-job averages; jobs with no job time or no units are left out and counted.
  */
-import { localYmd, mergeIntervals, stopWorkIntervals, totalSeconds, type Interval, type TimeEntry } from '@/lib/time-tracking'
+import { entryStops, isSplitEntry, localYmd, mergeIntervals, stopShareSeconds, stopWorkIntervals, totalSeconds, type Interval, type TimeEntry } from '@/lib/time-tracking'
 
 export const NO_WORK_TYPE = 'No work type'
 
@@ -56,6 +56,11 @@ export type LaborInput = {
   /** The job's own trade (job_type); `mixed` / unknown → null. */
   jobTrade: string | null
   tradeLabel: (slug: string) => string
+  /**
+   * The job these entries are summed for. Needed when `jobWork` holds "Start on several lots" entries: such an entry gives this
+   * job only its even share (`stopShareSeconds`), the same split job costing uses. Absent = every entry counts whole.
+   */
+  jobId?: string
 }
 
 const iv = (e: TimeEntry): Interval => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })
@@ -63,21 +68,40 @@ const iv = (e: TimeEntry): Interval => ({ start: Date.parse(e.startedAt), end: D
 export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   const closed = input.jobWork.filter((e) => e.kind === 'work' && e.userId && e.endedAt)
   const openClocks = input.jobWork.filter((e) => e.kind === 'work' && e.userId && !e.endedAt)
-  const tradeOf = (e: TimeEntry): string | null => (e.workOrderId ? input.tradeOfStop(e.workOrderId) : null) ?? input.jobTrade
+  const onJob = (st: { jobId: string | null }) => st.jobId === input.jobId
+  const split = (e: TimeEntry) => !!input.jobId && isSplitEntry(e)
+  // A several-lots entry's stop on THIS job (its own work order is the first lot's).
+  const stopOf = (e: TimeEntry): string | null => (split(e) ? entryStops(e).find(onJob)?.workOrderId ?? null : e.workOrderId)
+  const tradeOf = (e: TimeEntry): string | null => {
+    const wo = stopOf(e)
+    return (wo ? input.tradeOfStop(wo) : null) ?? input.jobTrade
+  }
   const users = Array.from(new Set(closed.map((e) => e.userId!)))
   const people: PersonLabor[] = []
   const all: Interval[] = []
   const days = new Set<string>()
   const cells = new Map<string, { subId: string | null; trade: string | null; seconds: number; people: Set<string> }>()
+  const sharedSets = new Map<string, { e: TimeEntry; list: Interval[] }>()
   for (const userId of users) {
     const mine = closed.filter((e) => e.userId === userId)
     const own = input.personEntries.get(userId) ?? []
-    const net = (list: TimeEntry[]) => stopWorkIntervals(list.map(iv), own, { timeZone: input.timeZone, dayFirst: input.dayFirst })
-    const whole = net(mine)
-    const seconds = totalSeconds(whole)
-    const myDays = new Set(whole.map((i) => localYmd(i.start, input.timeZone)))
+    const rawNet = (list: TimeEntry[]) => stopWorkIntervals(list.map(iv), own, { timeZone: input.timeZone, dayFirst: input.dayFirst })
+    // Seconds on this job: ordinary entries merged as before; each several-lots entry trimmed by the same rule, then its share.
+    const secondsOf = (list: TimeEntry[]) =>
+      totalSeconds(rawNet(list.filter((e) => !split(e)))) + list.filter(split).reduce((t, e) => t + stopShareSeconds(e, totalSeconds(rawNet([e])), onJob), 0)
+    const whole = rawNet(mine.filter((e) => !split(e)))
+    const seconds = secondsOf(mine)
+    const myDays = new Set([...whole, ...mine.filter(split).flatMap((e) => rawNet([e]))].map((i) => localYmd(i.start, input.timeZone)))
     myDays.forEach((d) => days.add(d))
     all.push(...whole)
+    // On-site wall clock for several-lots time: per set of lots, everyone's trimmed stretches are merged (overlaps once), then
+    // this lot's share of the union (below).
+    for (const e of mine.filter(split)) {
+      const key = entryStops(e).map((st) => st.jobId).join(',')
+      const g = sharedSets.get(key) ?? { e, list: [] as Interval[] }
+      g.list.push(...rawNet([e]))
+      sharedSets.set(key, g)
+    }
     // Per (crew, work type): the person's taps of that crew and type only (one open clock per person, so cells never overlap in practice).
     const byCell = new Map<string, { subId: string | null; trade: string | null; list: TimeEntry[] }>()
     for (const e of mine) {
@@ -88,7 +112,7 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
       byCell.set(k, c)
     }
     byCell.forEach((c, k) => {
-      const s = totalSeconds(net(c.list))
+      const s = secondsOf(c.list)
       if (s <= 0) return
       const row = cells.get(k) ?? { subId: c.subId, trade: c.trade, seconds: 0, people: new Set<string>() }
       row.seconds += s
@@ -118,7 +142,7 @@ export function summarizeJobLabor(input: LaborInput): JobLaborSummary {
   return {
     people,
     crewSeconds,
-    onSiteSeconds: totalSeconds(mergeIntervals(all)),
+    onSiteSeconds: totalSeconds(mergeIntervals(all)) + Array.from(sharedSets.values()).reduce((t, g) => t + stopShareSeconds(g.e, totalSeconds(mergeIntervals(g.list)), onJob), 0),
     crewSize: people.filter((p) => p.seconds > 0).length,
     days: days.size,
     byWorkType: roll((c) => c.trade ?? '')

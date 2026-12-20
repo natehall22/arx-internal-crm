@@ -268,7 +268,7 @@ describe('auto-roll', () => {
         from: (t: string) => {
           if (t !== bad) return base.from(t)
           const chain: Record<string, unknown> = {}
-          for (const m of ['select', 'in', 'is', 'neq', 'gte', 'eq']) chain[m] = () => chain
+          for (const m of ['select', 'in', 'or', 'is', 'neq', 'gte', 'eq']) chain[m] = () => chain
           chain.then = (res: (v: unknown) => unknown) => res({ data: null, error: { code: '57014', message: 'timeout' } })
           return chain
         },
