@@ -9,7 +9,7 @@
  * The panel is staff-only: the builder route sends it only to people who may see price-book costs (`canSeeFinancials`, the same gate
  * that strips cost columns). It is never stored, printed or shown on the customer's quote.
  */
-import { readKitComponents } from '@/lib/price-list'
+import { readKitComponents, resolveLinePrice, type PriceableItem } from '@/lib/price-list'
 import { proposalLineCents } from '@/lib/proposal-pricing-visibility'
 import { isUuid } from '@/lib/uuid'
 
@@ -176,6 +176,8 @@ export type MarginLine = {
   /** The line's own total in dollars, already on the quote (pre-tax). Read only to draw a section dial. */
   line_total?: number | null
   unit_price?: number | null
+  /** The tapped price option, to find the line's list price (`linesBelowBook`). */
+  price_option_key?: string | null
   /** Fallback section when the price-book item is not in the map (a typed line). */
   category?: string | null
 }
@@ -269,6 +271,8 @@ export type SectionDial = {
   /** Lines in this section with no price-book cost (`linesCostCents`). */
   uncosted: number
   cost: SectionCostState
+  /** This section's own line amounts in cents (what the dial's margin is measured on). */
+  saleCents: number
 }
 
 /** The caption for a section whose lines all lack a cost. */
@@ -315,10 +319,30 @@ export function quoteSectionDials(
     const costable = groupLines.filter((l) => !l.auto_kind && l.unit !== 'percent' && l.price_type !== 'percentage').length
     const cost: SectionCostState = uncosted === 0 ? 'all' : uncosted >= costable ? 'none' : 'some_missing'
     const dial: SectionDial = cost === 'none'
-      ? { key, label: g.label, share: null, caption: NO_COST_CAPTION, status: m.status, uncosted, cost }
-      : { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status, uncosted, cost }
+      ? { key, label: g.label, share: null, caption: NO_COST_CAPTION, status: m.status, uncosted, cost, saleCents }
+      : { key, label: g.label, share: marginShare(m.marginBp), caption: formatMarginBp(m.marginBp), status: m.status, uncosted, cost, saleCents }
     return dial
   })
+}
+
+/**
+ * How many counted lines carry a unit price below their price-book list price (the one price rule, `resolveLinePrice`: option,
+ * quantity break or unit_price). Typed lines (no price-book item), percent lines and automatic fees are never "below book".
+ * A line priced exactly at (or above) its list price never counts, so a quote built from the price book unchanged reads 0.
+ */
+export function linesBelowBook(lines: readonly MarginLine[], itemsById: ReadonlyMap<string, CostedItem>): number {
+  let n = 0
+  for (const line of lines) {
+    if ((Number(line.quantity) || 0) <= 0 || line.auto_kind || line.unit === 'percent' || line.price_type === 'percentage') continue
+    const item = line.pricebook_item_id ? (itemsById.get(line.pricebook_item_id) as (CostedItem & Partial<PriceableItem>) | undefined) : undefined
+    if (!item || item.unit_price === undefined) continue
+    const price = finite(line.unit_price)
+    if (price === null) continue
+    const r = resolveLinePrice({ item: { unit_price: item.unit_price ?? null, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: line.price_option_key ?? null, qty: line.quantity })
+    if (!r.ok || !(r.line.listPrice > 0)) continue
+    if (Math.round(price * 100) < Math.round(r.line.listPrice * 100)) n += 1
+  }
+  return n
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

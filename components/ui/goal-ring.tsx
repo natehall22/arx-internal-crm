@@ -92,7 +92,7 @@ function dialPoint(share: number, radius: number): { x: number; y: number } {
  * caption. `name` is shown under the caption but hidden from screen readers (put it in `label`); `note` is a visible caveat
  * (e.g. "Some lines have no cost"), read as written.
  */
-export function MarginDial({ share, label, caption, name, note, tone = 'good', goal = null, testId, size = 'md' }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc; with a goal the arc is the red → amber → good speedometer gradient. Absent = no mark, the tone's own gradient. */ goal?: number | null; testId?: string; /** `sm` = the margin bar's compact dial: 36px wide, name and caption beside it on one row; a `note` there replaces name and caption. */ size?: 'md' | 'sm' }) {
+export function MarginDial({ share, label, caption, name, note, detail, tone = 'good', goal = null, testId, size = 'md' }: { share: number | null; label: string; caption: string; name?: string; note?: string; tone?: DialTone; /** 0..1 mark for the goal, drawn on the arc; with a goal the arc is the red → amber → good speedometer gradient. Absent = no mark, the tone's own gradient. */ goal?: number | null; testId?: string; /** `sm` = the margin bar's dial: 60px wide, the name under it, then the figure (and `detail`, e.g. the section's $); a `note` there replaces the figure. */ size?: 'md' | 'sm'; /** Shown after the caption in the `sm` dial ("72.8% · $420"). */ detail?: string }) {
   const elRef = useRef<SVGSVGElement>(null)
   const paint = DIAL_TONE[tone]
   const id = useId().replace(/:/g, '')
@@ -111,7 +111,7 @@ export function MarginDial({ share, label, caption, name, note, tone = 'good', g
   const stops = dialStops(tone, goal)
   const small = size === 'sm'
   const svg = (
-      <svg ref={elRef} width={small ? 36 : 104} height={small ? 22 : 62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
+      <svg ref={elRef} width={small ? 60 : 104} height={small ? 36 : 62} viewBox="0 0 120 72" aria-hidden="true" focusable="false" className={cn('shrink-0', countPre(ready))}>
         <defs>
           <radialGradient id={`${id}-face`} cx="50%" cy="78%" r="72%">
             <stop offset="0%" style={{ stopColor: themeVar('cardTop') }} />
@@ -140,16 +140,14 @@ export function MarginDial({ share, label, caption, name, note, tone = 'good', g
   )
   if (small) {
     return (
-      <span className="flex shrink-0 items-center gap-1 text-left" data-testid={testId} data-tone={tone} data-size="sm">
+      <span className="flex min-w-[4.75rem] shrink-0 flex-col items-center text-center text-sm leading-tight text-[#2c2c2a]" data-testid={testId} data-tone={tone} data-size="sm">
         {svg}
+        {name ? <span aria-hidden="true" className="max-w-[7rem] truncate font-medium" title={name}>{name}</span> : null}
         {note ? (
           // A caveat replaces the figure (e.g. a margin that is too high because some lines have no cost): never show the guess.
-          <span className="max-w-[6rem] text-sm font-medium leading-tight text-[#2c2c2a]" data-dial-note><span className="sr-only">{label} </span>{note}</span>
+          <span className="max-w-[6.5rem] font-medium" data-dial-note><span className="sr-only">{label} </span>{note}</span>
         ) : (
-          <span className="flex flex-col text-sm leading-tight text-[#2c2c2a]">
-            {name ? <span aria-hidden="true" className="max-w-[5.5rem] truncate font-medium" title={name}>{name}</span> : null}
-            <span className="whitespace-nowrap font-semibold tabular-nums"><span className="sr-only">{label} </span>{caption}</span>
-          </span>
+          <span className="whitespace-nowrap font-semibold tabular-nums"><span className="sr-only">{label} </span>{caption}{detail ? <span className="font-medium"> · {detail}</span> : null}</span>
         )}
       </span>
     )
