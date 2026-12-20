@@ -146,8 +146,17 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(p['--theme-header-gradient']).toBe('linear-gradient(115deg, #fbf1d8 0%, #f6e3b4 45%, #fff6df 100%)')
     for (const stop of ['#d6a346', '#ffe3a0', '#d5a047']) expect(contrast('#12233b', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
   })
+  it('ARX Charcoal & Gold skin keeps its exact values and passes the guard', () => {
+    const p = lookStyle({ preset: 'arx_charcoal' })
+    expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #a99d6c 0%, #ddd5ad 48%, #b3a878 100%)')
+    expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #4a4a4a, #2b2b2b)')
+    expect(p['--theme-page']).toBe('#f4f2ec')
+    expect(p['--theme-on-accent']).toBe('#222222')
+    for (const stop of ['#a99d6c', '#ddd5ad', '#b3a878']) expect(contrast('#222222', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+    for (const stop of ['#4a4a4a', '#2b2b2b']) expect(contrast('#fffaf0', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
+  })
   it('every preset and custom look builds gradients from guarded stops', () => {
-    for (const preset of ['precision', 'cream_gold', 'navy_gold', 'custom'] as const) {
+    for (const preset of ['precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'custom'] as const) {
       const v = themeVars({ preset })!
       expect(v.goldGradient).toContain(v.accentFill)
       const stops = v.headerGradient.match(/#[0-9a-f]{6}/g)!

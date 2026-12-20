@@ -14,12 +14,13 @@
  * Client-safe and dependency-free (tailwind.config.ts loads `THEME_TOKENS` from here).
  */
 
-export const LOOK_PRESETS = ['plain', 'precision', 'cream_gold', 'navy_gold', 'custom'] as const
+export const LOOK_PRESETS = ['plain', 'precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'custom'] as const
 export type LookPreset = (typeof LOOK_PRESETS)[number]
 
 export const LOOK_PRESET_LABELS: Record<LookPreset, string> = {
   plain: 'Plain',
-  precision: 'Navy, gold & cream',
+  precision: 'Luxury Cream (navy & gold)',
+  arx_charcoal: 'ARX Charcoal & Gold',
   cream_gold: 'Cream & Gold',
   navy_gold: 'Navy & Gold',
   custom: 'Your colors',
@@ -207,7 +208,7 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
  * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
 type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string] }
-const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', PresetColors> = {
+const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold', PresetColors> = {
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
   precision: {
     page: '#f5efdf',
@@ -227,6 +228,27 @@ const PRESET_COLORS: Record<'precision' | 'cream_gold' | 'navy_gold', PresetColo
       accentFillTo: '#d5a047',
       onAccent: '#12233b',
       needle: '#142945',
+    },
+  },
+  // ARX brand skin: charcoal #383838 + muted gold #BCB389, same intensity as Luxury Cream. Offered, never applied automatically.
+  arx_charcoal: {
+    page: '#f4f2ec',
+    card: '#fffdf8',
+    accent: '#8f8458',
+    primary: '#4a4a4a',
+    header: ['#f1ecd9', '#e6dfc0', '#faf6e8'],
+    vars: {
+      cardTop: '#fffdf8',
+      cardDeep: '#f1ecdc',
+      edge: '#d8d0b4',
+      heading: '#2b2b2b',
+      primaryTo: '#2b2b2b',
+      onPrimary: '#fffaf0',
+      accentFill: '#a99d6c',
+      accentFillMid: '#ddd5ad',
+      accentFillTo: '#b3a878',
+      onAccent: '#222222',
+      needle: '#2b2b2b',
     },
   },
   cream_gold: { page: '#F6F1E7', card: '#F7F3E8', accent: '#C4A35A', primary: '#152238' },

@@ -50,18 +50,27 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
         <div className="flex flex-col gap-4">
           <p className="text-ui-sm text-ink">Your company’s colors on the dashboard and the quote builder, for everyone in your company. Customers never see this; quotes keep their own accent color.</p>
           <div role="radiogroup" aria-label="Look" className="flex flex-wrap gap-2">
-            {LOOK_PRESETS.map((p: LookPreset) => (
-              <button
-                key={p}
-                type="button"
-                role="radio"
-                aria-checked={draft.preset === p}
-                onClick={() => setDraft({ ...draft, preset: p })}
-                className={`min-h-tap rounded-ui border px-4 text-ui-base font-semibold text-ink ${draft.preset === p ? 'border-ink bg-surface-subtle ring-2 ring-ink' : 'border-surface-line bg-surface'}`}
-              >
-                {LOOK_PRESET_LABELS[p]}
-              </button>
-            ))}
+            {LOOK_PRESETS.map((p: LookPreset) => {
+              const sv = p === 'plain' ? null : themeVars(p === 'custom' ? { preset: 'custom', primary: colors.primary, accent: colors.accent, card: colors.card } : { preset: p })
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.preset === p}
+                  onClick={() => setDraft({ ...draft, preset: p })}
+                  className={`flex w-40 flex-col gap-2 rounded-ui border p-2 text-left text-ui-base font-semibold text-ink ${draft.preset === p ? 'border-ink bg-surface-subtle ring-2 ring-ink' : 'border-surface-line bg-surface'}`}
+                >
+                  <span aria-hidden="true" className="flex h-12 overflow-hidden rounded-ui border border-surface-line">
+                    <span className="w-1/4" style={{ background: sv ? sv.panelGradient : '#374151' }} />
+                    <span className="w-1/4" style={{ background: sv ? sv.goldGradient : '#6a6119' }} />
+                    <span className="w-1/4" style={{ background: sv ? sv.headerGradient : '#f9fafb' }} />
+                    <span className="w-1/4" style={{ background: sv ? sv.card : '#ffffff' }} />
+                  </span>
+                  {LOOK_PRESET_LABELS[p]}
+                </button>
+              )
+            })}
           </div>
 
           {draft.preset === 'custom' && (
