@@ -573,17 +573,22 @@ export function toClientRunSheet(sheet: JobRunSheetData): ClientJobRunSheet {
  */
 export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string }> }
 
+const CREW_DISCOUNT_NAME = /discount|credit|rebate|coupon|promo|\d+\s*%\s*off/i
+const stripPercentOff = (t: string) => t.replace(/\s*[-–—:]?\s*\d+(?:\.\d+)?\s*%\s*off\b/gi, '').trim()
+
 export function toCrewRunSheet(sheet: JobRunSheetData): CrewRunSheet | null {
   // The office sheet's own rules (lib/materials-order-addons.ts): no pricing modifiers (percent units, price tiers, discounts), no labor
   // charges, a real quantity; the count text is the one the office sheet prints. Names lose any dollar amount typed into them.
   const scope: CrewRunSheet['scope'] = []
   for (const l of sheet.soldScope?.line_items ?? []) {
     if (!isPhysicalAddOn({ ...l, is_adder: true })) continue
+    // A flat discount / credit (negative price, or named like one) is not work; a $0 service line still is.
+    if (l.unit_price < 0 || l.line_total < 0 || CREW_DISCOUNT_NAME.test(l.name ?? '')) continue
     const name = clean(stripDollarAmounts(l.name ?? ''))
     if (name) scope.push({ name, count: addOnQuantityText(l) })
   }
-  const scopeText = clean(stripDollarAmounts(sheet.fields.scope_of_work?.value ?? ''))
-  const headsUp = sheet.headsUp.map((h) => ({ label: h.label, body: stripDollarAmounts(h.body).trim() })).filter((h) => h.body)
+  const scopeText = clean(stripPercentOff(stripDollarAmounts(sheet.fields.scope_of_work?.value ?? '')))
+  const headsUp = sheet.headsUp.map((h) => ({ label: h.label, body: stripPercentOff(stripDollarAmounts(h.body)) })).filter((h) => h.body)
   if (headsUp.length === 0 && scope.length === 0 && !scopeText) return null
   return { headsUp, scopeText: scopeText || null, scope }
 }
