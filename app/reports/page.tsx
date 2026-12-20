@@ -20,7 +20,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = '#2c2c2a'
 const card: React.CSSProperties = { background: '#fff', color: INK, border: '1px solid #d3d1c7', borderRadius: 12, padding: 16 }
@@ -175,6 +175,9 @@ function ReportsPageInner() {
         {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} />}
         {meta && activeTab === 'overview' && (
           <>
+            {meta.labor ? (
+              <Link href="/reports/labor" className="mb-3 inline-flex min-h-[44px] items-center font-semibold underline" style={{ color: INK }}>Labor hours by job — crew hours, hours per pallet, by crew</Link>
+            ) : null}
             <KpiTiles defs={shownKpis} preset={preset} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
               {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}

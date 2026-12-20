@@ -148,7 +148,9 @@ describe('lot-work report migration (202612010080): the TS paid/owed rule and th
     expect(m).toMatch(/lx\.lot_extra/)
   })
   it('the profit tracker reads the same extras from their own field', () => {
-    expect(read('app/admin/job-profit-tracker/page.tsx')).toContain('lotExtrasPreTaxCents')
+    // The rule moved into jobRevenueDollars (lib/job-invoice-tax.ts, shared with the labor report); the tracker calls it.
+    expect(read('app/admin/job-profit-tracker/page.tsx')).toContain('jobRevenueDollars(job.sale_amount, facts)')
+    expect(read('lib/job-invoice-tax.ts')).toMatch(/export function jobRevenueDollars[\s\S]*lotExtrasPreTaxCents/)
   })
   it('the later migration is the latest definition of both views (nothing newer replaces them)', () => {
     const fs = require('fs') as typeof import('fs')

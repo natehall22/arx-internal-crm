@@ -43,6 +43,16 @@ export function invoicedPreTaxCents(rows: ReadonlyArray<{ total_cents: number | 
 
 export const NO_INVOICE_FACTS: Readonly<JobInvoiceFacts> = Object.freeze({ taxCents: 0, invoicedTotalCents: 0, invoicedPreTaxCents: 0, timeAndMaterials: false, issuedTotalCents: 0, issuedPreTaxCents: 0, pending: false, lotExtrasPreTaxCents: 0 })
 
+/**
+ * THE job revenue figure for profit (dollars): a time & materials job's issued invoices before tax; otherwise the contract
+ * (`sale_amount`) plus a priced builder's issued lot-work invoices before tax. Read by the job profit tracker and the labor report. Pure.
+ */
+export function jobRevenueDollars(saleAmount: number | string | null | undefined, facts: JobInvoiceFacts | null | undefined): number {
+  if (facts?.timeAndMaterials) return facts.issuedPreTaxCents / 100
+  const sale = Number(saleAmount)
+  return (Number.isFinite(sale) ? sale : 0) + (facts?.lotExtrasPreTaxCents ?? 0) / 100
+}
+
 const missingColumn = (error: { code?: string; message?: string }, column: string) =>
   (error.code === '42703' || error.code === 'PGRST204') && String(error.message ?? '').includes(column)
 

@@ -36,6 +36,7 @@ import SettledExternallyCard from '@/components/ops/SettledExternallyCard'
 import AINoteSummary from '@/components/jobs/AINoteSummary'
 import JobWorkOrdersCard from '@/components/ops/JobWorkOrdersCard'
 import { pipelineFor } from '@/lib/job-pipeline'
+import JobLaborCard from '@/components/ops/JobLaborCard'
 import LotJobCard from '@/components/ops/LotJobCard'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import { LOT_STAGE_LABELS, LOT_STAGE_STEPS } from '@/lib/lot-stage'
@@ -2154,6 +2155,13 @@ export default function JobDetailClient({
                 onCostAdded={bumpLedgerVersion}
               />
             </div>{/* end overview tab wrapper */}
+
+            {/* Labor — who was on the job and for how long (time clock job taps); dollars only for reports:financials (server-decided) */}
+            {orgFeatures.timeTracking && (
+              <div data-job-tab="crews" className={onTab('crews')} style={ord(2, 'crews')}>
+                <JobLaborCard jobId={job.id} />
+              </div>
+            )}
 
             {/* Final photos — Crews tab */}
             <div data-job-tab="crews" className={onTab('crews')} style={ord(3, 'crews')}>

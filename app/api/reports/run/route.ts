@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
@@ -72,5 +72,5 @@ export async function GET() {
   const datasets = offeredDatasets(ctx).map((d) => ({ key: d.key, label: d.label, description: d.description, columns: visibleColumns(ctx, d) }))
   // Starter templates follow the company's industry profile (null = all); Explore still offers every allowed dataset.
   const templates = offeredTemplates(ctx)
-  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && !categoryScopeOf(profile).limited, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null })
+  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && !categoryScopeOf(profile).limited, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && !categoryScopeOf(profile).limited })
 }

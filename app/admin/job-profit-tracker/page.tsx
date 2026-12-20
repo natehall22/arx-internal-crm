@@ -1,5 +1,5 @@
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
-import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -185,7 +185,7 @@ export default async function AdminJobProfitTrackerPage({
     const facts = invoiceTaxByJob.get(job.id)
     // A time & materials job's revenue is what it was invoiced (issued invoices, tax out), not its estimate.
     // A priced builder's lot also bills its lot-work invoices (before tax) on top of the contract (the same figure rpt_revenue bills).
-    const saleAmount = facts?.timeAndMaterials ? facts.issuedPreTaxCents / 100 : moneyValue(job.sale_amount) + (facts?.lotExtrasPreTaxCents ?? 0) / 100
+    const saleAmount = jobRevenueDollars(job.sale_amount, facts)
     const financeCost = moneyValue(job.dealer_fee_amount)
     // The commission base is the stored one (signed contract + change orders, sales tax out; the dealer fee is never deducted).
     const commissionBase = moneyValue(job.commission_comp_base)

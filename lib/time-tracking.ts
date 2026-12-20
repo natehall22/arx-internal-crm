@@ -359,6 +359,19 @@ export function workInsideDays(work: Interval[], shifts: Interval[], timeZone: s
   })
 }
 
+/**
+ * One person's MEASURED time on one stop (job or visit): their stop taps merged (overlapping taps count once), on "day first"
+ * trimmed to the day clock on days that have one (the part payroll pays), minus their breaks. Only closed entries count (a
+ * forgotten clock is capped by `autoCloseForgotten`, an open one is not time yet). The ONE rule shared by job labor cost
+ * (`syncTimeFeeds`) and the job labor view (lib/job-labor.ts) so the hours and the dollars can never disagree.
+ */
+export function stopWorkIntervals(stopWork: Interval[], personEntries: readonly TimeEntry[], opts: { timeZone: string; dayFirst?: boolean }): Interval[] {
+  const closed = (kind: TimeKind) => personEntries.filter((e) => e.kind === kind && e.endedAt).map((e) => ({ start: ms(e.startedAt), end: ms(e.endedAt!) }))
+  let mine = mergeIntervals(stopWork)
+  if (opts.dayFirst) mine = workInsideDays(mine, closed('shift'), opts.timeZone)
+  return subtractIntervals(mine, closed('break'))
+}
+
 /** Hours an open day clock may run before the phone asks "still working?": 2 h before the system stops it (never under 1 h). */
 export function shiftReminderAfterHours(settings: Pick<TimeTrackingSettings, 'autoCloseHours'>): number {
   return Math.max(1, settings.autoCloseHours - 2)

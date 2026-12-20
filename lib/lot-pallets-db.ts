@@ -23,19 +23,28 @@ export async function loadLotPallets(admin: SupabaseClient, orgId: string, jobId
   const ids = Array.from(new Set(jobIds))
   if (ids.length === 0) return out
   const db = orgDb(admin, orgId)
-  const { data, error } = await db.from('production_jobs').select(COLS).in('id', ids)
-  if (error) {
-    if (!isMissingColumn(error, 'pallets_used') && !isMissingTable(error)) console.error('[lot-pallets] read failed', error.message)
-    return out
-  }
-  const used = new Map(asRows<Row>(data).map((r) => [r.id, r]))
-  const { data: lines, error: lineErr } = await db.from('lot_work_lines').select('job_id, unit, qty').in('job_id', ids).is('removed_at', null)
-  if (lineErr && !isMissingTable(lineErr)) {
-    console.error('[lot-pallets] sold read failed', lineErr.message)
-    return out
-  }
+  // In chunks of 200 ids: one .in() with hundreds of ids makes a URL too long for the API (the labor report passes up to 1,000 jobs).
+  const used = new Map<string, Row>()
   const byJob = new Map<string, Array<{ unit: string | null; qty: number }>>()
-  for (const l of asRows<{ job_id: string; unit: string | null; qty: number | string }>(lines)) byJob.set(l.job_id, [...(byJob.get(l.job_id) ?? []), { unit: l.unit, qty: Number(l.qty) }])
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200)
+    const { data, error } = await db.from('production_jobs').select(COLS).in('id', chunk)
+    if (error) {
+      if (!isMissingColumn(error, 'pallets_used') && !isMissingTable(error)) console.error('[lot-pallets] read failed', error.message)
+      return out
+    }
+    for (const r of asRows<Row>(data)) used.set(r.id, r)
+    const { data: lines, error: lineErr } = await db.from('lot_work_lines').select('job_id, unit, qty').in('job_id', chunk).is('removed_at', null)
+    if (lineErr && !isMissingTable(lineErr)) {
+      console.error('[lot-pallets] sold read failed', lineErr.message)
+      return out
+    }
+    for (const l of asRows<{ job_id: string; unit: string | null; qty: number | string }>(lines)) {
+      const list = byJob.get(l.job_id) ?? []
+      list.push({ unit: l.unit, qty: Number(l.qty) })
+      byJob.set(l.job_id, list)
+    }
+  }
   for (const id of ids) {
     const r = used.get(id)
     if (!r) continue
