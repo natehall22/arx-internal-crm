@@ -27,7 +27,7 @@ export type FilterBarOptions = { crews: FilterOption[]; techs: FilterOption[]; c
 const TYPE_LABELS: Record<WorkType, string> = { visit: 'Visits', job: 'Jobs & crews', appointment: 'Appointments', task: 'Tasks' }
 
 const chipClass = (on: boolean) =>
-  `inline-flex min-h-tap items-center gap-2 rounded-full border px-3 text-ui-sm font-semibold ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink hover:bg-surface-subtle'}`
+  `look-chip ${on ? 'look-chip-on ' : ''}inline-flex min-h-tap items-center gap-2 rounded-full border px-3 text-ui-sm font-semibold ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink hover:bg-surface-subtle'}`
 
 /**
  * THE filter bar for every schedule screen (Board, Visits, All work): text search + crew / tech / customer / development

@@ -119,7 +119,7 @@ function ChipRow({ chips, active, onPick }: { chips: LandingChip[]; active: Land
             aria-pressed={on}
             aria-disabled={off || undefined}
             onClick={() => { if (!off) onPick(on ? '' : c.id) }}
-            className="min-h-tap"
+            className={`look-chip ${on ? 'look-chip-on ' : ''}min-h-tap`}
             data-testid={`chip-${c.id}`}
           >
             {c.label}
@@ -289,7 +289,7 @@ function DevelopmentCard({ group: g, board, chip, only }: { group: GroupSummary;
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
   const partial = !!board.partialKey && developmentKey(g.development) === board.partialKey
   return (
-    <Link href={`${developmentBoardHref(g.customerId, g.development)}${chip ? `&show=${chip}` : ''}`} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
+    <Link href={`${developmentBoardHref(g.customerId, g.development)}${chip ? `&show=${chip}` : ''}`} className="look-stat flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 break-words text-ui-base font-bold text-ink">{g.development}</span>
         <span className="text-ui-base font-semibold text-ink" data-testid="lots-done">
@@ -439,7 +439,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
         <>
         <ul className="flex flex-col gap-2 sm:hidden" data-testid="lot-cards">
           {rows.map((l) => (
-            <li key={l.propertyId} className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="lot-card">
+            <li key={l.propertyId} className="look-stat flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="lot-card">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-words text-ui-base font-bold text-ink">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                 <StageChip stage={l.stage} />

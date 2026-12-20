@@ -36,7 +36,7 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
         {canToggle ? (
           <div role="group" aria-label="Goal measured by" className="inline-flex rounded-ui border border-gray-300 overflow-hidden">
             {(['dollars', 'sales'] as const).map((x) => (
-              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
+              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`look-chip ${mode === x ? 'look-chip-on ' : ''}min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
                 {x === 'dollars' ? 'Dollars' : 'Sales'}
               </button>
             ))}
