@@ -87,7 +87,7 @@ export default function MyPartnersCard() {
 
 function Stat({ value, label, warn = false }: { value: number; label: string; warn?: boolean }) {
   return (
-    <div className={`look-stat rounded-lg px-2 py-2 ${warn ? 'bg-amber-50' : 'bg-gray-50'}`}>
+    <div className={`rounded-lg px-2 py-2 ${warn ? 'look-plain bg-amber-50' : 'look-stat bg-gray-50'}`}>
       <p className="look-stat-value text-xl font-bold text-[#2c2c2a]">{value}</p>
       <p className="look-stat-label text-[11px] font-medium text-gray-700">{label}</p>
     </div>
