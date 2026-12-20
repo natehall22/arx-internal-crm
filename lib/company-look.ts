@@ -20,7 +20,7 @@ export type LookPreset = (typeof LOOK_PRESETS)[number]
 export const LOOK_PRESET_LABELS: Record<LookPreset, string> = {
   plain: 'Plain',
   precision: 'Luxury Cream (navy & gold)',
-  arx_charcoal: 'ARX Charcoal & Gold',
+  arx_charcoal: 'Charcoal & Gold',
   cream_gold: 'Cream & Gold',
   navy_gold: 'Navy & Gold',
   custom: 'Your colors',
@@ -237,7 +237,7 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       needle: '#142945',
     },
   },
-  // ARX brand skin: charcoal #383838 + muted gold #BCB389, same intensity as Luxury Cream. Offered, never applied automatically.
+  // Charcoal & Gold skin (built from a client brand: charcoal + muted gold), same intensity as Luxury Cream. Offered, never applied automatically.
   arx_charcoal: {
     page: '#f4f2ec',
     card: '#fffdf8',

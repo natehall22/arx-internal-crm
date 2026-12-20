@@ -146,7 +146,7 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(p['--theme-header-gradient']).toBe('linear-gradient(115deg, #fbf1d8 0%, #f6e3b4 45%, #fff6df 100%)')
     for (const stop of ['#d6a346', '#ffe3a0', '#d5a047']) expect(contrast('#12233b', stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
   })
-  it('ARX Charcoal & Gold skin keeps its exact values and passes the guard', () => {
+  it('Charcoal & Gold skin keeps its exact values and passes the guard', () => {
     const p = lookStyle({ preset: 'arx_charcoal' })
     expect(p['--theme-gold-gradient']).toBe('linear-gradient(115deg, #a99d6c 0%, #ddd5ad 48%, #b3a878 100%)')
     expect(p['--theme-panel-gradient']).toBe('linear-gradient(120deg, #4a4a4a, #2b2b2b)')
