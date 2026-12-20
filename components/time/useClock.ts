@@ -107,9 +107,10 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
       const body: Record<string, unknown> = { tapId: newTapId(), action, at, ...extra, ...(tappedBy ? { tappedBy } : {}) }
       setState((s) => (s ? optimistic(s, action, extra, at) : s))
       // Into the queue first (order = tap order); the location, when the company asks for it, follows.
-      enqueue(endpoint, body, state?.captureLocation ? quickLocation() : undefined)
+      // A job start also carries it when the company flags starts away from the lot (only then).
+      enqueue(endpoint, body, state?.captureLocation || (action === 'clock_in' && state?.locateStarts) ? quickLocation() : undefined)
     },
-    [endpoint, enqueue, state?.captureLocation, tappedBy]
+    [endpoint, enqueue, state?.captureLocation, state?.locateStarts, tappedBy]
   )
 
   /**
@@ -192,12 +193,16 @@ function sameWhere(open: { workOrderId: string | null; jobId: string | null; wor
 
 export type Clock = ReturnType<typeof useClock>
 
-/** Who is ticked as "here today": everyone at first (untick whoever is absent), kept while the page is open. */
-export function usePresence(clock: Clock): [string[], (ids: string[]) => void] {
+/** Who is ticked as "here today": the remembered crew (else everyone) at first (untick whoever is absent), kept while the page is open. */
+export function usePresence(clock: Clock, remembered: readonly string[] = []): [string[], (ids: string[]) => void] {
   const [selected, setSelected] = useState<string[] | null>(null)
   const people = clock.state?.people
   useEffect(() => {
-    if (selected === null && people && people.length) setSelected(people.map((p) => p.userId))
-  }, [people, selected])
+    if (selected === null && people && people.length) {
+      // The crew page remembers the crew's last working day (leads always in); nobody known = everyone.
+      const known = people.filter((p) => p.isLead || remembered.includes(p.userId)).map((p) => p.userId)
+      setSelected(remembered.length > 0 && known.length > 0 ? known : people.map((p) => p.userId))
+    }
+  }, [people, selected, remembered])
   return [selected ?? [], setSelected]
 }

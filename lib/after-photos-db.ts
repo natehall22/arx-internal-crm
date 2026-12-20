@@ -11,22 +11,27 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { lotLabel } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadStartAwayOn } from '@/lib/start-away-db'
 
-export type AfterPhotoRules = { lot: boolean; visits: boolean }
+export { loadStartAwayOn }
 
-/** The owner's two checkboxes, else the profile default (ON for lawn & landscape). An unreadable setting is OFF (fails closed to "no new rule"). */
+/** `startAway` = flag job starts away from the lot (location guard). */
+export type AfterPhotoRules = { lot: boolean; visits: boolean; startAway: boolean }
+
+/** The owner's checkboxes, else the profile default (ON for lawn & landscape). An unreadable setting is OFF (fails closed to "no new rule"). */
 export async function loadAfterPhotoRules(admin: SupabaseClient, orgId: string): Promise<AfterPhotoRules> {
+  const startAway = await loadStartAwayOn(admin, orgId)
   try {
-    // The setting card lives under service plans: with that module off it can't be changed, so the rule is off everywhere.
-    if (!(await isOrgFeatureOn(orgId, 'servicePlans'))) return { lot: false, visits: false }
+    // The photo rules' card lives under service plans: with that module off they can't be changed, so they are off everywhere.
+    if (!(await isOrgFeatureOn(orgId, 'servicePlans'))) return { lot: false, visits: false, startAway }
     const { data, error } = await admin.from('orgs').select(`ap:settings->${AFTER_PHOTOS_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
     if (error) throw error
     const s = readAfterPhotosSettings((data as { ap?: unknown } | null)?.ap ?? {})
     const profileId = (await loadOrgProfile(admin, orgId)).id
-    return { lot: afterPhotosOn(s.lot, profileId), visits: afterPhotosOn(s.visits, profileId) }
+    return { lot: afterPhotosOn(s.lot, profileId), visits: afterPhotosOn(s.visits, profileId), startAway }
   } catch (e) {
     console.error('[after-photos] setting not readable, treating as off', orgId, e)
-    return { lot: false, visits: false }
+    return { lot: false, visits: false, startAway }
   }
 }
 

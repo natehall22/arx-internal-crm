@@ -908,6 +908,22 @@ export const HARNESS_CREW_RUN_SHEETS = {
   },
 }
 
+/** The crew day flow (2026-12-19): three lots today — Lots 14 and 15 next to each other in Oak Ridge (side by side), Lot 3 in Pine Hill. */
+const flowLot = (n: number, lot: string, development: string, address: string) => ({ id: `wo-lot-${n}`, jobId: `job-lot-${n}`, jobNumber: `26-02${n}`, tradeLabel: 'Sod', address, lat: 35.4 + n / 1000, lng: -80.58, status: 'scheduled', photoLinkPath: `/crew/harness-lot-token-${n}aaaaaaaaaaaa`, dayNumber: null, dayCount: null, lot, scheduledDate: '2026-11-10', before: [], position: n, development })
+export const HARNESS_CREW_FLOW_PROJECTS = [
+  flowLot(1, 'Lot 14 · Oak Ridge', 'oak ridge', '114 Oak Ridge Dr, Concord, NC 28027'),
+  flowLot(2, 'Lot 15 · Oak Ridge', 'oak ridge', '116 Oak Ridge Dr, Concord, NC 28027'),
+  flowLot(3, 'Lot 3 · Pine Hill', 'pine hill', '3 Pine Hill Ct, Concord, NC 28027'),
+]
+export const HARNESS_CREW_FLOW = {
+  pallets: { 'job-lot-1': { sold: 10, used: null, note: null }, 'job-lot-2': { sold: 8, used: null, note: null }, 'job-lot-3': { sold: 12, used: null, note: null } },
+  afterTags: { 'wo-lot-1': ['final_front', 'final_back', 'final_left', 'final_right'], 'wo-lot-2': [], 'wo-lot-3': [] },
+  runSheets: {
+    'job-lot-1': { headsUp: [{ label: 'Septic', body: 'Septic line 1 ft under grade at the back corner. Hand dig there.' }, { label: 'Irrigation', body: 'Heads along the front walk — flag before you cut.' }], scopeText: null, scope: [{ name: 'Sod pallet - Zoysia', count: '10 pallets', qty: 10, unit: 'pallet' }, { name: 'Pine straw', count: '12 bales', qty: 12, unit: 'bale' }] },
+    'job-lot-2': { headsUp: [{ label: 'Ditch', body: 'Open ditch on the left side. Keep the trailer off it.' }], scopeText: null, scope: [{ name: 'Sod pallet - Zoysia', count: '8 pallets', qty: 8, unit: 'pallet' }] },
+    'job-lot-3': { headsUp: [], scopeText: null, scope: [{ name: 'Sod pallet - Bermuda', count: '12 pallets', qty: 12, unit: 'pallet' }, { name: 'Small plant package', count: '1', qty: 1, unit: 'each' }] },
+  },
+}
 /** Crew day with the v2 pieces: office notes, a checklist (one unchecked) and money owed (card payment ready). */
 export const HARNESS_CREW_DAY_MONEY = [
   { ...HARNESS_CREW_DAY[0], officeNotes: 'Customer wants the side beds done first.', checklist: [{ label: 'Mow', done: true }, { label: 'Edge', done: true }, { label: 'Blow off drive', done: false }], money: { dueCents: 7000, pendingCents: 0, canPayOnline: true } },
@@ -1011,6 +1027,19 @@ export const HARNESS_JOB_CLOCK_SELF = {
   equipmentChoices: [],
   people: [{ userId: 'aaaaaaaa-0000-4000-8000-000000000009', name: 'Pat Office', isLead: false, open: null, onBreak: false, travelling: false, shift: null, shiftLate: false }],
 }
+/** The day running, nobody at a stop yet. */
+export const HARNESS_CLOCK_STATE_FLOW = {
+  ...HARNESS_CLOCK_STATE,
+  finishQuestions: [],
+  dayFirst: true,
+  people: CLOCK_PEOPLE.map((p, i) => ({ ...p, shift: { entryId: `bbbbbbbb-0000-4000-8000-00000000005${i}`, startedAt: '2026-11-10T12:02:00.000Z' }, paidTodaySeconds: 7200 })),
+}
+/** Clocked in on Lots 14 + 15 side by side (one shared entry). */
+export const HARNESS_CLOCK_STATE_FLOW_IN = {
+  ...HARNESS_CLOCK_STATE_FLOW,
+  people: HARNESS_CLOCK_STATE_FLOW.people.map((p, i) => ({ ...p, open: { entryId: `bbbbbbbb-0000-4000-8000-00000000006${i}`, workOrderId: 'wo-lot-1', jobId: 'job-lot-1', startedAt: '2026-11-10T13:12:00.000Z', workOrderIds: ['wo-lot-1', 'wo-lot-2'] } })),
+}
+
 export const HARNESS_TIME_WEEK = {
   ready: true,
   dayFirst: true,

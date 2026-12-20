@@ -47,6 +47,7 @@ const base = (extra: Record<string, unknown[]> = {}) => ({
   users: [{ id: 'u1', org_id: O, full_name: 'Dana Ops' }],
   lot_work_lines: [],
   production_job_changes: [],
+  sub_contractors: [{ id: 's1', org_id: O, tracks_time: true }, { id: 's-sub', org_id: O, tracks_time: false }],
   ...extra,
 })
 const line = (id: string, over: Record<string, unknown> = {}) => ({ id, org_id: O, job_id: 'j1', item_id: 'i-plant', description: 'Holly 3 gal', unit: 'each', qty: 2, unit_price_cents: 4500, list_price_cents: 4500, taxable: true, line_date: TODAY, invoice_id: null, removed_at: null, added_by: null, crew_sub_id: 's1', crew_label: 'Smith Sod Crew', note: null, created_at: '2026-12-19T15:00:00Z', ...over })
@@ -271,5 +272,15 @@ describe('crew page source', () => {
   it('the crew component never shows a price', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'app/crew/day/[token]/LotAddItems.tsx'), 'utf8')
     expect(src).not.toMatch(/priceCents|formatCents|unitPrice|money\(/)
+  })
+})
+
+describe('subcontractor links (open owner decision: no adds for subs yet)', () => {
+  it('a sub link (not our own clocking crew) is refused, nothing written', async () => {
+    mockDb = createFakeDb(base())
+    mockCrew.mockResolvedValue({ orgId: O, subId: 's-sub', crewName: 'Sub Co' })
+    const res = await POST(req({ id: 'w1', itemId: 'i-plant', qty: 1 }), params)
+    expect(res.status).toBe(403)
+    expect(mockDb.tables.lot_work_lines).toHaveLength(0)
   })
 })

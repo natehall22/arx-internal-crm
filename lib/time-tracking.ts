@@ -44,6 +44,10 @@ export type TimeEntry = {
    * time). null / absent = an ordinary one-stop entry.
    */
   sharedStops?: EntryStop[] | null
+  /** "Flag job starts away from the lot" (migration 202612190130): 'away' / 'no_location', written once at a job clock-in. Office only; pay never reads it. */
+  startFlag?: 'away' | 'no_location' | null
+  /** Meters from the lot at that clock-in (when the phone gave a location). */
+  startDistanceM?: number | null
 }
 
 /** One stop a work entry is on. */
@@ -72,6 +76,8 @@ export function entryFromRow(r: Record<string, unknown>): TimeEntry {
     endedBy: (r.ended_by_user_id as string | null) ?? null,
     endedRecordedAt: (r.ended_recorded_at as string | null) ?? null,
     sharedStops: sharedStopsFromRow(r),
+    startFlag: r.start_flag === 'away' || r.start_flag === 'no_location' ? r.start_flag : null,
+    startDistanceM: typeof r.start_distance_m === 'number' ? r.start_distance_m : null,
   }
 }
 

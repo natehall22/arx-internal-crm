@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { crewStartRefusal } from '@/lib/crew-flow-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -13,7 +14,7 @@ export const maxDuration = 60
 const noStore = { 'Cache-Control': 'no-store, private' }
 
 /** The crew this phone link is for, when the company uses the time clock. Null = no clock (a sub, a dead link, switch off). */
-async function crewActor(token: string): Promise<{ admin: ReturnType<typeof createServiceClient>; actor: ClockActor } | null> {
+async function crewActor(token: string): Promise<{ admin: ReturnType<typeof createServiceClient>; actor: ClockActor & { via: 'crew_link' } } | null> {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, token)
   if (!crew || !(await isOrgFeatureOn(crew.orgId, 'timeTracking'))) return null
@@ -36,6 +37,9 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!c) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.', permanent: true }, { status: 404, headers: noStore })
   const parsed = parseClockTap(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error, permanent: true }, { status: 400, headers: noStore })
+  // Only the next stop can be started (the crew day flow): a job clock-in on a later stop waits until the one before it is Done or Skipped.
+  const refused = await crewStartRefusal(c.admin, { orgId: c.actor.orgId, subId: c.actor.subId }, parsed.tap)
+  if (refused) return NextResponse.json({ error: refused, permanent: true }, { status: 409, headers: noStore })
   const res = await applyClockTap(c.admin, c.actor, parsed.tap)
   if (!res.ok) return NextResponse.json({ error: res.error, permanent: res.permanent ?? false }, { status: res.status, headers: noStore })
   return NextResponse.json({ ok: true, done: res.done }, { headers: noStore })

@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
 async function answer(a: Exclude<Awaited<ReturnType<typeof servicePlanRouteAuth>>, Response>) {
   const rules = await loadAfterPhotoRules(a.admin, a.orgId)
   const def = afterPhotosOn(null, (await loadOrgProfile(a.admin, a.orgId)).id)
-  return NextResponse.json({ lot: rules.lot, visits: rules.visits, companyDefault: def })
+  return NextResponse.json({ lot: rules.lot, visits: rules.visits, startAway: rules.startAway, companyDefault: def })
 }
 
 export async function GET() {
@@ -24,7 +24,7 @@ export async function GET() {
   return answer(a)
 }
 
-/** PATCH { lot?: boolean | null, visits?: boolean | null } */
+/** PATCH { lot?, visits?, startAway? } (boolean | null = back to the company default) */
 export async function PATCH(request: Request) {
   const a = await servicePlanRouteAuth('templates')
   if (a instanceof Response) return a

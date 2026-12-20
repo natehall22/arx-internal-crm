@@ -17,21 +17,26 @@ export function afterPhotosOn(setting: boolean | null | undefined, profileId: st
 
 /** `orgs.settings.afterPhotos` = `{ lot, visits }` (booleans; absent = the company default). Saved by Settings → Jobs & plans, owners and admins. */
 export const AFTER_PHOTOS_SETTINGS_KEY = 'afterPhotos'
-export type AfterPhotosSettings = { lot: boolean | null; visits: boolean | null }
+/**
+ * `startAway` = "Flag job starts away from the lot" (the crew day flow's location guard, lib/crew-flow.ts): kept in the same small object
+ * because it is the same owner card (Settings → Jobs & plans, crew checks on lot stops) and the same profile default.
+ */
+export type AfterPhotosSettings = { lot: boolean | null; visits: boolean | null; startAway: boolean | null }
+const AFTER_PHOTOS_KEYS = ['lot', 'visits', 'startAway'] as const
 
 export function readAfterPhotosSettings(stored: unknown): AfterPhotosSettings {
   const o = stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {}
-  return { lot: typeof o.lot === 'boolean' ? o.lot : null, visits: typeof o.visits === 'boolean' ? o.visits : null }
+  return { lot: typeof o.lot === 'boolean' ? o.lot : null, visits: typeof o.visits === 'boolean' ? o.visits : null, startAway: typeof o.startAway === 'boolean' ? o.startAway : null }
 }
 
-/** A save `{ lot?, visits? }` (booleans; null = back to the company default) → keys to merge, or why not. */
+/** A save `{ lot?, visits?, startAway? }` (booleans; null = back to the company default) → keys to merge, or why not. */
 export function parseAfterPhotosPatch(body: unknown): { set: Partial<AfterPhotosSettings> } | { error: string } {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   const set: Partial<AfterPhotosSettings> = {}
   for (const [k, v] of Object.entries(b)) {
-    if (k !== 'lot' && k !== 'visits') return { error: `Unknown setting: ${k}` }
-    if (typeof v !== 'boolean' && v !== null) return { error: 'After photos must be on or off' }
-    set[k] = v
+    if (!(AFTER_PHOTOS_KEYS as readonly string[]).includes(k)) return { error: `Unknown setting: ${k}` }
+    if (typeof v !== 'boolean' && v !== null) return { error: 'Each setting must be on or off' }
+    set[k as (typeof AFTER_PHOTOS_KEYS)[number]] = v
   }
   return Object.keys(set).length === 0 ? { error: 'Nothing to save' } : { set }
 }

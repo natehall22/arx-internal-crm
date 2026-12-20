@@ -23,7 +23,7 @@ import { getDocumentBrand } from '@/lib/org-brand'
 import { SERVICE_STEP } from '@/lib/service-plans'
 import { loadVisits } from '@/lib/service-plans-db'
 import { orgDb } from '@/lib/supabase/org-db'
-import { bedAmountsOf, combineLoad, dayBeds, dayLoad, distinctEquipment, isBedWork, quantityText, resolveEquipment, sortStops, stopNumbers, type BedAmounts, type LoadItem, type SoldLine } from '@/lib/truck-sheet'
+import { bedAmountsOf, combineLoad, crewDayNumbers, dayBeds, dayLoad, distinctEquipment, isBedWork, quantityText, resolveEquipment, sortStops, stopNumbers, type BedAmounts, type LoadItem, type SoldLine } from '@/lib/truck-sheet'
 import { loadCrewDayNote, loadEquipmentNames, loadPlanEquipment, loadVisitEquipment } from '@/lib/truck-sheet-db'
 import { loadOwedByCustomer } from '@/lib/visit-collections-db'
 
@@ -185,9 +185,9 @@ export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o:
     )
   }
 
-  // Job stops keep their saved number, else continue after the day's highest visit number.
-  let next = Math.max(0, ...Array.from(numberOf.values()))
-  const jobNumbered = jobDrafts.map((d) => ({ ...d, position: d.position ?? ++next }))
+  // Job stops keep their saved number, else continue after the day's highest visit number (crewDayNumbers: the phone page uses the same).
+  const dayNumbers = crewDayNumbers(dayVisits.map((v) => ({ id: v.id, position: v.routePosition })), jobDrafts)
+  const jobNumbered = jobDrafts.map((d) => ({ ...d, position: dayNumbers.get(d.id) ?? null }))
   const ordered = sortStops([...visitDrafts, ...jobNumbered])
   const names = await loadEquipmentNames(admin, orgId, ordered.flatMap((d) => d.machineIds))
   const perStopLoad = ordered.map((d) => combineLoad(d.sold))

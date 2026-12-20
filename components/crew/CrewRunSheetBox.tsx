@@ -8,12 +8,12 @@ import type { CrewRunSheet } from '@/lib/job-run-sheet'
  * The office's run sheet on a crew stop, above Start: "Read before you start" (always open: the notes that save the day, like a septic
  * line under grade) and a collapsible "Scope" list of names and counts. Never a price. Prints open, black on white.
  */
-export default function CrewRunSheetBox({ sheet }: { sheet: CrewRunSheet }) {
-  const [open, setOpen] = useState(false)
+export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = false }: { sheet: CrewRunSheet; /** The crew day flow shows the notes before Start and the scope once running. */ part?: 'both' | 'read' | 'scope'; scopeOpen?: boolean }) {
+  const [open, setOpen] = useState(scopeOpen)
   const count = sheet.scope.length + (sheet.scopeText ? 1 : 0)
   return (
     <div className="crew-print mt-3 flex flex-col gap-2 text-[#2c2c2a]" data-testid="crew-run-sheet">
-      {sheet.headsUp.length > 0 ? (
+      {part !== 'scope' && sheet.headsUp.length > 0 ? (
         <section aria-label="Read before you start" className="crew-panel rounded-ui border-2 border-[#2c2c2a] bg-[#fff4cc] p-3" data-testid="crew-heads-up">
           <h3 className="text-lg font-bold">Read before you start</h3>
           <ul className="mt-1 flex flex-col gap-2">
@@ -26,7 +26,7 @@ export default function CrewRunSheetBox({ sheet }: { sheet: CrewRunSheet }) {
           </ul>
         </section>
       ) : null}
-      {count > 0 ? (
+      {part !== 'read' && count > 0 ? (
         <section aria-label="Scope" className="crew-panel rounded-ui border-2 border-[#2c2c2a] bg-white">
           <button type="button" aria-expanded={open} className="look-btn-secondary flex min-h-[52px] w-full items-center justify-between rounded-ui px-3 text-left text-lg font-bold" onClick={() => setOpen((o) => !o)}>
             <span>{`Scope (${count})`}</span>

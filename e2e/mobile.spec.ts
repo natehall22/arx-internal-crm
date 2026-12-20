@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -1020,9 +1020,16 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'skip-undo', run: async (p) => { await p.getByRole('button', { name: 'Skip', exact: true }).first().click(); await p.getByRole('button', { name: 'Rain / weather' }).click(); await p.getByRole('button', { name: 'Undo' }).waitFor() } },
+      { name: 'skip-undo', run: async (p) => { await p.getByRole('button', { name: 'Skip / Problem' }).first().click(); await p.getByRole('button', { name: 'Rain / weather' }).click(); await p.getByRole('button', { name: 'Undo' }).waitFor() } },
+      // One stop open at a time: the later stop is "Up next" with no Start / Finish of its own.
+      { name: 'next-stop-only', run: async (p) => {
+        await p.getByTestId('up-next').first().waitFor()
+        if ((await p.getByTestId('up-next').first().getByRole('button').count()) !== 0) throw new Error('an Up next stop must have no buttons')
+        if ((await p.getByTestId('finish-job').count()) !== 1) throw new Error('exactly one Finish job (the next stop)')
+      } },
       // Both ways to add photos on a visit: the camera ("Take photo", capture) and the library ("Choose photos", several at once). The sweep checks both are 44px+.
       { name: 'photo-buttons', run: async (p) => {
+        await p.getByTestId('finish-job').click()
         await p.getByRole('button', { name: /^Take photo/ }).first().waitFor()
         await p.getByRole('button', { name: 'Choose photos' }).first().waitFor()
         const cam = await p.locator('input[data-testid="crew-photo-camera"]').first().evaluate((el) => ({ capture: (el as HTMLInputElement).getAttribute('capture'), multiple: (el as HTMLInputElement).multiple }))
@@ -1030,10 +1037,9 @@ const SCREENS: Screen[] = [
         const lib = await p.locator('input[type=file][multiple]:not([capture])').first().evaluate((el) => (el as HTMLInputElement).accept)
         if (lib !== 'image/*') throw new Error(`library input accept=${lib}`)
       } },
-      { name: 'done-photo', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).first().click(); await p.waitForSelector('text=Done. Add a photo?'); await p.getByRole('button', { name: /^Take photo/ }).first().waitFor(); await p.getByRole('button', { name: 'Choose photos' }).first().waitFor() } },
-      { name: 'skip-reasons', run: async (p) => { await p.getByRole('button', { name: 'Skip', exact: true }).first().click(); await p.waitForSelector('text=Why skip?') } },
-      { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Builder asked' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
-      { name: 'step-results', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('text=Needs a return trip') } },
+      // Done opens the next stop (the step visit), whose Finish asks for its result.
+      { name: 'done-next-opens', run: async (p) => { await p.getByTestId('finish-job').click(); await p.getByTestId('finish-done').click(); await p.waitForSelector('[data-testid=done-stop] >> text=Done'); await p.getByTestId('finish-job').click(); await p.waitForSelector('text=Needs a return trip') } },
+      { name: 'skip-reasons', run: async (p) => { await p.getByRole('button', { name: 'Skip / Problem' }).first().click(); await p.waitForSelector('text=Why skip?') } },
     ] },
   { name: 'crew-day-note', path: '/dev-harness/crew-day-note', ready: 'text=Note from the office',
     mock: async (p) => {
@@ -1048,7 +1054,7 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'done-anyway', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).first().click(); await p.waitForSelector('text=Mark done anyway?') } },
+      { name: 'done-anyway', run: async (p) => { await p.getByTestId('finish-job').click(); await p.waitForSelector('text=Not checked: Blow off drive') } },
       { name: 'qr', run: async (p) => { await p.getByRole('button', { name: 'Show QR code' }).click(); await p.waitForSelector('text=Customer scans this to pay') } },
       { name: 'collect', run: async (p) => { await p.getByRole('button', { name: 'Collected cash / check' }).click(); await p.waitForSelector('text=Amount ($)') } },
     ] },
@@ -1120,7 +1126,7 @@ const SCREENS: Screen[] = [
       await p.route('**/api/threads/d1/texting', (route) => route.fulfill(json({ enabled: true, lastCameBy: null, status: { state: 'ready', phone: '+18505550100', masked: '(850) ***-0100', via: 'consent', name: 'Jane Smith' } })))
     } },
   { name: 'customer-messages-card', path: '/dev-harness/customer-messages-card', ready: 'text=Automatic emails' },
-  { name: 'crew-day-clock', path: '/dev-harness/crew-day-clock', ready: 'text=Crew time',
+  { name: 'crew-day-clock', path: '/dev-harness/crew-day-clock', ready: 'text=Start day',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
       // Stateful like the server: after a clock-in tap the re-read shows the crew clocked in at stop 1.
@@ -1131,20 +1137,18 @@ const SCREENS: Screen[] = [
       })
     },
     states: [
-      { name: 'untick-absent', run: async (p) => { await p.getByRole('button', { name: /Tony Crew/ }).click(); await p.waitForSelector('text=Clock in crew here (2)') } },
-      { name: 'clocked-in', run: async (p) => { await p.getByRole('button', { name: /Clock in crew here/ }).first().click(); await p.waitForSelector('text=Clocked in here') } },
+      { name: 'clocked-in', run: async (p) => { await p.getByTestId('start-job').click(); await p.getByTestId('job-timer').waitFor(); await p.getByTestId('finish-job').waitFor() } },
       { name: 'finish-question', run: async (p) => { await p.waitForSelector('text=What time did Dee Crew finish') } },
     ] },
-  { name: 'crew-day-clocked-in', path: '/dev-harness/crew-day-clocked-in', ready: 'text=Compact tractor',
+  { name: 'crew-day-clocked-in', path: '/dev-harness/crew-day-clocked-in', ready: '[data-testid=job-timer]',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
       await p.route('**/api/crew/day/*/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_IN) : json({ ok: true, done: 3 })))
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'move-crew', run: async (p) => { await p.getByRole('button', { name: 'Move crew here' }).first().click(); await p.waitForSelector('text=Move the crew to this stop?') } },
-      { name: 'done-clock-out', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).first().click(); await p.waitForSelector('text=Driving to the next stop') } },
-      { name: 'clock-out', run: async (p) => { await p.getByRole('button', { name: 'Clock out crew' }).click(); await p.waitForSelector('text=Yes — done for the day') } },
+      { name: 'cant-finish', run: async (p) => { await p.getByRole('button', { name: 'Can’t finish' }).click(); await p.getByRole('button', { name: 'Material short' }).waitFor() } },
+      { name: 'pause', run: async (p) => { await p.getByRole('button', { name: 'Pause', exact: true }).click(); await p.waitForSelector('text=Back from pause') } },
     ] },
   { name: 'crew-day-shift', path: '/dev-harness/crew-day-shift', ready: 'text=End day',
     mock: async (p) => {
@@ -1158,9 +1162,8 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'end-day-confirm', run: async (p) => { await p.getByRole('button', { name: /^End day, running/ }).click(); await p.waitForSelector('text=End the day for everyone on the clock?') } },
+      { name: 'end-day-confirm', run: async (p) => { await p.getByRole('button', { name: 'End day', exact: true }).click(); await p.waitForSelector('text=End the day for everyone on the clock?') } },
       { name: 'break', run: async (p) => { await p.getByRole('button', { name: 'Break', exact: true }).click(); await p.waitForSelector('text=Back from break') } },
-      { name: 'one-person', run: async (p) => { await p.getByRole('button', { name: 'End day for one person' }).click(); await p.waitForSelector('text=End day: Dee Crew') } },
     ] },
   { name: 'crew-day-start-day', path: '/dev-harness/crew-day-clock', ready: 'text=Start day',
     // Stateful like the server: after Start day, the re-read shows the day running (else a re-read races the optimistic view: flaky).
@@ -1173,8 +1176,8 @@ const SCREENS: Screen[] = [
       })
     },
     states: [
-      { name: 'untick-absent', run: async (p) => { await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=2 on the crew') } },
-      { name: 'started', run: async (p) => { await p.getByRole('button', { name: /^Start day/ }).click(); await p.waitForSelector('text=End day') } },
+      { name: 'change-crew', run: async (p) => { await p.getByRole('button', { name: 'Change' }).click(); await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=Crew: Marcus Lead, Dee Crew') } },
+      { name: 'started', run: async (p) => { await p.getByRole('button', { name: 'Start day', exact: true }).click(); await p.waitForSelector('text=Day started') } },
     ] },
   { name: 'my-day-clock', path: '/dev-harness/my-day-clock', ready: 'text=End day',
     mock: async (p) => {
@@ -1186,17 +1189,18 @@ const SCREENS: Screen[] = [
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_MEMBER) : json({ ok: false, error: 'Your crew lead clocks the crew in.' }, 403)))
     },
     states: [{ name: 'no-buttons', run: async (p) => { await p.waitForSelector('text=Day started by Marcus Lead'); if ((await p.getByRole('button', { name: /Start day|End day|Break/ }).count()) > 0) throw new Error('a crew member must not see clock buttons') } }] },
-  { name: 'crew-day-project', path: '/dev-harness/crew-day-project', ready: 'text=Project work today',
+  { name: 'crew-day-project', path: '/dev-harness/crew-day-project', ready: '[data-testid=up-next]',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
       await p.route('**/api/crew/day/*/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE) : json({ ok: true, done: 3 })))
     },
     states: [
-      { name: 'project-stop', run: async (p) => { await p.waitForSelector('[data-testid=project-stop] >> text=Day 2 of 2'); await p.getByRole('link', { name: 'Photos & notes' }).waitFor() } },
+      // Visits come first in route order; the grading stop waits in Up next (day 2 of 2).
+      { name: 'project-up-next', run: async (p) => { await p.waitForSelector('[data-testid=up-next] >> text=Lot 14 · Oak Ridge'); if ((await p.getByTestId('up-next').getByRole('button').count()) !== 0) throw new Error('Up next has no Start') } },
     ] },
   // A builder's lot stop for a crew lead: Pallets used, Extra items (search + steppers), Required after photos (2 of 4), Done refused.
   // Primary crew buttons must be 48px+ (gloves, one hand); the generic sweep adds no sideways scroll, 44px targets and 16px inputs.
-  { name: 'crew-day-lot', path: '/dev-harness/crew-day-lot', ready: 'text=Pallets used',
+  { name: 'crew-day-lot', path: '/dev-harness/crew-day-lot', ready: '[data-testid=finish-job]',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
       await p.route('**/api/crew/day/*/pallets', (route) => route.fulfill(json({ ok: true })))
@@ -1204,17 +1208,20 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'big-buttons', run: async (p) => {
-        for (const name of ['Save pallets', '+ Add item', 'Take Left photo', 'Take Right photo', 'Done']) {
+        await p.getByTestId('finish-job').click()
+        for (const name of ['Same as scope', '+ Add item', 'Take Left photo', 'Take Right photo', 'Done']) {
           const b = await p.getByRole('button', { name: new RegExp(`^${name.replace('+', '\\+')}`) }).first().boundingBox()
           if (!b || b.height < 48) throw new Error(`${name} is ${b?.height}px tall (crew buttons need 48px+)`)
         }
-        const done = await p.getByTestId('lot-done').boundingBox()
-        if (!done || done.width < 300) throw new Error(`Done should be full width, is ${done?.width}px`)
+        const done = await p.getByTestId('finish-done').boundingBox()
+        if (!done || done.width < 260) throw new Error(`Done should fill the Finish sheet, is ${done?.width}px`)
       } },
       { name: 'pallets-entry', run: async (p) => {
+        await p.getByTestId('finish-job').click()
         const inp = p.getByLabel('Pallets used', { exact: true })
         if ((await inp.getAttribute('inputmode')) !== 'decimal') throw new Error('pallets input needs the number keypad')
-        await inp.fill('9'); await p.getByRole('button', { name: 'Save pallets' }).click(); await p.waitForSelector('text=Saved')
+        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
+        if ((await inp.inputValue()) !== '10') throw new Error('Same as scope should fill the scope count')
       } },
       { name: 'add-item-search', run: async (p) => {
         await p.getByRole('button', { name: '+ Add item' }).click()
@@ -1229,10 +1236,99 @@ const SCREENS: Screen[] = [
         const add = await p.getByRole('button', { name: 'Add item', exact: true }).boundingBox()
         if (!add || add.height < 48) throw new Error(`Add item is ${add?.height}px tall`)
       } },
-      { name: 'done-refused', run: async (p) => { await p.getByTestId('lot-done').click({ force: true }); await p.waitForSelector('[role=alert] >> text=photos first') } },
+      { name: 'done-refused', run: async (p) => { await p.getByTestId('finish-job').click(); await p.getByTestId('finish-done').click({ force: true }); await p.waitForSelector('[role=alert] >> text=photos first') } },
+    ] },
+  { name: 'job-labor-flags', path: '/dev-harness/job-labor-flags', ready: '[data-testid=job-labor-flags]',
+    mock: async (p) => {
+      await p.route('**/api/ops/jobs/*/labor', (route) => route.fulfill(json({ ready: true, people: [{ name: 'Marcus Lead', hours: 1.2, days: 1, onClockNow: false }, { name: 'Dee Crew', hours: 1.2, days: 1, onClockNow: false }], crewHours: 2.4, onSiteHours: 1.2, crewSize: 2, days: 1, openClocks: 0, workTypes: [], crew: 'Green Team', estimate: { hours: null, source: null, linesWithoutHours: 0 }, overHours: null, pallets: { sold: 10, used: 10 }, hoursPerPallet: 0.24, money: null,
+        flags: ['Started away from the lot · Thu, Dec 17, 8:12 AM · 1.4 km away · Marcus Lead, Dee Crew', 'Finished fast: 0.24 crew hours per scope pallet vs the company’s 0.9 — check the work'] })))
+    } },
+  { name: 'after-photos-settings', path: '/dev-harness/after-photos-settings', ready: 'text=Flag job starts away from the lot',
+    mock: async (p) => { await p.route('**/api/admin/after-photos', (route) => route.fulfill(json({ lot: true, visits: false, startAway: true, companyDefault: true }))) } },
+  // The crew day flow (2026-12-19): Start day done, Load list with pallets loaded, Lots 14 + 15 side by side under ONE Start job, Lot 3
+  // (another development) waiting in Up next with no Start. Start sends one shared clock-in; Done on a lot moves the clock to the other.
+  { name: 'crew-day-flow', path: '/dev-harness/crew-day-flow', ready: '[data-testid=side-by-side]',
+    mock: async (p) => {
+      await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
+      // Stateful like the server: after the clock-in the re-read shows the crew on Lots 14 + 15.
+      let inAt = false
+      await p.route('**/api/crew/day/*/clock', (route) => {
+        if (route.request().method() !== 'GET') { inAt = true; return route.fulfill(json({ ok: true, done: 3 })) }
+        return route.fulfill(json(inAt ? HARNESS_CLOCK_STATE_FLOW_IN : HARNESS_CLOCK_STATE_FLOW))
+      })
+    },
+    states: [
+      { name: 'load-list', run: async (p) => {
+        const t = await p.getByTestId('load-list').innerText()
+        if (!/Sod pallet - Zoysia\s+18/.test(t) || !/Sod pallet - Bermuda\s+12/.test(t)) throw new Error(`load list should total by item: ${t}`)
+        if (/\$/.test(t)) throw new Error('no money on the load list')
+        if ((await p.getByLabel('Pallets loaded on truck').inputValue()) !== '30') throw new Error('pallets loaded not shown')
+      } },
+      { name: 'side-by-side-start', run: async (p) => {
+        const sent: Array<Record<string, unknown>> = []
+        p.on('request', (r) => { if (r.url().includes('/clock') && r.method() === 'POST') sent.push(JSON.parse(r.postData() || '{}')) })
+        if ((await p.getByTestId('start-job').count()) !== 1) throw new Error('one Start job for the side-by-side lots')
+        if ((await p.getByTestId('up-next').filter({ hasText: 'Pine Hill' }).getByRole('button').count()) !== 0) throw new Error('Lot 3 (Pine Hill) must have no Start')
+        await p.getByTestId('start-job').click()
+        await p.waitForTimeout(800)
+        const inTap = sent.find((b) => b.action === 'clock_in')
+        if (!inTap || JSON.stringify(inTap.workOrderIds) !== JSON.stringify(['wo-lot-1', 'wo-lot-2'])) throw new Error(`side-by-side start should send both lots: ${JSON.stringify(sent)}`)
+        await p.getByTestId('job-timer').first().waitFor()
+      } },
+      { name: 'end-day-summary', run: async (p) => { const t = await p.getByTestId('end-day-summary').innerText(); if (!/0 of 3 stops done/.test(t) || !/Pallets used 0 of 30 loaded · 30 left on the truck/.test(t) || !/Crew hours today: 6 h/.test(t)) throw new Error(t) } },
+    ] },
+  { name: 'crew-day-flow-running', path: '/dev-harness/crew-day-flow-running', ready: '[data-testid=job-timer]',
+    mock: async (p) => {
+      await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
+      await p.route('**/api/crew/day/*/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_FLOW_IN) : json({ ok: true, done: 3 })))
+      await p.route('**/api/crew/day/*/pallets', (route) => route.fulfill(json({ ok: true })))
+      await p.route('**/api/crew/day/*/stops/*/done', (route) => route.fulfill(json({ ok: true })))
+      await p.route('**/api/crew/day/*/roll', (route) => route.fulfill(json({ ok: true, to: '2026-11-11', rolls: 1 })))
+    },
+    states: [
+      // Done on Lot 14 (photos in): pallets saved, the stop done, and the clock moves to Lot 15 alone (re-split from now) — Done stops this lot's clock.
+      { name: 'finish-done-moves-clock', run: async (p) => {
+        const sent: Array<{ url: string; body: Record<string, unknown> }> = []
+        p.on('request', (r) => { if (r.method() === 'POST') sent.push({ url: r.url(), body: JSON.parse(r.postData() || '{}') }) })
+        await p.getByTestId('finish-job').first().click()
+        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
+        await p.getByTestId('finish-done').click()
+        await p.waitForSelector('[data-testid=done-stop] >> text=Lot 14')
+        await p.waitForTimeout(800)
+        const pal = sent.find((s) => s.url.includes('/pallets'))
+        if (!pal || pal.body.used !== '10') throw new Error('pallets used not saved')
+        if (!sent.some((s) => s.url.includes('/stops/wo-lot-1/done'))) throw new Error('lot done not sent')
+        const moved = sent.find((s) => s.url.includes('/clock') && s.body.action === 'clock_in')
+        if (!moved || moved.body.workOrderId !== 'wo-lot-2' || moved.body.workOrderIds) throw new Error(`clock should move to Lot 15 alone: ${JSON.stringify(sent.map((s) => s.body))}`)
+      } },
+      { name: 'cant-finish', run: async (p) => {
+        await p.getByRole('button', { name: 'Can’t finish' }).first().click()
+        await p.getByRole('button', { name: 'Weather' }).click()
+        await p.getByLabel('Pallets laid so far').fill('4')
+        const roll = p.waitForRequest((r) => r.url().includes('/roll') && r.method() === 'POST')
+        await p.getByRole('button', { name: 'Send' }).click()
+        const body = JSON.parse((await roll).postData() || '{}')
+        if (body.reason !== 'weather' || body.problem?.kind !== 'cant_finish' || body.problem?.palletsSoFar !== '4') throw new Error(JSON.stringify(body))
+        await p.waitForSelector('text=rolled to')
+      } },
+      // A failed roll (no signal / already moved) keeps the job open and its clock running: nothing reads Done, Send again retries.
+      { name: 'cant-finish-roll-fails', run: async (p) => {
+        await p.route('**/api/crew/day/*/roll', (route) => route.fulfill(json({ error: 'Already moved' }, 409)))
+        const clockPosts: string[] = []
+        p.on('request', (r) => { if (r.url().includes('/clock') && r.method() === 'POST') clockPosts.push(r.postData() || '') })
+        await p.getByRole('button', { name: 'Can’t finish' }).first().click()
+        await p.getByRole('button', { name: 'Weather' }).click()
+        await p.getByRole('button', { name: 'Send' }).click()
+        await p.waitForSelector('[role=alert] >> text=The job is still open')
+        await p.waitForTimeout(500)
+        if (clockPosts.length) throw new Error(`the clock must not stop when the roll fails: ${clockPosts.join(' ')}`)
+        if ((await p.getByTestId('done-stop').count()) !== 0) throw new Error('nothing should read Done')
+        await p.getByTestId('problem-sheet').getByRole('button', { name: 'Send' }).waitFor()
+      } },
+      { name: 'end-day-open-job', run: async (p) => { await p.getByRole('button', { name: 'End day', exact: true }).click(); await p.waitForSelector('text=Lot 14 · Oak Ridge still open — finish or leave for tomorrow?') } },
     ] },
   // The same crew page in a company's skin (gold look on screen): passes the same sweep, and PRINTS black on white (no gradients, no controls).
-  { name: 'crew-day-lot-themed', path: '/dev-harness/crew-day-lot-themed', ready: 'text=Pallets used',
+  { name: 'crew-day-lot-themed', path: '/dev-harness/crew-day-lot-themed', ready: '[data-testid=finish-job]',
     mock: async (p) => { await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true }))) },
     states: [
       { name: 'skin-on', run: async (p) => {
@@ -1243,15 +1339,14 @@ const SCREENS: Screen[] = [
       } },
       { name: 'run-sheet', run: async (p) => {
         await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
-        const body = await p.getByTestId('crew-run-sheet').innerText()
+        const body = await p.getByTestId('crew-run-sheet').first().innerText()
         if (!/Septic line is 1 ft under grade/.test(body)) throw new Error('heads-up note missing')
         if (/\$|price|total/i.test(body)) throw new Error('a crew run sheet must never show money')
         const t = p.getByRole('button', { name: /^Scope/ }); const tb = await t.boundingBox()
         if (!tb || tb.height < 48) throw new Error(`Scope toggle is ${tb?.height}px tall`)
-        if (await p.getByText('Pine straw').isVisible()) throw new Error('scope should start collapsed')
-        await t.click(); await p.getByText('24 bales').waitFor()
-        // above the Pallets box (and so above Start)
-        const a = await p.getByTestId('crew-heads-up').boundingBox(); const b = await p.getByTestId('pallets-used').boundingBox()
+        // Running (no clock on this page): the scope is open; the notes sit above Finish job.
+        await p.getByText('24 bales').first().waitFor()
+        const a = await p.getByTestId('crew-heads-up').boundingBox(); const b = await p.getByTestId('finish-job').boundingBox()
         if (!a || !b || a.y > b.y) throw new Error('Read before you start must sit above the stop actions')
       } },
       { name: 'print-black-white', run: async (p) => {

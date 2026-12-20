@@ -2,12 +2,18 @@
 
 import { useEffect, useState } from 'react'
 
+import { durationText } from '@/lib/crew-flow'
+
 import { ClockNotices } from './ClockPanel'
 import { clockTime, type Clock, type ClockPerson } from './useClock'
 
 const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
 const primary = `${btn} bg-[#2c2c2a] text-white`
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
+// The crew day flow's day card (crew phone page): same sun-readable field style as the rest of the crew page.
+const flowCard = 'look-card flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]' // ui-ok: crew field UI, matches the crew stop cards
+const flowNote = 'rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
+const flowStart = 'look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center rounded-xl bg-green-800 px-4 text-2xl font-extrabold text-white disabled:bg-gray-200 disabled:text-ink' // ui-ok: crew field UI, the green Start day
 
 /** Re-render every half minute so the running time moves. */
 function useNow(everyMs = 30_000): number {
@@ -73,6 +79,7 @@ export function DayClockCard({
   title = 'Day clock',
   viewerUserId = null,
   onPaidHours,
+  variant = 'full',
 }: {
   clock: Clock
   selected: string[]
@@ -82,11 +89,17 @@ export function DayClockCard({
   viewerUserId?: string | null
   /** Paid hours today so far for the people shown (2 decimals). */
   onPaidHours?: (hours: number) => void
+  /**
+   * 'flow' = the crew phone page's day flow (2026-12-19): Start day with the remembered crew in one line ("Crew: … · Change"), then a
+   * one-line status with Break. End day lives at the bottom of that page (EndDayCard), so this card has no End day in that mode.
+   */
+  variant?: 'full' | 'flow'
 }) {
   const { state, tap, latestOnClock } = clock
   const now = useNow()
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [perPerson, setPerPerson] = useState(false)
+  const [changing, setChanging] = useState(false)
   const shown = state ? (viewerUserId ? state.people.filter((p) => p.userId === viewerUserId) : state.people) : []
   const paidHours = paidDayHours(shown)
   useEffect(() => {
@@ -115,6 +128,89 @@ export function DayClockCard({
     // Fresh list of who is on the clock: a stale screen must not leave anyone's day running.
     const fresh = ids ?? (viewerUserId ? (await latestOnClock()).filter((id) => id === viewerUserId) : await latestOnClock())
     if (fresh.length) void tap('day_end', { userIds: fresh })
+  }
+
+  const picker = (list: ClockPerson[]) => (
+    <div className="flex flex-wrap gap-2">
+      {list.map((p) => {
+        const on = selected.includes(p.userId)
+        return (
+          <button
+            key={p.userId}
+            type="button"
+            aria-pressed={on}
+            className={`${btn} border-2 ${on ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-[#2c2c2a] bg-white text-[#2c2c2a] line-through'}`}
+            onClick={() => setSelected(on ? selected.filter((id) => id !== p.userId) : [...selected, p.userId])}
+          >
+            {on ? '✓ ' : ''}
+            {p.name}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  if (variant === 'flow') {
+    const crewNames = people.filter((p) => selected.includes(p.userId)).map((p) => p.name)
+    return (
+      <section aria-label={title} className={flowCard} data-testid="flow-day">
+        <ClockNotices clock={clock} />
+        {late ? (
+          <p role="status" className={flowNote}>
+            {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? End day is at the bottom.`}
+          </p>
+        ) : null}
+        {started ? (
+          <>
+            <p className="text-lg font-bold">
+              {everyBreak ? 'On break' : 'Day started'} {earliest ? `${clockTime(earliest, tz)} · ${durationText(now - Date.parse(earliest))}` : ''}
+            </p>
+            <p className="text-base">{onShift.length === people.length && multi ? 'Whole crew on the clock' : onShift.map((p) => p.name).join(', ')}</p>
+            {/* At a stop, Pause sits on the running job; between stops the break is here. */}
+            {onClock.length > 0 && !people.some((p) => p.open) ? (
+              <button type="button" aria-pressed={everyBreak} className={outline} onClick={() => void tap(anyBreak ? 'break_end' : 'break_start', { userIds: anyBreak ? onClock.filter((p) => p.onBreak).map((p) => p.userId) : onClock.map((p) => p.userId) })}>
+                {anyBreak ? 'Back from break' : 'Break'}
+              </button>
+            ) : null}
+            {idle.length > 0 ? (
+              <button type="button" className={outline} aria-expanded={changing} onClick={() => setChanging(!changing)}>
+                {changing ? 'Close' : `Start ${idle.length === 1 ? idle[0].name : `${idle.length} more`} later in the day`}
+              </button>
+            ) : null}
+            {changing && idle.length > 0 ? (
+              <>
+                {picker(idle)}
+                <button type="button" className={primary} disabled={startIds.length === 0} onClick={() => void tap('day_start', { userIds: startIds })}>
+                  {startIds.length ? `Start day for ${startIds.length} more` : 'Tick who’s starting'}
+                </button>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={flowStart}
+              disabled={startIds.length === 0}
+              onClick={() => void tap('day_start', { userIds: startIds })}
+            >
+              Start day
+            </button>
+            {multi ? (
+              <p className="text-base">
+                <span className="font-semibold">Crew: </span>
+                {crewNames.length ? crewNames.join(', ') : 'nobody ticked'}
+                {' · '}
+                <button type="button" className="min-h-[48px] px-1 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+                  {changing ? 'Done' : 'Change'}
+                </button>
+              </p>
+            ) : null}
+            {multi && changing ? picker(idle) : null}
+          </>
+        )}
+      </section>
+    )
   }
 
   return (
@@ -185,23 +281,7 @@ export function DayClockCard({
       {multi && (started || idle.length > 0) ? (
         <div className="flex flex-col gap-2">
           {started ? <p className="text-base font-semibold">{idle.length > 0 ? 'Tick who’s at the next stop · tick the rest to start their day' : 'Tick who’s at the next stop'}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {(started ? people : idle).map((p) => {
-              const on = selected.includes(p.userId)
-              return (
-                <button
-                  key={p.userId}
-                  type="button"
-                  aria-pressed={on}
-                  className={`${btn} border-2 ${on ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-[#2c2c2a] bg-white text-[#2c2c2a] line-through'}`}
-                  onClick={() => setSelected(on ? selected.filter((id) => id !== p.userId) : [...selected, p.userId])}
-                >
-                  {on ? '✓ ' : ''}
-                  {p.name}
-                </button>
-              )
-            })}
-          </div>
+          {picker(started ? people : idle)}
           {started && idle.length > 0 ? (
             <button type="button" className={primary} disabled={startIds.length === 0} onClick={() => void tap('day_start', { userIds: startIds })}>
               {startIds.length ? `Start day for ${startIds.length} more` : 'Tick who’s starting'}

@@ -22,7 +22,7 @@ Switch `timeTracking` (`ORG_FEATURE_DEFS`, **default OFF**; ARX unchanged). Migr
   price-book items with unit `hour` — empty until migration 202611100090) stop when the crew moves / leaves.
   Phone outbox `lib/time-clock-queue.ts` (Zustand persist, in order, `tapId` makes a resend a no-op); phone time is used,
   corrected and flagged when the phone clock is > 5 min off; taps > 7 days old refused. One open work + one open break
-  per person (partial unique indexes). Location only at the tap and only with `settings.timeTracking.captureLocation`.
+  per person (partial unique indexes). Location only at the tap and only with `settings.timeTracking.captureLocation`. Amended 2026-12-19: also for a crew phone link's job clock-in only (never the signed-in job card, never office edits), when the owner turned on "Flag job starts away from the lot" (`settings.afterPhotos.startAway`, OFF for every company until ticked, and OFF while service plans is off; amended 2026-12-19, owner decision).
 
 - **Forgot to clock out:** `autoCloseForgotten` (crew page / job card / office list load + morning cron, switch on) stops a
   clock older than `autoCloseHours` (default 12) at the person's last tap, `end_source auto_closed`, flagged; the lead is
@@ -120,3 +120,4 @@ Sod crews work 2–3 adjacent lots side by side. Crew page → Project work → 
 - **Stop:** Clock out / Done / End day end the entry (all lots). **"Done with this lot"** on one lot = a clock-in with the remaining lots (or the one left): the entry ends at that moment and a new one starts, so the rest is re-split from then. The same set again is "already here". Office edits that move a shared entry to one stop (or change its kind) drop the set; edit / remove re-cost every lot it was on.
 - Before the migration: reads work unchanged (`TIME_ENTRY_COLUMNS = '*'`); a several-lots tap answers 503 "Starting on several lots at once turns on once its database update is applied" (permanent, nothing left half-moved).
 - Not built: several lots from the signed-in job page card (it clocks one job).
+- **Amended 2026-12-19 (crew day flow):** the crew page starts several lots from the side-by-side card's one Start job (adjacent lots of one development, `sideBySideGroup`); `SeveralLotsStart` was deleted. A crew-link `clock_in` is refused on a later untouched stop (`crewStartRefusal`); a job clock-in may carry the phone's location and a start flag (`start_flag`, office only). See service-plans-and-visits.md → Crew day flow.
