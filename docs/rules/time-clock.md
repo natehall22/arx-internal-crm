@@ -121,3 +121,5 @@ Sod crews work 2–3 adjacent lots side by side. Crew page → Project work → 
 - Before the migration: reads work unchanged (`TIME_ENTRY_COLUMNS = '*'`); a several-lots tap answers 503 "Starting on several lots at once turns on once its database update is applied" (permanent, nothing left half-moved).
 - Not built: several lots from the signed-in job page card (it clocks one job).
 - **Amended 2026-12-19 (crew day flow):** the crew page starts several lots from the side-by-side card's one Start job (adjacent lots of one development, `sideBySideGroup`); `SeveralLotsStart` was deleted. A crew-link `clock_in` is refused on a later untouched stop (`crewStartRefusal`); a job clock-in may carry the phone's location and a start flag (`start_flag`, office only). See service-plans-and-visits.md → Crew day flow.
+
+- **One outbox (2026-12-20):** `lib/time-clock-queue.ts` is also the outbox for every crew day page write (stop Done, roll, pallets, lot items, checklist), in one tap order with the clock taps; rules in service-plans-and-visits.md "Crew day with no signal".

@@ -7,6 +7,7 @@ import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { ymdInZone } from '@/lib/service-plans'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +20,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(_request: Request, { params }: { params: { token: string; id: string } }) {
   const admin = createServiceClient()
   const crew = await activeCrewDay(admin, params.token)
-  if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
+  if (!crew) return NextResponse.json(await crewLinkGone(params.token), { status: 404 })
   const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
   const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })

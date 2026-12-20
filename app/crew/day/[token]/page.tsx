@@ -145,6 +145,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   )
   return (
     <CrewDayList
+      renderedAt={new Date().toISOString()}
+      timeZone={timeZone}
       runSheets={runSheets}
       rememberedCrew={rememberedCrew}
       workedToday={Array.from(stopClock.worked)}

@@ -1,8 +1,11 @@
 /**
  * The ONE place that decides which service worker lives where.
  *
- * Only the canvass app has a service worker: `/canvass-sw.js`, scope `/canvass` (served with
- * `Service-Worker-Allowed: /canvass`, see next.config.js). Before 2026-11 two workers (`/sw.js` and `/canvass-sw.js`)
+ * Two workers, never sharing a scope:
+ *   - the canvass app: `/canvass-sw.js`, scope `/canvass` (served with `Service-Worker-Allowed: /canvass`, see next.config.js);
+ *   - the crew day page (2026-12-20, works with no signal): `/crew-sw.js`, registered twice — scope `/crew/day/` (texted
+ *     crew links) and scope `/my-day` (a signed-in crew lead). Both are narrower than the script's own folder (`/`), so no
+ *     Service-Worker-Allowed header is needed; neither overlaps `/canvass` or the retired `/` scope. Before 2026-11 two workers (`/sw.js` and `/canvass-sw.js`)
  * both registered at scope `/`, and a scope holds ONE registration, so the script flipped on every move between CRM
  * pages and /canvass. `/sw.js` is deleted; phones that still hold either old `/`-scope registration are cleaned up here.
  *
@@ -120,4 +123,61 @@ export async function registerCanvassServiceWorker(): Promise<ServiceWorkerRegis
     .then(() => cleanupLegacyServiceWorkers())
     .catch(() => {})
   return registration
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The crew day page (public/crew-sw.js)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const CREW_SW_URL = '/crew-sw.js'
+/** Keep in step with public/crew-sw.js (it only ever deletes caches starting with "crew-"). */
+export const CREW_PAGE_CACHE = 'crew-pages-v1'
+export const CREW_STATIC_CACHE = 'crew-static-v1'
+
+/** The crew worker's scope for a page, or null when the page is not a crew day page (the dev harness, any other screen). */
+export function crewSwScopeFor(pathname: string): string | null {
+  if (pathname.startsWith('/crew/day/')) return '/crew/day/'
+  if (pathname === '/my-day' || pathname.startsWith('/my-day/')) return '/my-day'
+  return null
+}
+
+/** The key the worker saves a page under (no hash). */
+function pageKey(href: string): string {
+  const u = new URL(href)
+  return u.origin + u.pathname + u.search
+}
+
+/**
+ * Crew day page: register the crew worker for this page's scope, then save this page and the files it loaded, so the
+ * next open works with no signal. The first visit is not yet run by the worker, so the page saves itself; after that the
+ * worker refreshes the saved copy on every open with signal. Never throws.
+ */
+export async function registerCrewServiceWorker(): Promise<void> {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || typeof caches === 'undefined') return
+    const scope = crewSwScopeFor(window.location.pathname)
+    if (!scope) return
+    await navigator.serviceWorker.register(CREW_SW_URL, { scope })
+    const key = pageKey(window.location.href)
+    const pages = await caches.open(CREW_PAGE_CACHE)
+    if (!navigator.serviceWorker.controller || !(await pages.match(key))) {
+      const res = await fetch(key, { credentials: 'same-origin', cache: 'no-store' })
+      if (res.ok && !res.redirected) await pages.put(key, res)
+    }
+    const files = Array.from(new Set(performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.startsWith(`${window.location.origin}/_next/static/`))))
+    const stat = await caches.open(CREW_STATIC_CACHE)
+    await Promise.all(files.map(async (f) => ((await stat.match(f)) ? null : stat.add(f).catch(() => null))))
+  } catch {
+    // private mode / storage full: the page still works online
+  }
+}
+
+/** A dead link / signed-out lead: forget the saved copy of this page (addresses and gate codes never stay on the phone). */
+export async function forgetCrewPage(href: string): Promise<void> {
+  try {
+    if (typeof caches === 'undefined') return
+    await (await caches.open(CREW_PAGE_CACHE)).delete(pageKey(href))
+  } catch {
+    // nothing saved
+  }
 }

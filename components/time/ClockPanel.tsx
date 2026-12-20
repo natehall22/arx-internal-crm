@@ -208,7 +208,8 @@ export function ClockPanel({
  * The notes at the top of any clock screen: taps that didn’t go through, taps waiting for signal, who is using a shared
  * crew phone, and “what time did you finish?” for a clock left running. One component for the stop clock and the day clock.
  */
-export function ClockNotices({ clock }: { clock: Clock }) {
+/** `showQueue` off: the page shows waiting / failed saves in its own banner (the crew day page's one outbox banner). */
+export function ClockNotices({ clock, showQueue = true }: { clock: Clock; showQueue?: boolean }) {
   const { state, pending, failed, dismissFailed, tap, setTapper, tappedBy, leads } = clock
   const [answers, setAnswers] = useState<Record<string, string>>({})
   if (!state || state.people.length === 0 || !state.ready) return null
@@ -216,7 +217,7 @@ export function ClockNotices({ clock }: { clock: Clock }) {
   const needTapper = leads.length > 1 && !tappedBy
   return (
     <>
-      {failed.map((f) => (
+      {(showQueue ? failed : []).map((f) => (
         <div key={f.id} role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 bg-white p-3 text-base">
           <p className="font-semibold text-red-800">A tap didn’t go through: {f.error}</p>
           <button type="button" className={outline} onClick={() => dismissFailed(f.id)}>
@@ -224,7 +225,7 @@ export function ClockNotices({ clock }: { clock: Clock }) {
           </button>
         </div>
       ))}
-      {pending > 0 ? <p className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base">{`${pending} tap${pending === 1 ? '' : 's'} waiting for signal — they’ll send on their own. Times are kept.`}</p> : null}
+      {showQueue && pending > 0 ? <p className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base">{`${pending} tap${pending === 1 ? '' : 's'} waiting for signal — they’ll send on their own. Times are kept.`}</p> : null}
 
       {needTapper ? (
         <div className="flex flex-col gap-2">

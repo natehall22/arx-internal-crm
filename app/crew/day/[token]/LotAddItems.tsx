@@ -1,9 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { lotLinesOverlay, overlayItems } from '@/lib/crew-offline'
 import { MAX_CREW_LINE_QTY, type CrewLotItems } from '@/lib/lot-work'
 import { lineNameWithOption, unitLabel } from '@/lib/price-list'
+import { useTimeClockQueue } from '@/lib/time-clock-queue'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
 const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
@@ -14,26 +16,30 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 const newKey = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`)
 const units = (unit: string | null) => (unit ? ` ${unitLabel(unit)}` : '')
 
-type Mine = CrewLotItems['mine'][number]
+type Mine = CrewLotItems['mine'][number] & { waiting?: boolean }
 
 /**
  * "Extra items" on a builder's lot stop: the crew lead adds what this house needed beyond the plan (more plants, another pallet, mulch)
  * from the lot's own price list. Names and counts only — no prices on a crew page. The crew may change or remove its own item today,
  * until the office bills it; the office sees "Added by crew".
+ * Every add / change / remove goes through the phone's outbox (lib/time-clock-queue.ts): it shows at once and sends when there is
+ * signal; an add still on the phone says "Waiting to send" and can't be changed until it has the server's line id.
  */
-export default function LotAddItems({ token, stopId, items }: { token: string; stopId: string; items: CrewLotItems }) {
-  const [mine, setMine] = useState<Mine[]>(items.mine)
+export default function LotAddItems({ token, stopId, items, renderedAt = '' }: { token: string; stopId: string; items: CrewLotItems; renderedAt?: string }) {
+  const enqueue = useTimeClockQueue((s) => s.enqueue)
+  const pendingAll = useTimeClockQueue((s) => s.pending)
+  const sentAll = useTimeClockQueue((s) => s.sent)
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const mine = useMemo<Mine[]>(() => (mounted ? lotLinesOverlay(items.mine, overlayItems(pendingAll, sentAll, token, renderedAt), stopId, items.catalog) : items.mine), [mounted, items, pendingAll, sentAll, token, renderedAt, stopId])
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [itemId, setItemId] = useState('')
   const [optionKey, setOptionKey] = useState('')
   const [qty, setQty] = useState('1')
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  /** Armed at the first tap: a double tap never adds the same item twice. */
-  const inFlight = useRef(false)
-  /** The key of the add attempt in progress (kept across retries; a new one after a successful add or Cancel). */
+  /** The key of the add attempt in progress: it is also the outbox tap id, so a double tap is ONE add (a new key after an add or Cancel). */
   const attemptKey = useRef<string>(newKey())
 
   const item = items.catalog.find((i) => i.id === itemId) ?? null
@@ -42,62 +48,35 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
   const qtyNum = Number(qty)
   const qtyOk = Number.isFinite(qtyNum) && qtyNum > 0 && qtyNum <= MAX_CREW_LINE_QTY && (item?.fraction || Number.isInteger(qtyNum))
 
-  async function send(method: 'POST' | 'PATCH' | 'DELETE', body: Record<string, unknown>): Promise<{ ok: boolean; id?: string }> {
-    if (inFlight.current) return { ok: false }
-    inFlight.current = true
-    setBusy(true)
-    setMsg(null)
-    try {
-      const res = await fetch(`/api/crew/day/${token}/lot-items`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: stopId, ...body }) })
-      const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string }
-      if (!res.ok) {
-        setMsg(d.error ?? 'Could not save. Try again.')
-        return { ok: false }
-      }
-      return { ok: true, id: d.id }
-    } catch {
-      setMsg('No signal. Try again.')
-      return { ok: false }
-    } finally {
-      inFlight.current = false
-      setBusy(false)
-    }
-  }
-
-  function reset() {
+  /** `keepKey`: after an add the key stays until the next item is picked, so a second tap of the same Add is the same tap (one line). */
+  function reset(keepKey = false) {
     setOpen(false)
     setSearch('')
     setItemId('')
     setOptionKey('')
     setQty('1')
     setNote('')
-    attemptKey.current = newKey()
+    if (!keepKey) attemptKey.current = newKey()
   }
 
-  async function add() {
+  const url = `/api/crew/day/${token}/lot-items`
+  function add() {
     if (!item || !qtyOk) return
-    const r = await send('POST', { itemId: item.id, optionKey: optionKey || undefined, qty: round2(qtyNum), note: note.trim() || undefined, clientKey: attemptKey.current })
-    if (!r.ok || !r.id) return
-    // A retry that found the line already made: it is already in the list when the page was reloaded; never show it twice.
-    if (mine.some((x) => x.id === r.id)) {
-      reset()
-      return
-    }
     const opt = item.options.find((o) => o.key === optionKey)
-    setMine((m) => [...m, { id: r.id as string, description: lineNameWithOption(item.name, opt?.label ?? null), unit: item.unit || null, qty: round2(qtyNum), note: note.trim() || null, fraction: item.fraction, canChange: true }])
-    reset()
+    const key = attemptKey.current
+    enqueue(url, { tapId: key, id: stopId, itemId: item.id, optionKey: optionKey || undefined, qty: round2(qtyNum), note: note.trim() || undefined, clientKey: key, at: new Date().toISOString() }, undefined, { label: lineNameWithOption(item.name, opt?.label ?? null) })
+    reset(true)
     setMsg('Added. The office will see it.')
   }
 
-  async function changeQty(l: Mine, next: number) {
-    if (next <= 0) return
-    const r = await send('PATCH', { lineId: l.id, qty: round2(next) })
-    if (r.ok) setMine((m) => m.map((x) => (x.id === l.id ? { ...x, qty: round2(next) } : x)))
+  function changeQty(l: Mine, next: number) {
+    if (next <= 0 || !l.canChange) return
+    enqueue(url, { id: stopId, lineId: l.id, qty: round2(next), at: new Date().toISOString() }, undefined, { method: 'PATCH', label: `${l.description} count` })
   }
 
-  async function remove(l: Mine) {
-    const r = await send('DELETE', { lineId: l.id })
-    if (r.ok) setMine((m) => m.filter((x) => x.id !== l.id))
+  function remove(l: Mine) {
+    if (!l.canChange) return
+    enqueue(url, { id: stopId, lineId: l.id, at: new Date().toISOString() }, undefined, { method: 'DELETE', label: `${l.description} removed` })
   }
 
   const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
@@ -114,18 +93,18 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
               {l.note ? <p className="break-words text-base">{`Note: ${l.note}`}</p> : null}
               {l.canChange ? (
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" className={outline} aria-label={`One less ${l.description}`} disabled={busy || l.qty - 1 <= 0} onClick={() => void changeQty(l, l.qty - 1)}>
+                  <button type="button" className={outline} aria-label={`One less ${l.description}`} disabled={l.qty - 1 <= 0} onClick={() => changeQty(l, l.qty - 1)}>
                     −
                   </button>
-                  <button type="button" className={outline} aria-label={`One more ${l.description}`} disabled={busy || l.qty + 1 > MAX_CREW_LINE_QTY} onClick={() => void changeQty(l, l.qty + 1)}>
+                  <button type="button" className={outline} aria-label={`One more ${l.description}`} disabled={l.qty + 1 > MAX_CREW_LINE_QTY} onClick={() => changeQty(l, l.qty + 1)}>
                     +
                   </button>
-                  <button type="button" className={`${outline} col-span-2 mt-3`} disabled={busy} onClick={() => void remove(l)}>
+                  <button type="button" className={`${outline} col-span-2 mt-3`} onClick={() => remove(l)}>
                     Remove
                   </button>
                 </div>
               ) : (
-                <p className="mt-1 text-base font-semibold">Sent to the office</p>
+                <p className="mt-1 text-base font-semibold">{l.waiting ? 'Waiting to send' : 'Sent to the office'}</p>
               )}
             </li>
           ))}
@@ -170,8 +149,8 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
                 Note (optional)
                 <input className={`${input} mt-1`} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="why this house needed more" />
               </label>
-              <button type="button" className={`${solid} sticky bottom-3 z-10 shadow-md`} disabled={busy || !qtyOk || (item.options.length > 0 && !optionKey)} onClick={() => void add()}>
-                {busy ? 'Saving…' : 'Add item'}
+              <button type="button" className={`${solid} sticky bottom-3 z-10 shadow-md`} disabled={!qtyOk || (item.options.length > 0 && !optionKey)} onClick={add}>
+                Add item
               </button>
             </>
           ) : (
@@ -193,7 +172,7 @@ export default function LotAddItems({ token, stopId, items }: { token: string; s
               {q && shown.length === 0 && items.catalog.length > 0 ? <p className="text-base">Nothing matches. Try another word.</p> : null}
             </>
           )}
-          <button type="button" className={outline} onClick={reset}>
+          <button type="button" className={outline} onClick={() => reset()}>
             Cancel
           </button>
         </div>

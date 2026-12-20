@@ -279,7 +279,12 @@ export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jo
     const { data: cur, error: readErr } = await orgDb(admin, orgId).from('lot_work_lines').select('id, job_id, invoice_id, line_date').eq('id', lineId).eq('job_id', jobId).is('removed_at', null).maybeSingle()
     if (readErr) return isMissingTable(readErr) ? NOT_READY : { ok: false, status: 500, error: 'Could not read the line' }
     const r = cur as Pick<Row, 'id' | 'job_id' | 'invoice_id' | 'line_date'> | null
-    if (!r) return { ok: false, status: 404, error: 'Line not found' }
+    if (!r) {
+      // A repeat of this crew's own remove (the phone's offline queue resending after a lost answer): already gone = done.
+      const { data: gone } = await orgDb(admin, orgId).from('lot_work_lines').select('id').eq('id', lineId).eq('job_id', jobId).eq('crew_sub_id', crew.subId).not('removed_at', 'is', null).maybeSingle()
+      if (gone) return { ok: true }
+      return { ok: false, status: 404, error: 'Line not found' }
+    }
     if (r.invoice_id) return { ok: false, status: 409, error: 'The office has already billed this item.' }
     if (!(await crewOwnsLine(admin, orgId, r, crew))) return { ok: false, status: 403, error: 'Only the office can change this item now.' }
   }

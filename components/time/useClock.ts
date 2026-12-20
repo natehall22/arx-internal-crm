@@ -102,13 +102,14 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
   )
 
   const tap = useCallback(
-    async (action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; endOfDay?: boolean; pricebookItemId?: string; entryId?: string; finishTime?: string } = {}) => {
+    async (action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; endOfDay?: boolean; pricebookItemId?: string; entryId?: string; finishTime?: string } = {}, opts: { after?: string } = {}): Promise<string> => {
       const at = new Date().toISOString()
       const body: Record<string, unknown> = { tapId: newTapId(), action, at, ...extra, ...(tappedBy ? { tappedBy } : {}) }
       setState((s) => (s ? optimistic(s, action, extra, at) : s))
       // Into the queue first (order = tap order); the location, when the company asks for it, follows.
       // A job start also carries it when the company flags starts away from the lot (only then).
-      enqueue(endpoint, body, state?.captureLocation || (action === 'clock_in' && state?.locateStarts) ? quickLocation() : undefined)
+      // `after`: a clock stop that only follows a roll that went through (the crew day's Can't finish).
+      return enqueue(endpoint, body, state?.captureLocation || (action === 'clock_in' && state?.locateStarts) ? quickLocation() : undefined, opts.after ? { after: opts.after, label: 'Clock stop' } : { label: 'Clock tap' })
     },
     [endpoint, enqueue, state?.captureLocation, state?.locateStarts, tappedBy]
   )

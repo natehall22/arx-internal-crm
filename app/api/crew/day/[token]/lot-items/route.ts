@@ -7,6 +7,7 @@ import { cleanClientKey, cleanLotNote, type LotCrewActor } from '@/lib/lot-work'
 import { addLotWorkLine, loadCrewAddItemsOn, removeLotWorkLine, updateLotWorkLine } from '@/lib/lot-work-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { activeCrewDay } from '@/lib/service-plans-access'
+import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -22,7 +23,7 @@ const fail = (error: string, status: number): { ok: false; res: NextResponse } =
 async function crewGate(request: Request, token: string): Promise<Gate> {
   const admin = createServiceClient()
   const link = await activeCrewDay(admin, token)
-  if (!link) return fail('This link is no longer active — ask the office for a new one.', 404)
+  if (!link) return { ok: false, res: NextResponse.json(await crewLinkGone(token), { status: 404 }) }
   if (!(await loadCrewAddItemsOn(admin, link.orgId))) return fail('Adding items is turned off. Ask the office.', 403)
   // Subcontractor links don't add lot items (open owner decision; hidden on their page too).
   if (!(await crewIsOwnCrew(admin, { orgId: link.orgId, subId: link.subId }))) return fail('Ask the office to add items.', 403)
