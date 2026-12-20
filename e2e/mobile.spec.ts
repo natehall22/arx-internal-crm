@@ -1194,6 +1194,43 @@ const SCREENS: Screen[] = [
     states: [
       { name: 'project-stop', run: async (p) => { await p.waitForSelector('[data-testid=project-stop] >> text=Day 2 of 2'); await p.getByRole('link', { name: 'Photos & notes' }).waitFor() } },
     ] },
+  // A builder's lot stop for a crew lead: Pallets used, Extra items (search + steppers), Required after photos (2 of 4), Done refused.
+  // Primary crew buttons must be 48px+ (gloves, one hand); the generic sweep adds no sideways scroll, 44px targets and 16px inputs.
+  { name: 'crew-day-lot', path: '/dev-harness/crew-day-lot', ready: 'text=Pallets used',
+    mock: async (p) => {
+      await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
+      await p.route('**/api/crew/day/*/pallets', (route) => route.fulfill(json({ ok: true })))
+      await p.route('**/api/crew/day/*/lot-items', (route) => route.fulfill(json({ ok: true, id: 'l2' })))
+    },
+    states: [
+      { name: 'big-buttons', run: async (p) => {
+        for (const name of ['Save pallets', '+ Add item', 'Take Left photo', 'Take Right photo', 'Done']) {
+          const b = await p.getByRole('button', { name: new RegExp(`^${name.replace('+', '\\+')}`) }).first().boundingBox()
+          if (!b || b.height < 48) throw new Error(`${name} is ${b?.height}px tall (crew buttons need 48px+)`)
+        }
+        const done = await p.getByTestId('lot-done').boundingBox()
+        if (!done || done.width < 300) throw new Error(`Done should be full width, is ${done?.width}px`)
+      } },
+      { name: 'pallets-entry', run: async (p) => {
+        const inp = p.getByLabel('Pallets used', { exact: true })
+        if ((await inp.getAttribute('inputmode')) !== 'decimal') throw new Error('pallets input needs the number keypad')
+        await inp.fill('9'); await p.getByRole('button', { name: 'Save pallets' }).click(); await p.waitForSelector('text=Saved')
+      } },
+      { name: 'add-item-search', run: async (p) => {
+        await p.getByRole('button', { name: '+ Add item' }).click()
+        await p.getByLabel('Find an item').fill('pine'); await p.getByRole('button', { name: /Pine straw bale/ }).waitFor()
+      } },
+      { name: 'add-item-steppers', run: async (p) => {
+        await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
+        const q = p.getByLabel('Quantity')
+        if ((await q.getAttribute('inputmode')) !== 'numeric') throw new Error('whole-number item needs the numeric keypad')
+        await p.getByRole('button', { name: 'More', exact: true }).click()
+        if ((await q.inputValue()) !== '2') throw new Error('+ stepper did not add one')
+        const add = await p.getByRole('button', { name: 'Add item', exact: true }).boundingBox()
+        if (!add || add.height < 48) throw new Error(`Add item is ${add?.height}px tall`)
+      } },
+      { name: 'done-refused', run: async (p) => { await p.getByTestId('lot-done').click({ force: true }); await p.waitForSelector('[role=alert] >> text=photos first') } },
+    ] },
   { name: 'job-clock', path: '/dev-harness/job-clock', ready: 'text=My time',
     // Stateful like the server: after the tap, the re-read shows the person clocked in on this job.
     mock: async (p) => {

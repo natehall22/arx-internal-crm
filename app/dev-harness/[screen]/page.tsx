@@ -28,7 +28,7 @@ import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
-import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
+import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
 import MyDayClock from '@/components/time/MyDayClock'
 import TimeWeekClient from '@/components/time/TimeWeekClient'
@@ -1313,6 +1313,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4"><MyDayClock /></div>
     case 'crew-day-shift':
       return <CrewDayList token="harness-token-harness-token-harness-4" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_DAY as unknown as ClockState} />
+    case 'crew-day-lot':
+      return <CrewDayList token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
     case 'crew-day-project':
       return <CrewDayList token="harness-token-harness-token-harness-6" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_DAY_PROJECTS} clock={HARNESS_CLOCK_STATE as unknown as ClockState} />
     case 'job-clock':

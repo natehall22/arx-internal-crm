@@ -110,6 +110,7 @@ export default function CrewDayList({
 }) {
   const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   const [busy, setBusy] = useState<string | null>(null)
+  const actInFlight = useRef(false)
   const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
   /** A Done that came back "photos missing" (or a page whose photo read failed): show the checklist now, with what the server says is in. */
   const learnFromRefusal = (id: string, missing: unknown) => {
@@ -268,10 +269,14 @@ export default function CrewDayList({
   }
 
   async function act(id: string, body: Record<string, unknown>): Promise<boolean> {
+    // One send at a time: a second tap on a weak signal must not fire the same action twice (state is too slow to guard it).
+    if (actInFlight.current) return false
+    actInFlight.current = true
     setBusy(id)
     setError(null)
     const res = await fetch(base(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
+    actInFlight.current = false
     setBusy(null)
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
@@ -409,7 +414,7 @@ export default function CrewDayList({
           </section>
         ) : null}
         {error ? (
-          <p role="alert" className="rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800">
+          <p role="alert" className="sticky top-2 z-20 rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800 shadow-md">
             {error}
           </p>
         ) : null}
@@ -428,7 +433,7 @@ export default function CrewDayList({
                 const closed = p.status === 'completed' || stopsDone.has(p.id)
                 return (
                   <li key={p.id} className={`rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`} data-testid="project-stop">
-                    <p className="text-sm font-semibold uppercase tracking-wide">
+                    <p className="text-base font-semibold uppercase tracking-wide">
                       {p.tradeLabel}
                       {p.dayCount ? ` · day ${p.dayNumber} of ${p.dayCount}` : ''}
                     </p>
@@ -455,7 +460,7 @@ export default function CrewDayList({
                           data-testid="lot-done"
                           aria-disabled={!!afterPhotosRefusal(afterTags[p.id])}
                           disabled={busy === p.id}
-                          className={`${btn} mt-3 w-full ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
+                          className={`${btn} mt-3 min-h-[56px] w-full text-lg ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
                           onClick={() => {
                             const missing = afterPhotosRefusal(afterTags[p.id])
                             if (missing) return setError(missing)
@@ -494,7 +499,7 @@ export default function CrewDayList({
             const crewHere = crewAt(v.id)
             return (
               <li key={v.id} className={`rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`}>
-                <p className="text-sm font-semibold uppercase tracking-wide">Stop {numberOf.get(v.id) ?? v.routePosition}</p>
+                <p className="text-base font-semibold uppercase tracking-wide">Stop {numberOf.get(v.id) ?? v.routePosition}</p>
                 <p className="text-lg font-bold break-words">{v.address ?? 'No address on file'}</p>
                 <p className="text-base">{v.planName}</p>
                 {v.accessNotes ? (
@@ -573,7 +578,7 @@ export default function CrewDayList({
                     <>
                       <button
                         type="button"
-                        className={`${btn} bg-green-800 text-white`}
+                        className={`${btn} col-span-2 min-h-[56px] bg-green-800 text-lg text-white`}
                         disabled={busy === v.id}
                         onClick={() => startDone(v)}
                       >
@@ -581,7 +586,7 @@ export default function CrewDayList({
                       </button>
                       <button
                         type="button"
-                        className={`${btn} border-2 border-[#2c2c2a] bg-white`}
+                        className={`${btn} col-span-2 mt-2 border-2 border-[#2c2c2a] bg-white`}
                         disabled={busy === v.id}
                         onClick={() => setSkipping({ id: v.id, reason: '', notes: '' })}
                       >

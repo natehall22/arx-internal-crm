@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { palletsDiffText } from '@/lib/lot-pallets'
 
@@ -14,11 +14,13 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
   const [used, setUsed] = useState(pallets.used == null ? '' : String(pallets.used))
   const [note, setNote] = useState(pallets.note ?? '')
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const [msg, setMsg] = useState<string | null>(null)
   const dirty = used.trim() !== (saved.used == null ? '' : String(saved.used)) || note.trim() !== (saved.note ?? '')
 
   async function save() {
-    if (busy) return
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setMsg(null)
     try {
@@ -33,6 +35,7 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
     } catch {
       setMsg('No signal. Try again.')
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -45,7 +48,7 @@ export default function PalletsUsed({ token, stopId, pallets }: { token: string;
       </p>
       <label className="mt-2 block text-base font-semibold">
         How many pallets did you lay?
-        <input className={`${input} mt-1`} inputMode="decimal" value={used} onChange={(e) => setUsed(e.target.value)} aria-label="Pallets used" />
+        <input className={`${input} mt-1`} inputMode="decimal" autoComplete="off" enterKeyHint="done" value={used} onChange={(e) => setUsed(e.target.value)} aria-label="Pallets used" />
       </label>
       <label className="mt-2 block text-base font-semibold">
         Note (optional)
