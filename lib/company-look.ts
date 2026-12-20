@@ -423,7 +423,6 @@ export const THEME_TOKENS = {
     'theme-panel': `linear-gradient(120deg, ${themeVar('primary')}, ${themeVar('primaryTo')})`,
     /** Gold button / selected chip / current step: 115deg, gold → bright gold → gold. */
     'theme-gold': `linear-gradient(115deg, ${themeVar('accentFill')} 0%, ${themeVar('accentFillMid')} 48%, ${themeVar('accentFillTo')} 100%)`,
-    'theme-stripe': `linear-gradient(90deg, ${themeVar('primary')} 0%, ${themeVar('accent')} 55%, ${themeVar('accentLight')} 100%)`,
   },
 } as const
 

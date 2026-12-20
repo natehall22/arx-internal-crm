@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import QuickPricing, { type CalcItem } from '@/components/proposals/QuickPricing'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import { dialStops } from '@/components/ui/goal-ring'
+import { linesBelowBook } from '@/lib/quote-margin'
 
 const ITEMS: CalcItem[] = [
   { id: 'pkg', name: 'D.R. Horton · Express plant package', unit: 'package', unit_price: 375, category: 'addons', adder_category: 'Plants', cost_price: 101.2 },
@@ -81,20 +82,23 @@ describe('quick pricing (staff Items step)', () => {
 })
 
 describe('margin bar', () => {
-  it('Quote · Cost · Profit · Margin, the state and the Total dial (no goal line); tap for break-even and the goal price', () => {
+  it('Quote · Cost · Profit as numbers, Margin as a dial; no state pill, no goal line; tap for break-even and the goal price', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
-    const { container } = render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pad', quantity: 0 }, { pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12000} targetPercent={30} overheadCents={0} />)
-    expect(screen.getByTestId('margin-state').textContent).toBe('Below target')
+    const { container } = render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12000} targetPercent={30} overheadCents={0} />)
+    expect(screen.queryByTestId('margin-state')).toBeNull()
+    expect(screen.queryByText(/Target met|Below target/)).toBeNull()
     expect(screen.getByTestId('margin-cost').textContent).toBe('$101.20')
-    // The green/amber goal line is gone: the bar's reading is the Total dial (gray here: a counted line has no cost).
-    expect(container.querySelector('.bg-amber-500, .bg-emerald-600')).toBeNull()
-    expect(screen.getByTestId('bar-dial-total').getAttribute('data-tone')).toBe('neutral')
-    expect(screen.queryByTestId('margin-bar-sections')).toBeNull()
-    expect(screen.queryByTestId('margin-dials')).toBeNull()
+    expect(container.querySelector('.bg-amber-500, .bg-emerald-600, .bg-theme-stripe')).toBeNull()
+    const total = screen.getByTestId('bar-dial-total')
+    expect(screen.getByTestId('quote-margin-bar').contains(total)).toBe(true)
+    expect(total.textContent).toContain('Margin')
+    expect(total.textContent).toContain('15.7%')
+    expect(total.getAttribute('data-tone')).toBe('amber')
+    // Below the goal: the bar names it. No line totals = no section dials.
+    expect(screen.getByTestId('margin-warnings').textContent).toBe('Margin 15.7% below 30% goal')
+    expect(screen.queryByTestId('margin-bar-dials')).toBeNull()
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     expect(screen.getByTestId('margin-target-price').textContent).toBe('Charge $144.58 to reach your 30% goal.')
-    expect(screen.getByTestId('margin-uncosted').textContent).toContain('1 line has')
-    // No line totals on the lines: no section dials in the panel either.
     expect(screen.queryByTestId('margin-dials')).toBeNull()
   })
 
@@ -144,7 +148,7 @@ describe('margin bar', () => {
   it('a 0% goal never says "your 0% goal"', () => {
     const items = new Map(ITEMS.map((i) => [i.id, i]))
     render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1, line_total: 375 }]} itemsById={items} saleCents={37500} targetPercent={0} overheadCents={0} />)
-    expect(screen.getByTestId('margin-state').textContent).toBe('Covers cost')
+    expect(screen.queryByTestId('margin-warnings')).toBeNull()
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     const detail = screen.getByTestId('quote-margin-detail').textContent ?? ''
     expect(detail).not.toMatch(/0% goal|\(0%\)/)
@@ -173,37 +177,60 @@ describe('margin bar dials', () => {
     return { kind: grad?.getAttribute('data-dial-gradient'), stops: Array.from(grad?.querySelectorAll('stop') ?? []).map((s) => s.getAttribute('style') ?? '') }
   }
 
-  it('one compact dial per section plus Total in the bar; a section with no cost is a gray "No cost" dial with no needle', () => {
+  it('2+ sections: one dial each (name, %, $) in a swipe strip outside the toggle; no-cost section gray; below-goal sections named', () => {
     render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={123500} targetPercent={50} overheadCents={0} />)
     const strip = screen.getByTestId('margin-bar-dials')
-    // The strip sits outside the toggle: touching or swiping it never opens Details; the Details button does.
+    expect(strip.className).toMatch(/overflow-x-auto/)
+    expect(strip.className).toMatch(/snap-x/)
     expect(screen.getByTestId('quote-margin-bar').contains(strip)).toBe(false)
     fireEvent.click(strip)
     fireEvent.scroll(strip)
     expect(screen.queryByTestId('quote-margin-detail')).toBeNull()
-    fireEvent.click(screen.getByTestId('quote-margin-details'))
-    expect(screen.getByTestId('quote-margin-detail')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('quote-margin-details'))
-    for (const key of ['total', 'plants', 'sod', 'site-work']) expect(strip.contains(screen.getByTestId(`bar-dial-${key}`))).toBe(true)
-    expect(screen.getByTestId('bar-dial-plants').getAttribute('data-size')).toBe('sm')
-    expect(screen.getByTestId('bar-dial-plants').textContent).toContain('73.0%')
-    expect(screen.getByTestId('bar-dial-plants').getAttribute('data-tone')).toBe('good')
+    for (const key of ['plants', 'sod', 'site-work']) expect(strip.contains(screen.getByTestId(`bar-dial-${key}`))).toBe(true)
+    expect(strip.contains(screen.getByTestId('bar-dial-total'))).toBe(false)
+    const plants = screen.getByTestId('bar-dial-plants')
+    expect(plants.textContent).toContain('Plants')
+    expect(plants.textContent).toContain('73.0%')
+    expect(plants.textContent).toContain('$375.00')
+    expect(plants.getAttribute('data-tone')).toBe('good')
     expect(screen.getByTestId('bar-dial-sod').getAttribute('data-tone')).toBe('amber')
     const site = screen.getByTestId('bar-dial-site-work')
     expect(site.textContent).toContain('No cost')
     expect(site.getAttribute('data-tone')).toBe('neutral')
     expect(site.querySelector('[data-dial-needle]')).toBeNull()
     expect(fillStops(site).kind).toBe('tone')
-    // Total is gray too: Site work has no cost, so the overall margin is a guess; it says so and hides the too-high %.
+    // Only the below-goal section is named; the no-cost one is not a "below goal" claim.
+    expect(screen.getByTestId('margin-warnings').textContent).toBe('Sod 40.5% below 50% goal')
+    // Total (the Margin dial) is gray: Site work has no cost, so it says so instead of a too-high %.
     const total = screen.getByTestId('bar-dial-total')
     expect(total.getAttribute('data-tone')).toBe('neutral')
     expect(total.querySelector('[data-dial-note]')?.textContent).toContain('Some lines have no cost')
-    expect(total.textContent).not.toMatch(/%$/)
-    expect(total.textContent).not.toContain(screen.getByTestId('margin-percent').textContent ?? 'x')
-    // Phones: section dials are hidden below sm and "3 sections" stands in for "Details".
-    expect(screen.getByTestId('bar-dial-plants').parentElement?.className).toMatch(/(^|\s)hidden(\s|$)/)
-    expect(screen.getByTestId('margin-bar-sections').textContent).toBe('3 sections')
-    expect(screen.getByTestId('margin-bar-sections').className).toMatch(/sm:hidden/)
+    expect(total.textContent).not.toMatch(/\d+\.\d%/)
+  })
+
+  it('one section: no section strip (the Margin dial is the reading); every section at goal: no warning at all', () => {
+    render(<QuoteMarginPanel lines={lines.slice(0, 1)} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} />)
+    expect(screen.queryByTestId('margin-bar-dials')).toBeNull()
+    expect(screen.queryByTestId('bar-dial-plants')).toBeNull()
+    expect(screen.getByTestId('bar-dial-total').textContent).toContain('73.0%')
+    expect(screen.queryByTestId('margin-warnings')).toBeNull()
+  })
+
+  it('price-book prices unchanged: no warning; a line priced below its book price: "N lines priced below book"', () => {
+    const priced = [
+      { pricebook_item_id: 'pkg', quantity: 1, unit_price: 375, line_total: 375 },
+      { pricebook_item_id: 'sod', quantity: 1, unit_price: 210, line_total: 210 },
+    ]
+    const { rerender } = render(<QuoteMarginPanel lines={priced} itemsById={items} saleCents={58500} targetPercent={30} overheadCents={0} />)
+    expect(screen.queryByTestId('margin-warnings')).toBeNull()
+    expect(linesBelowBook(priced, items)).toBe(0)
+    const cut = [{ ...priced[0], unit_price: 300, line_total: 300 }, { ...priced[1], unit_price: 200, line_total: 200 }, { quantity: 1, unit_price: 1, category: 'Plants' }]
+    expect(linesBelowBook(cut, items)).toBe(2)
+    rerender(<QuoteMarginPanel lines={cut} itemsById={items} saleCents={50100} targetPercent={30} overheadCents={0} />)
+    expect(screen.getByTestId('margin-warnings').textContent).toContain('2 lines below book')
+    // One summary line in the bar, however many problems: the bar's height stays steady.
+    expect(screen.getByTestId('margin-warnings').tagName).toBe('P')
+    expect(screen.getByTestId('margin-warnings').className).toMatch(/truncate/)
   })
 
   it('the arc is a red → amber → good gradient placed on the goal, in the bar and the Details panel alike', () => {
@@ -229,9 +256,8 @@ describe('margin bar dials', () => {
     render(<QuoteMarginPanel lines={lines.slice(0, 1)} itemsById={items} saleCents={37500} targetPercent={0} overheadCents={0} />)
     const total = screen.getByTestId('bar-dial-total')
     expect(fillStops(total).kind).toBe('tone')
-    // Total caption is the same counted value as the Margin column.
-    expect(total.textContent).toContain(screen.getByTestId('margin-percent').textContent ?? 'x')
-    expect(total.querySelector('.text-\\[\\#2c2c2a\\]')).toBeTruthy()
+    expect(total.textContent).toContain('73.0%')
+    expect(total.className).toContain('text-[#2c2c2a]')
   })
 
   it('the bar (and so every dial) renders only behind the builder\'s cost gate; nothing else mounts it', () => {
@@ -240,6 +266,35 @@ describe('margin bar dials', () => {
     const page = fs.readFileSync(path.join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
     expect(page).toMatch(/\{quoteMargin && step !== 6 && \([\s\S]{0,200}<QuoteMarginPanel/)
     expect(page.match(/<QuoteMarginPanel/g)).toHaveLength(1)
+  })
+})
+
+describe('margin bar fit', () => {
+  const items = new Map(ITEMS.map((i) => [i.id, i]))
+  it('six-figure amounts: stacked one per row on phones, columns from sm up; the dial keeps its own space', () => {
+    render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={12345678} targetPercent={30} overheadCents={0} />)
+    expect(screen.getByTestId('margin-sale').textContent).toBe('$123,456.78')
+    const figures = screen.getByTestId('margin-figures')
+    expect(figures.className).toMatch(/(^|\s)flex-col(\s|$)/)
+    expect(figures.className).toMatch(/sm:flex-row/)
+    expect(figures.className).toMatch(/min-w-0/)
+    expect(screen.getByTestId('bar-dial-total').className).toMatch(/shrink-0/)
+  })
+  it('the page spacer follows the bar\'s measured height (no fixed spacer in the builder)', () => {
+    let cb: ResizeObserverCallback | null = null
+    const RO = global.ResizeObserver
+    global.ResizeObserver = class { constructor(c: ResizeObserverCallback) { cb = c } observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
+    try {
+      render(<QuoteMarginPanel lines={[{ pricebook_item_id: 'pkg', quantity: 1 }]} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={0} />)
+      const bar = screen.getByTestId('quote-margin-bar').parentElement as HTMLElement
+      bar.getBoundingClientRect = () => ({ height: 200 } as DOMRect)
+      act(() => { cb?.([], {} as ResizeObserver) })
+      expect(screen.getByTestId('margin-bar-spacer').style.height).toBe('224px')
+    } finally {
+      global.ResizeObserver = RO
+    }
+    const page = require('fs').readFileSync(require('path').join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8') as string
+    expect(page).not.toMatch(/className="h-(36|56)"/)
   })
 })
 
