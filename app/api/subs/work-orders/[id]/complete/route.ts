@@ -7,6 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
+import { checkAfterPhotoGate, jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
 
 export async function POST(
   request: NextRequest,
@@ -48,6 +49,7 @@ export async function POST(
         city,
         state,
         job_id,
+        work_order_type,
         org_id,
         assigned_user_id
       `)
@@ -64,6 +66,13 @@ export async function POST(
     // Check if already completed
     if (workOrder.status === 'completed') {
       return NextResponse.json({ error: 'Work order is already completed' }, { status: 400 })
+    }
+
+    // "Required after photos" on lot stops: a work order on a builder's lot is not complete until its four tagged photos
+    // (front, back, left, right) are in, taken through the crew photo link. OFF = unchanged. The office has the audited override.
+    if (workOrder.job_id && workOrder.work_order_type === 'install' && (await loadAfterPhotoRules(serviceClient, workOrder.org_id)).lot && (await jobIsOnLot(serviceClient, workOrder.org_id, workOrder.job_id))) {
+      const gate = await checkAfterPhotoGate(serviceClient, workOrder.org_id, workOrder.id, true)
+      if (!gate.ok) return NextResponse.json({ error: gate.status === 409 ? `${gate.error} Take the front, back, left and right photos from your crew photo link (the link in your schedule email), then complete this.` : gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
     }
 
     // Parse form data

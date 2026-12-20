@@ -17,6 +17,7 @@ import { loadScoreboard } from '@/lib/crew-incentives-db'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { loadCrewLotPallets } from '@/lib/lot-pallets-db'
 import { loadCrewAddItemsOn, loadCrewLotItems } from '@/lib/lot-work-db'
+import { loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
 import { loadCrewDayNote } from '@/lib/truck-sheet-db'
 import CrewDayList from './CrewDayList'
 
@@ -78,6 +79,24 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
   // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
   const lotItems = projects.length > 0 && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
+  // "Required after photos": for each OPEN lot stop / service visit the company requires them on, which of the four tagged photos are already in
+  // (photos already uploaded count). A key = the item is gated. The routes enforce it again; a failed read shows empty slots until Done answers.
+  const afterRules = await loadAfterPhotoRules(admin, crew.orgId)
+  const gatedIds = [
+    ...(afterRules.lot ? projects.filter((p) => p.lot && p.status !== 'completed').map((p) => p.id) : []),
+    ...(afterRules.visits ? visits.filter((v) => v.status === 'scheduled' && v.step === SERVICE_STEP).map((v) => v.id) : []),
+  ]
+  const afterTags: Record<string, string[]> = {}
+  if (gatedIds.length > 0) {
+    try {
+      const have = await loadAfterPhotoTags(admin, crew.orgId, gatedIds)
+      for (const id of gatedIds) afterTags[id] = have[id] ?? []
+    } catch (e) {
+      console.error('[crew-day] after photos failed', e)
+      // Unknown which angles are in: show the checklist anyway (nothing is lost) and let the first Done tap say what the server has.
+      for (const id of gatedIds) afterTags[id] = []
+    }
+  }
   // "On my way" button: only when the company sends that email (Settings → Customer messages).
   const onTheWay =
     (await isOrgFeatureOn(crew.orgId, 'customerMessages')) &&
@@ -101,6 +120,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       projects={projects}
       pallets={pallets}
       lotItems={lotItems}
+      afterTags={afterTags}
       clock={clock && clock.people.length > 0 ? clock : null}
       visits={visits.map((v) => ({
         id: v.id,

@@ -2433,6 +2433,7 @@ export async function rotateCrewDayToken(
 }
 
 /** A crew may act on its own service visits from yesterday and today only (a late "done" is fine; the future is not). */
+/** Extra photos on one visit. The 4 required after photos (front, back, left, right) never count against it (lib/after-photos-db.ts countCrewVisitPhotos). */
 export const CREW_VISIT_PHOTO_LIMIT = 20
 const CREW_VISIT_UNFINISHED_LIMIT = 10
 
@@ -2453,14 +2454,17 @@ export async function loadCrewVisit(admin: SupabaseClient, crew: CrewDay, visitI
 }
 
 /** Why a crew may not start another photo upload on a visit, or null. Fails closed (public endpoint). */
-export async function crewVisitUploadRefusal(admin: SupabaseClient, orgId: string, visitId: string): Promise<string | null> {
+export async function crewVisitUploadRefusal(admin: SupabaseClient, orgId: string, visitId: string, requiredAngle = false): Promise<string | null> {
   const { FILES_BUCKET, visitPhotoFolder } = await import('@/lib/files/storage')
-  const [{ count, error }, { data: objects, error: listError }] = await Promise.all([
+  const { countCrewVisitPhotos, CREW_VISIT_REQUIRED_PHOTO_CAP } = await import('@/lib/after-photos-db')
+  const [counted, { count, error }, { data: objects, error: listError }] = await Promise.all([
+    countCrewVisitPhotos(admin, orgId, visitId).catch(() => null),
     orgDb(admin, orgId).from('photos').select('id', { count: 'exact', head: true }).eq('work_order_id', visitId),
     admin.storage.from(FILES_BUCKET).list(visitPhotoFolder(orgId, visitId), { limit: 200 }),
   ])
-  if (error || listError) return 'Couldn’t start the upload — try again.'
-  if ((count ?? 0) >= CREW_VISIT_PHOTO_LIMIT) return `That’s the most photos for one visit (${CREW_VISIT_PHOTO_LIMIT}).`
+  if (error || listError || !counted) return 'Couldn’t start the upload — try again.'
+  // A required after-photo angle always has room (only a runaway retake count stops it); extras stop at the limit.
+  if (requiredAngle ? counted.required >= CREW_VISIT_REQUIRED_PHOTO_CAP : counted.extras >= CREW_VISIT_PHOTO_LIMIT) return `That’s the most photos for one visit (${CREW_VISIT_PHOTO_LIMIT}).`
   if ((objects ?? []).length - (count ?? 0) >= CREW_VISIT_UNFINISHED_LIMIT) return 'Too many unfinished uploads on this visit — try again later.'
   return null
 }

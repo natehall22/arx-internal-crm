@@ -7,6 +7,8 @@ import { tryOrgAppUrl } from '@/lib/company-links'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
+import { cleanOverrideReason, missingAfterPhotoWords } from '@/lib/after-photos'
+import { jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
 import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { JOB_TRADE_COLUMNS, crewLinkUrl, installDaysOrDefault, type JobTradeRow } from '@/lib/job-trades'
 import { activeTrades, isAddableTrade, loadOrgTrades, sortTrades, tradeLabel, tradeOptions } from '@/lib/org-trades'
@@ -196,7 +198,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   if (!canEditJobs) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = (await request.json().catch(() => null)) as
-    | { workOrderId?: unknown; action?: unknown; override?: unknown }
+    | { workOrderId?: unknown; action?: unknown; override?: unknown; reason?: unknown }
     | null
   if (typeof body?.workOrderId !== 'string' || !body.workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
@@ -218,10 +220,11 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
   let update: Record<string, unknown>
   let calendarWarning: string | null = null
+  let overrideNote: { missing: string; reason: string } | null = null
 
   if (action === 'complete') {
     if (trade.status === 'completed') return NextResponse.json({ ok: true })
-    if (body.override !== true) {
+    {
       const { data: photos } = await admin
         .from('photos')
         .select('photo_tag')
@@ -230,7 +233,13 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         .eq('work_order_id', trade.id)
         .is('deleted_at', null)
       const missing = missingRequiredPhotoTags(((photos || []) as { photo_tag: string | null }[]).map((p) => p.photo_tag))
-      if (missing.length > 0) {
+      // "Required after photos" on a lot: the office may still override, but must say why, and it goes in the job's history.
+      if (body.override === true && missing.length > 0 && (await loadAfterPhotoRules(admin, orgId)).lot && (await jobIsOnLot(admin, orgId, job.id))) {
+        const why = cleanOverrideReason(body.reason)
+        if (!why.ok) return NextResponse.json({ error: why.error, needsReason: true, missingPhotoTags: missing }, { status: 400 })
+        overrideNote = { missing: missingAfterPhotoWords(missing), reason: why.reason }
+      }
+      if (body.override !== true && missing.length > 0) {
         return NextResponse.json(
           { error: 'Required photos are missing for this trade', missingPhotoTags: missing },
           { status: 409 }
@@ -280,7 +289,10 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   {
     const tradeName = tradeLabel(trade.trade, await loadOrgTrades(admin, orgId).catch(() => undefined))
     const words = action === 'complete' ? ['In progress', 'Done'] : action === 'reopen' ? ['Done', 'In progress'] : ['On the job', 'Removed']
-    await recordJobChanges(admin, orgId, job.id, ctx.profile.id, 'schedule', [{ field: 'trade_status', label: `${tradeName} work`, old: words[0], new: words[1] }])
+    await recordJobChanges(admin, orgId, job.id, ctx.profile.id, 'schedule', [
+      { field: 'trade_status', label: `${tradeName} work`, old: words[0], new: words[1] },
+      ...(overrideNote ? [{ field: 'after_photos_override', label: `${tradeName} done without all after photos`, old: `Missing: ${overrideNote.missing}`, new: overrideNote.reason }] : []),
+    ])
   }
   return NextResponse.json({ ok: true, jobStatus: derived?.status ?? job.status, calendarWarning })
 }
