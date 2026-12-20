@@ -18,7 +18,7 @@ export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSt
   const supabase = createClientBrowser()
   return {
     async register(_id, filename) {
-      const b = await post(`${base}/register`, { filename })
+      const b = await post(`${base}/register`, { filename, ...(photoTag ? { photo_tag: photoTag } : {}) })
       return { photoId: String(b.photoId), storagePath: String(b.storagePath), bucket: String(b.bucket), signedUploadToken: String(b.signedUploadToken) }
     },
     async upload(reg, blob, mime) {

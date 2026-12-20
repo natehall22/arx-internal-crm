@@ -12,7 +12,6 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
   const [s, setS] = useState<TimeTrackingSettings | null>(null)
   const [roles, setRoles] = useState<string[]>([])
   const [crewAddDefault, setCrewAddDefault] = useState(false)
-  const [afterDefault, setAfterDefault] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -23,7 +22,6 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
         setS((d as { settings: TimeTrackingSettings }).settings)
         setRoles((d as { roles?: string[] }).roles ?? [])
         setCrewAddDefault((d as { crewAddItemsDefault?: boolean }).crewAddItemsDefault === true)
-        setAfterDefault((d as { afterPhotosDefault?: boolean }).afterPhotosDefault === true)
       })
   }, [])
   if (!s) return null
@@ -63,18 +61,6 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
           <span className="block text-sm">On a builder’s lot, the crew phone page can add extra items from that lot’s price list (more plants, another pallet). Counts only, never prices. The office sees “Added by crew” and bills it with the lot.</span>
         </span>
       </label>
-      <fieldset className="flex flex-col gap-1 text-base">
-        <legend className="font-semibold">Required after photos (front, back, left, right)</legend>
-        <span className="text-sm">On the crew phone page, a stop can’t be marked Done until the front, back, left and right photos are in. The office can still mark it done and says why.</span>
-        <label className="flex min-h-[44px] items-center gap-3">
-          <input type="checkbox" className="h-6 w-6" checked={s.lotAfterPhotos ?? afterDefault} onChange={(e) => setS({ ...s, lotAfterPhotos: e.target.checked })} />
-          <span>Lot stops</span>
-        </label>
-        <label className="flex min-h-[44px] items-center gap-3">
-          <input type="checkbox" className="h-6 w-6" checked={s.visitAfterPhotos ?? afterDefault} onChange={(e) => setS({ ...s, visitAfterPhotos: e.target.checked })} />
-          <span>Service visits</span>
-        </label>
-      </fieldset>
       {roles.length ? (
         <fieldset className="flex flex-col gap-1 text-base">
           <legend className="font-semibold">Who else may clock themselves in on a job page</legend>

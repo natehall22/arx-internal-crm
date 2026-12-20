@@ -25,6 +25,7 @@ import type { CrewLotItems } from '@/lib/lot-work'
 import LotAddItems from './LotAddItems'
 import AfterPhotosChecklist from './AfterPhotosChecklist'
 import { afterPhotosRefusal } from '@/lib/after-photos'
+import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import PalletsUsed from './PalletsUsed'
 
 export type CrewDayVisit = {
@@ -110,6 +111,12 @@ export default function CrewDayList({
   const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   const [busy, setBusy] = useState<string | null>(null)
   const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
+  /** A Done that came back "photos missing" (or a page whose photo read failed): show the checklist now, with what the server says is in. */
+  const learnFromRefusal = (id: string, missing: unknown) => {
+    if (!Array.isArray(missing)) return
+    const have = REQUIRED_FINAL_PHOTO_TAGS.filter((t) => !(missing as string[]).includes(t))
+    setAfterTags((m) => ({ ...m, [id]: have }))
+  }
   const [stopsDone, setStopsDone] = useState<Set<string>>(new Set())
   const addAfterTag = (id: string, tag: string) => setAfterTags((m) => ({ ...m, [id]: m[id]?.includes(tag) ? m[id] : [...(m[id] ?? []), tag] }))
   /** Stops this crew rolled away today (they now sit on a later day, so they leave this list). */
@@ -264,10 +271,11 @@ export default function CrewDayList({
     setBusy(id)
     setError(null)
     const res = await fetch(base(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
     setBusy(null)
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
+      learnFromRefusal(id, out.missingPhotoTags)
       setError(out.error || 'No signal? Try again in a moment.')
       return false
     }
@@ -351,10 +359,11 @@ export default function CrewDayList({
     setBusy(p.id)
     setError(null)
     const res = await fetch(`/api/crew/day/${token}/stops/${p.id}/done`, { method: 'POST' }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
     setBusy(null)
     if (!res || !res.ok) {
       if (res && res.status === 404) void recheck()
+      learnFromRefusal(p.id, out.missingPhotoTags)
       return setError(out.error || 'No signal? Try again in a moment.')
     }
     setStopsDone((d) => new Set(d).add(p.id))

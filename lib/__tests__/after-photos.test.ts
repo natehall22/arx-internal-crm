@@ -17,13 +17,12 @@ const mockComplete = jest.fn()
 jest.mock('@/lib/job-status-events', () => ({ completeTradeFromCrewPhotos: (...a: unknown[]) => mockComplete(...a) }))
 const mockVisit = jest.fn()
 const mockApply = jest.fn()
-jest.mock('@/lib/service-plans-db', () => ({ loadCrewVisit: (...a: unknown[]) => mockVisit(...a), applyVisitAction: (...a: unknown[]) => mockApply(...a), CREW_VISIT_PHOTO_LIMIT: 24 }))
+jest.mock('@/lib/service-plans-db', () => ({ loadCrewVisit: (...a: unknown[]) => mockVisit(...a), applyVisitAction: (...a: unknown[]) => mockApply(...a), CREW_VISIT_PHOTO_LIMIT: 20 }))
 
 import { POST as lotDone } from '@/app/api/crew/day/[token]/stops/[id]/done/route'
 import { POST as visitAction } from '@/app/api/crew/day/[token]/visits/[id]/route'
-import { afterPhotoSlots, afterPhotosOn, afterPhotosRefusal, cleanOverrideReason } from '@/lib/after-photos'
-import { afterPhotoGateFor, jobIsOnLot, loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
-import { CREW_VISIT_PHOTO_LIMIT } from '@/lib/service-plans-db'
+import { afterPhotoSlots, afterPhotosOn, afterPhotosRefusal, cleanOverrideReason, parseAfterPhotosPatch } from '@/lib/after-photos'
+import { CREW_VISIT_REQUIRED_PHOTO_CAP, afterPhotoGateFor, countCrewVisitPhotos, jobIsOnLot, loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const O = 'org-a'
@@ -33,8 +32,8 @@ const seed = (settings: unknown = {}, photos: Record<string, unknown>[] = []) =>
   orgs: [{ id: O, settings }],
   photos,
   work_orders: [{ id: 'v1', org_id: O, visit_step: 'service' }, { id: 'v2', org_id: O, visit_step: 'inspection' }],
-  production_jobs: [{ id: 'j1', org_id: O, property_id: 'p1' }, { id: 'j2', org_id: O, property_id: null }],
-  properties: [{ id: 'p1', org_id: O, lot: '14' }],
+  production_jobs: [{ id: 'j1', org_id: O, property_id: 'p1' }, { id: 'j2', org_id: O, property_id: null }, { id: 'j3', org_id: O, property_id: 'p3' }, { id: 'j4', org_id: O, property_id: 'p4' }],
+  properties: [{ id: 'p1', org_id: O, lot: '14', community: 'Oak Ridge' }, { id: 'p3', org_id: O, lot: null, community: 'Elm' }, { id: 'p4', org_id: O, lot: null, community: null }],
 })
 const req = (body: unknown = {}) => new Request('http://x', { method: 'POST', body: JSON.stringify(body) })
 const lotP = { params: { token: 't', id: 'w1' } }
@@ -59,10 +58,10 @@ describe('the setting', () => {
     expect(afterPhotosOn(undefined, 'lawn_landscape')).toBe(true)
   })
   it('the owner switch wins per box, either way', async () => {
-    mockDb = createFakeDb(seed({ timeTracking: { lotAfterPhotos: false, visitAfterPhotos: true } }))
+    mockDb = createFakeDb(seed({ afterPhotos: { lot: false, visits: true } }))
     expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true })
     mockProfile.mockResolvedValue({ id: 'roofing' })
-    mockDb.tables.orgs[0].settings = { timeTracking: { lotAfterPhotos: true } }
+    mockDb.tables.orgs[0].settings = { afterPhotos: { lot: true } }
     expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false })
   })
   it('an unreadable setting is OFF', async () => {
@@ -90,7 +89,12 @@ describe('pure rules', () => {
     expect(cleanOverrideReason('x'.repeat(301))).toMatchObject({ ok: false })
     expect(cleanOverrideReason(' Builder signed off ')).toEqual({ ok: true, reason: 'Builder signed off' })
   })
-  it('a visit can hold the 4 required photos plus 20 extras', () => expect(CREW_VISIT_PHOTO_LIMIT).toBeGreaterThanOrEqual(24))
+  it('the setting save takes booleans or null only', () => {
+    expect(parseAfterPhotosPatch({ lot: true, visits: null })).toEqual({ set: { lot: true, visits: null } })
+    expect(parseAfterPhotosPatch({ lot: 'yes' })).toMatchObject({ error: expect.any(String) })
+    expect(parseAfterPhotosPatch({ other: true })).toMatchObject({ error: expect.any(String) })
+    expect(parseAfterPhotosPatch({})).toMatchObject({ error: expect.any(String) })
+  })
 })
 
 describe('photos already uploaded count', () => {
@@ -102,6 +106,14 @@ describe('photos already uploaded count', () => {
     mockDb = createFakeDb(seed())
     expect(await jobIsOnLot(mockDb.client as never, O, 'j1')).toBe(true)
     expect(await jobIsOnLot(mockDb.client as never, O, 'j2')).toBe(false)
+    // the same test as the crew page's stop label (lotLabel): a community alone counts, a bare property does not
+    expect(await jobIsOnLot(mockDb.client as never, O, 'j3')).toBe(true)
+    expect(await jobIsOnLot(mockDb.client as never, O, 'j4')).toBe(false)
+  })
+  it('required angles never count against the visit photo limit; deleted photos do not count at all', async () => {
+    mockDb = createFakeDb(seed({}, [...ALL.map((t) => photo('v1', t)), photo('v1', 'visit'), photo('v1', 'other_final'), photo('v1', 'visit', { id: 'gone', deleted_at: '2026-12-01' })]))
+    expect(await countCrewVisitPhotos(mockDb.client as never, O, 'v1')).toEqual({ extras: 2, required: 4 })
+    expect(CREW_VISIT_REQUIRED_PHOTO_CAP).toBeGreaterThanOrEqual(4)
   })
 })
 
@@ -121,7 +133,7 @@ describe('lot stop Done (crew phone)', () => {
     expect(mockComplete).toHaveBeenCalledWith(mockDb.client, { orgId: O, jobId: 'j1', workOrderId: 'w1' })
   })
   it('the setting OFF is a 403 (ARX unchanged: no new way to finish a stop), and a non-lot stop is a 404', async () => {
-    mockDb = createFakeDb(seed({ timeTracking: { lotAfterPhotos: false } }, ALL.map((t) => photo('w1', t))))
+    mockDb = createFakeDb(seed({ afterPhotos: { lot: false } }, ALL.map((t) => photo('w1', t))))
     expect((await lotDone(req(), lotP)).status).toBe(403)
     mockDb = createFakeDb(seed({}, ALL.map((t) => photo('w2', t))))
     expect((await lotDone(req(), { params: { token: 't', id: 'w2' } })).status).toBe(404)
@@ -147,7 +159,7 @@ describe('service visit Done (crew phone)', () => {
     mockDb = createFakeDb(seed({}, ALL.map((t) => photo('v1', t))))
     expect((await visitAction(req({ action: 'done' }), visitP())).status).toBe(200)
     mockApply.mockClear()
-    mockDb = createFakeDb(seed({ timeTracking: { visitAfterPhotos: false } }))
+    mockDb = createFakeDb(seed({ afterPhotos: { visits: false } }))
     expect((await visitAction(req({ action: 'done' }), visitP())).status).toBe(200)
     mockProfile.mockResolvedValue({ id: 'roofing' })
     mockDb = createFakeDb(seed())

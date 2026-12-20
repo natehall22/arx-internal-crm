@@ -80,7 +80,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
   const lotItems = projects.length > 0 && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
   // "Required after photos": for each OPEN lot stop / service visit the company requires them on, which of the four tagged photos are already in
-  // (photos already uploaded count). A key = the item is gated. The routes enforce it again; a failed read just hides the checklist.
+  // (photos already uploaded count). A key = the item is gated. The routes enforce it again; a failed read shows empty slots until Done answers.
   const afterRules = await loadAfterPhotoRules(admin, crew.orgId)
   const gatedIds = [
     ...(afterRules.lot ? projects.filter((p) => p.lot && p.status !== 'completed').map((p) => p.id) : []),
@@ -93,6 +93,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       for (const id of gatedIds) afterTags[id] = have[id] ?? []
     } catch (e) {
       console.error('[crew-day] after photos failed', e)
+      // Unknown which angles are in: show the checklist anyway (nothing is lost) and let the first Done tap say what the server has.
+      for (const id of gatedIds) afterTags[id] = []
     }
   }
   // "On my way" button: only when the company sends that email (Settings → Customer messages).

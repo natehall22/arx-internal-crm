@@ -1,0 +1,50 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+
+import { Button, Card } from '@/components/ui'
+
+type Rules = { lot: boolean; visits: boolean }
+
+/** Settings → Jobs & plans: which crew stops need the front, back, left and right photos before Done. Owners and admins. */
+export default function AfterPhotosSettingsCard() {
+  const [s, setS] = useState<Rules | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void fetch('/api/admin/after-photos', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setS({ lot: (d as Rules).lot === true, visits: (d as Rules).visits === true }))
+  }, [])
+  if (!s) return null
+  return (
+    <Card className="flex flex-col gap-3 p-4 text-[#2c2c2a]">
+      <h2 className="text-lg font-bold text-[#2c2c2a]">Required after photos (front, back, left, right)</h2>
+      <p className="text-base text-[#2c2c2a]">On the crew phone page, a stop can’t be marked Done until the front, back, left and right photos are in. The office can still mark it done, and says why.</p>
+      <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
+        <input type="checkbox" className="h-6 w-6" checked={s.lot} onChange={(e) => setS({ ...s, lot: e.target.checked })} />
+        <span className="font-semibold text-[#2c2c2a]">Lot stops</span>
+      </label>
+      <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
+        <input type="checkbox" className="h-6 w-6" checked={s.visits} onChange={(e) => setS({ ...s, visits: e.target.checked })} />
+        <span className="font-semibold text-[#2c2c2a]">Service visits</span>
+      </label>
+      {msg ? <p className="text-base font-semibold text-[#2c2c2a]">{msg}</p> : null}
+      <Button
+        className="self-start"
+        loading={busy}
+        onClick={async () => {
+          setBusy(true)
+          setMsg(null)
+          const res = await fetch('/api/admin/after-photos', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => null)
+          const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string } & Partial<Rules>
+          setBusy(false)
+          if (!res || !res.ok) return setMsg(out.error || 'Couldn’t save')
+          setMsg('Saved')
+        }}
+      >
+        Save
+      </Button>
+    </Card>
+  )
+}

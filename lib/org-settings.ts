@@ -45,6 +45,8 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('profile' in set || remove.includes('profile'))) return { error: 'profile is saved at path [profile]' }
   // Sales tax has validated fields; it is only ever written at path ['salesTax'] by saveSalesTaxSettings.
   if (path.length === 0 && ('salesTax' in set || remove.includes('salesTax'))) return { error: 'salesTax is saved through saveSalesTaxSettings' }
+  // Required after photos (lot stops / service visits) are only ever written at path ['afterPhotos'] (owners and admins, /api/admin/after-photos).
+  if (path.length === 0 && ('afterPhotos' in set || remove.includes('afterPhotos'))) return { error: 'afterPhotos is saved at path [afterPhotos]' }
   // The time clock settings are only ever written at path ['timeTracking'] (owner-only, /api/admin/time/settings).
   if (path.length === 0 && ('timeTracking' in set || remove.includes('timeTracking'))) return { error: 'timeTracking is saved per key at path [timeTracking]' }
   // The hourly billing rules are only ever written at path ['hourlyBilling'] (owner-only, /api/admin/hourly-billing).

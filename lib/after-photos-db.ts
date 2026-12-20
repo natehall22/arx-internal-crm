@@ -5,10 +5,10 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { afterPhotosOn, afterPhotosRefusal } from '@/lib/after-photos'
+import { AFTER_PHOTOS_SETTINGS_KEY, afterPhotosOn, afterPhotosRefusal, readAfterPhotosSettings } from '@/lib/after-photos'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { readTimeTrackingSettings } from '@/lib/time-tracking'
+import { lotLabel } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type AfterPhotoRules = { lot: boolean; visits: boolean }
@@ -16,11 +16,11 @@ export type AfterPhotoRules = { lot: boolean; visits: boolean }
 /** The owner's two checkboxes, else the profile default (ON for lawn & landscape). An unreadable setting is OFF (fails closed to "no new rule"). */
 export async function loadAfterPhotoRules(admin: SupabaseClient, orgId: string): Promise<AfterPhotoRules> {
   try {
-    const { data, error } = await admin.from('orgs').select('tt:settings->timeTracking').eq('id', orgId).maybeSingle()
+    const { data, error } = await admin.from('orgs').select(`ap:settings->${AFTER_PHOTOS_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
     if (error) throw error
-    const s = readTimeTrackingSettings((data as { tt?: unknown } | null)?.tt ?? {})
+    const s = readAfterPhotosSettings((data as { ap?: unknown } | null)?.ap ?? {})
     const profileId = (await loadOrgProfile(admin, orgId)).id
-    return { lot: afterPhotosOn(s.lotAfterPhotos, profileId), visits: afterPhotosOn(s.visitAfterPhotos, profileId) }
+    return { lot: afterPhotosOn(s.lot, profileId), visits: afterPhotosOn(s.visits, profileId) }
   } catch (e) {
     console.error('[after-photos] setting not readable, treating as off', orgId, e)
     return { lot: false, visits: false }
@@ -65,16 +65,29 @@ export async function checkAfterPhotoGate(admin: SupabaseClient, orgId: string, 
   }
 }
 
-/** Is this job on a builder's lot (its property has a lot)? Read error = false (the office reason is only asked for a lot). */
+/** Is this job on a builder's lot? The SAME test as the crew page's stop (`lotLabel` of the property: a lot number or a community). Read error = false. */
 export async function jobIsOnLot(admin: SupabaseClient, orgId: string, jobId: string): Promise<boolean> {
   try {
     const db = orgDb(admin, orgId)
     const { data: job } = await db.from('production_jobs').select('property_id').eq('id', jobId).maybeSingle()
     const propertyId = (job as { property_id?: string | null } | null)?.property_id
     if (!propertyId) return false
-    const { data: prop } = await db.from('properties').select('lot').eq('id', propertyId).maybeSingle()
-    return !!(prop as { lot?: string | null } | null)?.lot
+    const { data: prop } = await db.from('properties').select('community, lot').eq('id', propertyId).maybeSingle()
+    return lotLabel(prop as { community?: string | null; lot?: string | null } | null) !== null
   } catch {
     return false
   }
 }
+
+/** A visit's photos for the upload limit: the extras count against it, the four required angles never do (they always have room), deleted ones are gone. */
+export async function countCrewVisitPhotos(admin: SupabaseClient, orgId: string, visitId: string): Promise<{ extras: number; required: number }> {
+  const { data, error } = await orgDb(admin, orgId).from('photos').select('photo_tag').eq('work_order_id', visitId).is('deleted_at', null).limit(500)
+  if (error) throw error
+  const req = new Set<string>(REQUIRED_FINAL_PHOTO_TAGS)
+  let required = 0
+  let extras = 0
+  for (const r of (data ?? []) as Array<{ photo_tag: string | null }>) (r.photo_tag && req.has(r.photo_tag) ? required++ : extras++)
+  return { extras, required }
+}
+/** At most this many photos under the required tags on one visit (3 per angle: a retake or two, never unlimited). */
+export const CREW_VISIT_REQUIRED_PHOTO_CAP = 12

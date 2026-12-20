@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 
-import { afterPhotosOn } from '@/lib/after-photos'
 import { crewAddsLotItemsOn } from '@/lib/lot-work'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -16,9 +15,7 @@ export async function GET() {
   if (a.error) return a.error
   // What "Crew leads can add items in the field" is when the owner never set it (ON for lawn & landscape, OFF otherwise).
   const crewAddItemsDefault = crewAddsLotItemsOn(null, (await loadOrgProfile(a.admin, a.profile.org_id)).id)
-  // Same for "Required after photos" (Lot stops / Service visits).
-  const afterPhotosDefault = afterPhotosOn(null, (await loadOrgProfile(a.admin, a.profile.org_id)).id)
-  return NextResponse.json({ settings: (await loadClockConfig(a.admin, a.profile.org_id)).settings, roles: await loadSelfClockRoleChoices(a.admin, a.profile.org_id), crewAddItemsDefault, afterPhotosDefault })
+  return NextResponse.json({ settings: (await loadClockConfig(a.admin, a.profile.org_id)).settings, roles: await loadSelfClockRoleChoices(a.admin, a.profile.org_id), crewAddItemsDefault })
 }
 
 /** PATCH { timeTracking: { autoCloseHours?, captureLocation?, overtimeAfterHours?, breakWarningAfterHours? } } — owners only. */

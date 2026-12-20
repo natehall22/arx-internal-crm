@@ -28,8 +28,8 @@ export default function AfterPhotosChecklist({ photoBase, tags, onUploaded, titl
   }
 
   return (
-    <div className="mt-3 rounded-lg border-2 border-[#2c2c2a] bg-white p-3" data-testid="after-photos">
-      <p className="text-base font-bold">{left === 0 ? `${title}: all four in` : `${title}: ${4 - left} of 4`}</p>
+    <div className="mt-3 rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]" data-testid="after-photos">
+      <p className="text-base font-bold text-[#2c2c2a]">{left === 0 ? `${title}: all four in` : `${title}: ${4 - left} of 4`}</p>
       <ul className="mt-2 grid grid-cols-2 gap-2">
         {slots.map((s) => (
           <li key={s.tag}>
@@ -62,8 +62,8 @@ export default function AfterPhotosChecklist({ photoBase, tags, onUploaded, titl
           </li>
         ))}
       </ul>
-      {left > 0 ? <p className="mt-2 text-base">Done unlocks when all four are in.</p> : null}
-      {!photoBase ? <p className="mt-2 text-base font-semibold">No photo link for this stop. Ask the office.</p> : null}
+      {left > 0 ? <p className="mt-2 text-base text-[#2c2c2a]">Done unlocks when all four are in.</p> : null}
+      {!photoBase ? <p className="mt-2 text-base font-semibold text-[#2c2c2a]">No photo link for this stop. Ask the office.</p> : null}
       {error ? (
         <p role="alert" className="mt-2 text-base font-semibold text-red-800">
           {error}

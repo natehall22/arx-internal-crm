@@ -4,7 +4,7 @@
  * A builder's proof that the plants / sod were in on the day the crew left, and the company's proof of every recurring visit: the
  * same four walk-around tags the trade-completion check already uses (lib/final-photo-tags.ts), stored in the same `photos` table
  * against the stop's / visit's work order. No second photo store, no second list of angles. Two checkboxes under one setting:
- * "Lot stops" and "Service visits" (`orgs.settings.timeTracking.lotAfterPhotos` / `.visitAfterPhotos`, read by
+ * "Lot stops" and "Service visits" (`orgs.settings.afterPhotos.lot` / `.visits`, read by
  * `loadAfterPhotoRules` in lib/after-photos-db.ts).
  */
 import { REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
@@ -13,6 +13,27 @@ import { REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel, missingRequiredPhotoTags
 export const AFTER_PHOTOS_DEFAULT_PROFILE = 'lawn_landscape'
 export function afterPhotosOn(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
   return typeof setting === 'boolean' ? setting : profileId === AFTER_PHOTOS_DEFAULT_PROFILE
+}
+
+/** `orgs.settings.afterPhotos` = `{ lot, visits }` (booleans; absent = the company default). Saved by Settings → Jobs & plans, owners and admins. */
+export const AFTER_PHOTOS_SETTINGS_KEY = 'afterPhotos'
+export type AfterPhotosSettings = { lot: boolean | null; visits: boolean | null }
+
+export function readAfterPhotosSettings(stored: unknown): AfterPhotosSettings {
+  const o = stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {}
+  return { lot: typeof o.lot === 'boolean' ? o.lot : null, visits: typeof o.visits === 'boolean' ? o.visits : null }
+}
+
+/** A save `{ lot?, visits? }` (booleans; null = back to the company default) → keys to merge, or why not. */
+export function parseAfterPhotosPatch(body: unknown): { set: Partial<AfterPhotosSettings> } | { error: string } {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
+  const set: Partial<AfterPhotosSettings> = {}
+  for (const [k, v] of Object.entries(b)) {
+    if (k !== 'lot' && k !== 'visits') return { error: `Unknown setting: ${k}` }
+    if (typeof v !== 'boolean' && v !== null) return { error: 'After photos must be on or off' }
+    set[k] = v
+  }
+  return Object.keys(set).length === 0 ? { error: 'Nothing to save' } : { set }
 }
 
 /** Short slot names for the crew checklist (Front · Back · Left · Right). */
