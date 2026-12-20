@@ -377,7 +377,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="plain"] .look-card.look-card.look-card { border: 1px solid #e3e1db; background: #ffffff; }
 [data-look="plain"] .look-card-title.look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
 /* Top bar: same base as the sidebar (--theme-top-bar) so the seam disappears, thin gold bottom rule, lighter-navy search, cream icons, gold "+ Partner" (look-btn-primary). */
-[data-look="themed"] header.look-topbar { background-color: var(--theme-top-bar); background-image: none; color: var(--theme-nav-text); border-bottom: 1px solid var(--theme-accent); }
+[data-look="themed"] header.look-topbar { background-color: var(--theme-top-bar); background-image: none; border-bottom: 1px solid var(--theme-accent); }
 [data-look="themed"] header.look-topbar :is(.look-topicon, .look-topsearch) { color: var(--theme-on-primary); }
 [data-look="themed"] header.look-topbar .look-topsearch { background-color: var(--theme-nav-hover); border: 1px solid transparent; }
 [data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 80%, var(--theme-on-primary)); }
