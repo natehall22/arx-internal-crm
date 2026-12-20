@@ -15,6 +15,7 @@ jest.mock('@/lib/auth', () => ({ getAuthContext: () => mockAuth() }))
 
 import { POST as collect } from '@/app/api/crew/day/[token]/visits/[id]/collect/route'
 import { POST as checklist } from '@/app/api/crew/day/[token]/visits/[id]/checklist/route'
+import { GET as status } from '@/app/api/crew/day/[token]/status/route'
 
 const req = (body: unknown) => new Request('http://x', { method: 'POST', body: JSON.stringify(body) })
 const P = (token = 't1', id = 'v1') => ({ params: { token, id } })
@@ -157,5 +158,20 @@ describe('resolveCrewDay: me.<crew> for a signed-in lead', () => {
     expect(mockAuth).not.toHaveBeenCalled()
     signedIn(LEAD)
     expect(await resolveCrewDay(fake() as never, 'U'.repeat(32))).toBeNull()
+  })
+})
+
+describe('crew status route: My day signed out', () => {
+  const ME = 'me.11111111-0000-4000-8000-000000000001'
+  it('a me. link with no session says signedOut (the page sends them to sign in, not "ask for a new link")', async () => {
+    mockAuth.mockResolvedValue(null)
+    expect(await (await status(new Request('http://x'), { params: { token: ME } })).json()).toEqual({ active: false, signedOut: true })
+  })
+  it('a me. link refused while signed in, and a dead texted link, are plain inactive', async () => {
+    mockAuth.mockResolvedValue({ profile: { id: 'u', org_id: 'o', active: true } })
+    expect(await (await status(new Request('http://x'), { params: { token: ME } })).json()).toEqual({ active: false })
+    mockAuth.mockResolvedValue(null)
+    expect(await (await status(new Request('http://x'), { params: { token: 'nope' } })).json()).toEqual({ active: false })
+    expect(await (await status(new Request('http://x'), { params: { token: 't1' } })).json()).toEqual({ active: true })
   })
 })

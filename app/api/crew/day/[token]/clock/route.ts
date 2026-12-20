@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { activeCrewDay } from '@/lib/service-plans-access'
-import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans-db'
+import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans'
 import { createServiceClient } from '@/lib/supabase/service'
 import { parseClockTap } from '@/lib/time-tracking'
 import { applyClockTap, loadClockState, type ClockActor } from '@/lib/time-tracking-db'
@@ -21,6 +21,16 @@ async function crewActor(token: string): Promise<{ admin: ReturnType<typeof crea
   return { admin, actor: { via: 'crew_link', orgId: crew.orgId, subId: crew.subId } }
 }
 
+/** Is anyone signed in on this request? A failed lookup (company lookup down) counts as signed out: retry later, never drop. */
+async function hasSession(): Promise<boolean> {
+  try {
+    const { getAuthContext } = await import('@/lib/auth')
+    return (await getAuthContext()) !== null
+  } catch {
+    return false
+  }
+}
+
 /** GET — who on this crew is clocked in, lunch, machines running, and any "what time did you finish?" questions. */
 export async function GET(_request: Request, { params }: { params: { token: string } }) {
   const c = await crewActor(params.token)
@@ -34,10 +44,16 @@ export async function GET(_request: Request, { params }: { params: { token: stri
  */
 export async function POST(request: Request, { params }: { params: { token: string } }) {
   const c = await crewActor(params.token)
-  // A signed-in lead's My day (`me.<crew>`): a refusal is most often a session that ran out while the tap sat offline, so the
-  // phone keeps the tap and sends it again once the session is fresh (never dropped as "failed").
-  const mine = params.token.startsWith(MY_DAY_TOKEN_PREFIX)
-  if (!c) return NextResponse.json({ error: mine ? 'Sign in again to send this tap.' : 'This link is no longer active — ask the office for a new one.', permanent: !mine }, { status: 404, headers: noStore })
+  if (!c) {
+    // A signed-in lead's My day (`me.<crew>`) with NO session (it ran out while the tap sat offline): the phone keeps the tap and
+    // sends it after sign-in. Any other refusal (not lead any more, crew or switch off, someone else signed in) is final, so
+    // one dead tap never holds up the queue behind it.
+    const signedOut = params.token.startsWith(MY_DAY_TOKEN_PREFIX) && !(await hasSession())
+    return NextResponse.json(
+      { error: signedOut ? 'Signed out — sign in again to send this tap.' : 'This link is no longer active — ask the office for a new one.', permanent: !signedOut },
+      { status: 404, headers: noStore }
+    )
+  }
   const parsed = parseClockTap(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error, permanent: true }, { status: 400, headers: noStore })
   const res = await applyClockTap(c.admin, c.actor, parsed.tap)

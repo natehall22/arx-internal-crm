@@ -2365,8 +2365,7 @@ export function newCrewDayToken(): string {
 
 export type CrewDay = { orgId: string; subId: string; crewName: string }
 
-/** A signed-in crew lead's own "My day" (app/my-day): `me.<crew id>`. Never stored; the session is the key. */
-export const MY_DAY_TOKEN_PREFIX = 'me.'
+/** `me.<crew uuid>` (MY_DAY_TOKEN_PREFIX, lib/service-plans.ts). */
 const MY_DAY_TOKEN_RE = /^me\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
 /**

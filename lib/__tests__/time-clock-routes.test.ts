@@ -20,6 +20,7 @@ jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => 
 // The money OFF switch read (payrollAdminAllowed) is not what this test is about; real code fails closed when it cannot be read.
 jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), financialsSwitchedOff: async () => false }))
 jest.mock('@/lib/auth', () => ({
+  getAuthContext: async () => (profile ? { profile, authUser: { id: profile.id } } : null),
   requireAuthApi: async () => {
     if (!profile) throw new Error('no session')
     return { profile, authUser: { id: profile.id } }
@@ -70,11 +71,23 @@ describe('crew phone link clock', () => {
     expect((await crewClock.GET(new Request('http://x'), { params: { token: 't' } })).status).toBe(404)
     expect(applied).toHaveLength(0)
   })
-  it("a refused tap on a signed-in lead's My day (me.<crew>) is kept for a retry (a session that ran out), never dropped", async () => {
+  it("My day (me.<crew>) with no session (it ran out offline): the tap is kept for a retry after sign-in", async () => {
     crew = null
+    profile = null
     const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
     expect(r.status).toBe(404)
     expect(await r.json()).toMatchObject({ permanent: false })
+    expect(applied).toHaveLength(0)
+  })
+  it('My day refused while signed in (not lead any more, crew or switch off, someone else): final, so it never blocks the queue', async () => {
+    crew = null
+    const r = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(r.status).toBe(404)
+    expect(await r.json()).toMatchObject({ permanent: true })
+    crew = { orgId: 'org1', subId: 's1' }
+    featureOn = false
+    const off = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    expect(await off.json()).toMatchObject({ permanent: true })
     expect(applied).toHaveLength(0)
   })
   it('a malformed tap is a permanent 400', async () => {

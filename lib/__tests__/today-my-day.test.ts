@@ -7,7 +7,10 @@ import { opensMyDay } from '@/lib/today'
 describe('opensMyDay', () => {
   it('a crew lead with no job board (field tech lead) is sent to My day', () => {
     expect(opensMyDay({ ledCrews: 1, canJobBoard: false, kind: 'crew' })).toBe(true)
-    expect(opensMyDay({ ledCrews: 2, canJobBoard: false, kind: 'closer' })).toBe(true)
+    expect(opensMyDay({ ledCrews: 2, canJobBoard: false, kind: 'crew' })).toBe(true)
+  })
+  it('sales reps, closers and managers who lead a crew keep Today (with a link)', () => {
+    expect(opensMyDay({ ledCrews: 1, canJobBoard: false, kind: 'closer' })).toBe(false)
   })
   it('owners and office people who also lead a crew stay on Today', () => {
     expect(opensMyDay({ ledCrews: 1, canJobBoard: true, kind: 'owner' })).toBe(false)

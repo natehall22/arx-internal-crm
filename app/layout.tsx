@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next'
+import { cache } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import './globals.css'
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
@@ -47,6 +48,12 @@ const LEGACY_METADATA: Metadata = {
   },
 }
 
+/** The company's home-screen title (its short name), read once per request. */
+const companyAppTitle = cache(async (orgId: string): Promise<string> => {
+  const brand = await getOrgBrand(createServiceClient(), orgId)
+  return (brand.shortName.trim() || brand.name.trim() || 'CRM').slice(0, 30)
+})
+
 /**
  * Per address (lib/company-host.ts, host only): unfenced legacy address → the original metadata, unchanged. Any
  * company copy (company address or DEPLOYMENT_ORG_ID) → neutral title/description, the company's own browser icon
@@ -60,8 +67,7 @@ export async function generateMetadata(): Promise<Metadata> {
   if (fence.kind === 'open') return LEGACY_METADATA
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
   const icon = fence.kind === 'org' ? '/api/company-icon' : null
-  const brand = fence.kind === 'org' ? await getOrgBrand(createServiceClient(), fence.orgId) : null
-  const appTitle = (brand?.shortName.trim() || brand?.name.trim() || 'CRM').slice(0, 30)
+  const appTitle = fence.kind === 'org' ? await companyAppTitle(fence.orgId) : 'CRM'
   return {
     title: 'CRM',
     description: 'CRM and estimating',

@@ -55,10 +55,10 @@ export function todayKindFor(args: { role: string | null | undefined; isSuperuse
 
 /**
  * Today → My day (app/my-day): a person who leads a crew and has no job board (crew-lead-only, e.g. a field tech lead) lands on
- * their crew's day instead. Setters keep their own Today (and the canvass app on a phone). Everyone else sees a "My day" link.
+ * their crew's day instead. Only the crew kind: sales people, managers and setters who also lead a crew keep Today, with a "My day" link.
  */
 export function opensMyDay(args: { ledCrews: number; canJobBoard: boolean; kind: TodayKind }): boolean {
-  return args.ledCrews > 0 && !args.canJobBoard && args.kind !== 'setter'
+  return args.ledCrews > 0 && !args.canJobBoard && args.kind === 'crew'
 }
 
 const LIST_CAP = 8

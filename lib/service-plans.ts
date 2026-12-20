@@ -42,6 +42,9 @@ export function billingBasisChoices(hourlyBillingOn: boolean, current?: BillingB
 }
 
 /** The plan's own visit. Follow-on steps (a plan's `steps`) carry their own key instead. */
+/** A signed-in crew lead's own "My day" (app/my-day): crew day token `me.<crew id>`. Never stored; the session is the key (lib/service-plans-db.ts resolveCrewDay). */
+export const MY_DAY_TOKEN_PREFIX = 'me.'
+
 export const SERVICE_STEP = 'service'
 
 export const SKIP_REASONS = ['rain', 'customer', 'holiday', 'other'] as const
