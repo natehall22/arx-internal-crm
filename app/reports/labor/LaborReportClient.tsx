@@ -160,6 +160,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
                   <p>Est. {h(r.estHours)}{r.overHours != null ? ` · ${r.overHours > 0 ? `${r.overHours} h over` : `${Math.abs(r.overHours)} h under`}` : ''}</p>
                   <p>{r.units != null ? `${r.units} ${unit}s (${r.unitSource === 'used' ? 'actual' : 'scope'}) · ${h(r.hoursPerUnit)} per ${unit}` : `No ${unit}s`}</p>
                   <p className="break-words">{r.people}</p>
+                  {r.flags?.length ? <p className="font-semibold text-amber-900" data-testid="labor-flags">{r.flags.join(' · ')}</p> : null}
                   {data.withMoney ? <p>Labor {usd(r.laborCost)} · {usd(r.profitPerCrewHour)} profit / crew hour</p> : null}
                 </CardContent>
               </Card>
@@ -187,7 +188,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
               <tbody>
                 {data.rows.map((r) => (
                   <tr key={r.jobId} className="border-b border-surface-line align-top">
-                    <td className="p-2"><Link href={`/ops/jobs/${r.jobId}`} className="font-semibold underline">{r.jobNumber ?? 'Job'}</Link><div className="max-w-[14rem] break-words">{r.address ?? ''}{r.development ? ` · ${r.development}` : ''}</div></td>
+                    <td className="p-2"><Link href={`/ops/jobs/${r.jobId}`} className="font-semibold underline">{r.jobNumber ?? 'Job'}</Link><div className="max-w-[14rem] break-words">{r.address ?? ''}{r.development ? ` · ${r.development}` : ''}</div>{r.flags?.length ? <div className="max-w-[14rem] font-semibold text-amber-900">{r.flags.join(' · ')}</div> : null}</td>
                     <td className="p-2">{r.crew ?? '—'}</td>
                     <td className="max-w-[16rem] p-2">{r.people}</td>
                     <td className="p-2 text-right">{r.crewHours}</td>

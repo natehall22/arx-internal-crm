@@ -74,6 +74,15 @@ export default function JobLaborCard({ jobId }: { jobId: string }) {
             {data.hoursPerPallet != null ? ` · ${data.hoursPerPallet} crew hours per pallet` : ''}
           </p>
         ) : null}
+        {data.flags && data.flags.length > 0 ? (
+          <ul className="space-y-1" data-testid="job-labor-flags" aria-label="Checks">
+            {data.flags.map((f, i) => (
+              <li key={i} className="rounded-ui border border-amber-300 bg-amber-50 px-3 py-2 font-semibold text-ink">
+                {f}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {data.money ? (
           <p>
             Crew labor cost {usd(data.money.laborCost)}

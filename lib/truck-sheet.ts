@@ -64,7 +64,7 @@ export function dayLoad(perStop: ReadonlyArray<readonly LoadItem[]>): LoadItem[]
   return combineLoad(perStop.flat().map((i) => ({ name: i.name, unit: i.unit, quantity: i.quantity })))
 }
 
-const UNIT_WORDS: Record<string, [string, string]> = { each: ['', ''], lf: ['lf', 'lf'], sqft: ['sq ft', 'sq ft'], per_sqft: ['sq ft', 'sq ft'], square: ['square', 'squares'], sheet: ['sheet', 'sheets'], acre: ['acre', 'acres'], yard: ['cu yd', 'cu yd'] }
+const UNIT_WORDS: Record<string, [string, string]> = { each: ['', ''], lf: ['lf', 'lf'], sqft: ['sq ft', 'sq ft'], per_sqft: ['sq ft', 'sq ft'], square: ['square', 'squares'], sheet: ['sheet', 'sheets'], acre: ['acre', 'acres'], yard: ['cu yd', 'cu yd'], pallet: ['pallet', 'pallets'], bale: ['bale', 'bales'], bag: ['bag', 'bags'] }
 
 /** "12" / "2.5 squares" / "40 lf": the amount with its unit, in plain words. */
 export function quantityText(i: Pick<LoadItem, 'quantity' | 'unit'>): string {
@@ -208,6 +208,17 @@ export function sortStops<T extends { position: number | null; kind: 'visit' | '
  */
 export function stopNumbers(stops: ReadonlyArray<{ id: string; position: number | null }>): Map<string, number> {
   return new Map(stops.map((s, i) => [s.id, s.position ?? i + 1]))
+}
+
+/**
+ * THE numbering of a mixed crew day (printed sheet AND crew phone page): visits by `stopNumbers` over the day's non-cancelled visits
+ * (done ones included); a job stop keeps its saved number, else continues after the highest visit number, in the order given.
+ */
+export function crewDayNumbers(visits: ReadonlyArray<{ id: string; position: number | null }>, jobs: ReadonlyArray<{ id: string; position: number | null }>): Map<string, number> {
+  const out = stopNumbers(visits)
+  let next = Math.max(0, ...Array.from(out.values()))
+  for (const j of jobs) out.set(j.id, j.position ?? ++next)
+  return out
 }
 
 /**

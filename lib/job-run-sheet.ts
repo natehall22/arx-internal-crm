@@ -571,7 +571,8 @@ export function toClientRunSheet(sheet: JobRunSheetData): ClientJobRunSheet {
  * What a CREW sees on its phone for one stop (the same sheet the office prints, from this ONE builder): "Read before you start"
  * notes and the sold scope as names + counts. Never a price, a total, a contact, a contract or a change order's dollars.
  */
-export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string }> }
+/** `qty` / `unit` are the same count as `count`, as numbers, so the crew page can total a day's load (lib/crew-flow.ts loadList). Never a price. */
+export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string; qty?: number; unit?: string | null }> }
 
 const CREW_DISCOUNT_NAME = /discount|credit|rebate|coupon|promo|\d+\s*%\s*off/i
 const stripPercentOff = (t: string) => t.replace(/\s*[-–—:]?\s*\d+(?:\.\d+)?\s*%\s*off\b/gi, '').trim()
@@ -585,7 +586,7 @@ export function toCrewRunSheet(sheet: JobRunSheetData): CrewRunSheet | null {
     // A flat discount / credit (negative price, or named like one) is not work; a $0 service line still is.
     if (l.unit_price < 0 || l.line_total < 0 || CREW_DISCOUNT_NAME.test(l.name ?? '')) continue
     const name = clean(stripDollarAmounts(l.name ?? ''))
-    if (name) scope.push({ name, count: addOnQuantityText(l) })
+    if (name) scope.push({ name, count: addOnQuantityText(l), qty: Number(l.quantity) || 0, unit: l.unit ?? null })
   }
   const scopeText = clean(stripPercentOff(stripDollarAmounts(sheet.fields.scope_of_work?.value ?? '')))
   const headsUp = sheet.headsUp.map((h) => ({ label: h.label, body: stripPercentOff(stripDollarAmounts(h.body)) })).filter((h) => h.body)

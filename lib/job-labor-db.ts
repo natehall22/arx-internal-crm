@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { excelCsvCell } from '@/lib/csv'
+import { finishedFast, START_FLAG_LABELS, type StartFlag } from '@/lib/crew-flow'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import {
@@ -28,7 +29,7 @@ import { loadLotPallets } from '@/lib/lot-pallets-db'
 import { loadOrgTrades, MIXED_JOB_TYPE, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import { entryFromRow, entryStops, localTimeToInstant, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
+import { entryFromRow, entryStops, localTimeToInstant, localYmd, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
 import { isTimeTrackingNotReadyError, loadAnyNames, loadClockConfig, readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
 
 const PAGE = 1000
@@ -70,7 +71,7 @@ export async function loadJobLabor(
   orgId: string,
   jobIds: readonly string[],
   opts: { jobTypes?: ReadonlyMap<string, string | null>; trades?: OrgTrade[] } = {}
-): Promise<{ byJob: Map<string, JobLaborSummary>; crewNames: Map<string, string>; trades: OrgTrade[] } | null> {
+): Promise<{ byJob: Map<string, JobLaborSummary>; crewNames: Map<string, string>; trades: OrgTrade[]; startFlags: Map<string, StartFlagNote[]>; timeZone: string } | null> {
   const ids = Array.from(new Set(jobIds.filter(Boolean)))
   const db = orgDb(admin, orgId)
   const [config, trades] = await Promise.all([loadClockConfig(admin, orgId), opts.trades ? Promise.resolve(opts.trades) : loadOrgTrades(admin, orgId)])
@@ -155,7 +156,31 @@ export async function loadJobLabor(
       })
     )
   }
-  return { byJob, crewNames, trades }
+  // "Flag job starts away from the lot" (office only): one note per start (people clocked in by the same tap together), per lot it was on.
+  const startFlags = new Map<string, StartFlagNote[]>()
+  for (const e of work) {
+    if (!e.startFlag) continue
+    for (const st of entryStops(e)) {
+      if (!st.jobId || !ids.includes(st.jobId)) continue
+      const list = startFlags.get(st.jobId) ?? []
+      const same = list.find((n) => n.startedAt === e.startedAt && n.flag === e.startFlag)
+      const who = e.userId ? names.get(e.userId) ?? 'Someone' : 'Someone'
+      if (same) {
+        if (!same.people.includes(who)) same.people.push(who)
+      } else list.push({ flag: e.startFlag, startedAt: e.startedAt, meters: e.startDistanceM ?? null, people: [who] })
+      startFlags.set(st.jobId, list)
+    }
+  }
+  return { byJob, crewNames, trades, startFlags, timeZone: config.timeZone }
+}
+
+export type StartFlagNote = { flag: StartFlag; startedAt: string; meters: number | null; people: string[] }
+
+/** "Started away from the lot · Fri, Dec 19, 8:12 AM · 1.2 km away · Marcus, Dee" (company time zone). */
+export function startFlagText(n: StartFlagNote, timeZone: string): string {
+  const when = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(n.startedAt))
+  const dist = n.meters == null ? null : n.meters >= 1000 ? `${Math.round(n.meters / 100) / 10} km away` : `${n.meters} m away`
+  return [START_FLAG_LABELS[n.flag], when, dist, n.people.join(', ')].filter(Boolean).join(' · ')
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -177,6 +202,8 @@ export type JobLaborView = {
   pallets: { sold: number; used: number | null } | null
   hoursPerPallet: number | null
   money: { laborCost: number; unpricedNote: boolean; revenue: number; directCost: number; profitPerCrewHour: number | null } | null
+  /** Office-only checks: "Started away from the lot" / "No location" per start, and "Finished fast" (lib/crew-flow.ts). */
+  flags: string[]
 }
 
 /** The job page's Labor block. `withMoney` = reports:financials (dollars and the price-book estimate). */
@@ -185,7 +212,7 @@ export async function loadJobLaborView(admin: SupabaseClient, orgId: string, job
   const { data: job, error } = await db.from('production_jobs').select('id, job_type, estimated_hours, sale_amount, dealer_fee_amount').eq('id', jobId).maybeSingle()
   if (error) throw error
   const j = job as { id: string; job_type: string | null; estimated_hours: number | string | null; sale_amount: number | string | null; dealer_fee_amount: number | string | null } | null
-  const empty: JobLaborView = { ready: false, people: [], crewHours: 0, onSiteHours: 0, crewSize: 0, days: 0, openClocks: 0, workTypes: [], crew: null, estimate: { hours: null, source: null, linesWithoutHours: 0 }, overHours: null, pallets: null, hoursPerPallet: null, money: null }
+  const empty: JobLaborView = { ready: false, people: [], crewHours: 0, onSiteHours: 0, crewSize: 0, days: 0, openClocks: 0, workTypes: [], crew: null, estimate: { hours: null, source: null, linesWithoutHours: 0 }, overHours: null, pallets: null, hoursPerPallet: null, money: null, flags: [] }
   if (!j) return empty
   const labor = await loadJobLabor(admin, orgId, [jobId], { jobTypes: new Map([[jobId, j.job_type]]) })
   if (!labor) return empty
@@ -209,8 +236,15 @@ export async function loadJobLaborView(admin: SupabaseClient, orgId: string, job
       profitPerCrewHour: profitPerCrewHour(revenue > 0 ? revenue : null, directCost, s.crewSeconds),
     }
   }
+  const flags = (labor.startFlags.get(jobId) ?? []).map((n) => startFlagText(n, labor.timeZone))
+  // "Finished fast": hours per SCOPE pallet far below the company's average over the last 60 days (the labor report's own average).
+  if (pal && pal.sold > 0 && s.crewSeconds > 0 && s.openClocks === 0) {
+    const avg = await companyHoursPerPallet(admin, orgId, labor.timeZone).catch(() => null)
+    if (avg && finishedFast({ crewSeconds: s.crewSeconds, scopePallets: pal.sold, avgHoursPerPallet: avg.hoursPerUnit, averageJobs: avg.jobs })) flags.push(fastText(s.crewSeconds, pal.sold, avg.hoursPerUnit))
+  }
   return {
     ready: true,
+    flags,
     people: s.people.map((p) => ({ name: p.name, hours: hoursOf(p.seconds), days: p.days, onClockNow: p.onClockNow })),
     crewHours: hoursOf(s.crewSeconds),
     onSiteHours: hoursOf(s.onSiteSeconds),
@@ -225,6 +259,17 @@ export async function loadJobLaborView(admin: SupabaseClient, orgId: string, job
     hoursPerPallet: units && s.crewSeconds > 0 ? Math.round((s.crewSeconds / 3600 / units) * 100) / 100 : null,
     money,
   }
+}
+
+const fastText = (crewSeconds: number, scopePallets: number, avg: number | null) =>
+  `Finished fast: ${Math.round((crewSeconds / 3600 / scopePallets) * 100) / 100} crew hours per scope pallet vs the company’s ${avg} — check the work`
+
+/** The company's crew hours per pallet over the last 60 days (THE average, `averageHoursPerUnit`, via the labor report). */
+async function companyHoursPerPallet(admin: SupabaseClient, orgId: string, timeZone: string, now = new Date()): Promise<{ hoursPerUnit: number | null; jobs: number }> {
+  const to = localYmd(now.getTime(), timeZone)
+  const from = localYmd(now.getTime() - 60 * DAY_MS, timeZone)
+  const r = await loadLaborReport(admin, orgId, { from, to, unit: 'pallet' }, { withMoney: false })
+  return { hoursPerUnit: r.average.hoursPerUnit, jobs: r.average.jobs }
 }
 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
@@ -304,6 +349,8 @@ export type LaborReportRow = {
   laborCost?: number
   revenue?: number
   profitPerCrewHour?: number | null
+  /** Office-only checks: started away from the lot / no location / finished fast (lib/crew-flow.ts). */
+  flags: string[]
 }
 
 export type LaborReport = {
@@ -464,6 +511,7 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
       unitSource,
       hoursPerUnit: units && seconds > 0 ? Math.round((seconds / 3600 / units) * 100) / 100 : null,
       workTypes: s.byWorkType.map((w) => `${w.label} ${hoursOf(w.seconds)} h`).join(', '),
+      flags: Array.from(new Set((labor.startFlags.get(j.id) ?? []).map((n) => START_FLAG_LABELS[n.flag]))),
     }
     if (opts.withMoney && ledger && facts) {
       const clock = (ledger.get(j.id)?.lines ?? []).filter((l) => l.source === 'time_entries')
@@ -477,11 +525,20 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
     unitJobs.push({ jobId: j.id, crewSeconds: seconds, crewSize: size, units, unitSource, crewKey: rowCrew, crewName: row.crew })
   }
   const unitLabel = unitKey === 'pallet' ? 'pallet' : itemNames.get(unitKey) ?? 'unit'
+  const average = averageHoursPerUnit(unitJobs, { actualOnly: unitKey === 'pallet' && f.actualOnly === true })
+  // "Finished fast" against this report's own pallet average (scope pallets = sold; never while a clock still runs on the job).
+  if (unitKey === 'pallet') {
+    for (const row of rows) {
+      const s = labor.byJob.get(row.jobId)
+      const sold = pallets.get(row.jobId)?.sold ?? 0
+      if (s && finishedFast({ crewSeconds: row.crewHours * 3600, scopePallets: sold, avgHoursPerPallet: average.hoursPerUnit, averageJobs: average.jobs, running: s.openClocks > 0 })) row.flags.push('Finished fast')
+    }
+  }
   return {
     ready: true,
     timeZone: tz,
     rows,
-    average: averageHoursPerUnit(unitJobs, { actualOnly: unitKey === 'pallet' && f.actualOnly === true }),
+    average,
     unitLabel,
     byWorkType: Array.from(typeTotals.values()).map((t) => ({ label: t.label, jobs: t.jobs, crewHours: hoursOf(t.seconds) })).sort((a, b) => b.crewHours - a.crewHours),
     options: {
@@ -521,12 +578,12 @@ function topCrew(cells: readonly JobLaborSummary['cells'][number][]): string | n
 
 /** CSV of the report rows (money columns only when present). */
 export function laborReportCsv(r: LaborReport, withMoney: boolean): string {
-  const head = ['Job', 'Address', 'Development', 'Builder', 'Crew', 'Crew size', 'Crew hours', 'On-site hours', 'Est. hours', 'Over (+) / under (-) hours', `Units (${r.unitLabel})`, 'Units from', 'Hours per unit', 'Work types', 'People']
+  const head = ['Job', 'Address', 'Development', 'Builder', 'Crew', 'Crew size', 'Crew hours', 'On-site hours', 'Est. hours', 'Over (+) / under (-) hours', `Units (${r.unitLabel})`, 'Units from', 'Hours per unit', 'Work types', 'People', 'Checks']
   if (withMoney) head.push('Crew labor cost', 'Revenue', 'Profit per crew hour')
   const cell = (v: string | number | null | undefined) => excelCsvCell(v)
   const lines = [head.map(cell).join(',')]
   for (const x of r.rows) {
-    const row: Array<string | number | null | undefined> = [x.jobNumber, x.address, x.development, x.builder, x.crew, x.crewSize, x.crewHours, x.onSiteHours, x.estHours, x.overHours, x.units, x.unitSource === 'used' ? 'Actual' : x.unitSource === 'sold' ? 'Scope' : '', x.hoursPerUnit, x.workTypes, x.people]
+    const row: Array<string | number | null | undefined> = [x.jobNumber, x.address, x.development, x.builder, x.crew, x.crewSize, x.crewHours, x.onSiteHours, x.estHours, x.overHours, x.units, x.unitSource === 'used' ? 'Actual' : x.unitSource === 'sold' ? 'Scope' : '', x.hoursPerUnit, x.workTypes, x.people, (x.flags ?? []).join('; ')]
     if (withMoney) row.push(x.laborCost, x.revenue, x.profitPerCrewHour)
     lines.push(row.map(cell).join(','))
   }

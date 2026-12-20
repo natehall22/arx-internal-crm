@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { BeforeYouLine } from '@/lib/before-you'
 import { loadBeforeYou } from '@/lib/before-you-db'
-import { lotLabel } from '@/lib/properties'
+import { developmentKey, lotLabel } from '@/lib/properties'
 import { addDaysYmd } from '@/lib/service-plans'
 import { isCrewLinkExpired } from '@/lib/crew-link'
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -43,9 +43,16 @@ export type CrewProjectStop = {
   scheduledDate: string
   /** Times this crew work was rolled to a later day. */
   rolls?: number
+  /** The office's saved stop number (`work_orders.stop_order`); null = none (numbered after the visits, crewDayNumbers). */
+  position?: number | null
+  /** The lot's development (`developmentKey` of the property's community; property tools on). Side-by-side lots share it. */
+  development?: string | null
+  /** The lot's own map point (the property's), else null: the job's point is `lat` / `lng`. */
+  siteLat?: number | null
+  siteLng?: number | null
 }
 
-type WoRow = { id: string; job_id: string | null; trade: string | null; status: string; scheduled_date: string | null; install_days: unknown; crew_link_token: string | null; work_order_number: string | null; property_id?: string | null; completed_at?: string | null }
+type WoRow = { id: string; job_id: string | null; trade: string | null; status: string; scheduled_date: string | null; install_days: unknown; crew_link_token: string | null; work_order_number: string | null; property_id?: string | null; completed_at?: string | null; stop_order?: number | null }
 type JobRow = { id: string; job_number: string | null; address_text: string | null; lat: number | null; lng: number | null; status: string | null; cancelled_at: string | null }
 
 /** Pure: which trade rows are working on `today` (first day through its last, cancelled never). */
@@ -67,7 +74,7 @@ export async function loadCrewProjectStops(admin: SupabaseClient, crew: { orgId:
   const db = orgDb(admin, crew.orgId)
   const { data, error } = await db
     .from('work_orders')
-    .select(opts.propertyTools ? 'id, job_id, trade, status, scheduled_date, install_days, crew_link_token, work_order_number, property_id' : 'id, job_id, trade, status, scheduled_date, install_days, crew_link_token, work_order_number')
+    .select(opts.propertyTools ? 'id, job_id, trade, status, scheduled_date, install_days, crew_link_token, work_order_number, stop_order, property_id' : 'id, job_id, trade, status, scheduled_date, install_days, crew_link_token, work_order_number, stop_order')
     .eq('assigned_sub_id', crew.subId)
     .eq('work_order_type', 'install')
     .not('trade', 'is', null)
@@ -92,13 +99,17 @@ export async function loadCrewProjectStops(admin: SupabaseClient, crew: { orgId:
   })
   // Property tools only: each stop's lot, and what the crews ahead of it have done. A failed read leaves both out.
   const lots = new Map<string, string | null>()
+  const devs = new Map<string, { development: string | null; lat: number | null; lng: number | null }>()
   let before = new Map<string, BeforeYouLine[]>()
   if (opts.propertyTools && shown.length > 0) {
     try {
       const propertyIds = Array.from(new Set(shown.map((r) => r.property_id).filter((x): x is string => !!x)))
       if (propertyIds.length > 0) {
-        const { data: props } = await db.from('properties').select('id, community, lot').in('id', propertyIds)
-        for (const p of (props ?? []) as Array<{ id: string; community: string | null; lot: string | null }>) lots.set(p.id, lotLabel(p))
+        const { data: props } = await db.from('properties').select('id, community, lot, lat, lng').in('id', propertyIds)
+        for (const p of (props ?? []) as Array<{ id: string; community: string | null; lot: string | null; lat: number | string | null; lng: number | string | null }>) {
+          lots.set(p.id, lotLabel(p))
+          devs.set(p.id, { development: developmentKey(p.community) || null, lat: p.lat == null ? null : Number(p.lat), lng: p.lng == null ? null : Number(p.lng) })
+        }
       }
       before = await loadBeforeYou(admin, crew.orgId, shown.map((r) => ({ id: r.id, job_id: r.job_id, property_id: r.property_id ?? null, trade: r.trade })))
     } catch (e) {
@@ -126,6 +137,10 @@ export async function loadCrewProjectStops(admin: SupabaseClient, crew: { orgId:
         before: before.get(r.id) ?? [],
         scheduledDate: r.scheduled_date as string,
         rolls: rolls.get(r.id) ?? 0,
+        position: r.stop_order ?? null,
+        development: r.property_id ? devs.get(r.property_id)?.development ?? null : null,
+        siteLat: r.property_id ? devs.get(r.property_id)?.lat ?? null : null,
+        siteLng: r.property_id ? devs.get(r.property_id)?.lng ?? null : null,
       }
     })
 }

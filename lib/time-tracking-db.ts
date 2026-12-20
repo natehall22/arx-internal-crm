@@ -26,6 +26,8 @@ import { isMissingColumn, isMissingFunctionNamed, isMissingTable } from '@/lib/s
 import { orgDb } from '@/lib/supabase/org-db'
 import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 import { isMachineItem } from '@/lib/truck-sheet'
+import { loadStartAwayOn } from '@/lib/start-away-db'
+import { startFlagFor } from '@/lib/crew-flow'
 import {
   ENTRY_FIELD_LABELS,
   PEOPLE_ACTIONS,
@@ -725,6 +727,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   const period = await clockWeekCutoff(admin, actor.orgId, time.at, config.payWeek).then((c) => findWeekNear(admin, actor.orgId, c, config.payWeek)).catch(() => null)
   if (!periodIsEditable(period)) flag = [flag, 'Came in after that week was approved — paid on the next open week'].filter(Boolean).join('. ')
 
+  const startAway = tap.action === 'clock_in' && (await loadStartAwayOn(admin, actor.orgId))
   const ctx: TapCtx = {
     admin,
     orgId: actor.orgId,
@@ -734,7 +737,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     tappedBy,
     flag,
     skewSeconds: time.skewSeconds,
-    loc: config.settings.captureLocation ? { lat: tap.lat, lng: tap.lng } : { lat: null, lng: null },
+    // Location only when the company asked for it: every tap (captureLocation), or a job start when starts away from the lot are flagged.
+    loc: config.settings.captureLocation || startAway ? { lat: tap.lat, lng: tap.lng } : { lat: null, lng: null },
     touched: { users: new Set(), instants: new Set(), jobs: new Set(), visits: new Set() },
   }
   const allIds = Array.from(people.keys())
@@ -800,6 +804,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
             if (shared ? !shared.some((x) => x.workOrderId === e.workOrderId) : e.workOrderId !== where.workOrderId || (!where.workOrderId && e.jobId !== where.jobId)) await closeEntry(ctx, e)
           }
         }
+        // "Flag job starts away from the lot": the entries THIS tap opened on a job get 'away' / 'no_location' (office only, never refuses).
+        if (startAway && done > 0 && where.jobId) await flagJobStart(ctx, tap, where.jobId)
         break
       }
       case 'clock_out': {
@@ -921,6 +927,30 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     console.error('[time-clock] feed sync failed', e)
   )
   return { ok: true, done }
+}
+
+/**
+ * Write the start flag on the work entries this tap opened (client_tap_id), from the phone's location vs the lot's map point (the property's,
+ * else the job's). Before migration 202612190130 (no column) or on any error it is skipped and logged: the clock-in already stands.
+ */
+async function flagJobStart(ctx: TapCtx, tap: ClockTap, jobId: string): Promise<void> {
+  try {
+    const db = orgDb(ctx.admin, ctx.orgId)
+    const { data: job } = await db.from('production_jobs').select('property_id, lat, lng').eq('id', jobId).maybeSingle()
+    const j = job as { property_id?: string | null; lat?: number | string | null; lng?: number | string | null } | null
+    let site: { lat: unknown; lng: unknown } | null = j && j.lat != null && j.lng != null ? { lat: j.lat, lng: j.lng } : null
+    if (j?.property_id) {
+      const { data: prop } = await db.from('properties').select('lat, lng').eq('id', j.property_id).maybeSingle()
+      const p = prop as { lat?: number | string | null; lng?: number | string | null } | null
+      if (p && p.lat != null && p.lng != null) site = { lat: p.lat, lng: p.lng }
+    }
+    const { flag, meters } = startFlagFor(tap.lat == null || tap.lng == null ? null : { lat: tap.lat, lng: tap.lng }, site)
+    if (!flag) return
+    const { error } = await db.from('time_entries').update({ start_flag: flag, start_distance_m: meters }).eq('client_tap_id', tap.tapId).eq('kind', 'work').is('start_flag', null)
+    if (error && !isMissingColumn(error, 'start_flag')) console.error('[time-clock] start flag not saved', error.message)
+  } catch (e) {
+    console.error('[time-clock] start flag failed', e)
+  }
 }
 
 /** Compensation: the new entry could not be opened after this tap closed the old one — reopen the old one, unless the person already has a clock running. */
@@ -1168,12 +1198,15 @@ export type ClockState = {
   timeZone: string
   /** The company clocks the day first (the phone's picture follows the same rules: a job tap starts the day, done-for-the-day ends it). */
   dayFirst?: boolean
+  /** "Flag job starts away from the lot" is on: the phone sends its location with a job clock-in (only then). */
+  locateStarts?: boolean
 }
 
 /** What the clock buttons show. Stops forgotten clocks first, so the lead is asked the same morning. */
 export async function loadClockState(admin: SupabaseClient, actor: ClockActor, now = new Date()): Promise<ClockState> {
   const config = await loadClockConfig(admin, actor.orgId)
-  const empty: ClockState = { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: config.settings.captureLocation, timeZone: config.timeZone, dayFirst: config.settings.dayFirst }
+  const locateStarts = await loadStartAwayOn(admin, actor.orgId)
+  const empty: ClockState = { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: config.settings.captureLocation, timeZone: config.timeZone, dayFirst: config.settings.dayFirst, locateStarts }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return empty
   const ids = Array.from(people.keys())

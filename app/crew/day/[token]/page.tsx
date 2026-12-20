@@ -21,6 +21,8 @@ import { loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
 import { loadCrewDayNote } from '@/lib/truck-sheet-db'
 import { loadOrgLookStyle } from '@/lib/company-look-server'
 import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
+import { loadCrewDayLoad, loadCrewLotScope, loadCrewStopClock, loadRememberedCrew } from '@/lib/crew-flow-db'
+import { quantityText } from '@/lib/truck-sheet'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
@@ -54,7 +56,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       </main>
     )
   }
-  const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
+  const timeZone = await loadOrgTimeZone(admin, crew.orgId)
+  const today = ymdInZone(new Date(), timeZone)
   const visits = (await loadVisits(admin, crew.orgId, { from: today, to: today, subId: crew.subId, accessNotes: true })).filter((v) => v.status !== 'cancelled')
   // What each customer still owes (one number; never a price line). A failed read just shows no money, never breaks the list.
   const money = await loadCrewMoney(admin, crew.orgId, visits.filter((v) => v.status !== 'skipped').map((v) => ({ id: v.id, customerId: v.customerId }))).catch((e) => {
@@ -68,15 +71,22 @@ export default async function CrewDayPage({ params }: { params: { token: string 
         return null
       })
     : null
-  // Project work (a grading job, an install) for a crew that clocks in: the same page covers the whole day. Photos and notes
-  // are the trade's own crew link; a failed read just leaves the visits as they were.
+  // Project work (a grading job, an install, a builder's lot) on the same page as the visits — for crews that clock in AND subs (the crew day
+  // flow, 2026-12-19: subs get the same page without the payroll clock). Photos and notes are the trade's own crew link; a failed read
+  // just leaves the visits as they were.
   const hasClock = !!clock && clock.people.length > 0
-  const projects = hasClock
-    ? await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch((e) => {
-        console.error('[crew-day] project stops failed', e)
-        return []
-      })
-    : []
+  const projects = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch((e) => {
+    console.error('[crew-day] project stops failed', e)
+    return []
+  })
+  // Start day ticks the crew's last working day (leads always); stops worked today count as out of the way (lib/crew-flow.ts).
+  const [rememberedCrew, stopClock] = hasClock
+    ? await Promise.all([
+        loadRememberedCrew(admin, { orgId: crew.orgId, subId: crew.subId }, today, timeZone).catch(() => [] as string[]),
+        loadCrewStopClock(admin, { orgId: crew.orgId, subId: crew.subId }, today, timeZone).catch(() => ({ running: new Set<string>(), worked: new Set<string>() })),
+      ])
+    : [[] as string[], { running: new Set<string>(), worked: new Set<string>() }]
+  const palletsLoaded = projects.length > 0 ? await loadCrewDayLoad(admin, { orgId: crew.orgId, subId: crew.subId }, today) : { ready: false, palletsLoaded: null }
   // Pallets used on a lot stop (a count only, never a price). A failed read or a missing migration just hides the field.
   const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
   // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
@@ -112,6 +122,9 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   const officeNote = (await loadCrewDayNote(admin, crew.orgId, crew.subId, today))?.note ?? null
   const lookVars = await loadOrgLookStyle(admin, crew.orgId)
   // The office's run sheet for each of THIS crew's project stops, today's only, one build per job, at most 12 (job ids come from the crew's own stops, scoped to the link's company).
+  // A builder's lot has no quote: its live lot work lines are its crew scope (names and counts, never prices), so the Scope box and the
+  // Load list show what the crew lays.
+  const lotScope = await loadCrewLotScope(admin, crew.orgId, projects.filter((p) => p.lot).map((p) => p.jobId))
   const runSheets: Record<string, CrewRunSheet> = {}
   await Promise.all(
     Array.from(new Set(projects.map((p) => p.jobId))).slice(0, 12).map(async (jobId) => {
@@ -122,11 +135,19 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       } catch (e) {
         console.error('[crew-day] run sheet failed', e)
       }
+      const lot = lotScope[jobId]
+      if (lot?.length && !(runSheets[jobId]?.scope.length)) {
+        const scope = lot.map((l) => ({ name: l.name, count: quantityText({ quantity: l.qty ?? 0, unit: l.unit ?? '' }), qty: l.qty, unit: l.unit ?? null }))
+        runSheets[jobId] = { headsUp: runSheets[jobId]?.headsUp ?? [], scopeText: runSheets[jobId]?.scopeText ?? null, scope }
+      }
     }),
   )
   return (
     <CrewDayList
       runSheets={runSheets}
+      rememberedCrew={rememberedCrew}
+      workedToday={Array.from(stopClock.worked)}
+      palletsLoaded={{ ready: palletsLoaded.ready, value: palletsLoaded.palletsLoaded }}
       lookVars={Object.keys(lookVars).length > 0 ? lookVars : null}
       officeNote={officeNote}
       scoreboard={scoreboard}

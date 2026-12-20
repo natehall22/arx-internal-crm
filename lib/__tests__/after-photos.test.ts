@@ -53,30 +53,31 @@ beforeEach(() => {
 describe('the setting', () => {
   it('lawn & landscape default ON (both boxes), every other company OFF (ARX unchanged)', async () => {
     mockDb = createFakeDb(seed())
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true, startAway: true })
     mockProfile.mockResolvedValue({ id: 'roofing' })
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
     expect(afterPhotosOn(null, 'roofing')).toBe(false)
     expect(afterPhotosOn(undefined, 'lawn_landscape')).toBe(true)
   })
   it('the owner switch wins per box, either way', async () => {
     mockDb = createFakeDb(seed({ afterPhotos: { lot: false, visits: true } }))
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true, startAway: true })
     mockProfile.mockResolvedValue({ id: 'roofing' })
     mockDb.tables.orgs[0].settings = { afterPhotos: { lot: true } }
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false, startAway: false })
   })
   it('is OFF when the service plans module is off (the card can not be reached)', async () => {
     mockDb = createFakeDb(seed())
     mockFeature.mockResolvedValue(false)
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false })
+    // The start check guards the time clock, not service plans: it keeps the company default.
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: true })
     expect(mockFeature).toHaveBeenCalledWith(O, 'servicePlans')
   })
   it('an unreadable setting is OFF', async () => {
     mockDb = createFakeDb(seed())
     mockProfile.mockRejectedValue(new Error('boom'))
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
     spy.mockRestore()
   })
 })

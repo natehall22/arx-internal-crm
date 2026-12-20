@@ -4,29 +4,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { formatDateWeekday } from '@/lib/format'
 import { directionsHref } from '@/lib/route-order'
-import { RESULT_TONE_CLASS, SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
+import { SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
 import { uploadVisitPhotos } from '@/lib/visit-photo-upload'
 import { checklistSummary, unchecked, type ChecklistItem } from '@/lib/visit-checklist'
 import { formatCents } from '@/lib/format'
 import { QrCode } from '@/components/ui/QrCode'
-import RollButton, { type RollOutcome } from '@/components/schedule/RollButton'
+import type { RollOutcome } from '@/components/schedule/RollButton'
 import type { RollReason } from '@/lib/work-order-rolls'
 import type { CrewMoney } from '@/lib/visit-collections'
 import { CrewPhotoButtons } from './CrewPhotoButtons'
-import { ClockHereButton, ClockPanel, SeveralLotsStart } from '@/components/time/ClockPanel'
 import { DayClockCard } from '@/components/time/DayClockCard'
-import { useClock, usePresence, type ClockState } from '@/components/time/useClock'
+import { clockTime, useClock, usePresence, type ClockState } from '@/components/time/useClock'
 import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
 import type { Scoreboard } from '@/lib/crew-incentives-db'
 import { beforeYouText } from '@/lib/before-you'
-import { stopNumbers } from '@/lib/truck-sheet'
+import { CANT_FINISH_ROLL_REASON, durationText, flowStopsOf, loadList, sideBySideGroup, type CantFinishReason, type FlowStop } from '@/lib/crew-flow'
+import { uploadTaggedPhotos } from '@/lib/visit-photo-upload'
+import { ROLL_REASONS, type RollReason as RollReasonKey } from '@/lib/work-order-rolls'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
 import type { CrewLotItems } from '@/lib/lot-work'
 import LotAddItems from './LotAddItems'
 import AfterPhotosChecklist from './AfterPhotosChecklist'
 import { afterPhotosRefusal } from '@/lib/after-photos'
 import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
-import PalletsUsed from './PalletsUsed'
+import EndDayCard from './EndDayCard'
+import FinishSheet, { type FinishInput } from './FinishSheet'
+import LoadListCard from './LoadListCard'
+import StopProblemSheet, { type ProblemInput } from './StopProblemSheet'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 
@@ -89,6 +93,9 @@ export default function CrewDayList({
   officeNote = null,
   lookVars = null,
   runSheets = {},
+  rememberedCrew = [],
+  workedToday = [],
+  palletsLoaded = { ready: false, value: null },
 }: {
   token: string
   crewName: string
@@ -113,8 +120,14 @@ export default function CrewDayList({
   officeNote?: string | null
   /** The company's look as CSS variables (lib/company-look-server.ts loadOrgLookStyle); null = Plain, which renders as before. */
   lookVars?: Record<string, string> | null
-  /** The office's run sheet per project job id (notes + scope counts; never prices). */
+  /** The office's run sheet per project job id (notes + scope counts; never prices). Lot work lines are merged in as scope by the page. */
   runSheets?: Record<string, CrewRunSheet>
+  /** Who worked with this crew on its last working day: ticked for Start day (leads always). Empty = everyone. */
+  rememberedCrew?: string[]
+  /** Stops that already have closed job time today (server): out of the way unless a clock runs on them. */
+  workedToday?: string[]
+  /** "Pallets loaded on truck" today (ready = the database update is applied). */
+  palletsLoaded?: { ready: boolean; value: number | null }
 }) {
   const [visits, setVisits] = useState<Array<CrewDayVisit & { resultLabel?: string }>>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   const [busy, setBusy] = useState<string | null>(null)
@@ -153,11 +166,39 @@ export default function CrewDayList({
     if (error) errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [error])
   const [skipping, setSkipping] = useState<{ id: string; reason: SkipReason | ''; notes: string } | null>(null)
-  const [finishing, setFinishing] = useState<string | null>(null)
-  const [confirmEndDay, setConfirmEndDay] = useState(false)
-  const [askPhoto, setAskPhoto] = useState<string | null>(null)
-  // "Mark done anyway?" when services are still unchecked (it never blocks: the crew decides).
-  const [confirmDone, setConfirmDone] = useState<string | null>(null)
+  /** The one panel open under the next stop: Finish job, Can't finish, Skip / Problem. */
+  const [mode, setMode] = useState<{ id: string; kind: 'finish' | 'cant' | 'problem' } | null>(null)
+  /** Stops finished on this phone today (kept across a reload: a stop with no server "done" — no photo rule, a sub — stays out of the way). */
+  const finishedKey = `crew-flow:${token.slice(0, 12)}:${today}`
+  const [finished, setFinished] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(finishedKey)
+      if (raw) setFinished(new Set(JSON.parse(raw) as string[]))
+    } catch {
+      /* private mode: this session only */
+    }
+  }, [finishedKey])
+  const markFinished = (id: string) =>
+    setFinished((f) => {
+      const n = new Set(f).add(id)
+      try {
+        window.localStorage.setItem(finishedKey, JSON.stringify(Array.from(n)))
+      } catch {
+        /* private mode */
+      }
+      return n
+    })
+  const [palletsUsed, setPalletsUsed] = useState<Record<string, number | null>>(() => Object.fromEntries(Object.entries(pallets).map(([k, v]) => [k, v.used])))
+  const [loaded, setLoaded] = useState<number | null>(palletsLoaded.value)
+  const [dayEnded, setDayEnded] = useState(false)
+  // 0 until mounted: the server and the phone never render different minutes (no hydration mismatch).
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    setNow(Date.now())
+    const t = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(t)
+  }, [])
   const [panel, setPanel] = useState<MoneyPanel | null>(null)
   const [payNote, setPayNote] = useState<Record<string, string>>({})
   const [dead, setDead] = useState(false)
@@ -171,19 +212,9 @@ export default function CrewDayList({
     tapperKey: token.slice(0, 12),
     initial: initialClock ?? { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: false, timeZone: 'UTC' },
   })
-  const [present, setPresent] = usePresence(clock)
+  const [present, setPresent] = usePresence(clock, rememberedCrew)
   const clockOn = !!initialClock && initialClock.people.length > 0
-  const crewAt = (visitId: string) => (clockOn ? (clock.state?.people ?? []).filter((p) => p.open?.workOrderId === visitId).map((p) => p.userId) : [])
-  // The same numbers the printed sheet shows (stopNumbers over the day's list as loaded), stable when a stop is rolled away.
-  const numberOf = useMemo(() => stopNumbers(initial.map((v) => ({ id: v.id, position: v.routePosition }))), [initial])
-  const stopLabel = (workOrderId: string | null) => {
-    const pr = projects.find((x) => x.id === workOrderId)
-    if (pr) return `${pr.tradeLabel}${pr.address ? ` — ${pr.address}` : ''}`
-    const x = visits.find((y) => y.id === workOrderId)
-    if (!x) return null
-    return `Stop ${numberOf.get(x.id) ?? x.routePosition}${x.address ? ` — ${x.address}` : ''}`
-  }
-
+  const visitBase = (id: string) => `/api/crew/day/${token}/visits/${id}`
   // A replaced or expired link must not keep showing addresses and gate codes on a phone that still has the page open:
   // re-check on focus, on return to the tab / back-forward cache, and every few minutes; wipe everything when it's dead.
   const recheck = useCallback(async () => {
@@ -195,9 +226,7 @@ export default function CrewDayList({
     pendingSkip.current = null
     setVisits([])
     setSkipping(null)
-    setFinishing(null)
-    setAskPhoto(null)
-    setConfirmDone(null)
+    setMode(null)
     setPanel(null)
     setUndoFor(null)
     setDead(true)
@@ -268,27 +297,12 @@ export default function CrewDayList({
     setUndoFor(null)
   }
 
-  const markDone = (v: CrewDayVisit, patch: Partial<CrewDayVisit & { resultLabel?: string }>) => {
-    setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, status: 'completed', accessNotes: null, ...patch } : x)))
-    setAskPhoto(v.id)
-  }
-  const open = visits.filter((v) => v.status === 'scheduled').length
   const dateLabel = formatDateWeekday(today)
 
-  if (dead) {
-    return (
-      <main className="min-h-dvh bg-[#f7f6f2] px-4 py-10 text-[#2c2c2a]">
-        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center">
-          <h1 className="text-xl font-bold">This link isn’t active</h1>
-          <p className="mt-2 text-base">{`Ask ${companyName} for a new link.`}</p>
-        </div>
-      </main>
-    )
-  }
 
   /** "Not ready — roll": the stop moves to the crew's next working day (server picks the day); the office sees the reason. */
-  async function rollStop(id: string, from: string | undefined, label: string, reason: RollReason | null): Promise<RollOutcome> {
-    const res = await fetch(`/api/crew/day/${token}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, from: from ?? today, reason }) }).catch(() => null)
+  async function rollStop(id: string, from: string | undefined, label: string, reason: RollReason | null, problem?: Record<string, unknown>): Promise<RollOutcome> {
+    const res = await fetch(`/api/crew/day/${token}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, from: from ?? today, reason, ...(problem ? { problem } : {}) }) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }
     if (!res || !res.ok || !out.to) return { ok: false, error: out.error || 'Could not roll — try again' }
     setRolledAway((s) => new Set(s).add(id))
@@ -322,16 +336,6 @@ export default function CrewDayList({
       set(v.checklist)
       setError(out.error || 'That tap didn’t save — no signal? Try again.')
     } else if (out.checklist) set(out.checklist)
-  }
-
-  function startDone(v: CrewDayVisit) {
-    // Required after photos: the button says what is missing instead of marking done (the server checks again).
-    const missing = afterTags[v.id] ? afterPhotosRefusal(afterTags[v.id]) : null
-    if (missing) return setError(missing)
-    if (unchecked(v.checklist).length > 0 && confirmDone !== v.id) return setConfirmDone(v.id)
-    setConfirmDone(null)
-    if (v.resultOptions.length) return setFinishing(v.id)
-    void act(v.id, { action: 'done' }).then((ok) => ok && markDone(v, {}))
   }
 
   async function payLink(v: CrewDayVisit, mode: 'text' | 'qr') {
@@ -380,19 +384,6 @@ export default function CrewDayList({
     setTold((t) => ({ ...t, [id]: out.message || 'Customer told you’re on the way' }))
   }
 
-  async function markStopDone(p: CrewProjectStop) {
-    if (!claim(p.id)) return
-    const res = await fetch(`/api/crew/day/${token}/stops/${p.id}/done`, { method: 'POST' }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
-    release()
-    if (!res || !res.ok) {
-      if (res && res.status === 404) void recheck()
-      learnFromRefusal(p.id, out.missingPhotoTags)
-      return setError(out.error || 'No signal? Try again in a moment.')
-    }
-    setStopsDone((d) => new Set(d).add(p.id))
-  }
-
   async function onPhotos(id: string, files: File[]) {
     if (files.length === 0) return
     if (!claim(id)) return
@@ -402,144 +393,349 @@ export default function CrewDayList({
     if (r.error) setError(`${r.uploaded ? `${r.uploaded} photo${r.uploaded === 1 ? '' : 's'} saved. ` : ''}${r.error}`)
   }
 
-  return (
-    <main className={`crew-skin min-h-dvh px-4 pb-10 pt-5 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
-      <div className="mx-auto flex max-w-md flex-col gap-4">
-        <header className="look-header">
-          <p className="text-base font-semibold">{companyName}</p>
-          <h1 className="text-2xl font-bold">
-            {crewName} — {dateLabel}
-          </h1>
-          <p className="text-base">
-            {visits.length === 0
-              ? projects.length > 0
-                ? `${projects.length} project job${projects.length === 1 ? '' : 's'} today.`
-                : 'No visits today.'
-              : open === 0
-                ? 'All visits finished. Nice work.'
-                : `${open} of ${visits.length} visit${visits.length === 1 ? '' : 's'} left`}
+  // ---- The day in route order (the sheet's numbering), with what is out of the way ----
+  const people = useMemo(() => clock.state?.people ?? [], [clock.state])
+  const running = useMemo(() => {
+    const set = new Set<string>()
+    if (clockOn) for (const p of people) if (p.open) for (const id of p.open.workOrderIds?.length ? p.open.workOrderIds : [p.open.workOrderId]) if (id) set.add(id)
+    return set
+  }, [clockOn, people])
+  const liveVisits = visits.filter((v) => !rolledAway.has(v.id))
+  const liveProjects = projects.filter((p) => !rolledAway.has(p.id))
+  const flow: FlowStop[] = useMemo(
+    () =>
+      flowStopsOf(
+        liveVisits,
+        liveProjects.map((p) => ({ ...p, status: stopsDone.has(p.id) ? 'completed' : p.status })),
+        { running, worked: new Set([...workedToday, ...Array.from(finished)]) }
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visits, projects, rolledAway, stopsDone, running, finished, workedToday]
+  )
+  const numberOf = useMemo(() => new Map(flow.map((s) => [s.id, s.position])), [flow])
+  const group = sideBySideGroup(flow)
+  const groupIds = new Set(group.map((s) => s.id))
+  const upNext = flow.filter((s) => !s.closed && !groupIds.has(s.id))
+  const doneStops = flow.filter((s) => s.closed)
+  const visitOf = (id: string) => visits.find((v) => v.id === id)
+  const projectOf = (id: string) => projects.find((p) => p.id === id)
+  const labelOf = (id: string): string => {
+    const pr = projectOf(id)
+    if (pr) return pr.lot ?? `${pr.tradeLabel}${pr.address ? ` — ${pr.address}` : ''}`
+    const v = visitOf(id)
+    return `Stop ${numberOf.get(id) ?? ''}${v?.address ? ` — ${v.address}` : ''}`
+  }
+  /** When the job clock started on a stop (earliest person there); null = not running. */
+  const startedAt = (id: string): string | null =>
+    people.filter((p) => p.open && (p.open.workOrderId === id || p.open.workOrderIds?.includes(id))).reduce<string | null>((a, p) => (!a || p.open!.startedAt < a ? p.open!.startedAt : a), null)
+  const onBreakAt = (id: string) => people.some((p) => p.onBreak && p.open && (p.open.workOrderId === id || p.open.workOrderIds?.includes(id)))
+  /** With no clock (a sub, or a company without the time clock) a stop opens straight into its work: there is no job clock to start. */
+  const isRunning = (id: string) => !clockOn || running.has(id)
+
+  // Load list: every job stop's crew scope once per job (lib/crew-flow.ts loadList). Counts only.
+  const loadItems = useMemo(() => {
+    const jobs = Array.from(new Set(projects.map((p) => p.jobId)))
+    return loadList(jobs.map((j) => runSheets[j]?.scope ?? []))
+  }, [projects, runSheets])
+  const lotJobsToday = Array.from(new Set(projects.filter((p) => pallets[p.jobId]).map((p) => p.jobId)))
+  const usedToday = lotJobsToday.length ? lotJobsToday.reduce((t, j) => t + (palletsUsed[j] ?? 0), 0) : null
+
+  // ---- Taps ----
+  /** Start job: the job clock for that stop (or the side-by-side lots), starting the day first when nobody's day is running. */
+  async function startJob(ids: string[]) {
+    setError(null)
+    await flushSkip()
+    if (!clockOn) return
+    const pick = present.length ? present : people.map((p) => p.userId)
+    if (pick.length === 0) return setError('Tick who is working first (Crew · Change at the top).')
+    // Day first does this on the server with the same tap; otherwise the day is started here, in order, before the job.
+    if (!clock.state?.dayFirst) {
+      const idle = pick.filter((id) => !people.find((p) => p.userId === id)?.shift)
+      if (idle.length) void clock.tap('day_start', { userIds: idle })
+    }
+    void clock.tap('clock_in', ids.length > 1 ? { userIds: pick, workOrderId: ids[0], workOrderIds: ids } : { userIds: pick, workOrderId: ids[0] })
+  }
+
+  /** The job clock leaves this stop: lots still worked side by side keep a clock (re-split from now); otherwise the crew drives on (paid). */
+  async function stopClockAt(id: string) {
+    if (!clockOn || !running.has(id)) return
+    const ids = await clock.latestOpen(id)
+    if (ids.length === 0) return
+    const shared = people.find((p) => p.open?.workOrderIds?.includes(id))?.open?.workOrderIds ?? []
+    const rest = shared.filter((x) => x !== id && !finished.has(x) && !stopsDone.has(x))
+    if (rest.length > 0) void clock.tap('clock_in', rest.length > 1 ? { userIds: ids, workOrderId: rest[0], workOrderIds: rest } : { userIds: ids, workOrderId: rest[0] })
+    else void clock.tap('clock_out', { userIds: ids, forTravel: true })
+  }
+
+  async function postJson(url: string, body: unknown): Promise<{ ok: boolean; out: { error?: string; missingPhotoTags?: string[] } ; status: number }> {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; missingPhotoTags?: string[] }
+    if (res && res.status === 404) void recheck()
+    return { ok: !!res && res.ok, out, status: res?.status ?? 0 }
+  }
+
+  /** Done on a job stop: pallets (the one pallets writer), the stop done (photo rule on), then the clock leaves and the next stop opens. */
+  async function finishProject(p: CrewProjectStop, input: FinishInput): Promise<boolean> {
+    if (!claim(p.id)) return false
+    try {
+      if (pallets[p.jobId] && input.used !== '') {
+        const r = await postJson(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.used, note: input.note })
+        if (!r.ok) {
+          setError(r.out.error || 'No signal? Try again in a moment.')
+          return false
+        }
+        setPalletsUsed((m) => ({ ...m, [p.jobId]: Number(input.used) }))
+      }
+      if (afterTags[p.id] && p.status !== 'completed') {
+        const r = await postJson(`/api/crew/day/${token}/stops/${p.id}/done`, {})
+        if (!r.ok) {
+          learnFromRefusal(p.id, r.out.missingPhotoTags)
+          setError(r.out.error || 'No signal? Try again in a moment.')
+          return false
+        }
+        setStopsDone((d) => new Set(d).add(p.id))
+      }
+    } finally {
+      release()
+    }
+    markFinished(p.id)
+    setMode(null)
+    await stopClockAt(p.id)
+    return true
+  }
+
+  /** Done on a visit: the visit's own done (result for a step visit, note), then the clock leaves and the next stop opens. */
+  async function finishVisit(v: CrewDayVisit, input: FinishInput): Promise<boolean> {
+    const ok = await act(v.id, { action: 'done', ...(input.result ? { result: input.result } : {}), ...(input.note ? { notes: input.note } : {}) })
+    if (!ok) return false
+    const label = v.resultOptions.find((r) => r.key === input.result)?.label
+    setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, status: 'completed', accessNotes: null, ...(label ? { resultLabel: label } : {}) } : x)))
+    setMode(null)
+    await stopClockAt(v.id)
+    return true
+  }
+
+  /** Can't finish / Skip-Problem: keep what was laid, stop the clock, move the stop to the next working day (roll) and tell the office. */
+  async function reportProblem(id: string, kind: 'cant' | 'problem', input: ProblemInput): Promise<boolean> {
+    const p = projectOf(id)
+    const v = visitOf(id)
+    if (!claim(id)) return false
+    try {
+      if (p && kind === 'cant' && pallets[p.jobId] && input.palletsSoFar !== '') {
+        const r = await postJson(`/api/crew/day/${token}/pallets`, { id: p.id, used: input.palletsSoFar, note: input.note })
+        if (!r.ok) {
+          setError(r.out.error || 'No signal? Try again in a moment.')
+          return false
+        }
+        setPalletsUsed((m) => ({ ...m, [p.jobId]: Number(input.palletsSoFar) }))
+      }
+      if (input.photo) {
+        const base = p ? (p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null) : `${visitBase(id)}/photos`
+        if (base) {
+          const r = p ? await uploadTaggedPhotos(base, [input.photo], 'other_final').then((x) => x.error) : await uploadVisitPhotos(base, [input.photo]).then((x) => x.error)
+          if (r) setError(`The photo didn’t save (${r}). The problem is still sent.`)
+        }
+      }
+    } finally {
+      release()
+    }
+    await stopClockAt(id)
+    const reason: RollReasonKey | null = kind === 'cant' ? CANT_FINISH_ROLL_REASON[input.reason as CantFinishReason] ?? 'other' : (ROLL_REASONS as readonly string[]).includes(input.reason) ? (input.reason as RollReasonKey) : 'other'
+    const out = await rollStop(id, p?.scheduledDate ?? v?.scheduledDate, labelOf(id), reason, {
+      kind: kind === 'cant' ? 'cant_finish' : 'problem',
+      reason: input.reason,
+      palletsSoFar: input.palletsSoFar === '' ? null : input.palletsSoFar,
+      note: input.note || null,
+    })
+    if (!out.ok) {
+      setError(out.error)
+      return false
+    }
+    setMode(null)
+    return true
+  }
+
+  async function endDay() {
+    if (!clockOn) return setDayEnded(true)
+    const ids = await clock.latestOnClock()
+    if (ids.length) void clock.tap('day_end', { userIds: ids })
+    setDayEnded(true)
+  }
+
+  const stopRefs = useRef<Record<string, HTMLLIElement | null>>({})
+  const firstRunning = flow.find((s) => running.has(s.id)) ?? null
+  const crewSeconds = people.reduce((t, p) => t + (p.paidTodaySeconds ?? 0), 0)
+
+  // ---- Pieces of a stop card ----
+  const photoBaseOf = (p: CrewProjectStop) => (p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null)
+
+  function readBox(id: string) {
+    const p = projectOf(id)
+    const v = visitOf(id)
+    const sheet = p ? runSheets[p.jobId] : undefined
+    const hasAny = !!(p?.before.length || v?.accessNotes || v?.officeNotes || sheet?.headsUp.length)
+    if (!hasAny) return null
+    return (
+      <div className="mt-3 flex flex-col gap-2">
+        {v?.accessNotes ? (
+          <p className="whitespace-pre-wrap break-words rounded-lg border-2 border-[#2c2c2a] bg-[#fff4cc] px-3 py-2 text-base">
+            <span className="font-bold">Gate / access: </span>
+            {v.accessNotes}
           </p>
-          {visits.length > 0 || projects.length > 0 ? (
-            <a href={`/api/crew/day/${token}/sheet`} target="_blank" rel="noopener noreferrer" className={`${btn} mt-2 w-full border-2 border-[#2c2c2a] bg-white`}>
-              Print today’s sheet
+        ) : null}
+        {v?.officeNotes ? (
+          <p className="whitespace-pre-wrap break-words text-base">
+            <span className="font-bold">Notes: </span>
+            {v.officeNotes}
+          </p>
+        ) : null}
+        {sheet ? <CrewRunSheetBox sheet={sheet} part="read" /> : null}
+        {p && p.before.length > 0 ? (
+          <div className="rounded-lg bg-[#f1efe8] px-3 py-2 text-base" data-testid="before-you">
+            <p className="font-bold">Before you</p>
+            <ul>
+              {p.before.map((l) => (
+                <li key={l.trade}>{beforeYouText(l)}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
+  function finishPanel(id: string) {
+    const p = projectOf(id)
+    const v = visitOf(id)
+    const gated = !!afterTags[id]
+    const photos = gated ? (
+      <AfterPhotosChecklist
+        photoBase={p ? photoBaseOf(p) : `${visitBase(id)}/photos`}
+        tags={afterTags[id]}
+        onUploaded={(tag) => {
+          addAfterTag(id, tag)
+          if (v) setVisits((vs) => vs.map((x) => (x.id === id ? { ...x, photoCount: x.photoCount + 1 } : x)))
+        }}
+      />
+    ) : v ? (
+      <CrewPhotoButtons busy={busy === v.id} disabled={busy !== null} savedCount={v.photoCount} onFiles={(files) => void onPhotos(v.id, files)} />
+    ) : p?.photoLinkPath ? (
+      <a href={p.photoLinkPath} className={`${btn} border-2 border-[#2c2c2a] bg-white`}>
+        Photos &amp; notes
+      </a>
+    ) : null
+    const notChecked = v ? unchecked(v.checklist) : []
+    return (
+      <FinishSheet
+        pallets={p && pallets[p.jobId] ? { sold: pallets[p.jobId].sold, used: palletsUsed[p.jobId] ?? null } : null}
+        photos={photos}
+        photosMissing={gated ? afterPhotosRefusal(afterTags[id]) : null}
+        allowNote={!!v || !!(p && pallets[p.jobId])}
+        results={v?.resultOptions ?? []}
+        warning={notChecked.length ? `Not checked: ${notChecked.map((c) => c.label).join(', ')}. Done anyway is OK.` : null}
+        busy={busy === id}
+        onDone={(input) => (p ? finishProject(p, input) : v ? finishVisit(v, input) : Promise.resolve(false))}
+        onCancel={() => setMode(null)}
+      />
+    )
+  }
+
+  /** The next stop, open: Directions → Read before you start → Start job; running: timer, scope, + Add item, Finish job. */
+  function nextCard(s: FlowStop, inGroup: boolean) {
+    const p = projectOf(s.id)
+    const v = visitOf(s.id)
+    const on = isRunning(s.id)
+    const since = clockOn ? startedAt(s.id) : null
+    const sheet = p ? runSheets[p.jobId] : undefined
+    const m = mode?.id === s.id ? mode.kind : null
+    return (
+      <li key={s.id} ref={(el) => { stopRefs.current[s.id] = el }} className="look-card crew-stop rounded-xl border-2 border-[#2c2c2a] bg-white p-4" data-testid={p ? 'project-stop' : 'visit-stop'} data-stop={s.id}>
+        <p className="text-base font-semibold uppercase tracking-wide">
+          {`Stop ${s.position ?? ''}`}
+          {p ? ` · ${p.tradeLabel}${p.dayCount ? ` · day ${p.dayNumber} of ${p.dayCount}` : ''}` : ''}
+        </p>
+        {p?.lot ? <p className="text-xl font-bold break-words">{p.lot}</p> : null}
+        <p className="text-lg font-bold break-words">{s.address ?? 'No address on file'}</p>
+        {v ? <p className="text-base">{v.planName}</p> : null}
+        {p?.jobNumber ? <p className="text-base">Job {p.jobNumber}</p> : null}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {(p ?? v) && (s.address || ((p ?? v)!.lat != null && (p ?? v)!.lng != null)) ? (
+            <a href={directionsHref([(p ?? v)!]) ?? '#'} target="_blank" rel="noopener noreferrer" className={`${btn} ${onTheWay && v && !told[v.id] ? '' : 'col-span-2'} border-2 border-[#2c2c2a] bg-white`}>
+              Directions
             </a>
           ) : null}
-        </header>
-        {officeNote ? (
-          <section aria-label="Note from the office" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3">
-            <h2 className="text-base font-bold">Note from the office</h2>
-            <p className="mt-1 whitespace-pre-wrap break-words text-base">{officeNote}</p>
-          </section>
-        ) : null}
-        {error ? (
-          <p ref={errorRef} role="alert" className="rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800">
-            {error}
+          {onTheWay && v && !told[v.id] ? (
+            <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy !== null} onClick={() => void onMyWay(v.id)}>
+              On my way
+            </button>
+          ) : null}
+        </div>
+        {v && told[v.id] ? (
+          <p role="status" className="mt-2 text-base font-semibold">
+            {told[v.id]}
           </p>
         ) : null}
-        {rolledNote ? (
-          <p role="status" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base font-semibold">
-            {rolledNote}
-          </p>
+        {!on || !clockOn ? readBox(s.id) : null}
+        {!on && !inGroup ? (
+          <button type="button" data-testid="start-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob([s.id])}>
+            Start job
+          </button>
         ) : null}
-        {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" /> : null}
-        {clockOn ? <ClockPanel clock={clock} selected={present} setSelected={setPresent} placeLabel={(o) => (o.workOrderIds && o.workOrderIds.length > 1 ? `${o.workOrderIds.map((id) => projects.find((x) => x.id === id)?.lot ?? stopLabel(id) ?? 'a lot').join(' + ')} (time split evenly)` : stopLabel(o.workOrderId))} title="Crew time" notices={false} hidePicker /> : null}
-        {projects.length > 0 ? (
-          <section aria-label="Project work today" className="flex flex-col gap-3">
-            <h2 className="text-lg font-bold">Project work today</h2>
-            {clockOn ? (
-              <SeveralLotsStart
-                clock={clock}
-                selected={present}
-                lots={projects.filter((p) => p.lot && p.status !== 'completed' && !rolledAway.has(p.id)).map((p) => ({ workOrderId: p.id, label: `${p.lot}${p.address ? ` — ${p.address}` : ''}` }))}
-              />
+        {on ? (
+          <>
+            {since && now > 0 ? (
+              <p className="mt-3 rounded-lg bg-[#e8f3ea] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
+                {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${durationText(now - Date.parse(since))}`}
+              </p>
             ) : null}
-            <ul className="flex flex-col gap-3">
-              {projects.filter((p) => !rolledAway.has(p.id)).map((p) => {
-                const closed = p.status === 'completed' || stopsDone.has(p.id)
-                return (
-                  <li key={p.id} className={`look-card crew-stop rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`} data-testid="project-stop">
-                    <p className="text-base font-semibold uppercase tracking-wide">
-                      {p.tradeLabel}
-                      {p.dayCount ? ` · day ${p.dayNumber} of ${p.dayCount}` : ''}
-                    </p>
-                    {p.lot ? <p className="text-lg font-bold break-words">{p.lot}</p> : null}
-                    <p className="text-lg font-bold break-words">{p.address ?? 'No address on file'}</p>
-                    {p.jobNumber ? <p className="text-base">Job {p.jobNumber}</p> : null}
-                    {p.before.length > 0 ? (
-                      <div className="mt-2 rounded-lg bg-[#f1efe8] px-3 py-2 text-base" data-testid="before-you">
-                        <p className="font-bold">Before you</p>
-                        <ul>
-                          {p.before.map((l) => (
-                            <li key={l.trade}>{beforeYouText(l)}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {runSheets[p.jobId] ? <CrewRunSheetBox sheet={runSheets[p.jobId]} /> : null}
-                    {pallets[p.jobId] ? <PalletsUsed token={token} stopId={p.id} pallets={pallets[p.jobId]} /> : null}
-                    {lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
-                    {!closed && afterTags[p.id] ? (
-                      <>
-                        <AfterPhotosChecklist photoBase={p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null} tags={afterTags[p.id]} onUploaded={(tag) => addAfterTag(p.id, tag)} />
-                        <button
-                          type="button"
-                          data-testid="lot-done"
-                          aria-disabled={!!afterPhotosRefusal(afterTags[p.id])}
-                          disabled={busy !== null}
-                          className={`${btn} mt-3 min-h-[56px] w-full text-lg look-btn-primary ${afterPhotosRefusal(afterTags[p.id]) ? 'border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]' : 'bg-green-800 text-white'}`}
-                          onClick={() => {
-                            const missing = afterPhotosRefusal(afterTags[p.id])
-                            if (missing) return setError(missing)
-                            void markStopDone(p)
-                          }}
-                        >
-                          Done
-                        </button>
-                        {afterPhotosRefusal(afterTags[p.id]) ? <p className="mt-1 text-base font-semibold">{afterPhotosRefusal(afterTags[p.id])}</p> : null}
-                      </>
-                    ) : null}
-                    {closed ? <p className="mt-2 text-base font-bold">Done</p> : null}
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                      {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: p.id }} selected={present} /> : null}
-                      {p.address || (p.lat != null && p.lng != null) ? (
-                        <a href={directionsHref([p]) ?? '#'} target="_blank" rel="noopener noreferrer" className={`${btn} border-2 border-[#2c2c2a] bg-white`}>
-                          Directions
-                        </a>
-                      ) : null}
-                      {p.photoLinkPath ? (
-                        <a href={p.photoLinkPath} className={`${btn} col-span-2 border-2 border-[#2c2c2a] bg-white`}>
-                          Photos &amp; notes
-                        </a>
-                      ) : null}
-                    </div>
-                    {p.status === 'scheduled' && (p.dayNumber ?? 1) <= 1 ? <RollButton className="mt-3" rolls={p.rolls ?? 0} onRoll={(r) => rollStop(p.id, p.scheduledDate, `${p.tradeLabel}${p.jobNumber ? ` ${p.jobNumber}` : ''}`, r)} /> : null}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
+            {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
+            {v ? <>{visitChecklist(v)}</> : null}
+            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} /> : null}
+            {m === 'finish' ? finishPanel(s.id) : m ? null : (
+              <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
+                Finish job
+              </button>
+            )}
+            {clockOn && !m ? (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className={`${btn} border-2 border-[#2c2c2a] bg-white`}
+                  onClick={() => {
+                    const ids = people.filter((x) => x.open && (x.open.workOrderId === s.id || x.open.workOrderIds?.includes(s.id))).map((x) => x.userId)
+                    if (ids.length) void clock.tap(onBreakAt(s.id) ? 'break_end' : 'break_start', { userIds: ids })
+                  }}
+                >
+                  {onBreakAt(s.id) ? 'Back from pause' : 'Pause'}
+                </button>
+                <button type="button" className={`${btn} border-2 border-red-800 bg-white text-red-800`} onClick={() => setMode({ id: s.id, kind: 'cant' })}>
+                  Can’t finish
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : null}
-        <ol className="flex flex-col gap-3">
-          {visits.filter((v) => !rolledAway.has(v.id)).map((v, i) => {
-            const closed = v.status !== 'scheduled'
-            const crewHere = crewAt(v.id)
-            return (
-              <li key={v.id} className={`look-card crew-stop rounded-xl border-2 bg-white p-4 ${closed ? 'border-[#e5e3dc]' : 'border-[#2c2c2a]'}`}>
-                <p className="text-base font-semibold uppercase tracking-wide">Stop {numberOf.get(v.id) ?? v.routePosition}</p>
-                <p className="text-lg font-bold break-words">{v.address ?? 'No address on file'}</p>
-                <p className="text-base">{v.planName}</p>
-                {v.accessNotes ? (
-                  <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-[#fff4cc] px-3 py-2 text-base">
-                    <span className="font-bold">Gate / access: </span>
-                    {v.accessNotes}
-                  </p>
-                ) : null}
-                {v.officeNotes ? (
-                  <p className="mt-2 whitespace-pre-wrap break-words text-base">
-                    <span className="font-bold">Notes: </span>
-                    {v.officeNotes}
-                  </p>
-                ) : null}
+        {v ? moneyBlock(v) : null}
+        {m === 'cant' ? <StopProblemSheet mode="cant" askPallets={!!(p && pallets[p.jobId])} busy={busy === s.id} onSend={(input) => reportProblem(s.id, 'cant', input)} onCancel={() => setMode(null)} /> : null}
+        {m === 'problem' ? <StopProblemSheet mode="problem" askPallets={false} busy={busy === s.id} onSend={(input) => reportProblem(s.id, 'problem', input)} onCancel={() => setMode(null)} /> : null}
+        {v && skipping?.id === v.id ? skipForm(v) : null}
+        {!m && skipping?.id !== s.id ? (
+          <button
+            type="button"
+            className="mt-3 min-h-[48px] w-full text-base font-semibold underline"
+            onClick={() => (v ? setSkipping({ id: v.id, reason: '', notes: '' }) : setMode({ id: s.id, kind: 'problem' }))}
+          >
+            Skip / Problem
+          </button>
+        ) : null}
+      </li>
+    )
+  }
+
+  function visitChecklist(v: CrewDayVisit) {
+    const closed = v.status !== 'scheduled'
+    return (
+      <>
                 {!closed && v.checklist.length > 0 ? (
                   <ul className="mt-3 flex flex-col gap-2" aria-label="Services to do">
                     {v.checklist.map((c) => (
@@ -560,85 +756,14 @@ export default function CrewDayList({
                     ))}
                   </ul>
                 ) : null}
-                {closed && v.status === 'completed' && v.checklist.length > 0 ? <p className="mt-1 text-base">{checklistSummary(v.checklist)}</p> : null}
-                {closed ? (
-                  <p className="mt-2 text-base font-bold">
-                    {v.status === 'completed'
-                      ? `Done${v.resultLabel ? ` — ${v.resultLabel}` : ''}`
-                      : `Skipped — ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? 'other'}`}
-                    {v.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
-                  </p>
-                ) : null}
-                {!closed && afterTags[v.id] ? (
-                  <AfterPhotosChecklist
-                    photoBase={`${base(v.id)}/photos`}
-                    tags={afterTags[v.id]}
-                    onUploaded={(tag) => {
-                      addAfterTag(v.id, tag)
-                      setVisits((vs) => vs.map((x) => (x.id === v.id ? { ...x, photoCount: x.photoCount + 1 } : x)))
-                    }}
-                  />
-                ) : null}
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {clockOn && !closed ? <ClockHereButton clock={clock} where={{ workOrderId: v.id }} selected={present} /> : null}
-                  {v.address || (v.lat != null && v.lng != null) ? (
-                    <a href={directionsHref([v, ...(closed ? [] : visits.slice(i + 1).filter((x) => x.status === 'scheduled'))]) ?? '#'} target="_blank" rel="noopener noreferrer" className={`${btn} border-2 border-[#2c2c2a] bg-white`}>
-                      {!closed && visits.slice(i + 1).some((x) => x.status === 'scheduled') ? 'Directions (rest of the day)' : 'Directions'}
-                    </a>
-                  ) : null}
-                  {onTheWay && !closed && !told[v.id] ? (
-                    <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy !== null} onClick={() => void onMyWay(v.id)}>
-                      On my way
-                    </button>
-                  ) : null}
-                  {askPhoto !== v.id ? (
-                    <CrewPhotoButtons
-                      className="col-span-2"
-                      busy={busy === v.id}
-                      disabled={busy !== null}
-                      savedCount={v.photoCount}
-                      onFiles={(files) => void onPhotos(v.id, files)}
-                    />
-                  ) : null}
-                  {!closed ? (
-                    <>
-                      <button
-                        type="button"
-                        className={`${btn} col-span-2 min-h-[56px] bg-green-800 text-lg text-white look-btn-primary`}
-                        disabled={busy !== null}
-                        onClick={() => startDone(v)}
-                      >
-                        Done
-                      </button>
-                      <button
-                        type="button"
-                        className={`${btn} col-span-2 mt-2 border-2 border-[#2c2c2a] bg-white look-btn-secondary`}
-                        disabled={busy !== null}
-                        onClick={() => setSkipping({ id: v.id, reason: '', notes: '' })}
-                      >
-                        Skip
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-                {v.status === 'scheduled' && confirmDone !== v.id && skipping?.id !== v.id ? <RollButton className="mt-3" rolls={v.rolls ?? 0} onRoll={(r) => rollStop(v.id, v.scheduledDate, v.planName, r)} /> : null}
-                {told[v.id] && !closed ? (
-                  <p role="status" className="mt-2 text-base font-semibold">
-                    {told[v.id]}
-                  </p>
-                ) : null}
-                {confirmDone === v.id ? (
-                  <div className="mt-3 flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3" role="alertdialog" aria-label="Mark done anyway?">
-                    <p className="text-base font-bold">Mark done anyway?</p>
-                    <p className="text-base">Not checked: {unchecked(v.checklist).map((c) => c.label).join(', ')}</p>
-                    <button type="button" className={`${btn} bg-green-800 text-white`} onClick={() => startDone(v)}>
-                      Yes, mark done
-                    </button>
-                    <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setConfirmDone(null)}>
-                      Go back
-                    </button>
-                  </div>
-                ) : null}
+
+      </>
+    )
+  }
+
+  function moneyBlock(v: CrewDayVisit) {
+    return (
+      <>
                 {v.status !== 'skipped' && (v.money || payNote[v.id]) ? (
                   <div className="mt-3 flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3">
                     {v.money && v.money.dueCents > 0 ? <p className="text-lg font-bold">Customer owes {formatCents(v.money.dueCents)}</p> : null}
@@ -739,105 +864,14 @@ export default function CrewDayList({
                     ) : null}
                   </div>
                 ) : null}
-                {undoFor === v.id ? (
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-[#2c2c2a] px-3 py-2 text-white" role="status">
-                    <span className="text-base font-semibold">Skipped.</span>
-                    <button type="button" className={`${btn} bg-white text-[#2c2c2a]`} onClick={undoSkip}>
-                      Undo
-                    </button>
-                  </div>
-                ) : null}
-                {askPhoto === v.id ? (
-                  <div className="mt-3 flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3">
-                    <p className="text-base font-bold">{crewHere.length ? 'Done. Add a photo, then clock the crew out' : 'Done. Add a photo?'}</p>
-                    <CrewPhotoButtons
-                      busy={busy === v.id}
-                      disabled={busy !== null}
-                      savedCount={v.photoCount}
-                      // With the crew clocked in here the panel stays for the clock choice; otherwise a photo closes it.
-                      onFiles={(files) => void onPhotos(v.id, files).then(() => !crewHere.length && setAskPhoto(null))}
-                    />
-                    {crewHere.length ? (
-                      <>
-                        {confirmEndDay ? (
-                          <div className="flex flex-col gap-2 rounded-lg border-2 border-[#2c2c2a] p-3">
-                            <p className="text-base font-bold">{`End the day for everyone on the clock: ${(clock.state?.people ?? []).filter((p) => p.open || p.shift).map((p) => p.name).join(', ')}?`}</p>
-                            <button
-                              type="button"
-                              className={`${btn} bg-[#2c2c2a] text-white`}
-                              onClick={() => {
-                                setConfirmEndDay(false)
-                                setAskPhoto(null)
-                                void clock.latestOnClock().then((ids) => { if (ids.length) void clock.tap('day_end', { userIds: ids }) })
-                              }}
-                            >
-                              Yes — end the day
-                            </button>
-                            <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setConfirmEndDay(false)}>
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className={`${btn} bg-[#2c2c2a] text-white`}
-                            onClick={() => {
-                              // A day showing on screen: confirm, then End day for everyone. Otherwise (or when a queued tap started it unseen) the
-                              // server decides: "done for the day" ends the day too under day first.
-                              if (clock.state?.people.some((p) => p.shift)) return setConfirmEndDay(true)
-                              setAskPhoto(null)
-                              void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids, endOfDay: true }) })
-                            }}
-                          >
-                            {clock.state?.people.some((p) => p.shift) ? 'End the day for the crew' : 'Clock out crew — done for the day'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={`${btn} border-2 border-[#2c2c2a] bg-white`}
-                          onClick={() => {
-                            setAskPhoto(null)
-                            void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids, forTravel: true }) })
-                          }}
-                        >
-                          Driving to the next stop
-                        </button>
-                        <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setAskPhoto(null)}>
-                          Stay clocked in here
-                        </button>
-                      </>
-                    ) : (
-                      <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setAskPhoto(null)}>
-                        No thanks
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-                {finishing === v.id ? (
-                  <div className="mt-3 flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3">
-                    <p className="text-base font-bold">How did it go?</p>
-                    {v.resultOptions.map((r) => (
-                      <button
-                        key={r.key}
-                        type="button"
-                        className={`${btn} ${RESULT_TONE_CLASS[r.tone]}`}
-                        disabled={busy !== null}
-                        onClick={() =>
-                          void act(v.id, { action: 'done', result: r.key }).then((ok) => {
-                            if (!ok) return
-                            markDone(v, { resultLabel: r.label })
-                            setFinishing(null)
-                          })
-                        }
-                      >
-                        {r.label}
-                      </button>
-                    ))}
-                    <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setFinishing(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                ) : null}
+
+      </>
+    )
+  }
+
+  function skipForm(v: CrewDayVisit) {
+    return (
+      <>
                 {skipping?.id === v.id ? (
                   <form
                     className="mt-3 flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3"
@@ -883,14 +917,152 @@ export default function CrewDayList({
                     </div>
                   </form>
                 ) : null}
-              </li>
-            )
-          })}
-        </ol>
-        {scoreboard ? (
-          <div className="mt-4">
-            <CrewScoreboardCard data={scoreboard} />
+
+      </>
+    )
+  }
+
+  const stopsLeft = flow.filter((s) => !s.closed).length
+
+  if (dead) {
+    return (
+      <main className="min-h-dvh bg-[#f7f6f2] px-4 py-10 text-[#2c2c2a]">
+        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center">
+          <h1 className="text-xl font-bold">This link isn’t active</h1>
+          <p className="mt-2 text-base">{`Ask ${companyName} for a new link.`}</p>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className={`crew-skin min-h-dvh px-4 pb-10 pt-5 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
+      <div className="mx-auto flex max-w-md flex-col gap-4">
+        <header className="look-header">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-base font-semibold">{companyName}</p>
+            {flow.length > 0 ? (
+              <details className="relative" data-testid="crew-more">
+                <summary className="inline-flex min-h-[48px] cursor-pointer list-none items-center rounded-lg border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
+                <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border-2 border-[#2c2c2a] bg-white p-1 shadow-lg">
+                  <a href={`/api/crew/day/${token}/sheet`} target="_blank" rel="noopener noreferrer" className="flex min-h-[48px] items-center rounded px-3 text-base font-semibold">
+                    Print today’s sheet
+                  </a>
+                </div>
+              </details>
+            ) : null}
           </div>
+          <h1 className="text-2xl font-bold">
+            {crewName} — {formatDateWeekday(today)}
+          </h1>
+          <p className="text-base">{flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`}</p>
+        </header>
+        {officeNote ? (
+          <section aria-label="Note from the office" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3">
+            <h2 className="text-base font-bold">Note from the office</h2>
+            <p className="mt-1 whitespace-pre-wrap break-words text-base">{officeNote}</p>
+          </section>
+        ) : null}
+        {error ? (
+          <p ref={errorRef} role="alert" className="rounded-lg border-2 border-red-700 bg-white p-3 text-base font-semibold text-red-800">
+            {error}
+          </p>
+        ) : null}
+        {rolledNote ? (
+          <p role="status" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base font-semibold">
+            {rolledNote}
+          </p>
+        ) : null}
+        {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" variant="flow" /> : null}
+        {projects.length > 0 ? <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} onSaved={setLoaded} /> : null}
+
+        {group.length > 1 ? (
+          <section aria-label="Lots side by side" className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-3" data-testid="side-by-side">
+            <p className="text-lg font-bold">{`Side by side: ${group.map((g) => projectOf(g.id)?.lot ?? labelOf(g.id)).join(', ')}`}</p>
+            <p className="text-base">One clock for the lots, split evenly. Each lot keeps its own pallets, photos and Done.</p>
+            <ul className="flex flex-col gap-3">{group.map((g) => nextCard(g, true))}</ul>
+            {group.some((g) => !running.has(g.id)) && clockOn ? (
+              <button type="button" data-testid="start-job" className={`${btn} look-btn-primary min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob(group.map((g) => g.id))}>
+                {`Start job (${group.length} lots)`}
+              </button>
+            ) : null}
+          </section>
+        ) : group.length === 1 ? (
+          <ul className="flex flex-col gap-3">{nextCard(group[0], false)}</ul>
+        ) : null}
+
+        {upNext.length > 0 ? (
+          <section aria-label="Up next" className="flex flex-col gap-2">
+            <h2 className="text-lg font-bold">Up next</h2>
+            <ul className="flex flex-col gap-2">
+              {upNext.map((s) => {
+                const p = projectOf(s.id)
+                const v = visitOf(s.id)
+                return (
+                  <li key={s.id} className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3 py-2" data-testid="up-next">
+                    <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
+                    <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="text-base">Finish or skip the stop above to open the next one.</p>
+          </section>
+        ) : null}
+
+        {doneStops.length > 0 ? (
+          <section aria-label="Done today" className="flex flex-col gap-2">
+            <h2 className="text-lg font-bold">Done today</h2>
+            <ul className="flex flex-col gap-2">
+              {doneStops.map((s) => {
+                const v = visitOf(s.id)
+                const p = projectOf(s.id)
+                return (
+                  <li key={s.id} className="look-card rounded-xl border-2 border-[#e5e3dc] bg-white px-3 py-2" data-testid="done-stop">
+                    <p className="text-base font-semibold">
+                      {`✓ Stop ${s.position ?? ''} · ${p?.lot ?? s.address ?? ''} — `}
+                      {v
+                        ? v.status === 'completed'
+                          ? `Done${v.resultLabel ? ` — ${v.resultLabel}` : ''}`
+                          : `Skipped — ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? 'other'}`
+                        : 'Done'}
+                      {v?.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
+                    </p>
+                    {v && v.status === 'completed' && v.checklist.length > 0 ? <p className="text-base">{checklistSummary(v.checklist)}</p> : null}
+                    {v && undoFor === v.id ? (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#2c2c2a] px-3 py-2 text-white" role="status">
+                        <span className="text-base font-semibold">Skipped.</span>
+                        <button type="button" className={`${btn} bg-white text-[#2c2c2a]`} onClick={undoSkip}>
+                          Undo
+                        </button>
+                      </div>
+                    ) : null}
+                    {v && v.status !== 'skipped' ? moneyBlock(v) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ) : null}
+
+        {scoreboard ? <CrewScoreboardCard data={scoreboard} /> : null}
+
+        {flow.length > 0 ? (
+          <EndDayCard
+            stopsDone={doneStops.length}
+            stopsTotal={flow.length}
+            palletsUsed={usedToday}
+            palletsLoaded={loaded}
+            hoursText={clockOn && crewSeconds > 0 ? `Crew hours today: ${Math.round((crewSeconds / 3600) * 10) / 10} h` : null}
+            openStopLabel={firstRunning ? labelOf(firstRunning.id) : null}
+            onFinishOpen={() => {
+              if (!firstRunning) return
+              setMode({ id: firstRunning.id, kind: 'finish' })
+              stopRefs.current[firstRunning.id]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }}
+            onEndDay={clockOn && people.some((p) => p.shift || p.open) ? endDay : null}
+            ended={dayEnded}
+          />
         ) : null}
       </div>
     </main>

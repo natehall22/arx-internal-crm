@@ -29,8 +29,10 @@ import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
-import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
+import { HARNESS_CREW_FLOW, HARNESS_CREW_FLOW_PROJECTS, HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
+import JobLaborCard from '@/components/ops/JobLaborCard'
+import AfterPhotosSettingsCard from '@/components/service-plans/AfterPhotosSettingsCard'
 import MyDayClock from '@/components/time/MyDayClock'
 import TimeWeekClient from '@/components/time/TimeWeekClient'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
@@ -1319,9 +1321,18 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'crew-day-shift':
       return <CrewDayList token="harness-token-harness-token-harness-4" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_DAY as unknown as ClockState} />
     case 'crew-day-lot-themed':
-      return <CrewDayList runSheets={HARNESS_CREW_RUN_SHEETS} lookVars={lookStyle({ preset: 'precision' })} token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
+      return <CrewDayList runSheets={HARNESS_CREW_RUN_SHEETS} lookVars={lookStyle({ preset: 'precision' })} token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
     case 'crew-day-lot':
       return <CrewDayList token="harness-token-harness-token-harness-7" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_DAY_PROJECTS} pallets={HARNESS_CREW_LOT.pallets} lotItems={HARNESS_CREW_LOT.lotItems} afterTags={HARNESS_CREW_LOT.afterTags} />
+    case 'job-labor-flags':
+      // Job page Labor card with the office-only crew checks (mocked /api/ops/jobs/[id]/labor).
+      return <div className="mx-auto max-w-2xl p-4"><JobLaborCard jobId="j1" /></div>
+    case 'after-photos-settings':
+      return <div className="mx-auto max-w-2xl p-4"><AfterPhotosSettingsCard /></div>
+    case 'crew-day-flow':
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-8" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW as unknown as ClockState} rememberedCrew={['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002']} palletsLoaded={{ ready: true, value: 30 }} />
+    case 'crew-day-flow-running':
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-9" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} />
     case 'crew-day-project':
       return <CrewDayList token="harness-token-harness-token-harness-6" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_DAY_PROJECTS} clock={HARNESS_CLOCK_STATE as unknown as ClockState} />
     case 'job-clock':

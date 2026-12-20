@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { Button, Card } from '@/components/ui'
 
-type Rules = { lot: boolean; visits: boolean }
+type Rules = { lot: boolean; visits: boolean; startAway: boolean }
 
 /** Settings → Jobs & plans: which crew stops need the front, back, left and right photos before Done. Owners and admins. */
 export default function AfterPhotosSettingsCard() {
@@ -14,7 +14,7 @@ export default function AfterPhotosSettingsCard() {
   useEffect(() => {
     void fetch('/api/admin/after-photos', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setS({ lot: (d as Rules).lot === true, visits: (d as Rules).visits === true }))
+      .then((d) => d && setS({ lot: (d as Rules).lot === true, visits: (d as Rules).visits === true, startAway: (d as Rules).startAway === true }))
   }, [])
   if (!s) return null
   return (
@@ -29,6 +29,12 @@ export default function AfterPhotosSettingsCard() {
         <input type="checkbox" className="h-6 w-6" checked={s.visits} onChange={(e) => setS({ ...s, visits: e.target.checked })} />
         <span className="font-semibold text-[#2c2c2a]">Service visits</span>
       </label>
+      <h3 className="mt-2 text-base font-bold text-[#2c2c2a]">Job starts</h3>
+      <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
+        <input type="checkbox" className="h-6 w-6" checked={s.startAway} onChange={(e) => setS({ ...s, startAway: e.target.checked })} />
+        <span className="font-semibold text-[#2c2c2a]">Flag job starts away from the lot</span>
+      </label>
+      <p className="text-base text-[#2c2c2a]">The crew’s phone location is saved when they tap Start job. Farther than 300 m from the lot (or no location) still starts, and the office sees “Started away from the lot” or “No location” on the job’s labor card and the labor report.</p>
       {msg ? <p className="text-base font-semibold text-[#2c2c2a]">{msg}</p> : null}
       <Button
         className="self-start"
