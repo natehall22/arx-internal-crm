@@ -24,7 +24,7 @@
  * Deductions only take back BONUS money: they never go below the person's crew bonuses that week (the rest is dropped).
  */
 import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
-import { localYmd, type TimeEntry } from '@/lib/time-tracking'
+import { entryStops, isSplitEntry, localYmd, stopShareSeconds, type TimeEntry } from '@/lib/time-tracking'
 
 export const CREW_INCENTIVES_SETTINGS_KEY = 'crewIncentives'
 
@@ -249,16 +249,29 @@ export function timeOnSite(entries: readonly TimeEntry[], workOrderId: string): 
   let first = Infinity
   let last = -Infinity
   let open = false
+  // "Start on several lots": the crew's stretch on N lots side by side counts 1/N here (the crew taps once, so every member's
+  // entry has the same times: one stretch per start/end/lots, never once per person).
+  const sharedStretches = new Map<string, number>()
   for (const e of entries) {
-    if (e.kind !== 'work' || e.workOrderId !== workOrderId) continue
+    if (e.kind !== 'work') continue
+    const split = isSplitEntry(e)
+    if (split ? !entryStops(e).some((st) => st.workOrderId === workOrderId) : e.workOrderId !== workOrderId) continue
     if (!e.endedAt) {
       open = true
+      continue
+    }
+    if (split) {
+      const secs = Math.max(0, Math.round((Date.parse(e.endedAt) - Date.parse(e.startedAt)) / 1000))
+      sharedStretches.set(`${e.startedAt}|${e.endedAt}|${entryStops(e).map((st) => st.workOrderId).join(',')}`, stopShareSeconds(e, secs, (st) => st.workOrderId === workOrderId))
       continue
     }
     first = Math.min(first, Date.parse(e.startedAt))
     last = Math.max(last, Date.parse(e.endedAt))
   }
-  return { hours: first === Infinity || last <= first ? null : (last - first) / 3_600_000, open }
+  const whole = first === Infinity || last <= first ? null : (last - first) / 3_600_000
+  if (sharedStretches.size === 0) return { hours: whole, open }
+  const shared = Array.from(sharedStretches.values()).reduce((a, b) => a + b, 0) / 3600
+  return { hours: (whole ?? 0) + shared > 0 ? (whole ?? 0) + shared : null, open }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

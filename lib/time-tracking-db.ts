@@ -32,6 +32,9 @@ import {
   allocateShiftTime,
   shiftReminderAfterHours,
   TIME_ENTRY_COLUMNS,
+  entryStops,
+  isSplitEntry,
+  stopShareSeconds,
   clipIntervals,
   entryFromRow,
   formatDuration,
@@ -239,6 +242,23 @@ export async function loadWorkSecondsByJob(admin: SupabaseClient, orgId: string,
   return workSecondsBy(admin, orgId, 'production_job_id', opts.jobIds, opts)
 }
 
+/**
+ * Read work entries on some stops, "several lots" entries included: `run` gets an `.or()` expression (the stop column OR the
+ * shared-stop array overlapping the ids), and is run again with null (the caller's plain filter) when migration 202612190110
+ * isn't applied yet (no shared column → no shared entries can exist). `column` null = plain filter only.
+ */
+export async function readOnStops<R>(
+  column: 'production_job_id' | 'work_order_id' | null,
+  ids: string[],
+  run: (orFilter: string | null) => PromiseLike<{ data: R | null; error: { code?: string; message?: string } | null }>
+): Promise<{ data: R | null; error: { code?: string; message?: string } | null }> {
+  if (!column || ids.length === 0) return run(null)
+  const shared = column === 'production_job_id' ? 'shared_job_ids' : 'shared_work_order_ids'
+  const res = await run(`${column}.in.(${ids.join(',')}),${shared}.ov.{${ids.join(',')}}`)
+  if (res.error && isMissingColumn(res.error, shared)) return run(null)
+  return res
+}
+
 async function workSecondsBy(admin: SupabaseClient, orgId: string, column: 'work_order_id' | 'production_job_id', ids: string[], opts: { fromIso: string; toIso: string }): Promise<Map<string, number> | null> {
   const out = new Map<string, number>()
   const PAGE = 1000
@@ -247,26 +267,36 @@ async function workSecondsBy(admin: SupabaseClient, orgId: string, column: 'work
     // Paged, never cut off: past MAX_PAGES it throws, so the card shows a dash instead of hours that quietly leave entries out.
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new Error('Too many time entries to total')
-      const { data, error } = await orgDb(admin, orgId)
-        .from('time_entries')
-        .select(`id, ${column}, kind, started_at, ended_at`)
-        .is('removed_at', null)
-        .eq('kind', 'work')
-        .in(column, ids.slice(i, i + 200))
-        .gte('started_at', opts.fromIso)
-        .lte('started_at', opts.toIso)
-        .order('started_at', { ascending: true })
-        .order('id')
-        .range(page * PAGE, page * PAGE + PAGE - 1)
+      const part = ids.slice(i, i + 200)
+      const { data, error } = await readOnStops<Array<Record<string, unknown>>>(column, part, (f) => {
+        const q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).eq('kind', 'work')
+        return (f ? q.or(f) : q.in(column, part))
+          .gte('started_at', opts.fromIso)
+          .lte('started_at', opts.toIso)
+          .order('started_at', { ascending: true })
+          .order('id')
+          .range(page * PAGE, page * PAGE + PAGE - 1)
+      })
       if (error) {
         if (isTimeTrackingNotReadyError(error)) return null
         throw error
       }
-      const rows = (data ?? []) as unknown as Array<Record<string, string | null>>
+      const rows = data ?? []
+      const wanted = new Set(part)
       for (const r of rows) {
-        const key = r[column]
-        if (!key || !r.ended_at || !r.started_at) continue
-        out.set(key, (out.get(key) ?? 0) + Math.max(0, (Date.parse(r.ended_at) - Date.parse(r.started_at)) / 1000))
+        if (!r.ended_at || !r.started_at) continue
+        const e = entryFromRow(r)
+        const secs = Math.max(0, (Date.parse(e.endedAt!) - Date.parse(e.startedAt)) / 1000)
+        if (!isSplitEntry(e)) {
+          const key = column === 'work_order_id' ? e.workOrderId : e.jobId
+          if (key) out.set(key, (out.get(key) ?? 0) + secs)
+          continue
+        }
+        // "Several lots": each lot gets its even share (whole seconds, the parts add up to the stretch).
+        for (const key of Array.from(new Set(entryStops(e).map((st) => (column === 'work_order_id' ? st.workOrderId : st.jobId))))) {
+          if (!key || !wanted.has(key)) continue
+          out.set(key, (out.get(key) ?? 0) + stopShareSeconds(e, Math.round(secs), (st) => (column === 'work_order_id' ? st.workOrderId : st.jobId) === key))
+        }
       }
       if (rows.length < PAGE) break
     }
@@ -476,6 +506,39 @@ async function resolveWhere(admin: SupabaseClient, actor: ClockActor, tap: Pick<
   return { ok: false, status: 400, error: 'Which stop or job?' }
 }
 
+/** Shown when "Start on several lots" is used before migration 202612190110 is applied. */
+export const SHARED_STOPS_NOT_READY = 'Starting on several lots at once turns on once its database update is applied — clock in on one lot for now.'
+
+/**
+ * "Start on several lots": every stop is checked exactly like a one-stop clock-in (the crew's own, not cancelled), and must
+ * belong to a job that is NOT billed by the hour (a T&M job's hours are what the customer pays: those are clocked one at a
+ * time, so lib/hourly-billing never has to split a billed hour). Order kept: the first stop is the entry's own stop.
+ */
+async function resolveSharedStops(admin: SupabaseClient, actor: ClockActor, workOrderIds: string[], scopeSubIds: string[] | null): Promise<Where[] | Fail> {
+  const out: Where[] = []
+  for (const workOrderId of workOrderIds) {
+    const w = await resolveWhere(admin, actor, { workOrderId, jobId: null }, scopeSubIds)
+    if ('ok' in w) return w
+    if (!w.jobId) return { ok: false, status: 400, error: 'Several lots at once works only for lot jobs — clock in on this stop by itself.' }
+    out.push(w)
+  }
+  const jobIds = Array.from(new Set(out.map((w) => w.jobId!)))
+  const { data, error } = await orgDb(admin, actor.orgId).from('production_jobs').select('id, billing_mode').in('id', jobIds)
+  // Before the hourly-billing migration there is no billing_mode: every job is fixed price.
+  if (error && !isMissingColumn(error, 'billing_mode')) throw error
+  if (((data ?? []) as Array<{ billing_mode?: string | null }>).some((j) => j.billing_mode === 'time_materials')) {
+    return { ok: false, status: 400, error: 'One of those jobs is billed by the hour — clock in on it by itself.' }
+  }
+  return out
+}
+
+/** Same set of stops (order aside) as an open entry — "already here" for a several-lots tap. */
+function sameStopSet(e: TimeEntry, stops: Where[]): boolean {
+  const have = entryStops(e).map((s) => s.workOrderId ?? `job:${s.jobId}`).sort()
+  const want = stops.map((s) => s.workOrderId ?? `job:${s.jobId}`).sort()
+  return have.length === want.length && have.every((k, i) => k === want[i])
+}
+
 async function loadOpen(admin: SupabaseClient, orgId: string, userIds: string[], kind: 'work' | 'break' | 'shift'): Promise<Map<string, TimeEntry>> {
   const out = new Map<string, TimeEntry>()
   if (userIds.length === 0) return out
@@ -537,8 +600,11 @@ async function closeEntry(ctx: TapCtx, e: TimeEntry, opts: { forTravel?: boolean
   if (error) throw error
   if (e.userId) ctx.touched.users.add(e.userId)
   ctx.touched.instants.add(e.startedAt).add(endedAt)
-  if (e.jobId) ctx.touched.jobs.add(e.jobId)
-  else if (e.workOrderId) ctx.touched.visits.add(e.workOrderId)
+  // Every lot of a "several lots" entry (one stop for an ordinary entry).
+  for (const st of entryStops(e)) {
+    if (st.jobId) ctx.touched.jobs.add(st.jobId)
+    else if (st.workOrderId) ctx.touched.visits.add(st.workOrderId)
+  }
 }
 
 /** Insert one entry; a resend of the same tap (or a race for the same person) is not an error. */
@@ -562,7 +628,12 @@ async function insertEntry(ctx: TapCtx, row: Record<string, unknown>, tapId: str
   }
   if (typeof row.user_id === 'string') ctx.touched.users.add(row.user_id)
   ctx.touched.instants.add(ctx.at)
-  if (typeof row.production_job_id === 'string') ctx.touched.jobs.add(row.production_job_id)
+  if (Array.isArray(row.shared_job_ids) && Array.isArray(row.shared_work_order_ids)) {
+    ;(row.shared_job_ids as Array<string | null>).forEach((j, i) => {
+      if (j) ctx.touched.jobs.add(j)
+      else if ((row.shared_work_order_ids as Array<string | null>)[i]) ctx.touched.visits.add((row.shared_work_order_ids as string[])[i])
+    })
+  } else if (typeof row.production_job_id === 'string') ctx.touched.jobs.add(row.production_job_id)
   else if (typeof row.work_order_id === 'string') ctx.touched.visits.add(row.work_order_id)
   return 'inserted'
 }
@@ -685,7 +756,10 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   try {
     switch (tap.action) {
       case 'clock_in': {
-        const where = await resolveWhere(admin, actor, tap, scopeSubIds)
+        // "Start on several lots": ONE entry per person carrying every lot (its job time is split evenly), never several open entries.
+        const shared = tap.workOrderIds.length > 1 ? await resolveSharedStops(admin, actor, tap.workOrderIds, scopeSubIds) : null
+        if (shared && 'ok' in shared) return { ...shared, permanent: shared.status !== 500 }
+        const where = shared ? shared[0] : await resolveWhere(admin, actor, tap, scopeSubIds)
         if ('ok' in where) return { ...where, permanent: where.status !== 500 }
         // Entries are filed under the crew of the stop when it is one of this actor's crews (a person on two crews).
         const validSubs = new Set<string>([...crewSubIds, ...(scopeSubIds ?? [])])
@@ -697,11 +771,15 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
           const b = openBreak.get(userId)
           if (b) await closeEntry(ctx, b)
           const w = openWork.get(userId)
-          if (w && w.workOrderId === where.workOrderId && (where.workOrderId || w.jobId === where.jobId)) continue // already here
+          // Already here: the same one stop, or the same set of lots. Narrowing a set to one lot (or changing the set) is a move:
+          // the open entry ends now and a new one starts, so the remaining lots are re-split from this moment.
+          if (w && (shared ? sameStopSet(w, shared) : !isSplitEntry(w) && w.workOrderId === where.workOrderId && (where.workOrderId || w.jobId === where.jobId))) continue
           if (w) await closeEntry(ctx, w)
           let inserted: 'inserted' | 'exists'
           try {
-            inserted = await insertEntry(ctx, { user_id: userId, sub_id: stopSub ?? people.get(userId)?.subId ?? null, work_order_id: where.workOrderId, production_job_id: where.jobId, kind: 'work' }, tap.tapId)
+            const row: Record<string, unknown> = { user_id: userId, sub_id: stopSub ?? people.get(userId)?.subId ?? null, work_order_id: where.workOrderId, production_job_id: where.jobId, kind: 'work' }
+            if (shared) Object.assign(row, { shared_work_order_ids: shared.map((x) => x.workOrderId), shared_job_ids: shared.map((x) => x.jobId) })
+            inserted = await insertEntry(ctx, row, tap.tapId)
           } catch (e) {
             if (w) await reopenIfLeft(ctx, w)
             throw e
@@ -715,7 +793,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
         // The crew's machines stop when the crew moves to another stop (not when one person clocks only themselves).
         if (actor.via === 'crew_link' || picked.some((id) => people.get(id)?.subId)) {
           for (const e of await loadOpenEquipment(admin, actor.orgId, crewSubIds, actor.via === 'signed_in' ? actor.userId : null)) {
-            if (e.workOrderId !== where.workOrderId || (!where.workOrderId && e.jobId !== where.jobId)) await closeEntry(ctx, e)
+            if (shared ? !shared.some((x) => x.workOrderId === e.workOrderId) : e.workOrderId !== where.workOrderId || (!where.workOrderId && e.jobId !== where.jobId)) await closeEntry(ctx, e)
           }
         }
         break
@@ -829,6 +907,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     }
   } catch (e) {
     const err = e as { code?: string; message?: string }
+    // Before the time-clock check: its message test ("time_entries … could not find") would also match a missing shared column.
+    if (isMissingColumn(err, 'shared_work_order_ids') || isMissingColumn(err, 'shared_job_ids')) return { ok: false, status: 503, error: SHARED_STOPS_NOT_READY, permanent: true }
     if (isTimeTrackingNotReadyError(err)) return { ok: false, status: 503, error: TIME_TRACKING_NOT_READY }
     if (isDayClockNotReadyError(err)) return { ok: false, status: 503, error: DAY_CLOCK_NOT_READY }
     throw e
@@ -1057,7 +1137,8 @@ export type ClockPerson = {
   name: string
   isLead: boolean
   /** Clocked in at a stop / job. */
-  open: { entryId: string; workOrderId: string | null; jobId: string | null; startedAt: string } | null
+  /** `workOrderIds`: "Start on several lots" — every lot this one clock is on (2+, absent for one stop). */
+  open: { entryId: string; workOrderId: string | null; jobId: string | null; startedAt: string; workOrderIds?: string[] } | null
   onBreak: boolean
   /** Left a stop "going to the next one" today and not clocked in since. */
   travelling: boolean
@@ -1143,7 +1224,7 @@ export async function loadClockState(admin: SupabaseClient, actor: ClockActor, n
           userId,
           name: p.name,
           isLead: p.isLead,
-          open: w ? { entryId: w.id, workOrderId: w.workOrderId, jobId: w.jobId, startedAt: w.startedAt } : null,
+          open: w ? { entryId: w.id, workOrderId: w.workOrderId, jobId: w.jobId, startedAt: w.startedAt, ...(isSplitEntry(w) ? { workOrderIds: entryStops(w).map((st) => st.workOrderId).filter((x): x is string => !!x) } : {}) } : null,
           onBreak: openBreak.has(userId),
           travelling: !w && !!last && last.travel && localYmd(Date.parse(last.at), config.timeZone) === today,
           shift: sh ? { entryId: sh.id, startedAt: sh.startedAt, startedBy: sh.tappedBy ? starters.get(sh.tappedBy) ?? null : null } : null,
@@ -1310,7 +1391,8 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
     kind: e.kind,
     startedAt: e.startedAt,
     endedAt: e.endedAt,
-    where: e.kind === 'shift' ? 'Day clock' : labels.get(e.workOrderId ?? '') ?? labels.get(`job:${e.jobId ?? ''}`) ?? '—',
+    // "Several lots": every lot, split evenly ("Lot 12 + Lot 13 (split evenly)").
+    where: e.kind === 'shift' ? 'Day clock' : isSplitEntry(e) ? `${entryStops(e).map((st) => labels.get(st.workOrderId ?? '') ?? labels.get(`job:${st.jobId ?? ''}`) ?? '—').join(' + ')} (split evenly)` : labels.get(e.workOrderId ?? '') ?? labels.get(`job:${e.jobId ?? ''}`) ?? '—',
     workOrderId: e.workOrderId,
     jobId: e.jobId,
     source: e.source,
@@ -1395,8 +1477,8 @@ function dayViews(entries: TimeEntry[], view: (e: TimeEntry) => TimeListEntry, t
 async function loadWhereLabels(admin: SupabaseClient, orgId: string, entries: TimeEntry[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const db = orgDb(admin, orgId)
-  const woIds = Array.from(new Set(entries.map((e) => e.workOrderId).filter(Boolean) as string[]))
-  const jobIds = Array.from(new Set(entries.map((e) => e.jobId).filter(Boolean) as string[]))
+  const woIds = Array.from(new Set(entries.flatMap((e) => entryStops(e).map((st) => st.workOrderId)).filter(Boolean) as string[]))
+  const jobIds = Array.from(new Set(entries.flatMap((e) => entryStops(e).map((st) => st.jobId)).filter(Boolean) as string[]))
   for (let i = 0; i < woIds.length; i += 200) {
     const { data } = await db.from('work_orders').select('id, title, work_order_number').in('id', woIds.slice(i, i + 200))
     for (const w of (data ?? []) as Array<{ id: string; title: string | null; work_order_number: string | null }>) out.set(w.id, w.title || w.work_order_number || 'Visit')
@@ -1544,6 +1626,9 @@ export async function editTimeEntry(admin: SupabaseClient, orgId: string, actorU
     patch.work_order_id = where.workOrderId
     patch.production_job_id = where.jobId
   }
+  // A "several lots" entry moved to one stop (or made a break / day) is an ordinary entry from now on: its lots are dropped
+  // (the re-sync below re-costs every lot it was on: they are passed by name, the entry no longer carries them).
+  if (isSplitEntry(e) && (where || (edit.kind !== undefined && edit.kind !== 'work'))) Object.assign(patch, { shared_work_order_ids: null, shared_job_ids: null })
   // Looking at it and fixing it is the review; the office can also just clear the flag.
   if (edit.needsReview !== undefined) patch.needs_review = edit.needsReview
   else if (before.needs_review === true) patch.needs_review = false
@@ -1561,7 +1646,7 @@ export async function editTimeEntry(admin: SupabaseClient, orgId: string, actorU
     throw error
   }
   await logChange(admin, orgId, entryId, 'updated', actorUserId, reason, changes)
-  const jobIds = [e.jobId, where?.jobId].filter(Boolean) as string[]
+  const jobIds = Array.from(new Set([...entryStops(e).map((st) => st.jobId), where?.jobId].filter(Boolean) as string[]))
   const workOrderIds = [e.jobId ? null : e.workOrderId, where?.jobId ? null : where?.workOrderId].filter(Boolean) as string[]
   await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt, startedAt, endedAt].filter(Boolean) as string[], jobIds, workOrderIds, actorUserId }).catch((err) =>
     console.error('[time-clock] feed sync failed', err)
@@ -1581,7 +1666,7 @@ export async function removeTimeEntry(admin: SupabaseClient, orgId: string, acto
   const { error } = await db.from('time_entries').update({ removed_at: new Date().toISOString(), removed_by: actorUserId }).eq('id', entryId)
   if (error) throw error
   await logChange(admin, orgId, entryId, 'removed', actorUserId, reason, [])
-  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt].filter(Boolean) as string[], jobIds: e.jobId ? [e.jobId] : [], workOrderIds: !e.jobId && e.workOrderId ? [e.workOrderId] : [], actorUserId }).catch((err) =>
+  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt].filter(Boolean) as string[], jobIds: Array.from(new Set(entryStops(e).map((st) => st.jobId).filter(Boolean) as string[])), workOrderIds: !e.jobId && e.workOrderId ? [e.workOrderId] : [], actorUserId }).catch((err) =>
     console.error('[time-clock] feed sync failed', err)
   )
   return { ok: true }
@@ -1788,8 +1873,10 @@ export async function syncTimeFeeds(
           if (e.kind !== 'work' || (!e.jobId && !e.workOrderId)) continue
           const st = Date.parse(e.startedAt)
           if (!(overlaps(e) || shifts.some((sh) => st >= Date.parse(sh.startedAt) && st <= (sh.endedAt ? Date.parse(sh.endedAt) : Number.MAX_SAFE_INTEGER)))) continue
-          if (e.jobId) weekJobIds.add(e.jobId)
-          else if (dailyRows && e.workOrderId) weekVisitIds.add(e.workOrderId)
+          for (const stop of entryStops(e)) {
+            if (stop.jobId) weekJobIds.add(stop.jobId)
+            else if (dailyRows && stop.workOrderId) weekVisitIds.add(stop.workOrderId)
+          }
         }
       }
 
@@ -1797,16 +1884,24 @@ export async function syncTimeFeeds(
       const costStop = async (stopKey: string, work: TimeEntry[]): Promise<Map<string, DayCost>> => {
         const byDay = new Map<string, DayCost>()
         const users = Array.from(new Set(work.map((e) => e.userId!)))
+        // "Several lots" entries give this stop only its even share of their time (stopShareSeconds); ordinary entries count whole.
+        const onThisStop = (st: { workOrderId: string | null; jobId: string | null }) => (stopKey.startsWith('job:') ? st.jobId === stopKey.slice(4) : !st.jobId && st.workOrderId === stopKey.slice(3))
         for (const userId of users) {
           const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
-          let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
+          const breakIv = breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) }))
+          const shiftIv = config.settings.dayFirst ? (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })) : []
+          const trim = (list: Interval[]) => subtractIntervals(config.settings.dayFirst ? workInsideDays(list, shiftIv, config.timeZone) : list, breakIv)
+          const myWork = work.filter((e) => e.userId === userId)
+          let mine: Interval[] = mergeIntervals(myWork.filter((e) => !isSplitEntry(e)).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
           // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either.
-          if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
-          const net = subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) })))
+          if (config.settings.dayFirst) mine = workInsideDays(mine, shiftIv, config.timeZone)
+          const net = subtractIntervals(mine, breakIv)
+          const splitNet = myWork.filter(isSplitEntry).map((e) => ({ e, net: trim([{ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) }]) }))
           const shared = (await allocationFor(userId)).get(stopKey)
           let rate: number | null | undefined
           for (const win of dayWins) {
-            const measured = totalSeconds(clipIntervals(net, win.start, win.end))
+            let measured = totalSeconds(clipIntervals(net, win.start, win.end))
+            for (const x of splitNet) measured += stopShareSeconds(x.e, totalSeconds(clipIntervals(x.net, win.start, win.end)), onThisStop)
             const allocated = Math.round(shared?.get(win.day) ?? 0)
             const s = measured + allocated
             if (s === 0) continue
@@ -1831,13 +1926,17 @@ export async function syncTimeFeeds(
        * entries (breaks, day clock, other stops) — so a slower sync that read earlier can never write over a newer one.
        */
       const freshStopCost = async (stopKey: string, filter: { column: 'production_job_id' | 'work_order_id'; id: string }) => {
-        let q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS).eq(filter.column, filter.id)
-        if (filter.column === 'work_order_id') q = q.is('production_job_id', null)
-        const { data: rows, error } = await q
-          .eq('kind', 'work')
-          .is('removed_at', null)
-          .lte('started_at', new Date(to).toISOString())
-          .gte('started_at', new Date(from - 86_400_000).toISOString())
+        // A job's entries include "several lots" entries that carry it (a visit with no job is never in one: lots are jobs).
+        const { data: rows, error } = await readOnStops(filter.column === 'production_job_id' ? 'production_job_id' : null, [filter.id], (f) => {
+          let q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS)
+          q = f ? q.or(f) : q.eq(filter.column, filter.id)
+          if (filter.column === 'work_order_id') q = q.is('production_job_id', null)
+          return q
+            .eq('kind', 'work')
+            .is('removed_at', null)
+            .lte('started_at', new Date(to).toISOString())
+            .gte('started_at', new Date(from - 86_400_000).toISOString())
+        })
         if (error) throw error
         const work = closedWork(rows)
         for (const u of Array.from(new Set(work.map((e) => e.userId!)))) {
