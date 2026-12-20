@@ -42,10 +42,23 @@ export function parseCsv(text: string): string[][] {
 /**
  * Rows → CSV text that `parseCsv` reads back to the same rows (RFC-4180 quoting only, values unchanged). For a round trip
  * inside the app (Move from Jobber scrubs card numbers in the browser, then uploads), not for files people open in Excel
- * (those need formula guarding — lib/founder-contacts.ts csvCell).
+ * (those need formula guarding — `excelCsvCell` below).
  */
 export function writeCsv(rows: string[][]): string {
   return rows.map((r) => r.map((v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\n') + '\n'
+}
+
+/**
+ * One cell of a CSV people open in Excel / Sheets. A leading = + - @ (or tab / CR) would run as a formula, so it gets an
+ * apostrophe; phone numbers ("+1 704…") and plain numbers ("-1.5") are left alone — they can't run as formulas and the
+ * apostrophe would show. Then RFC-4180 quoting.
+ */
+export function excelCsvCell(value: string | number | null | undefined): string {
+  const v = value == null ? '' : String(value)
+  const phoneLike = /^(\+\d|\(|\d)[\d\s().-]*$/.test(v) && v.replace(/\D/g, '').length >= 7
+  const plainNumber = /^-?\d+(\.\d+)?$/.test(v)
+  const safe = !phoneLike && !plainNumber && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 /**

@@ -43,8 +43,7 @@ import {
   resolveTapTime,
   splitOvertime,
   subtractIntervals,
-  workInsideDays,
-  mergeIntervals,
+  stopWorkIntervals,
   totalSeconds,
   weekWarnings,
   type ClockTap,
@@ -183,7 +182,7 @@ async function loadActiveNames(admin: SupabaseClient, orgId: string, ids: string
   return out
 }
 
-async function loadAnyNames(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string>> {
+export async function loadAnyNames(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const unique = Array.from(new Set(ids.filter(Boolean)))
   if (unique.length === 0) return out
@@ -1798,11 +1797,12 @@ export async function syncTimeFeeds(
         const byDay = new Map<string, DayCost>()
         const users = Array.from(new Set(work.map((e) => e.userId!)))
         for (const userId of users) {
-          const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
-          let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
-          // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either.
-          if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
-          const net = subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) })))
+          // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either (stopWorkIntervals).
+          const net = stopWorkIntervals(
+            work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })),
+            await personEntries(userId),
+            { timeZone: config.timeZone, dayFirst: config.settings.dayFirst }
+          )
           const shared = (await allocationFor(userId)).get(stopKey)
           let rate: number | null | undefined
           for (const win of dayWins) {

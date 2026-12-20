@@ -7,6 +7,7 @@
  * pipelines (docs/CRM_COMPANY_PLAN.md) can import these rows when they exist.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { excelCsvCell } from '@/lib/csv'
 import { EASTERN_TZ } from '@/lib/eastern-datetime'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 
@@ -78,14 +79,7 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-function csvCell(value: string | null): string {
-  const v = value ?? ''
-  // Leading = + - @ would run as a formula when the CSV is opened in Excel/Sheets. Phone numbers
-  // like "+1 704…" are left alone — they can't run as formulas and the apostrophe would show.
-  const phoneLike = /^(\+\d|\(|\d)[\d\s().-]*$/.test(v) && v.replace(/\D/g, '').length >= 7
-  const safe = !phoneLike && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-}
+const csvCell = (value: string | null): string => excelCsvCell(value)
 
 function easternStamp(iso: string): string {
   return new Date(iso).toLocaleString('en-US', {
