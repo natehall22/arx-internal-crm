@@ -12,12 +12,13 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { resyncPayWeekClockHours } from '@/lib/time-tracking-db'
 import { pickValidEmail } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
+import { afterApproveEmailAccounting, type AccountingSendResult } from '@/lib/payroll-accounting-email'
 
 /** What anyone but an owner sees on Approve. */
 export const OWNER_ONLY_APPROVE_MESSAGE = 'Only an owner can approve payroll. Everything else on this screen is ready for them.'
 
 export type ApproveResult =
-  | { ok: true; total: number; people: number; message: string }
+  | { ok: true; total: number; people: number; message: string; accounting?: AccountingSendResult | { ok: true; status: 'pending' } }
   | { ok: false; status: number; body: { error: string; code?: string; total?: number } }
 
 /**
@@ -57,8 +58,11 @@ export async function approvePayWeek(
 
   const lock = await lockPayrollPeriod(admin, { orgId, periodId, actorUserId: input.actorUserId, status: 'open', expectedTotal: input.expectedTotal, now })
   if (!lock.ok) return { ok: false, status: lock.status, body: lock.body }
+  // The week is committed. Now (never inside the transaction) email accounting the approved pay, if the company set someone. The hook
+  // never throws and waits at most a few seconds: a mail problem can't fail, undo or hang the approval (lib/payroll-accounting-email.ts).
+  const accounting = await afterApproveEmailAccounting(admin, { orgId, periodId, actorUserId: input.actorUserId, now })
   // What is reported is what the database wrote (the commit refuses unless it equals the approved total), never the preview.
-  return { ok: true, total: lock.summary.total, people: lock.summary.people, message: lock.message }
+  return { ok: true, total: lock.summary.total, people: lock.summary.people, message: lock.message, accounting }
 }
 
 export type EmailSummary = { sent: number; skipped: number; failed: number; reason?: string }

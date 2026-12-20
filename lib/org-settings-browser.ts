@@ -3,9 +3,11 @@
  * the pricing page). Keys that hold owner-only money decisions are removed here, once, for every such route:
  *   quoteMargin - goal margin %, overhead $ and the travel rule (lib/quote-margin.ts); read on the server by
  *                 loadBuilderQuoteMargin (people with reports:financials only) and edited only through /api/admin/quote-margin.
+ *   payrollAccounting - who gets the "pay approved" email (people + outside addresses); payroll admins read/write it only through
+ *                 /api/admin/payroll/pay-week/accounting/recipients.
  * Add a key here, never strip it route by route. Pure.
  */
-export const BROWSER_HIDDEN_SETTINGS_KEYS = ['quoteMargin'] as const
+export const BROWSER_HIDDEN_SETTINGS_KEYS = ['quoteMargin', 'payrollAccounting'] as const
 
 export function settingsForBrowser(settings: unknown): Record<string, unknown> {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {}

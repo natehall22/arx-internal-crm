@@ -71,6 +71,8 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('payrollExport' in set || remove.includes('payrollExport'))) return { error: 'payrollExport is saved at path [payrollExport]' }
   // The pay sheet's colors, labels and math switch are only ever written at path ['paySheet'] (owners).
   if (path.length === 0 && ('paySheet' in set || remove.includes('paySheet'))) return { error: 'paySheet is saved at path [paySheet]' }
+  // Who gets the "pay approved" email (people + typed addresses) is only ever written at path ['payrollAccounting'] (payroll admins, lib/payroll-accounting-email.ts).
+  if (path.length === 0 && ('payrollAccounting' in set || remove.includes('payrollAccounting'))) return { error: 'payrollAccounting is saved at path [payrollAccounting]' }
   // QuickBooks choices (account mapping, invoice mode, start date — later PRs) are only ever written at path ['quickbooks'] (owners).
   if (path.length === 0 && ('quickbooks' in set || remove.includes('quickbooks'))) return { error: 'quickbooks is saved at path [quickbooks]' }
   // Quote approval (deposit default, link life, terms) is only ever written at path ['quoteApproval'] (owners, /api/admin/quote-approval).
