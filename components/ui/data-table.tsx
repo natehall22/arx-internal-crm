@@ -386,7 +386,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               const title = cells.find((c) => c.column.id === titleHeader?.column.id) ?? cells[0]
               const rest = cells.filter((c) => c !== title && meta(c.column).mobile !== 'hide')
               const body = (
-                <div className="flex flex-col gap-1.5 rounded-ui border border-surface-line bg-surface p-3">
+                <div className="look-plain flex flex-col gap-1.5 rounded-ui border border-surface-line bg-surface p-3">
                   <div className="text-ui-base font-semibold text-ink">{flexRender(title.column.columnDef.cell, title.getContext())}</div>
                   {rest.map((c) => {
                     const m = meta(c.column)
