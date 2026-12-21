@@ -1,10 +1,11 @@
 import SwiftUI
-import SafariServices
 
 /// "Sell soft wash" from a canvass pin — the iPhone twin of the web canvass sheet. It calls the SAME server tool
 /// (POST /api/canvass/soft-wash → sellSoftWashAtPin). The rep confirms name / email / phone, picks the wash day from the
 /// soft wash sub's open days, keeps the standard price or types a bigger one for a very large house, then the homeowner
-/// signs with a finger on the signing page, opened in an in-app browser. iOS 15 safe (NavigationView, no ShareLink).
+/// signs with a finger: either "Sign here on my phone" (SoftWashSignHereView, the in-person path: the customer's own email,
+/// the rep's read-aloud tick, e-sign consent, optional code and photo) or "Send link" (they sign on their own phone).
+/// iOS 15 safe (NavigationView, no ShareLink).
 ///
 /// Double tap / retry: `isSelling` blocks a second tap, and the request key is kept for the same answers while the sheet
 /// is open, so a retry after a lost answer gets the same quote and link back (the server keys the sale on it).
@@ -14,6 +15,7 @@ struct SoftWashSellSheet: View {
     let setup: SoftWashSetup
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
     @State private var name: String
     @State private var email: String
     @State private var phone: String
@@ -23,8 +25,9 @@ struct SoftWashSellSheet: View {
     @State private var isSelling = false
     @State private var error: String?
     @State private var signingURL: URL?
-    @State private var showSigning = false
-    @State private var linkCopied = false
+    @State private var showSignHere = false
+    @State private var showShare = false
+    @State private var signedInPerson = false
     @State private var saleSummary: String?
     @State private var keyAnswers = ""
     @State private var requestKey = UUID().uuidString.lowercased()
@@ -36,6 +39,13 @@ struct SoftWashSellSheet: View {
         _name = State(initialValue: name)
         _email = State(initialValue: email)
         _phone = State(initialValue: phone)
+    }
+
+    /// The quote link's token, from the `/q/<token>` URL the sale answered with.
+    private static func token(from url: URL) -> String {
+        let parts = url.path.split(separator: "/").map(String.init)
+        if let i = parts.firstIndex(of: "q"), i + 1 < parts.count { return parts[i + 1] }
+        return parts.last ?? ""
     }
 
     private var standardCents: Int { setup.priceCents ?? 30000 }
@@ -53,21 +63,20 @@ struct SoftWashSellSheet: View {
             Form {
                 if let saleSummary, let signingURL {
                     Section {
-                        Text("Saved. Hand the phone to the homeowner to sign with a finger.")
+                        Text("Saved. How will the homeowner sign?")
                             .foregroundColor(.primary)
                         Text(saleSummary).foregroundColor(.primary)
                         Button {
-                            showSigning = true
+                            showSignHere = true
                         } label: {
-                            Text("Open the signing page").fontWeight(.semibold).frame(maxWidth: .infinity)
+                            Text("Sign here on my phone").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .foregroundColor(.white)
-                        .listRowBackground(Color.blue)
+                        .foregroundColor(theme.onButton)
+                        .listRowBackground(theme.buttonFill)
                         Button {
-                            UIPasteboard.general.string = signingURL.absoluteString
-                            linkCopied = true
+                            showShare = true
                         } label: {
-                            Text(linkCopied ? "Link copied — paste it in a text" : "Copy link (to text it)")
+                            Text("Send link (they sign on their phone)").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
                         }
                     }
                 } else {
@@ -116,7 +125,7 @@ struct SoftWashSellSheet: View {
                         }
                         .disabled(isSelling)
                         .foregroundColor(.white)
-                        .listRowBackground(isSelling ? Color(hex: "#78716C") : Color.blue)
+                        .listRowBackground(isSelling ? Color(hex: "#78716C") : theme.buttonFill)
                     }
                 }
             }
@@ -125,8 +134,22 @@ struct SoftWashSellSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .sheet(isPresented: $showSigning) {
-                if let signingURL { SafariView(url: signingURL).ignoresSafeArea() }
+            .sheet(isPresented: $showShare) {
+                if let signingURL { ShareSheet(items: [signingURL]) }
+            }
+            .fullScreenCover(isPresented: $showSignHere, onDismiss: { if signedInPerson { dismiss() } }) {
+                if let signingURL {
+                    SoftWashSignHereView(
+                        token: Self.token(from: signingURL),
+                        soldName: name,
+                        soldEmail: email,
+                        soldPhone: phone,
+                        onFinished: { signed in
+                            signedInPerson = signed
+                            showSignHere = false
+                        }
+                    )
+                }
             }
         }
         .navigationViewStyle(.stack)
@@ -166,18 +189,10 @@ struct SoftWashSellSheet: View {
             guard let url = URL(string: r.url) else { error = "Could not open the signing page. Try again."; return }
             saleSummary = "\(r.dateLabel ?? r.date) · \(money(r.priceCents)) · due after the wash"
             signingURL = url
-            showSigning = true
         } catch let e as APIError {
             error = e.errorDescription ?? "Could not finish the sale. Try again."
         } catch {
             self.error = "No connection. Check your signal and tap Sell again."
         }
     }
-}
-
-/// The signing page in an in-app browser (the homeowner signs there; closing it returns to the sheet).
-struct SafariView: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

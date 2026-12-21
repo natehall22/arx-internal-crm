@@ -4,11 +4,31 @@ import { requireAuthApi } from '@/lib/auth'
 import { orgAppUrl } from '@/lib/company-links'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
-import { softWashInPerson } from '@/lib/soft-wash-in-person'
+import { softWashInPerson, softWashInPersonView } from '@/lib/soft-wash-in-person'
 import type { SoftWashActor } from '@/lib/soft-wash-db'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
+
+/**
+ * GET ?token=… (the iPhone app: what the customer is shown before signing, lib/soft-wash-in-person.ts `softWashInPersonView`). Same
+ * rep-only gate as the POST; the web reads the same facts from the `/q` page itself.
+ */
+export async function GET(request: Request) {
+  let who: SoftWashActor
+  try {
+    who = (await requireAuthApi()).profile as unknown as SoftWashActor
+  } catch {
+    return NextResponse.json({ error: 'Sign in on this phone first' }, { status: 401 })
+  }
+  try {
+    const r = await softWashInPersonView(createServiceClient(), who, new URL(request.url).searchParams.get('token'))
+    return NextResponse.json(r.body, { status: r.status, headers: { 'Cache-Control': 'private, no-store' } })
+  } catch (e) {
+    console.error('GET /api/canvass/soft-wash/in-person failed', e)
+    return NextResponse.json({ error: 'Could not load the agreement. Try again.' }, { status: 500 })
+  }
+}
 
 /**
  * The door soft wash signed on the rep's phone (lib/soft-wash-in-person.ts). Signed-in rep only (the customer signs on the rep's

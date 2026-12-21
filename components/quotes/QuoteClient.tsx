@@ -8,8 +8,7 @@ import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
-import { depositCents } from '@/lib/quotes/settings'
-import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
+import { quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
 import type { QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
@@ -18,7 +17,7 @@ import { shrinkImage } from '@/lib/photo-shrink'
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
 
-const money = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
+const money = usd
 
 /**
  * The customer's quote page (`/q/<token>`, no login, the company's brand only). Tick the optional items and the total, tax
@@ -61,7 +60,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   if (!view || !price) return <Shell><h1 className="text-xl font-bold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
 
   const contact = [view.company.phone, view.company.email].filter(Boolean).join(' · ')
-  const dep = depositCents(price.totalCents, { mode: view.depositMode as 'none' | 'percent' | 'fixed', percent: view.depositPercent, fixedCents: view.depositFixedCents })
+  const due = quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })
 
   if (view.state === 'expired' || view.state === 'unavailable') {
     return (
@@ -161,11 +160,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
-  const taxRows = price.legacy
-    ? [{ label: legacyTaxLabel(view.tax.kind === 'legacy' ? view.tax.percent : 0), cents: price.taxCents }]
-    : price.exempt
-      ? [{ label: 'Sales tax (exempt)', cents: 0 }]
-      : price.taxLines.map((l) => ({ label: taxLineLabel(l), cents: l.amount_cents }))
+  const taxRows = quoteTaxRows(price, view.tax)
 
   return (
     <Shell company={view.company} bottomBar={!a}>
@@ -260,7 +255,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <span className="text-lg font-bold text-[#2c2c2a]">Total</span>
           <span data-testid="quote-total" className="text-3xl font-bold tabular-nums text-[#2c2c2a]">{money(a ? a.totalCents : price.totalCents)}</span>
         </div>
-        {!a && dep > 0 ? <Row label="Deposit due after you approve" value={money(dep)} bold /> : null}
+        {!a && due && due.cents > 0 ? <Row label={due.label} value={money(due.cents)} bold /> : null}
       </section>
       ) : null}
 
@@ -382,7 +377,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
             ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
               <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
-              <span>{view.hasOneTime ? `I approve this quote for ${money(price.totalCents)}${view.recurring.length > 0 ? ' and the recurring service above' : ''}` : view.drawnSignature ? 'I agree to the service above' : 'I approve the recurring service above'}{view.terms ? ' and agree to the terms' : ''}.</span>
+              <span>{quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
           </section>
@@ -394,7 +389,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       {!a ? (
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-xl items-center gap-3">
-            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{money(price.totalCents)}</div></> : <div className="text-base font-semibold">Nothing due today</div>}</div>
+            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{money(price.totalCents)}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
             <button type="button" onClick={() => void approve()} disabled={busy !== null || done} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
