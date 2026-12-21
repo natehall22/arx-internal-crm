@@ -1394,6 +1394,8 @@ struct SoftWashInPersonView: Decodable {
     let autoLines: [AutoLine]?
     /// The server's words for what is due ("Deposit due after you approve: $X" / "Nothing due today" / empty).
     let dueText: String?
+    /// False on a door soft wash (a one-off plan, no one-time total): the app hides the totals block, as the web does.
+    let hasOneTime: Bool?
     /// The quote's full terms (the fingerprint covers them: the customer must be able to read them before signing).
     let terms: String?
     /// The sentence beside the agree tick, built on the server (one source with the web page).

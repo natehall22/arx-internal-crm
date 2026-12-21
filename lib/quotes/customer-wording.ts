@@ -28,9 +28,14 @@ export function quoteAgreeLabel(a: { hasOneTime: boolean; drawnSignature: boolea
   return `${head}${a.hasTerms ? ' and agree to the terms' : ''}.`
 }
 
-/** What is due: the deposit after approving, or "Nothing due today" on a quote with no one-time part. Empty = say nothing. */
-export function quoteDueText(a: { hasOneTime: boolean; totalCents: number; deposit: { mode: string; percent: number; fixedCents: number } }): string {
+/** What is due: the deposit after approving, or "Nothing due today" on a quote with no one-time part. Null = say nothing. */
+export function quoteDueText(a: { hasOneTime: boolean; totalCents: number; deposit: { mode: string; percent: number; fixedCents: number } }): { label: string; cents: number } | null {
+  if (!a.hasOneTime) return { label: 'Nothing due today', cents: 0 }
   const dep = depositCents(a.totalCents, { mode: a.deposit.mode as 'none' | 'percent' | 'fixed', percent: a.deposit.percent, fixedCents: a.deposit.fixedCents })
-  if (!a.hasOneTime) return 'Nothing due today'
-  return dep > 0 ? `Deposit due after you approve: ${usd(dep)}` : ''
+  return dep > 0 ? { label: 'Deposit due after you approve', cents: dep } : null
+}
+
+/** The one-line form of `quoteDueText` (the iPhone app). */
+export function quoteDueLine(due: ReturnType<typeof quoteDueText>): string {
+  return !due ? '' : due.cents > 0 ? `${due.label}: ${usd(due.cents)}` : due.label
 }

@@ -209,7 +209,7 @@ struct SoftWashSignHereView: View {
             ForEach(v.recurringTerms ?? [], id: \.self) { t in
                 Text(t).font(.footnote).foregroundColor(ink)
             }
-            if let total = v.totalCents {
+            if let total = v.totalCents, v.hasOneTime != false {
                 Divider()
                 ForEach(Array((v.autoLines ?? []).enumerated()), id: \.offset) { _, l in
                     totalRow(l.name, Self.money(l.cents))
@@ -224,9 +224,9 @@ struct SoftWashSignHereView: View {
                     Spacer()
                     Text(Self.money(total)).font(.headline).foregroundColor(ink)
                 }
-                if let due = v.dueText, !due.isEmpty {
-                    Text(due).font(.subheadline.weight(.semibold)).foregroundColor(ink)
-                }
+            }
+            if let due = v.dueText, !due.isEmpty {
+                Text(due).font(.subheadline.weight(.semibold)).foregroundColor(ink)
             }
         }
         .cardStyle()

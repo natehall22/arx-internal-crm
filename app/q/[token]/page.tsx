@@ -70,8 +70,10 @@ export default async function QuotePage({ params }: { params: { token: string } 
       canPayOnline: dep?.canPayOnline ?? false,
       copyHref,
     }
-  } else if (p.expires_at && Date.parse(p.expires_at) < Date.now()) state = 'expired'
-  else if (!['draft', 'sent', 'viewed'].includes(String(p.status))) state = 'unavailable'
+  } else {
+    const open = quoteOpenState(p)
+    if (open !== 'open') state = open
+  }
   // A door sale still open: the cancellation notice as if signed now, and what signing on the rep's phone needs.
   let doorNotice: ReturnType<typeof doorSaleCancelNotice> | null | undefined
   let inPerson: Awaited<ReturnType<typeof inPersonConsentFor>> | undefined

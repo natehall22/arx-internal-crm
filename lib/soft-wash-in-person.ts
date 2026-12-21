@@ -14,7 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { doorSaleCancelNotice, DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { approveQuote, loadApproval } from '@/lib/quotes/approve'
-import { quoteAgreeLabel, quoteDueText, quoteOpenState, quoteTaxRows } from '@/lib/quotes/customer-wording'
+import { quoteAgreeLabel, quoteDueLine, quoteDueText, quoteOpenState, quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { buildQuoteView, companyForQuote, priceForSelection, type QuoteContext } from '@/lib/quotes/load'
@@ -147,7 +147,8 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
       discountCents: price.discountCents,
       taxRows: quoteTaxRows(price, view.tax),
       autoLines: price.autoLines.map((l) => ({ name: l.name, cents: l.cents })),
-      dueText: quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } }),
+      hasOneTime: view.hasOneTime,
+      dueText: quoteDueLine(quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })),
       terms: view.terms,
       agreeLabel: quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents }),
       fingerprint: view.fingerprint,
