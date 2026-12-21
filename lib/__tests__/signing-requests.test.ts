@@ -4,7 +4,7 @@ import { PDFDocument } from 'pdf-lib'
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { anchorFor, readPdfInfo, safeText, stampSignedPdf } from '@/lib/signing/requests/pdf'
-import { byReadingOrder, canSignNow, cleanFields, firstWave, cleanRoles, missingFields, nextToNotify, roleKeyFrom } from '@/lib/signing/requests/types'
+import { byReadingOrder, canSignNow, cleanFields, cleanSigningOrder, firstWave, cleanRoles, missingFields, nextToNotify, reorderRoles, roleKeyFrom, waitingOn } from '@/lib/signing/requests/types'
 import { sha256Hex } from '@/lib/signing/hash'
 
 process.env.SIGNING_TOKEN_SECRET = 'test-secret'
@@ -397,5 +397,117 @@ describe('company signer and sending switches', () => {
     expect(await submitSignature(admin(), { token: co.token, signature: PNG, values: {}, ip: null, userAgent: null })).toMatchObject({ ok: false, status: 401, code: 'login_required' })
     expect(await submitSignature(admin(), { token: co.token, signature: PNG, values: {}, ip: null, userAgent: null, actingUserId: 'someone-else' })).toMatchObject({ ok: false, status: 401 })
     expect(await submitSignature(admin(), { token: co.token, signature: PNG, values: {}, ip: null, userAgent: null, actingUserId: 'u1' })).toMatchObject({ ok: true, state: 'completed' })
+  })
+})
+
+describe('Sign in order (Nathan, 2026-12-21)', () => {
+  const three = {
+    roles: [...roles, { key: 'guarantor', label: 'Guarantor', order: 2 }],
+    fields: [...fields, F('f7', 'guarantor', 'signature', { y: 0.7 })],
+    signers: [{ roleKey: 'owner', name: 'Olive Owner', email: 'olive@example.test' }, { roleKey: 'tenant', name: 'Tom Tenant', email: 'tom@example.test' }, { roleKey: 'guarantor', name: 'Gus Guarantor', email: 'gus@example.test' }],
+  }
+  const mailedTo = () => sendMail.mock.calls.map((c) => String((c as any)[0]?.to))
+  const sign = (x: any) => submitSignature(admin(), x.role_key === 'tenant' ? tenantBody(x) : { token: x.token, signature: PNG, values: {}, ip: null, userAgent: null })
+  async function serial3(over: Record<string, unknown> = {}) {
+    const r = await newReq({ ...three, signingOrder: 'serial', ...over })
+    if (!r.ok) throw new Error('create failed')
+    await sendInvitations(admin(), { request: r.created.request, signers: r.created.signers }, new Map(r.created.signers.map((s) => [s.id, s.token])))
+    const by = (k: string) => r.created.signers.find((s) => s.role_key === k) as any
+    return { r, id: r.created.request.id, owner: by('owner'), tenant: by('tenant'), guarantor: by('guarantor') }
+  }
+  const lite = () => db.tables.signature_request_signers.map((s: any) => ({ id: s.id, role_key: s.role_key, order_index: s.order_index, status: s.status, is_company: s.is_company, name: s.name }))
+
+  it('only the exact word serial switches it on; a saved form\'s order is a permutation or nothing, company last', () => {
+    expect(cleanSigningOrder('serial')).toBe('serial')
+    expect(cleanSigningOrder(undefined)).toBe('parallel')
+    expect(cleanSigningOrder('SERIAL')).toBe('parallel')
+    expect(cleanSigningOrder(undefined, 'serial')).toBe('serial')
+    expect(cleanSigningOrder('parallel', 'serial')).toBe('parallel')
+    const rs = [{ key: 'a' }, { key: 'co', company: true }, { key: 'b' }]
+    expect(reorderRoles(rs, ['b', 'a', 'co']).map((r) => r.key)).toEqual(['b', 'a', 'co'])
+    expect(reorderRoles(rs, ['co', 'b', 'a']).map((r) => r.key)).toEqual(['b', 'a', 'co'])
+    expect(reorderRoles(rs, ['b', 'b', 'a']).map((r) => r.key)).toEqual(['a', 'b', 'co'])
+    expect(reorderRoles(rs, ['b', 'zz', 'a']).map((r) => r.key)).toEqual(['a', 'b', 'co'])
+    expect(reorderRoles(rs, 'nope').map((r) => r.key)).toEqual(['a', 'b', 'co'])
+  })
+
+  it('invites one at a time: 1, then 2 when 1 signs, then 3; "Waiting on" follows the line', async () => {
+    const { owner, tenant, guarantor, id } = await serial3()
+    expect(mailedTo()).toEqual(['olive@example.test'])
+    expect(waitingOn('serial', lite())).toEqual({ names: ['Olive Owner'], position: 1, total: 3 })
+    await sign(owner)
+    expect(mailedTo()).toEqual(['olive@example.test', 'tom@example.test'])
+    expect(waitingOn('serial', lite())).toEqual({ names: ['Tom Tenant'], position: 2, total: 3 })
+    expect(await sign(guarantor)).toMatchObject({ ok: false, code: 'not_your_turn' })
+    await sign(tenant)
+    expect(mailedTo()).toEqual(['olive@example.test', 'tom@example.test', 'gus@example.test'])
+    expect(waitingOn('serial', lite())).toEqual({ names: ['Gus Guarantor'], position: 3, total: 3 })
+    expect(await sign(guarantor)).toMatchObject({ ok: true, state: 'completed' })
+    expect((await loadRequest(admin(), ORG, id))?.request.status).toBe('completed')
+    expect(waitingOn('serial', lite())).toBeNull()
+  })
+
+  it('reminders and resends reach only the signer whose turn it is', async () => {
+    const { owner, tenant, guarantor, id } = await serial3()
+    const act = (s: any, reminder: boolean) => resendToSigner(admin(), { orgId: ORG, requestId: id, signerId: s.id, extendDays: 7, reminder, actor: { userId: 'u1' } })
+    for (const e of db.tables.signing_events) e.created_at = '2020-01-01T00:00:00.000Z'
+    expect(await act(tenant, true)).toMatchObject({ ok: false, status: 409 })
+    expect(await act(guarantor, false)).toMatchObject({ ok: false, status: 409 })
+    expect(mailedTo()).toEqual(['olive@example.test'])
+    expect(await act(owner, true)).toEqual({ ok: true })
+    await sign(owner)
+    for (const e of db.tables.signing_events) e.created_at = '2020-01-01T00:00:00.000Z'
+    expect(await act(owner, true)).toMatchObject({ ok: false, status: 409 })
+    expect(await act(guarantor, true)).toMatchObject({ ok: false, status: 409 })
+    expect(await act(tenant, true)).toEqual({ ok: true })
+    expect(mailedTo()).not.toContain('gus@example.test')
+  })
+
+  it('a decline stops the chain: nobody later is emailed or can sign', async () => {
+    seedDb({ signing: { declineEnabled: true } })
+    const { owner, tenant, guarantor, id } = await serial3()
+    await sign(owner)
+    expect(await declineRequest(admin(), { token: tenant.token, reason: 'Wrong unit', ip: null, userAgent: null })).toEqual({ ok: true })
+    expect((await loadRequest(admin(), ORG, id))?.request.status).toBe('declined')
+    expect(await sign(guarantor)).toMatchObject({ ok: false, status: 409 })
+    expect(await resendToSigner(admin(), { orgId: ORG, requestId: id, signerId: guarantor.id, extendDays: 7, reminder: true, actor: { userId: 'u1' } })).toMatchObject({ ok: false, status: 409 })
+    expect(mailedTo()).not.toContain('gus@example.test')
+    expect(waitingOn('serial', lite())).toBeNull()
+  })
+
+  it('void stops the chain: the current and later signers can no longer sign or be resent', async () => {
+    const { owner, tenant, guarantor, id } = await serial3()
+    await sign(owner)
+    expect(await voidRequest(admin(), { orgId: ORG, requestId: id, reason: 'Wrong doc', actor: { userId: 'u1' } })).toEqual({ ok: true })
+    expect(await sign(tenant)).toMatchObject({ ok: false, status: 409 })
+    expect(await sign(guarantor)).toMatchObject({ ok: false, status: 409 })
+    expect(await resendToSigner(admin(), { orgId: ORG, requestId: id, signerId: tenant.id, extendDays: 7, reminder: false, actor: { userId: 'u1' } })).toMatchObject({ ok: false, status: 409 })
+    expect(mailedTo()).not.toContain('gus@example.test')
+  })
+
+  it('the company countersigns last even when the saved order lists it first', async () => {
+    const roleList = reorderRoles([{ key: 'company', label: 'Company', order: 0, company: true }, ...roles], ['company', 'tenant', 'owner'])
+    expect(roleList.map((x) => x.key)).toEqual(['tenant', 'owner', 'company'])
+    const r = await newReq({ signingOrder: 'serial', roles: roleList.map((x, i) => ({ ...x, order: i })), fields: [...fields, F('f6', 'company', 'signature', { y: 0.6 })], signers: [{ roleKey: 'owner', name: 'Olive Owner', email: 'olive@example.test' }, { roleKey: 'tenant', name: 'Tom Tenant', email: 'tom@example.test' }, { roleKey: 'company', name: 'Rep', email: 'rep@acme.test' }] })
+    if (!r.ok) throw new Error('x')
+    await sendInvitations(admin(), { request: r.created.request, signers: r.created.signers }, new Map(r.created.signers.map((s) => [s.id, s.token])))
+    const by = (k: string) => r.created.signers.find((s) => s.role_key === k) as any
+    expect(mailedTo()).toEqual(['tom@example.test'])
+    await sign(by('tenant'))
+    expect(mailedTo()).toEqual(['tom@example.test', 'olive@example.test'])
+    expect(waitingOn('serial', lite())).toEqual({ names: ['Olive Owner'], position: 2, total: 3 })
+    await sign(by('owner'))
+    expect(mailedTo()).toEqual(['tom@example.test', 'olive@example.test', 'rep@acme.test'])
+    expect(await submitSignature(admin(), { token: by('company').token, signature: PNG, values: {}, ip: null, userAgent: null, actingUserId: 'u1' })).toMatchObject({ ok: true, state: 'completed' })
+  })
+
+  it('everyone at once is unchanged: all emailed together, no place in line, the company still waits', async () => {
+    const r = await newReq({ ...three })
+    if (!r.ok) throw new Error('x')
+    expect(r.created.request.signing_order).toBe('parallel')
+    await sendInvitations(admin(), { request: r.created.request, signers: r.created.signers }, new Map(r.created.signers.map((s) => [s.id, s.token])))
+    expect(mailedTo().sort()).toEqual(['gus@example.test', 'olive@example.test', 'tom@example.test'])
+    expect(waitingOn('parallel', lite())).toEqual({ names: ['Olive Owner', 'Tom Tenant', 'Gus Guarantor'], position: null, total: 3 })
+    expect(waitingOn('parallel', [{ id: 'a', role_key: 'a', order_index: 0, status: 'signed', name: 'A' }, { id: 'c', role_key: 'c', order_index: 1, status: 'pending', is_company: true, name: 'Rep' }])).toEqual({ names: ['Rep'], position: null, total: 2 })
   })
 })

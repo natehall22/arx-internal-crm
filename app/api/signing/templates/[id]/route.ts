@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
-import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
+import { saveTemplateOrder } from '@/lib/signing/requests/db'
+import { cleanFields, cleanRoles, cleanSigningOrder, LIMITS } from '@/lib/signing/requests/types'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 
 export const dynamic = 'force-dynamic'
@@ -19,10 +20,10 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
   if (!(await canSendDocuments(g.admin, { id: g.userId, role: g.profile.role, custom_role_id: g.profile.custom_role_id }))) return json({ error: 'Forbidden' }, 403)
   const t = await load(g, params.id)
   if (!t) return json({ error: 'Not found' }, 404)
-  return json({ id: t.id, name: t.name, pageCount: t.page_count, roles: t.roles, fields: t.fields, updatedAt: t.updated_at })
+  return json({ id: t.id, name: t.name, pageCount: t.page_count, roles: t.roles, fields: t.fields, signingOrder: cleanSigningOrder(t.signing_order), updatedAt: t.updated_at })
 }
 
-/** PATCH { name?, roles?, fields? } — change the layout (managers and admins). Requests already sent keep the layout they were sent with. */
+/** PATCH { name?, roles?, fields?, signingOrder? } — change the layout (managers and admins). Requests already sent keep the layout they were sent with. */
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const g = await staffSigningGate(request)
   if ('error' in g) return g.error
@@ -45,7 +46,9 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     patch.fields = fields
   }
   const { error } = await g.admin.from('signature_templates').update(patch).eq('id', params.id).eq('org_id', g.profile.org_id)
-  return error ? json({ error: 'Could not save' }, 500) : json({ ok: true })
+  if (error) return json({ error: 'Could not save' }, 500)
+  if (!(await saveTemplateOrder(g.admin, g.profile.org_id, params.id, body.signingOrder))) return json({ error: '"Sign in order" could not be saved on the form yet.' }, 503)
+  return json({ ok: true })
 }
 
 /** DELETE — archive (never deleted: requests sent from it keep pointing at it). */

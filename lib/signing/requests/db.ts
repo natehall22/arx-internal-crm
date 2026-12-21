@@ -16,7 +16,7 @@ import { hashSigningToken, openSigningToken, sealSigningToken } from '@/lib/sign
 import { emailCompanyFromBrand } from '@/lib/signing/complete'
 import { recordSigningEvent } from '@/lib/signing/events'
 import { sendSigningEmail } from '@/lib/signing/mail'
-import { cleanFields, cleanRoles, firstWave, LIMITS, nextToNotify, type PlacedField, type RoleDef, type SigningOrder } from '@/lib/signing/requests/types'
+import { cleanFields, cleanRoles, cleanSigningOrder, firstWave, LIMITS, nextToNotify, type PlacedField, type RoleDef, type SigningOrder } from '@/lib/signing/requests/types'
 import type { EnvelopeRow } from '@/lib/signing/types'
 
 export const REQUEST_KIND = 'signature-request' as const
@@ -244,4 +244,13 @@ export async function notifyNext(admin: SupabaseClient, loaded: { request: Reque
   const next = nextToNotify(loaded.request.signing_order, loaded.signers, justSigned).map((n) => loaded.signers.find((s) => s.id === n.id) as SignerRow)
   const fresh = next.filter((s) => !s.notified_at)
   if (fresh.length) await inviteSigners(admin, loaded.request, fresh, new Map())
+}
+
+/** Store a saved form's order default. Everyone at once needs no write (null reads as everyone at once). False = could not save it. */
+export async function saveTemplateOrder(admin: SupabaseClient, orgId: string, id: string, raw: unknown): Promise<boolean> {
+  if (raw === undefined) return true
+  const order = cleanSigningOrder(raw)
+  const { error } = await admin.from('signature_templates').update({ signing_order: order }).eq('id', id).eq('org_id', orgId)
+  if (error) { if (order === 'serial') console.error('[signing] template order not saved', error.message); return order !== 'serial' }
+  return true
 }

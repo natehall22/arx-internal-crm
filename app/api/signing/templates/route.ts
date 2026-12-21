@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
+import { saveTemplateOrder } from '@/lib/signing/requests/db'
 import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
@@ -22,7 +23,7 @@ export async function GET() {
   return json({ ready: true, canManage: await canManageTemplates(g.admin, me), saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [] })
 }
 
-/** POST /api/signing/templates — JSON { name, roles, fields, uploadPath } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
+/** POST /api/signing/templates — JSON { name, roles, fields, uploadPath, signingOrder? } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
 export async function POST(request: NextRequest) {
   const g = await staffSigningGate(request)
   if ('error' in g) return g.error
@@ -42,5 +43,8 @@ export async function POST(request: NextRequest) {
   if ('error' in fields) return json({ error: fields.error }, 400)
   const { data, error } = await g.admin.from('signature_templates').insert({ org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles, fields, created_by: g.userId }).select('id').single()
   if (error || !data) return json({ error: 'Could not save the form' }, 500)
-  return json({ id: (data as { id: string }).id }, 201)
+  const id = (data as { id: string }).id
+  // "Sign in order" default, saved apart and tolerantly: the column comes with migration 202612210010 (before it, the form saves as everyone at once).
+  const orderSaved = await saveTemplateOrder(g.admin, orgId, id, payload.signingOrder)
+  return json({ id, ...(orderSaved ? {} : { warning: 'Saved, but "Sign in order" could not be saved on the form yet.' }) }, 201)
 }

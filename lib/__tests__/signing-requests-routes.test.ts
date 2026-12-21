@@ -26,12 +26,17 @@ import { GET as listRaw } from '@/app/api/signing/requests/route'
 import { GET as detailRaw } from '@/app/api/signing/requests/[id]/route'
 import { GET as fileRaw } from '@/app/api/signing/requests/[id]/file/route'
 import { POST as bulkRaw } from '@/app/api/signing/templates/[id]/bulk/route'
+import { POST as sendRaw } from '@/app/api/signing/requests/route'
+import { GET as tplGetRaw, PATCH as tplPatchRaw } from '@/app/api/signing/templates/[id]/route'
 
 type H = (r: NextRequest, c?: any) => Promise<Response>
 const list = listRaw as unknown as H
 const detail = detailRaw as unknown as H
 const file = fileRaw as unknown as H
 const bulk = bulkRaw as unknown as H
+const send = sendRaw as unknown as H
+const tplGet = tplGetRaw as unknown as H
+const tplPatch = tplPatchRaw as unknown as H
 const FUTURE = '2999-01-01T00:00:00.000Z'
 const req = (url = 'http://x/y', body?: unknown) => new NextRequest(url, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : undefined)
 function seed(settings: Record<string, unknown>, extra: Record<string, any[]> = {}) {
@@ -92,5 +97,53 @@ describe('bulk send', () => {
     const d = await res.json()
     expect(d.results.map((r: any) => r.ok)).toEqual([false, true])
     expect(JSON.stringify(sendMail.mock.calls)).not.toContain('stop@x.test')
+  })
+})
+
+describe('Sign in order from a saved form (2026-12-21)', () => {
+  const two = {
+    roles: [{ key: 'owner', label: 'Owner', order: 0 }, { key: 'tenant', label: 'Tenant', order: 1 }],
+    fields: [{ id: 'f1', roleKey: 'owner', kind: 'signature', page: 0, x: 0.1, y: 0.1, w: 0.2, h: 0.05, required: true }, { id: 'f2', roleKey: 'tenant', kind: 'signature', page: 0, x: 0.1, y: 0.3, w: 0.2, h: 0.05, required: true }],
+  }
+  const signers = [{ roleKey: 'owner', name: 'Olive', email: 'olive@x.test' }, { roleKey: 'tenant', name: 'Tom', email: 'tom@x.test' }]
+  const p = { params: { id: 't2' } }
+  beforeEach(() => {
+    perms = { fullAccess: false, permissionNames: new Set(['contracts:send', 'teams:manage']) }
+    db.tables.signature_templates.push({ id: 't2', org_id: 'org-a', name: 'Lease 2', source_path: 'org/org-a/t.pdf', source_sha256: 'a'.repeat(64), page_count: 1, archived_at: null, ...two })
+  })
+  it('the saved default is read back and used when the sender says nothing; the sender can flip it', async () => {
+    expect((await (await tplGet(req(), p)).json()).signingOrder).toBe('parallel')
+    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ signingOrder: 'serial' }) }), p)).status).toBe(200)
+    expect((await (await tplGet(req(), p)).json()).signingOrder).toBe('serial')
+    expect((await send(req('http://x/y', { title: 'L', templateId: 't2', signers }))).status).toBe(201)
+    expect(db.tables.signature_requests.slice(-1)[0].signing_order).toBe('serial')
+    expect(sendMail.mock.calls.map((c: any) => c[0].to)).toEqual(['olive@x.test'])
+    sendMail.mockClear()
+    expect((await send(req('http://x/y', { title: 'L', templateId: 't2', signers, signingOrder: 'parallel' }))).status).toBe(201)
+    expect(db.tables.signature_requests.slice(-1)[0].signing_order).toBe('parallel')
+    expect(sendMail.mock.calls.map((c: any) => c[0].to).sort()).toEqual(['olive@x.test', 'tom@x.test'])
+  })
+  it('the sender reorders a saved form: the tenant goes first', async () => {
+    expect((await send(req('http://x/y', { title: 'L', templateId: 't2', signers, signingOrder: 'serial', roleOrder: ['tenant', 'owner'] }))).status).toBe(201)
+    expect(sendMail.mock.calls.map((c: any) => c[0].to)).toEqual(['tom@x.test'])
+    const rid = db.tables.signature_requests.slice(-1)[0].id
+    const rows = db.tables.signature_request_signers.filter((s: any) => s.request_id === rid).sort((a: any, b: any) => a.order_index - b.order_index)
+    expect(rows.map((s: any) => s.role_key)).toEqual(['tenant', 'owner'])
+    const d = await (await detail(req(), { params: { id: rid } })).json()
+    expect(d.signingOrder).toBe('serial')
+    const l = await (await list(req())).json()
+    expect(l.requests.find((r: any) => r.id === rid).signers.map((s: any) => [s.name, s.is_company])).toEqual([['Tom', false], ['Olive', false]])
+  })
+  it('a saved form without the column yet (migration not applied) still saves as everyone at once', async () => {
+    const realFrom = (db.client as any).from.bind(db.client)
+    ;(db.client as any).from = (t: string) => {
+      const q = realFrom(t)
+      if (t !== 'signature_templates') return q
+      const realUpdate = q.update.bind(q)
+      q.update = (v: Record<string, unknown>) => ('signing_order' in v ? { eq: () => ({ eq: async () => ({ error: { message: 'column "signing_order" does not exist' } }) }) } : realUpdate(v))
+      return q
+    }
+    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ signingOrder: 'parallel' }) }), p)).status).toBe(200)
+    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ signingOrder: 'serial' }) }), p)).status).toBe(503)
   })
 })
