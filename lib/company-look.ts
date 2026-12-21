@@ -264,9 +264,9 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
     header: ['#f1ecd9', '#e6dfc0', '#faf6e8'],
     side: { from: '#2e2e2e', to: '#1f1f1f', bar: '#292929', text: '#efe6d2' },
     vars: {
-      cardTop: '#fffdf8',
-      cardDeep: '#f1ecdc',
-      edge: '#d8d0b4',
+      cardTop: '#f9f5e8',
+      cardDeep: '#e6dec2',
+      edge: '#c9bf98',
       heading: '#2b2b2b',
       primaryTo: '#2b2b2b',
       onPrimary: '#fffaf0',
