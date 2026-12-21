@@ -91,6 +91,8 @@ struct WallFace: Identifiable {
     /// Gable triangle on this wall, only when the rep typed it (the scan itself never guesses a gable). nil = not known, sent as nothing.
     var gableBaseFt: Double? = nil
     var gableHeightFt: Double? = nil
+    /// The rep removed a gable that was saved earlier: sent as 0 with clear_gable so the server removes it.
+    var gableCleared: Bool = false
     /// Stable id the server uses to match this wall on a re-upload.
     var clientFaceId: UUID { id }
 
@@ -144,9 +146,22 @@ struct WallFace: Identifiable {
     }
 
     /// Renames this wall for the side of the house the street is on.
-    mutating func relabel(for street: StreetSide) {
+    /// Only a name the app chose is changed: a wall the rep renamed by hand keeps its name.
+    mutating func relabel(from previous: StreetSide?, to street: StreetSide) {
+        let auto = WallFace.defaultElevation(for: azimuthDegrees, streetAzimuth: previous?.azimuth ?? 0)
+        guard elevationName == auto else { return }
         elevationName = WallFace.defaultElevation(for: azimuthDegrees, streetAzimuth: street.azimuth)
         label = "\(elevationName) Wall"
+    }
+
+    /// "north-facing" etc., shown next to a wall's name so a rep can spot a Front/Rear mix-up.
+    var facingDescription: String {
+        switch azimuthDegrees {
+        case 315...360, 0..<45:   return "north-facing"
+        case 45..<135:            return "east-facing"
+        case 135..<225:           return "south-facing"
+        default:                  return "west-facing"
+        }
     }
 
     mutating func recalcNet() {

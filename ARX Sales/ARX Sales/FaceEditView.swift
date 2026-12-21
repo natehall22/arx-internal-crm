@@ -94,32 +94,6 @@ struct FaceEditView: View {
                 .pickerStyle(.wheel)
             }
 
-            // Gable (siding only): the triangle above the wall. Left blank = not sent, so a gable already saved is kept.
-            Section {
-                HStack {
-                    Text("Base (ft)")
-                    Spacer()
-                    TextField("0", value: Binding(
-                        get: { editedWall?.gableBaseFt },
-                        set: { editedWall?.gableBaseFt = $0 }
-                    ), format: .number)
-                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
-                }
-                HStack {
-                    Text("Height (ft)")
-                    Spacer()
-                    TextField("0", value: Binding(
-                        get: { editedWall?.gableHeightFt },
-                        set: { editedWall?.gableHeightFt = $0 }
-                    ), format: .number)
-                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
-                }
-            } header: {
-                Text("Gable (optional)")
-            } footer: {
-                Text("Only if this wall has a gable triangle. Base × height ÷ 2 is added to the siding on the web.")
-            }
-
             Section("Face Label") {
                 TextField("Label", text: Binding(
                     get: { editedRoof?.label ?? "" },
@@ -188,6 +162,41 @@ struct FaceEditView: View {
                 if let wall = editedWall, !wall.openings.isEmpty {
                     Text("Total deducted: \(Int(wall.areaSqFt - wall.netAreaSqFt)) ft²")
                 }
+            }
+
+            // Gable (siding only): the triangle above the wall. Left blank = not sent, so a gable already saved is kept.
+            Section {
+                HStack {
+                    Text("Base (ft)")
+                    Spacer()
+                    TextField("0", value: Binding(
+                        get: { editedWall?.gableBaseFt },
+                        set: { editedWall?.gableBaseFt = $0 }
+                    ), format: .number)
+                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
+                }
+                HStack {
+                    Text("Height (ft)")
+                    Spacer()
+                    TextField("0", value: Binding(
+                        get: { editedWall?.gableHeightFt },
+                        set: { editedWall?.gableHeightFt = $0 }
+                    ), format: .number)
+                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 90)
+                }
+                if (editedWall?.gableBaseFt ?? 0) > 0 || (editedWall?.gableHeightFt ?? 0) > 0 || editedWall?.gableCleared == true {
+                    Toggle("No gable on this wall (remove the saved one)", isOn: Binding(
+                        get: { editedWall?.gableCleared ?? false },
+                        set: { on in
+                            editedWall?.gableCleared = on
+                            if on { editedWall?.gableBaseFt = nil; editedWall?.gableHeightFt = nil }
+                        }
+                    ))
+                }
+            } header: {
+                Text("Gable (optional)")
+            } footer: {
+                Text("Only if this wall has a gable triangle. Base × height ÷ 2 is added to the siding on the web.")
             }
 
             Section("Face Label") {

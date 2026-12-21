@@ -19,7 +19,10 @@ struct ModelReviewView: View {
     @State private var showDeleteConfirm = false
     @State private var jobAddress: String
     /// Which side of the house the street is on; "Front" is the wall facing it. Walls are renamed when the rep changes it.
-    @State private var streetSide: StreetSide = .north
+    /// nil until the rep answers: a siding scan cannot be saved before that (north is not always the street).
+    @State private var streetSide: StreetSide? = nil
+    /// The street side the current wall names were made for (nil = the old north default).
+    @State private var previousStreetSide: StreetSide? = nil
     @Environment(\.dismiss) private var dismiss
 
     /// Designated init — seeds jobAddress from the caller's context (lead address or empty).
@@ -58,6 +61,8 @@ struct ModelReviewView: View {
                             .padding(.horizontal, 16).padding(.vertical, 8)
                             .background(Color.white).cornerRadius(20)
                     }
+                    .disabled(scanType == .siding && streetSide == nil)
+                    .opacity(scanType == .siding && streetSide == nil ? 0.4 : 1)
                 }
                 .padding(.horizontal, 16).padding(.top, 56).padding(.bottom, 12)
 
@@ -80,13 +85,19 @@ struct ModelReviewView: View {
                     HStack {
                         Text("Street is on the").font(.subheadline).foregroundColor(.white)
                         Picker("Street side", selection: $streetSide) {
-                            ForEach(StreetSide.allCases) { side in Text(side.rawValue).tag(side) }
+                            ForEach(StreetSide.allCases) { side in Text(side.rawValue).tag(Optional(side)) }
                         }
                         .pickerStyle(.segmented)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .onChange(of: streetSide) { side in
-                        for i in scanResult.wallFaces.indices { scanResult.wallFaces[i].relabel(for: side) }
+                        guard let side = side else { return }
+                        for i in scanResult.wallFaces.indices { scanResult.wallFaces[i].relabel(from: previousStreetSide, to: side) }
+                        previousStreetSide = side
+                    }
+                    if streetSide == nil {
+                        Text("Pick the side the street is on. \"Front\" is the wall that faces it.")
+                            .font(.caption).foregroundColor(.yellow).padding(.horizontal, 16)
                     }
                 }
 
@@ -586,7 +597,7 @@ struct SaveScanSheet: View {
                 }
                 if let walls = confirmWalls {
                     Section {
-                        Text("This report was already finalized (or these walls were edited by hand): \(walls.joined(separator: ", ")). Replace with the new scan?")
+                        Text("This report was already finalized (or these walls were edited by hand): \(walls.map(describeWall).joined(separator: ", ")). Replace with the new scan?")
                             .font(.subheadline)
                         Button("Replace") { Task { await save(choice: .replace(walls: walls)) } }
                             .disabled(isSaving)
@@ -633,6 +644,12 @@ struct SaveScanSheet: View {
     }
 
     /// A siding scan with no customer has nowhere to live in the CRM (it used to land among the roof measurements).
+    /// "Front (north-facing)": the server's wall name plus where the phone saw that wall, so a swapped Front/Rear is easy to spot.
+    private func describeWall(_ name: String) -> String {
+        guard let face = scanResult.wallFaces.first(where: { $0.elevationName.lowercased() == name.lowercased() }) else { return name }
+        return "\(name) (\(face.facingDescription))"
+    }
+
     private var sidingNeedsCustomer: Bool {
         scanType == .siding && opportunityId == nil
     }

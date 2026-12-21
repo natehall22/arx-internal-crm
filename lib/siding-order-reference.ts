@@ -8,19 +8,31 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { calculateExteriorMeasureTotals } from '@/lib/exterior-measure'
 
 export const REFERENCE_PREFIX = '[Order reference]'
-const LINE_RE = /^\[Order reference\] Measured ([0-9.]+) sq · Ordered ([0-9.]+) sq(?: · PO ([^·\n]+?))?(?: · (\d{4}-\d{2}-\d{2}))?\s*$/m
+const LINE_RE = /^\[Order reference\] Measured ([0-9.]+) sq · Ordered ([0-9.]+) sq(?: · POs ([^·\n]+?))?(?: · (\d{4}-\d{2}-\d{2}))?\s*$/m
 
-export type SidingReference = { measuredSq: number; orderedSq: number; po: string | null; date: string | null }
+/** `pos` = squares ordered per purchase order (a revised PO replaces its own entry; a second PO adds); `orderedSq` is their sum. */
+export type SidingReference = { measuredSq: number; orderedSq: number; pos: Record<string, number>; date: string | null }
 
 const r1 = (n: number) => Math.round(n * 100) / 100
 
-/** Sum of the siding lines of a PO that are quantified in squares ("32 sq · 8 bundles"). Null when none are. */
-export function orderedSidingSquares(lines: ReadonlyArray<{ trade: string; qty: string | null }>): number | null {
+/** A revision ("26-0141-A-R2") is the same PO as "26-0141-A". */
+export const poKey = (label: string) => label.replace(/-R\d+$/i, '').replace(/[=,·\s]/g, '')
+
+// The siding product lines themselves. Housewrap, soffit, trim, corners etc. are other siding-trade lines and never count.
+const SIDING_PRODUCT = /\b(siding|lap|clapboard|shake|shingle panel|board\s*(?:&|and)\s*batten|vinyl|fiber\s*cement|hardie)\b/i
+const NOT_SIDING_PRODUCT = /\b(house\s*wrap|housewrap|soffit|fascia|trim|j[-\s]?channel|corner|flashing|nail|caulk|sealant|starter|underlayment|accessor|vent|gutter|insulat|foam|furring|paint|primer|tape)\w*/i
+// "32 sq", "32.5 squares": squares only. "320 sq ft" is a floor-area count, not squares.
+const SQUARES_QTY = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:sq|squares?)\b(?!\.?\s*(?:ft|feet|foot)\b)/i
+
+/** Sum of the siding PRODUCT lines of a PO quantified in squares. Null when there are none. */
+export function orderedSidingSquares(lines: ReadonlyArray<{ trade: string; qty: string | null; label?: string | null }>): number | null {
   let total = 0
   let found = false
   for (const l of lines) {
     if (String(l.trade).toLowerCase() !== 'siding') continue
-    const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:sq|squares?)\b/i.exec(l.qty ?? '')
+    const label = String(l.label ?? '')
+    if (!SIDING_PRODUCT.test(label) || NOT_SIDING_PRODUCT.test(label)) continue
+    const m = SQUARES_QTY.exec(l.qty ?? '')
     if (!m) continue
     total += Number(m[1])
     found = true
@@ -29,13 +41,19 @@ export function orderedSidingSquares(lines: ReadonlyArray<{ trade: string; qty: 
 }
 
 export function formatReferenceLine(ref: SidingReference): string {
-  return `${REFERENCE_PREFIX} Measured ${r1(ref.measuredSq)} sq · Ordered ${r1(ref.orderedSq)} sq${ref.po ? ` · PO ${ref.po}` : ''}${ref.date ? ` · ${ref.date}` : ''}`
+  const pos = Object.entries(ref.pos).map(([k, v]) => `${k}=${r1(v)}`).join(', ')
+  return `${REFERENCE_PREFIX} Measured ${r1(ref.measuredSq)} sq · Ordered ${r1(ref.orderedSq)} sq${pos ? ` · POs ${pos}` : ''}${ref.date ? ` · ${ref.date}` : ''}`
 }
 
 export function parseReference(notes: string | null | undefined): SidingReference | null {
   const m = LINE_RE.exec(notes ?? '')
   if (!m) return null
-  return { measuredSq: Number(m[1]), orderedSq: Number(m[2]), po: m[3]?.trim() || null, date: m[4] || null }
+  const pos: Record<string, number> = {}
+  for (const part of (m[3] ?? '').split(',')) {
+    const [k, v] = part.trim().split('=')
+    if (k && Number.isFinite(Number(v))) pos[k] = Number(v)
+  }
+  return { measuredSq: Number(m[1]), orderedSq: Number(m[2]), pos, date: m[4] || null }
 }
 
 export function stripReference(notes: string | null | undefined): string {
@@ -46,6 +64,14 @@ export function stripReference(notes: string | null | undefined): string {
 export function withReference(notes: string | null | undefined, ref: SidingReference): string {
   const rest = stripReference(notes)
   return [rest, formatReferenceLine(ref)].filter(Boolean).join('\n')
+}
+
+/** Adds one PO's squares to what is already recorded (same PO replaces its own entry), recomputing the total. */
+export function addPoToReference(prev: SidingReference | null, args: { measuredSq: number; poLabel: string | null; orderedSq: number; date: string | null }): SidingReference {
+  const pos = { ...(prev?.pos ?? {}) }
+  pos[args.poLabel ? poKey(args.poLabel) || 'PO' : 'PO'] = args.orderedSq
+  const orderedSq = Object.values(pos).reduce((a, b) => a + b, 0)
+  return { measuredSq: args.measuredSq, orderedSq: r1(orderedSq), pos, date: args.date }
 }
 
 /** A web save sends the notes box without the line: put the stored line back so a save never erases it. */
@@ -63,17 +89,20 @@ export function keepStoredReference(incomingNotes: string | null, storedNotes: s
  */
 export async function recordSidingOrderReference(
   admin: SupabaseClient,
-  args: { orgId: string; jobId: string; lines: ReadonlyArray<{ trade: string; qty: string | null }>; poLabel: string | null; today: string }
+  args: { orgId: string; jobId: string; opportunityId?: string | null; lines: ReadonlyArray<{ trade: string; qty: string | null; label?: string | null }>; poLabel: string | null; today: string }
 ): Promise<boolean> {
   try {
     const ordered = orderedSidingSquares(args.lines)
     if (ordered === null) return false
-    const { data: report } = await admin
-      .from('job_measure_reports')
-      .select('id, notes, waste_percent')
-      .eq('org_id', args.orgId)
-      .eq('job_id', args.jobId)
-      .maybeSingle()
+    // The report belongs to the job when linked, otherwise to the job's opportunity.
+    type RRow = { id: string; notes: string | null; waste_percent: number; updated_at: string | null }
+    let report = null as RRow | null
+    const byJob = await admin.from('job_measure_reports').select('id, notes, waste_percent, updated_at').eq('org_id', args.orgId).eq('job_id', args.jobId).maybeSingle()
+    report = (byJob.data as RRow | null) ?? null
+    if (!report && args.opportunityId) {
+      const byOpp = await admin.from('job_measure_reports').select('id, notes, waste_percent, updated_at').eq('org_id', args.orgId).eq('opportunity_id', args.opportunityId).maybeSingle()
+      report = (byOpp.data as RRow | null) ?? null
+    }
     if (!report) return false
     const { data: walls } = await admin.from('job_measure_elevations').select('*').eq('org_id', args.orgId).eq('report_id', report.id)
     const { data: openings } = await admin.from('job_measure_openings').select('*').eq('org_id', args.orgId).eq('report_id', report.id)
@@ -83,14 +112,22 @@ export async function recordSidingOrderReference(
     const totals = calculateExteriorMeasureTotals(
       (walls as Array<Record<string, unknown>>).map((w) => ({
         ...(w as object),
-        waste_percent: w.waste_percent == null ? Number(report.waste_percent) : Number(w.waste_percent),
+        waste_percent: w.waste_percent == null ? Number(report!.waste_percent) : Number(w.waste_percent),
         openings: byWall.get(String(w.id)) ?? [],
       }))
     )
     if (!(totals.siding_squares > 0)) return false
-    const notes = withReference(report.notes as string | null, { measuredSq: totals.siding_squares, orderedSq: ordered, po: args.poLabel, date: args.today })
-    const { error } = await admin.from('job_measure_reports').update({ notes }).eq('id', report.id).eq('org_id', args.orgId)
-    return !error
+    // Compare-and-set on the version read (a web save in between changes updated_at): re-read once and try again.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const cur = attempt === 0 ? report : ((await admin.from('job_measure_reports').select('id, notes, waste_percent, updated_at').eq('id', report.id).eq('org_id', args.orgId).maybeSingle()).data as RRow | null)
+      if (!cur) return false
+      const ref = addPoToReference(parseReference(cur.notes), { measuredSq: totals.siding_squares, poLabel: args.poLabel, orderedSq: ordered, date: args.today })
+      let q = admin.from('job_measure_reports').update({ notes: withReference(cur.notes, ref) }).eq('id', cur.id).eq('org_id', args.orgId)
+      q = cur.updated_at ? q.eq('updated_at', cur.updated_at) : q.is('updated_at', null)
+      const { data, error } = await q.select('id')
+      if (!error && data && data.length > 0) return true
+    }
+    return false
   } catch {
     return false
   }

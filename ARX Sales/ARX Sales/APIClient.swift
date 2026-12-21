@@ -590,6 +590,8 @@ struct LidarElevationPayload: Encodable {
     /// Only sent when the rep typed a gable; nil is omitted, so the server keeps whatever gable it already has.
     var gable_width_ft: Double? = nil
     var gable_height_ft: Double? = nil
+    /// true = the rep removed the gable on the phone (the two gable values are then sent as 0 and mean "remove").
+    var clear_gable: Bool? = nil
     /// Windows / doors / garage doors entered on the phone. nil (no openings) is omitted, so stored openings stay.
     var openings: [LidarOpeningPayload]? = nil
     /// "lidar" when the phone had LiDAR depth, "scan" for camera only.
@@ -632,8 +634,9 @@ struct LidarMeasurePayload: Encodable {
                 client_face_id: face.clientFaceId.uuidString.lowercased(),
                 wall_width_ft: widthFt.map { $0 > 0.5 ? $0 : nil } ?? nil,
                 wall_height_ft: heightFt > 0.5 ? heightFt : nil,
-                gable_width_ft: (face.gableBaseFt ?? 0) > 0 ? face.gableBaseFt : nil,
-                gable_height_ft: (face.gableHeightFt ?? 0) > 0 ? face.gableHeightFt : nil,
+                gable_width_ft: face.gableCleared ? 0 : ((face.gableBaseFt ?? 0) > 0 ? face.gableBaseFt : nil),
+                gable_height_ft: face.gableCleared ? 0 : ((face.gableHeightFt ?? 0) > 0 ? face.gableHeightFt : nil),
+                clear_gable: face.gableCleared ? true : nil,
                 openings: openings.isEmpty ? nil : openings,
                 source: usedLiDAR ? "lidar" : "scan",
                 lidar_confidence: nil,

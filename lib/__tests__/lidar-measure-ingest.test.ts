@@ -357,6 +357,16 @@ describe('ingestLidarPayload', () => {
     expect(db.tables.job_measure_openings.map((o) => o.opening_type).sort()).toEqual(['door', 'window'])
   })
 
+  it('clear_gable removes a stored gable (0 then means remove); without it 0 keeps it', async () => {
+    const seed = () => ({
+      job_measure_reports: [report()],
+      job_measure_elevations: [wall({ id: 'e1', lidar_ingested_at: '2026-12-01T09:00:00Z', wall_width_ft: 10, gable_width_ft: 24, gable_height_ft: 8 })],
+    })
+    const cleared = run(seed(), [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9, gable_width_ft: 0, gable_height_ft: 0, clear_gable: true }])
+    await cleared.done
+    expect(cleared.db.tables.job_measure_elevations[0]).toMatchObject({ gable_width_ft: 0, gable_height_ft: 0 })
+  })
+
   it('ignores an unknown source value', async () => {
     const { db, done } = run({ job_measure_reports: [report()] }, [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9, source: 'hacked' }])
     await done

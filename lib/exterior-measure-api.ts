@@ -435,7 +435,7 @@ export async function saveExteriorMeasure(args: {
     // A person changed this wall (or typed a new one): a later scan must wait for their decision (see lidar-measure-ingest).
     const previousOpenings = (existingOpenings || []).filter((o: any) => o.elevation_id === elevationId)
     const changed = previous
-      ? ['elevation_name', 'waste_percent', 'notes', ...SCAN_VALUE_KEYS].some((k) => !sameVal(previous[k], (elevationPayload as any)[k])) ||
+      ? ['waste_percent', 'notes', ...SCAN_VALUE_KEYS].some((k) => !sameVal(previous[k], (elevationPayload as any)[k])) ||
         previousOpenings.length !== openingPayloads.length ||
         openingPayloads.some((o) => {
           const old = existingOpeningById.get(o.id)

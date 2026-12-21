@@ -72,6 +72,8 @@ export type LidarElevationMeasurement = {
   gable_width_ft?: number
   /** Gable triangle height */
   gable_height_ft?: number
+  /** true = the rep removed this wall's gable on the phone: the 0 gable values then mean "remove", not "unknown". */
+  clear_gable?: boolean
   /** Soffit depth (eave overhang) — LiDAR accurate from ground */
   soffit_depth_ft?: number
   /** Soffit run length — typically equals fascia / gutter lf */
@@ -151,6 +153,8 @@ export function incomingValues(e: LidarElevationMeasurement): Record<string, num
   const out: Record<string, number> = {}
   for (const k of SCAN_VALUE_KEYS) {
     const n = clampNum((e as Record<string, unknown>)[k])
+    const clearing = e.clear_gable === true && ZERO_MEANS_UNKNOWN_KEYS.has(k)
+    if (clearing) { out[k] = 0; continue }
     if (n !== undefined && !(n === 0 && ZERO_MEANS_UNKNOWN_KEYS.has(k))) out[k] = INT_KEYS.has(k) ? Math.round(n) : n
   }
   return out

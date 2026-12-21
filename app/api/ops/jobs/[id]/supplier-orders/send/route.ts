@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { formatInTimeZone } from 'date-fns-tz'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { resolveJobMeasureContext } from '@/lib/exterior-measure-api'
 import { recordSidingOrderReference } from '@/lib/siding-order-reference'
 import { markMaterialsOrdered, unmarkMaterialsOrdered } from '@/lib/job-status-events'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -81,6 +82,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
           recordSidingOrderReference(auth.admin, {
             orgId,
             jobId,
+            opportunityId: (await resolveJobMeasureContext(auth.admin, orgId, jobId).catch(() => null))?.opportunityId ?? null,
             lines,
             poLabel,
             today: formatInTimeZone(new Date(sentAt), await loadOrgTimeZone(auth.admin, orgId), 'yyyy-MM-dd'),
