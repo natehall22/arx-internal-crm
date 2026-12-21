@@ -222,7 +222,7 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
           z-index: 1;
         }
         .marketer-block p {
-          color: #c9a84c;
+          color: #8a6a1f;
           font-size: 0.12in;
           font-weight: 900;
           letter-spacing: 0.035in;
@@ -251,7 +251,7 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
           z-index: 1;
         }
         .write-row label span {
-          color: #c9a84c;
+          color: #8a6a1f;
           display: block;
           font-size: 0.14in;
           font-weight: 900;
@@ -264,8 +264,8 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
           height: 0.34in;
         }
         .day-note {
-          color: #64748b;
-          font-size: 0.095in;
+          color: #1b3a6b;
+          font-size: 0.115in;
           font-weight: 800;
           letter-spacing: 0.018in;
           margin-bottom: -0.03in;
@@ -279,8 +279,8 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
           z-index: 1;
         }
         .kind-note {
-          color: #64748b;
-          font-size: 0.095in;
+          color: #1b3a6b;
+          font-size: 0.115in;
           font-weight: 800;
           letter-spacing: 0.018in;
           margin-bottom: 0.05in;
