@@ -389,7 +389,7 @@ describe('sub owed: small fixes (2026-12-21)', () => {
     expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', subId: 'sub1', subName: 'Wash Sub' })] })
   })
 
-  it('before migration 202612210010 the claim still writes (retry without the column) and the list falls back to the visit’s crew', async () => {
+  it('before migration 202612210050 the claim still writes (retry without the column) and the list falls back to the visit’s crew', async () => {
     const d = seed()
     const client = d.client as unknown as { from: (t: string) => unknown }
     const realFrom = client.from.bind(client)

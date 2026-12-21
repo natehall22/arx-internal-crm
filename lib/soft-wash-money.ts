@@ -32,7 +32,7 @@ const isMissing = (e: unknown) => {
 }
 
 /**
- * THE writer of a soft wash share: `sub_cost_cents` + who it is owed to (`sub_owed_to_id`, migration 202612210010; before it the write
+ * THE writer of a soft wash share: `sub_cost_cents` + who it is owed to (`sub_owed_to_id`, migration 202612210050; before it the write
  * retries without that column). Conditional on the value read (`expect`: null = not claimed yet) and never once marked paid, so two
  * writers cannot both win. Returns how many rows it wrote (0 = someone else got there first). Throws on a write error.
  */
@@ -202,7 +202,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
 export type SubOwedRow = {
   visitId: string
   washDay: string | null
-  /** The crew the share is owed to: the one stored when it was worked out (`sub_owed_to_id`), else (before migration 202612210010) the visit's crew. */
+  /** The crew the share is owed to: the one stored when it was worked out (`sub_owed_to_id`), else (before migration 202612210050) the visit's crew. */
   subId: string | null
   subName: string | null
   customerName: string | null
