@@ -370,9 +370,8 @@ export default function LeadModal({
                 </p>
               )}
               </div>
-              {/* Quick save up top (owner, 2026-12-21). While scheduling, the bottom button books the inspection instead. */}
-              {!showScheduling && (
-                <button
+              {/* Quick save up top (owner, 2026-12-21). Always here; while scheduling it books once a closer and time are picked, and the bottom button says what is still missing. */}
+              <button
                   type="submit"
                   form="lead-pin-form"
                   disabled={!canSubmit || isSaving}
@@ -380,9 +379,8 @@ export default function LeadModal({
                     !canSubmit || isSaving ? 'bg-gray-300 text-gray-900 cursor-not-allowed' : 'bg-indigo-600 text-white active:bg-indigo-700'
                   }`}
                 >
-                  {isSaving ? 'Saving…' : pin ? 'Update' : 'Save'}
+                  {isSaving ? 'Saving…' : showScheduling && canSubmit ? 'Book' : pin ? 'Update' : 'Save'}
                 </button>
-              )}
             </div>
           )
         })()}
@@ -765,6 +763,7 @@ export default function LeadModal({
           ) : null}
 
           {/* Footer */}
+          {(showScheduling || (pin && onDelete) || showDeleteConfirm) && (
           <div className="px-4 pt-4 pb-safe border-t bg-gray-50 space-y-3">
             {showScheduling && (
             <button
@@ -772,25 +771,19 @@ export default function LeadModal({
               disabled={!canSubmit || isSaving}
               className={`w-full py-4 rounded-xl font-semibold text-lg ${
                 !canSubmit || isSaving
-                  ? 'bg-gray-300 text-gray-700 cursor-not-allowed'
-                  : showScheduling && selectedTime && selectedCloser
-                  ? 'bg-green-600 text-white active:bg-green-700'
-                  : 'bg-indigo-600 text-white active:bg-indigo-700'
+                  ? 'bg-gray-300 text-gray-900 cursor-not-allowed'
+                  : 'bg-green-600 text-white active:bg-green-700'
               }`}
             >
               {isSaving
                 ? 'Saving...'
-                : showScheduling && selectedTime && selectedCloser
-                ? 'Schedule Inspection'
-                : showScheduling && canSchedule
-                ? !selectedCloser
-                  ? 'Select closer or team'
-                  : !selectedTime
-                  ? 'Select a time'
-                  : 'Schedule Inspection'
-                : pin
-                ? 'Update Pin'
-                : 'Drop Pin'}
+                : !canSchedule
+                ? 'Add name, phone & address'
+                : !selectedCloser
+                ? 'Select closer or team'
+                : !selectedTime
+                ? 'Select a time'
+                : 'Schedule Inspection'}
             </button>
             )}
             
@@ -830,6 +823,7 @@ export default function LeadModal({
               </div>
             )}
           </div>
+          )}
         </form>
       </div>
 
