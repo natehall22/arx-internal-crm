@@ -7,11 +7,12 @@
  * Wording rules: plain and industry-neutral (no trade words: the roofing-words ratchet scans this file), the company's own brand
  * only (`{company}` / `{companyAddress}` / `{companyPhone}` are filled from the company's brand when the editor opens), blanks in
  * [Square brackets]. Every blank has an OWNER (`blankKind`): [<Signer> name] = that signer's name and [Date] = the date signed (both
- * filled for the signer); [Transaction date] / [Cancel-by date] = computed when sent; a blank in the form's sender list = filled
+ * filled for the signer); [Transaction date] / [Cancel-by date] = filled when the signer signs (lib/signing/requests/auto-dates.ts); a blank in the form's sender list = filled
  * by the sender's side before sending (stamped into the PDF, read-only to signers: lib/signing/requests/prefill.ts); any other
  * blank = a box the first signer fills in. Starters name their sender blanks (`sender`); other forms default by
  * `defaultSenderBlank` (money, dates, rates, terms, descriptions of work). The editor lets the owner change each one.
  */
+import { autoDateOf } from '@/lib/signing/requests/auto-dates'
 import type { SenderAuto } from '@/lib/signing/requests/types'
 import { ROOFING_WARRANTY_SECTION } from '@/lib/signing/starter-forms-roofing'
 
@@ -213,8 +214,6 @@ const STARTERS: readonly StarterForm[] = [
 /** A [blank] in the wording. */
 export const BLANK_RE = /\[([^\]\n[]{1,60})\]/g
 
-/** Blanks computed when the form is sent (never typed): the send day, and the third business day after it (16 CFR 429). */
-export const AUTO_BLANKS: Readonly<Record<string, SenderAuto>> = { 'transaction date': 'today', 'cancel-by date': 'cancelBy' }
 
 /** Default owner for a blank no one chose: money, dates, rates, terms and descriptions of the work are the sender's side. */
 export function defaultSenderBlank(label: string): boolean {
@@ -225,14 +224,15 @@ export type BlankKind = { kind: 'name'; signerIndex: number } | { kind: 'sender'
 
 /**
  * THE rule for what a [blank] becomes (the PDF renderer, the editor and the AI preview all read it): "[<Signer> name]" = that
- * signer's printed name, "[Date]" = the date signed (both filled in for the signer), an AUTO_BLANKS label = computed at send, a
+ * signer's printed name, "[Date]" = the date signed (both filled in for the signer), an automatic date (`autoDateOf`) = filled at signing, a
  * label in `sender` = filled by the sender's side before sending, anything else = a box the first non-company signer types into.
  */
 export function blankKind(label: string, signers: readonly Pick<FormSigner, 'label'>[], sender: ReadonlySet<string> = new Set()): BlankKind {
   const l = label.trim().toLowerCase()
   const i = signers.findIndex((s) => l === `${s.label.trim().toLowerCase()} name`)
   if (i >= 0) return { kind: 'name', signerIndex: i }
-  if (AUTO_BLANKS[l]) return { kind: 'sender', auto: AUTO_BLANKS[l] }
+  const auto = autoDateOf(l)
+  if (auto) return { kind: 'sender', auto }
   if (sender.has(label.trim())) return { kind: 'sender' }
   return { kind: l === 'date' ? 'date' : 'text' }
 }

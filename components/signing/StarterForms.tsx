@@ -110,7 +110,7 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
       <section aria-labelledby="words" className="space-y-3">
         <h2 id="words" className="text-lg font-semibold">Wording</h2>
         {locked ? (
-          <p className="text-base">This wording is set by law and cannot be changed here. The dates are filled in automatically when you send it.</p>
+          <p className="text-base">This wording is set by law and cannot be changed here. The dates are filled in automatically when the customer signs.</p>
         ) : (
           <p className="text-base">Text in [brackets] is a blank. Type over it, or choose below who fills it in.</p>
         )}
@@ -141,7 +141,7 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
           <h2 id="blanks" className="text-lg font-semibold">Who fills in each blank</h2>
           <p className="text-base">&quot;We fill it in&quot; = you type it when you send the form, and the {primarySigner.toLowerCase()} cannot change it.</p>
           {autoBlanks.map((label) => (
-            <Card key={label} className="p-3 text-base"><span className="font-semibold">{label}</span>: filled in automatically when sent</Card>
+            <Card key={label} className="p-3 text-base"><span className="font-semibold">{label}</span>: filled in when signed</Card>
           ))}
           {choosable.map((label) => {
             const mine = isMine(label)

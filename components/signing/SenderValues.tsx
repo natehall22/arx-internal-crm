@@ -22,7 +22,7 @@ export function SenderValues({ fields, values, onChange }: { fields: readonly Pl
       <p className="text-base">These print on the form. The signer sees them but cannot change them.</p>
       {blanks.map((b, i) =>
         b.auto ? (
-          <Card key={b.label} className="p-3 text-base"><span className="font-semibold">{b.label}</span>: filled in automatically when sent</Card>
+          <Card key={b.label} className="p-3 text-base"><span className="font-semibold">{b.label}</span>: filled in when signed</Card>
         ) : (
           <div key={b.label}>
             <label htmlFor={`sv-${i}`} className="mb-1 block text-base font-semibold">{b.label}</label>

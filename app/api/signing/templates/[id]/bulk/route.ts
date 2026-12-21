@@ -63,5 +63,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const sent = await inviteSigners(g.admin, made.created.request, made.created.signers, new Map(made.created.signers.map((s) => [s.id, s.token])))
     results.push({ row: i + 1, name, email, ok: sent.sent > 0, id: made.created.request.id, ...(sent.sent > 0 ? {} : { error: 'Created, but the email could not be sent. Resend it from the list.' }) })
   }
+  // The shared stamped copy is removed again when no request was made from it (never the saved form's own file).
+  if (prepared.path !== t.source_path && !results.some((x) => x.id)) await g.admin.storage.from('files').remove([prepared.path])
   return json({ batchId, sent: results.filter((x) => x.ok).length, results }, 201)
 }

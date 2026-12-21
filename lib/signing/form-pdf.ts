@@ -11,6 +11,7 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
 
 import { safeText } from '@/lib/signing/requests/pdf'
+import { autoDateOf } from '@/lib/signing/requests/auto-dates'
 import { DEFAULT_FIELD_SIZE, LIMITS, roleKeyFrom, type FieldKind, type PlacedField, type RoleDef, type SenderAuto } from '@/lib/signing/requests/types'
 import { BLANK_RE, allBlanks, blankKind, type FormSection, type FormSigner } from '@/lib/signing/starter-forms'
 
@@ -222,7 +223,9 @@ export async function renderFormPdf(doc: FormDoc, brand: FormBrand): Promise<Ren
     // A blank alone on its line (a description) gets the whole line; others are sized to their label, at least 140 pt.
     const alone = toks.length === 1 && toks[0].kind === 'blank'
     for (const tok of toks) {
-      const w = tok.kind === 'word' ? font.widthOfTextAtSize(tok.text, bodySize) : alone ? maxW : Math.min(maxW, Math.max(140, fonts.regular.widthOfTextAtSize(tok.label, bodySize) + 40))
+      // An automatic date prints as "Wednesday, September 30, 2026" in bold >= 10 pt: room for that.
+      const minW = tok.kind === 'blank' && autoDateOf(tok.label) ? 210 : 140
+      const w = tok.kind === 'word' ? font.widthOfTextAtSize(tok.text, bodySize) : alone ? maxW : Math.min(maxW, Math.max(minW, fonts.regular.widthOfTextAtSize(tok.label, bodySize) + 40))
       if (line.length && lineW + space + w > maxW) flush()
       lineW += (line.length ? space : 0) + w
       line.push({ tok, w })
@@ -259,7 +262,9 @@ export async function renderFormPdf(doc: FormDoc, brand: FormBrand): Promise<Ren
       for (const l of introLines) { y += lead; text(l, M, bodySize, bodyFont) }
       y += 4
     }
-    for (const r of ordered) {
+    for (let n = 0; n < ordered.length; n++) {
+      const r = ordered[n]
+      if (n > 0) y += 14 // room between one signer's "Printed name" and the next signer's heading
       const heading = wrapText(safeText(fonts.bold, r.company ? `For ${brand.legalName.trim() || r.label}` : r.label), fonts.bold, 11.5, CONTENT_W)
       const need = heading.length * 14 + 4 + sigH + 16 + boxH + 22
       ensure(need)

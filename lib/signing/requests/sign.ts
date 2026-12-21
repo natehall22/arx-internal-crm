@@ -18,10 +18,11 @@ import { sendSigningEmail } from '@/lib/signing/mail'
 import {
   emailSigner, ensureRequestEnvelope, findSignerByToken, loadRequest, notifyNext, REQUEST_KIND, requestExpired, signerLinkToken, type FieldRow, type RequestRow, type SignerRow,
 } from '@/lib/signing/requests/db'
+import { autoDateOf, autoDateValue } from '@/lib/signing/requests/auto-dates'
 import { stampSignedPdf } from '@/lib/signing/requests/pdf'
 import { canSignNow, missingFields, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
-import { orgTimeZone } from '@/lib/timezone'
+import { orgTimeZone, ymdInZone } from '@/lib/timezone'
 
 export type SubmitInput = { token: unknown; consent?: unknown; signature?: unknown; initials?: unknown; printName?: unknown; values?: unknown; ip: string | null; userAgent: string | null; /** The signed-in staff user, if any (required for the company signer). */ actingUserId?: string | null }
 export type SubmitResult =
@@ -82,14 +83,17 @@ export async function submitSignature(admin: SupabaseClient, input: SubmitInput)
   const printName = cleanPrintName(input.printName) ?? signer.name
   const raw = (input.values && typeof input.values === 'object' ? input.values : {}) as Record<string, unknown>
   const timeZone = await orgTimeZoneOf(admin, request.org_id)
-  const today = dateStamp(new Date(), timeZone)
+  const signedAt = new Date()
+  const today = dateStamp(signedAt, timeZone)
+  // Automatic dates (a notice's transaction / cancel-by day) count from the day THIS person signs, in the company zone.
+  const signYmd = ymdInZone(signedAt, timeZone)
 
   const values: Record<string, FieldValue> = {}
   for (const f of mine) {
     const v = raw[f.id]
     if (f.kind === 'checkbox') values[f.id] = v === true
     else if (f.kind === 'text') values[f.id] = typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 500) : ''
-    else if (f.kind === 'date') values[f.id] = today
+    else if (f.kind === 'date') { const auto = autoDateOf(f.label); values[f.id] = auto ? autoDateValue(auto, signYmd) : today }
     else if (f.kind === 'name') values[f.id] = printName
   }
   const missing = missingFields(fieldsOf(mine), signer.role_key, values, { signature: !!signature, initials: !!initials })

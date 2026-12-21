@@ -9,8 +9,6 @@ import path from 'path'
 
 import { PDFDocument, PDFPage } from 'pdf-lib'
 
-let mockZone = 'America/New_York'
-jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: jest.fn(async () => mockZone) }))
 const mockAdopt = jest.fn(async (_a: unknown, _org: string, p: string) => ({ ok: true as const, path: p, sha256: 'b'.repeat(64), info: { pageCount: 3 } }))
 jest.mock('@/lib/signing/requests/store', () => ({
   ...jest.requireActual('@/lib/signing/requests/store'),
@@ -20,7 +18,9 @@ jest.mock('@/lib/signing/requests/store', () => ({
 import { cancelByYmd } from '@/lib/door-sale-cancel'
 import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
 import { createRequest } from '@/lib/signing/requests/db'
-import { applySenderValues, autoSenderValue, resolveSenderValues } from '@/lib/signing/requests/prefill'
+import { autoDateOf, autoDateValue } from '@/lib/signing/requests/auto-dates'
+import { applySenderValues, resolveSenderValues } from '@/lib/signing/requests/prefill'
+import { stampSignedPdf } from '@/lib/signing/requests/pdf'
 import { cleanFields, cleanRoles, senderBlanks, type PlacedField } from '@/lib/signing/requests/types'
 import { filledStarter, findStarter, initialSenderBlanks } from '@/lib/signing/starter-forms'
 
@@ -48,14 +48,16 @@ function fakeStorage(source: Uint8Array | null) {
   return { admin: admin as never, uploads }
 }
 
-beforeEach(() => { mockZone = 'America/New_York'; mockAdopt.mockClear() })
+beforeEach(() => { mockAdopt.mockClear() })
 
 describe('the cancel-by day', () => {
   it('third business day after the transaction day (Sunday and federal holidays skipped, Saturday counts)', () => {
     expect(cancelByYmd('2026-12-21')).toBe('2026-12-24')
     expect(cancelByYmd('2026-12-22')).toBe('2026-12-26')
-    expect(autoSenderValue('cancelBy', '2026-12-21')).toBe('Thursday, December 24, 2026')
-    expect(autoSenderValue('today', '2026-12-21')).toBe('Monday, December 21, 2026')
+    expect(autoDateValue('cancelBy', '2026-12-21')).toBe('Thursday, December 24, 2026')
+    expect(autoDateValue('today', '2026-12-21')).toBe('Monday, December 21, 2026')
+    expect(autoDateOf(' Cancel-by DATE ')).toBe('cancelBy')
+    expect(autoDateOf('Date')).toBeNull()
   })
 })
 
@@ -69,12 +71,12 @@ describe('resolveSenderValues', () => {
   it('one value per label; signer fields are not asked', () => {
     expect(senderBlanks(fields)).toEqual([{ label: 'Price' }, { label: 'Cancel-by date', auto: 'cancelBy' }])
   })
-  it('refuses a missing value; never takes a typed value for an automatic one', () => {
-    expect(resolveSenderValues(fields, {}, '2026-12-21')).toEqual({ ok: false, error: 'Fill in "Price" before sending' })
-    const r = resolveSenderValues(fields, { Price: ' $1,200 ', 'Cancel-by date': 'never' }, '2026-12-21')
+  it('refuses a missing value; an automatic date is never asked or taken from the sender', () => {
+    expect(resolveSenderValues(fields, {})).toEqual({ ok: false, error: 'Fill in "Price" before sending' })
+    const r = resolveSenderValues(fields, { Price: ' $1,200 ', 'Cancel-by date': 'never' })
     if (!r.ok) throw new Error(r.error)
     expect(r.values.get('Price')).toBe('$1,200')
-    expect(r.values.get('Cancel-by date')).toBe('Thursday, December 24, 2026')
+    expect(r.values.has('Cancel-by date')).toBe(false)
   })
 })
 
@@ -86,39 +88,35 @@ describe('applySenderValues (single send and bulk)', () => {
     expect(r).toEqual({ ok: true, path: 'org/org-b/t.pdf', sha256: 'a'.repeat(64), pageCount: 1, fields })
     expect(f.uploads).toHaveLength(0)
   })
-  it('the notice: both dates stamped on both copies, identical, in a copy in the company folder; signers keep only their fields', async () => {
+  it('the notice: nothing stamped at send; both dates become the customer\'s date fields (filled when they sign), labels kept', async () => {
     const out = await starterForm('cancellation-notice')
     const f = fakeStorage(out.bytes)
-    const drawn: string[] = []
-    const spy = jest.spyOn(PDFPage.prototype, 'drawText')
-    spy.mockImplementation(function (this: PDFPage, t: string) { drawn.push(t) } as never)
-    let r
-    try {
-      r = await applySenderValues(f.admin, 'org-b', { source_path: 'org/org-b/n.pdf', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, {}, new Date('2026-12-21T15:00:00Z'))
-    } finally {
-      spy.mockRestore()
-    }
+    const r = await applySenderValues(f.admin, 'org-b', { source_path: 'org/org-b/n.pdf', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, {})
     if (!r.ok) throw new Error(r.error)
-    expect(drawn.filter((t) => t === 'Thursday, December 24, 2026')).toHaveLength(2)
-    expect(drawn.filter((t) => t === 'Monday, December 21, 2026')).toHaveLength(2)
-    expect(f.uploads).toHaveLength(1)
-    expect(f.uploads[0].path).toMatch(/^org\/org-b\/signing\/uploads\/.+\.pdf$/)
-    expect((await PDFDocument.load(f.uploads[0].bytes)).getPageCount()).toBe(out.pageCount)
-    expect(r.fields.some((x) => x.sender)).toBe(false)
-    expect(r.fields.map((x) => x.kind).sort()).toEqual(['date', 'name', 'signature'])
+    expect(f.uploads).toHaveLength(0)
+    expect(r.path).toBe('org/org-b/n.pdf')
+    expect(r.fields.some((x) => x.sender || x.auto)).toBe(false)
+    const autos = r.fields.filter((x) => autoDateOf(x.label))
+    expect(autos.map((x) => x.kind)).toEqual(['date', 'date', 'date', 'date'])
+    expect(autos.map((x) => x.label).sort()).toEqual(['Cancel-by date', 'Cancel-by date', 'Transaction date', 'Transaction date'])
+    const roles = cleanRoles(out.roles)
+    if ('error' in roles) throw new Error(roles.error)
+    expect('error' in (cleanFields(r.fields, roles, out.pageCount) as object)).toBe(false)
   })
-  it('the send day is the COMPANY day (late evening in Los Angeles is still the 21st)', async () => {
-    mockZone = 'America/Los_Angeles'
+  it('the stamped signed copy prints the automatic dates bold and at least 10 pt', async () => {
     const out = await starterForm('cancellation-notice')
-    const drawn: string[] = []
+    const r = await applySenderValues(fakeStorage(out.bytes).admin, 'org-b', { source_path: 'p', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, {})
+    if (!r.ok) throw new Error(r.error)
+    const drawn: Array<{ t: string; size: number; font: string }> = []
     const spy = jest.spyOn(PDFPage.prototype, 'drawText')
-    spy.mockImplementation(function (this: PDFPage, t: string) { drawn.push(t) } as never)
+    spy.mockImplementation(function (this: PDFPage, t: string, o?: { size?: number; font?: { name: string } }) { drawn.push({ t, size: o?.size ?? 0, font: o?.font?.name ?? '' }) } as never)
     try {
-      await applySenderValues(fakeStorage(out.bytes).admin, 'org-b', { source_path: 'p', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, {}, new Date('2026-12-22T06:30:00Z'))
+      await stampSignedPdf(out.bytes, r.fields.filter((x) => autoDateOf(x.label)).map((x) => ({ ...x, value: autoDateOf(x.label) === 'cancelBy' ? 'Wednesday, September 30, 2026' : 'Wednesday, September 23, 2026' })), [])
     } finally {
       spy.mockRestore()
     }
-    expect(drawn).toContain('Monday, December 21, 2026')
+    expect(drawn).toHaveLength(4)
+    for (const d of drawn) { expect(d.size).toBeGreaterThanOrEqual(10); expect(d.font).toMatch(/Bold/) }
   })
   it('a change order needs every price before it can go; nothing is stored until then', async () => {
     const out = await starterForm('change-order')
@@ -126,6 +124,17 @@ describe('applySenderValues (single send and bulk)', () => {
     const r = await applySenderValues(f.admin, 'org-b', { source_path: 'p', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, { 'Original price': '$9,000' })
     expect(r.ok).toBe(false)
     expect(f.uploads).toHaveLength(0)
+  })
+  it('a change order with its prices: one stamped copy in the company folder, signers keep only their own fields', async () => {
+    const out = await starterForm('change-order')
+    const f = fakeStorage(out.bytes)
+    const typed = Object.fromEntries(senderBlanks(out.fields).map((b) => [b.label, 'x']))
+    const r = await applySenderValues(f.admin, 'org-b', { source_path: 'p', source_sha256: 'a'.repeat(64), page_count: out.pageCount, fields: out.fields }, typed)
+    if (!r.ok) throw new Error(r.error)
+    expect(f.uploads).toHaveLength(1)
+    expect(f.uploads[0].path).toMatch(/^org\/org-b\/signing\/uploads\/.+\.pdf$/)
+    expect((await PDFDocument.load(f.uploads[0].bytes)).getPageCount()).toBe(out.pageCount)
+    expect(r.fields.some((x) => x.sender)).toBe(false)
   })
 })
 

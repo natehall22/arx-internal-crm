@@ -9,6 +9,7 @@ import PdfPages from '@/components/signing/PdfPages'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import { byReadingOrder, FIELD_LABELS, missingFields, type FieldKind, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
+import { autoDateOf, autoDateValue } from '@/lib/signing/requests/auto-dates'
 
 export type SignerField = PlacedField & { mine: boolean; roleLabel: string }
 type Sheet = null | { kind: 'signature' | 'initials' } | { kind: 'text'; id: string } | { kind: 'finish' }
@@ -179,6 +180,8 @@ export default function SignerFlow({
   )
 }
 
+const localYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+
 function FieldFace({ f, isMine, signature, initials, value, printName, today }: { f: SignerField; isMine: boolean; signature: string | null; initials: string | null; value: FieldValue; printName: string; today: string }) {
   const kind: FieldKind = f.kind
   if (!isMine) return <span className="truncate">{f.roleLabel}: {FIELD_LABELS[kind].toLowerCase()}</span>
@@ -188,6 +191,8 @@ function FieldFace({ f, isMine, signature, initials, value, printName, today }: 
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={mark} alt="" className="h-full w-full object-contain" />
   }
+  // An automatic date (a notice's transaction / cancel-by day): shown from this phone's day; the server fills the real one when you sign.
+  if (kind === 'date' && autoDateOf(f.label)) return <span className="truncate font-bold">{autoDateValue(autoDateOf(f.label)!, localYmd())}</span>
   if (kind === 'date') return <span>{today}</span>
   if (kind === 'name') return <span className="truncate">{printName}</span>
   if (kind === 'checkbox') return <span aria-hidden className="mx-auto text-lg">{value === true ? '✔' : ''}</span>
