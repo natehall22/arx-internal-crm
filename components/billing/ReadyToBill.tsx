@@ -169,7 +169,7 @@ export default function ReadyToBill() {
   }
   if (!data) return <p className="mx-auto max-w-3xl p-4 text-ui-base text-ink">Loading visits to bill…</p>
 
-  const seg = (active: boolean) => `min-h-tap flex-1 rounded-ui px-3 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
+  const seg = (active: boolean) => `look-chip ${active ? 'look-chip-on ' : ''}min-h-tap flex-1 rounded-ui px-3 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
   const sentCount = outcome?.created.filter((c) => c.sent).length ?? 0
   const draftsLeft = outcome?.created.filter((c) => !c.sent) ?? []
 

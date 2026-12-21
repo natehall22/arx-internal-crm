@@ -64,7 +64,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
       : await loadUnpaidInvoicesQueue(admin, profile.org_id, now, { money: true, cap: 200, loaded: unpaidRead })
     : null
 
-  const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
+  const tab = (active: boolean) => `look-chip ${active ? 'look-chip-on ' : ''}inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
   return (
     <PageShell width="list">
       <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} className="pb-0" />
