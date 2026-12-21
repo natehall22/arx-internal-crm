@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { contestsAvailable, CONTESTS_UNAVAILABLE, writeSisuAudit } from '@/lib/sisu-contests-db'
 import { initialRedemptionStatus, isContestAdmin, nextRedemptionStatus, pointsSummary, redemptionPointsKey, type ContestActor, type RedemptionAction, type RedemptionStatus } from '@/lib/sisu-contest-rules'
+import { sendSisuNotice } from '@/lib/sisu-heats'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -93,9 +94,18 @@ export async function saveStoreItem(admin: SupabaseClient, orgId: string, actor:
  * A rep asks for a prize. Refused when their available points (balance minus points on open requests) can't cover it.
  * Two taps at once: both may insert, so the request re-checks after inserting and cancels itself if it overdrew.
  */
-export async function requestRedemption(admin: SupabaseClient, orgId: string, actor: ContestActor, itemId: string): Promise<{ ok: true; id: string; status: RedemptionStatus } | Fail> {
+export async function requestRedemption(admin: SupabaseClient, orgId: string, actor: ContestActor, itemId: string, requestKey?: string): Promise<{ ok: true; id: string; status: RedemptionStatus } | Fail> {
   if (!(await contestsAvailable(admin, orgId))) return { ok: false, status: 409, error: CONTESTS_UNAVAILABLE }
   const db = orgDb(admin, orgId)
+  // A retry with the same key (the phone lost the answer) returns the request that key already made; no second one.
+  if (requestKey) {
+    const { data: prior } = await db.from('sisu_audit_log').select('subject_id, detail').eq('actor_user_id', actor.id).eq('action', 'redemption.requested').order('created_at', { ascending: false }).limit(50)
+    const hit = ((prior ?? []) as Array<{ subject_id: string | null; detail: { requestKey?: string } | null }>).find((r) => r.detail?.requestKey === requestKey && r.subject_id)
+    if (hit?.subject_id) {
+      const { data: row } = await db.from('sisu_prize_redemptions').select('id, status').eq('id', hit.subject_id).eq('user_id', actor.id).maybeSingle()
+      if (row) return { ok: true, id: (row as { id: string }).id, status: (row as { status: RedemptionStatus }).status }
+    }
+  }
   const { data: item } = await db.from('sisu_store_items').select('id, name, points, active').eq('id', itemId).maybeSingle()
   const it = item as StoreItem | null
   if (!it || !it.active) return { ok: false, status: 404, error: 'That prize is not in the store.' }
@@ -104,11 +114,21 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
   const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   const status = initialRedemptionStatus((org as { settings?: { sisu?: unknown } } | null)?.settings?.sisu)
   const nowIso = new Date().toISOString()
-  const { data: made, error } = await db
-    .from('sisu_prize_redemptions')
-    .insert({ user_id: actor.id, item_id: it.id, item_name: it.name, points: it.points, status, ...(status === 'approved' ? { decided_at: nowIso } : {}) })
-    .select('id')
-    .single()
+  const base = { user_id: actor.id, item_id: it.id, item_name: it.name, points: it.points, status, ...(status === 'approved' ? { decided_at: nowIso } : {}) }
+  const insertRow = (row: Record<string, unknown>) => db.from('sisu_prize_redemptions').insert(row).select('id').single()
+  // With the request_key column (migration 202612210060) the database itself closes the in-flight race: a second insert
+  // with the same key is a unique violation and answers with the request the first one made. Before the migration is
+  // applied the column is missing (42703 / PGRST204): insert without it (the audit-row lookup above is the fallback).
+  let { data: made, error } = requestKey ? await insertRow({ ...base, request_key: requestKey }) : await insertRow(base)
+  if (requestKey && error) {
+    const code = (error as { code?: string }).code
+    if (code === '23505') {
+      const { data: same } = await db.from('sisu_prize_redemptions').select('id, status').eq('user_id', actor.id).eq('request_key', requestKey).maybeSingle()
+      if (same) return { ok: true, id: (same as { id: string }).id, status: (same as { status: RedemptionStatus }).status }
+    } else if (code === '42703' || code === 'PGRST204') {
+      ;({ data: made, error } = await insertRow(base))
+    }
+  }
   if (error || !made) return { ok: false, status: 500, error: 'Not sent. Try again.' }
   const id = (made as { id: string }).id
   const after = await loadPoints(admin, orgId, actor.id)
@@ -116,8 +136,14 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
     await db.from('sisu_prize_redemptions').update({ status: 'cancelled' }).eq('id', id).in('status', ['requested', 'approved'])
     return { ok: false, status: 409, error: 'Not enough points for that (another request just used them).' }
   }
-  await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status })
+  await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status, ...(requestKey ? { requestKey } : {}) })
+  if (status === 'approved') await notifyPrizeApproved(admin, orgId, actor.id, it.name)
   return { ok: true, id, status }
+}
+
+/** "Your prize was approved": in-app notice + iPhone push to the Sisu tab. Best effort (sendSisuNotice never throws into the caller's decision). */
+async function notifyPrizeApproved(admin: SupabaseClient, orgId: string, userId: string, itemName: string): Promise<void> {
+  await sendSisuNotice(admin, orgId, userId, { type: 'sisu_prize_approved', title: 'Prize approved', body: `${itemName} was approved. Your manager will hand it out.`, push: { type: 'sisu_prize' } })
 }
 
 const handOutLedgerRow = (r: Redemption, actorId: string) => ({ user_id: r.user_id, delta: -r.points, reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: redemptionPointsKey(r.id), redemption_id: r.id, created_by: actorId })
@@ -158,5 +184,7 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
     }
   }
   await writeSisuAudit(admin, orgId, actor.id, `redemption.${action}`, id, { from: r.status, to: next, points: r.points })
+  // Once per approval: the conditional flip above only passes for the one call that moved it requested → approved.
+  if (action === 'approve') await notifyPrizeApproved(admin, orgId, r.user_id, r.item_name)
   return { ok: true, status: next }
 }

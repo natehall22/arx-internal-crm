@@ -8,6 +8,7 @@ import Supabase
 
 struct ContentView: View {
     @ObservedObject private var pushManager = PushManager.shared
+    @ObservedObject private var theme = AppTheme.shared
     @State private var mobileCaps: MobileAppCapabilities?
     @State private var selectedTab: AppTab = .canvass
     @State private var showSettings = false
@@ -57,14 +58,26 @@ struct ContentView: View {
             currentUserId = try? await supabase.auth.session.user.id.uuidString.lowercased()
             if let currentUserId {
                 cachedAppAccess = UserDefaults.standard.object(forKey: AppSettings.Keys.cachedAppAccessKey(userId: currentUserId)) as? Bool
+                // Last-seen company look first, so an offline launch still has the company colors.
+                theme.loadCached(userId: currentUserId)
             }
-            if let caps = try? await APIClient.mobileCapabilities() {
-                mobileCaps = caps
-                if let currentUserId {
-                    UserDefaults.standard.set(caps.appAccess, forKey: AppSettings.Keys.cachedAppAccessKey(userId: currentUserId))
-                }
-                ensureValidSelection()
+            await refreshCapabilities()
+        }
+        // Foreground refresh: picks up an admin changing the company look (and any capability change) without a relaunch.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await refreshCapabilities() }
+        }
+        .tint(theme.systemTint)
+    }
+
+    private func refreshCapabilities() async {
+        if let caps = try? await APIClient.mobileCapabilities() {
+            mobileCaps = caps
+            if let currentUserId {
+                UserDefaults.standard.set(caps.appAccess, forKey: AppSettings.Keys.cachedAppAccessKey(userId: currentUserId))
             }
+            theme.apply(caps.look, userId: currentUserId)
+            ensureValidSelection()
         }
     }
 
