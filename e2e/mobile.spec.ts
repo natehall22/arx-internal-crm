@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -1553,6 +1553,31 @@ const SCREENS: Screen[] = [
       if (!hrefs.includes('/signing?open=r1') || !hrefs.includes('/signing?show=waiting')) throw new Error(`queue links wrong: ${hrefs.join(' ')}`)
       const h = await p.locator('[aria-label="Waiting for a signature"] a', { hasText: 'Pat Lee' }).evaluate((e) => e.getBoundingClientRect().height)
       if (h < 44) throw new Error(`queue row is ${h}px tall, under 44`)
+    } }] },
+  { name: 'signing-list-in-order', path: '/dev-harness/signing-list-in-order', ready: 'text=Lease - 12 Elm St >> visible=true',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill(json({ ready: true, canManage: false, templates: [] })))
+      await p.route('**/api/signing/requests', (route) => route.fulfill(json(HARNESS_SIGNING_REQUESTS_IN_ORDER)))
+      await p.route('**/api/signing/requests/sr*', (route) => route.fulfill(json(HARNESS_SIGNING_DETAIL_IN_ORDER)))
+    },
+    states: [{ name: 'waiting-on-2-of-3', run: async (p) => {
+      // Sign in order (2026-12-21): the row and the detail name who it waits on and their place; only that signer gets Resend / Remind.
+      await p.waitForSelector('text=Signed in order')
+      if ((await p.locator('text=Waiting on: Tom Tenant (2 of 3)').count()) < 2) throw new Error('row and detail should both say Waiting on: Tom Tenant (2 of 3)')
+      if ((await p.getByRole('button', { name: 'Remind' }).count()) !== 1) throw new Error('only the current signer can be reminded')
+      await p.waitForSelector('text=Waits their turn')
+    } }] },
+  { name: 'send-document-in-order', path: '/dev-harness/send-document-in-order', ready: 'text=Sign in order',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill(json(HARNESS_SEND_TEMPLATES_IN_ORDER)))
+      await p.route('**/api/signing/templates/t2', (route) => route.fulfill(json(HARNESS_SEND_TEMPLATE_IN_ORDER)))
+    },
+    states: [{ name: 'reorder-with-buttons', run: async (p) => {
+      // The saved form opens with Sign in order on; the down button moves Owner to 2nd; the arrows are at least 44px.
+      await p.getByRole('button', { name: 'Move Owner down' }).click()
+      await p.waitForSelector('[aria-label="Signs 2 of 3"]')
+      const h = await p.getByRole('button', { name: 'Move Tenant down' }).evaluate((e) => e.getBoundingClientRect().height)
+      if (h < 44) throw new Error(`reorder button is ${h}px tall, under 44`)
     } }] },
   { name: 'signing-list-open', path: '/dev-harness/signing-list-open', ready: 'text=Access form - Bill Cox >> visible=true',
     mock: async (p) => {

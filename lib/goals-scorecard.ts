@@ -32,7 +32,6 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
-import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 
@@ -159,15 +158,13 @@ async function fetchSignedContracts(
   startIso: string,
   endIso: string
 ) {
+  // `rpt_sales`, the ONE definition of a sale: signed installation / repair agreements plus door soft wash sales.
   const { data, error } = await supabase
-    .from('order_form_contracts')
-    .select('id, opportunity_id, customer_signed_at, project_cost, agreement_type, status')
+    .from('rpt_sales')
+    .select('id:contract_id, opportunity_id, customer_signed_at:signed_at, project_cost:amount, agreement_type')
     .eq('org_id', orgId)
-    .in('agreement_type', SALE_AGREEMENT_TYPES)
-    .eq('status', 'completed')
-    .not('customer_signed_at', 'is', null)
-    .gte('customer_signed_at', startIso)
-    .lt('customer_signed_at', endIso)
+    .gte('signed_at', startIso)
+    .lt('signed_at', endIso)
     .limit(FETCH_LIMIT)
 
   if (error) throw error

@@ -20,7 +20,7 @@ export async function listSigningRequests(
   if (error) return { ok: false }
   const ids = (data ?? []).map((r: { id: string }) => r.id)
   const { data: signers } = ids.length
-    ? await admin.from('signature_request_signers').select('request_id, role_label, name, status, order_index').eq('org_id', opts.orgId).in('request_id', ids)
+    ? await admin.from('signature_request_signers').select('id, request_id, role_label, name, status, order_index, is_company').eq('org_id', opts.orgId).in('request_id', ids)
     : { data: [] as Array<Record<string, unknown>> }
   const by = new Map<string, Array<Record<string, unknown>>>()
   for (const s of signers ?? []) { const k = String(s.request_id); by.set(k, [...(by.get(k) ?? []), s]) }

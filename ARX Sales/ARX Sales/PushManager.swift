@@ -14,6 +14,9 @@ final class PushManager: NSObject, ObservableObject {
     /// Deep-link tab request from a notification tap (ContentView observes).
     @Published var pendingTab: AppTab?
 
+    /// Bumped on every Sisu push tap (contest start/end, passed, prize approved) so the Sisu tab reloads its data.
+    @Published var sisuRefreshToken = 0
+
     private var didRequestAuthorization = false
 
     private override init() {
@@ -84,6 +87,10 @@ final class PushManager: NSObject, ObservableObject {
     func routeNotification(type: String?) {
         switch type?.lowercased() {
         case "spiff", "sisu_heat_qualified":
+            pendingTab = .sisu
+        case "sisu_contest", "sisu_prize":
+            // Contest started / ended / you got passed; prize request approved.
+            sisuRefreshToken += 1
             pendingTab = .sisu
         case "appointment", "new_appointment", "appointment_assigned", "appointment_reassigned":
             let home = HomeScreenSetting(

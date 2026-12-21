@@ -29,7 +29,7 @@ import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type V
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
 type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
 type Sheet =
-  | { kind: 'done'; visit: VisitView; result: string | null; notes: string }
+  | { kind: 'done'; visit: VisitView; result: string | null; notes: string; /** Unassigned visit: who did it (a door soft wash must have one). */ crewId?: string }
   | { kind: 'skip'; visit: VisitView; reason: SkipReason | ''; notes: string }
   | { kind: 'move'; visit: VisitView; date: string }
   | { kind: 'shift'; from: string; to: string; move: 'next' | 'after' | 'pick'; date: string; crew: string; preview: ShiftPreview | null }
@@ -507,7 +507,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
               onSubmit={(e) => {
                 e.preventDefault()
                 const close = (ok: boolean) => ok && setSheet(null)
-                if (sheet.kind === 'done') void post(`/api/ops/visits/${sheet.visit.id}`, { action: 'done', result: sheet.result ?? undefined, notes: sheet.notes }, 'Visit done').then(close)
+                if (sheet.kind === 'done') void post(`/api/ops/visits/${sheet.visit.id}`, { action: 'done', result: sheet.result ?? undefined, notes: sheet.notes, ...(!sheet.visit.subId && sheet.crewId ? { subId: sheet.crewId } : {}) }, 'Visit done').then(close)
                 if (sheet.kind === 'skip' && sheet.reason) void post(`/api/ops/visits/${sheet.visit.id}`, { action: 'skip', reason: sheet.reason, notes: sheet.notes }, 'Visit skipped').then(close)
                 if (sheet.kind === 'move') void post(`/api/ops/visits/${sheet.visit.id}`, { action: 'move', date: sheet.date }, 'Visit moved').then(close)
                 if (sheet.kind === 'shift') {
@@ -534,6 +534,18 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                       <option value="">Pick a reason</option>
                       {SKIP_REASONS.map((r) => (
                         <option key={r} value={r}>{SKIP_REASON_LABELS[r]}</option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              ) : null}
+              {sheet.kind === 'done' && !sheet.visit.subId ? (
+                <Field label="Who did it?">
+                  {(a) => (
+                    <Select {...a} className="text-base" value={sheet.crewId ?? ''} onChange={(e) => setSheet({ ...sheet, crewId: e.target.value || undefined })}>
+                      <option value="">Pick the crew</option>
+                      {d.crews.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
                     </Select>
                   )}

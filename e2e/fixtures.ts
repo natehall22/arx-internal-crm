@@ -69,8 +69,9 @@ export const COST_LINES = {
     { id: 'c1', description: 'Shingles and underlayment (ABC Supply invoice 88213)', amount: 5421.03, cost_type: 'material', approved: true, vendors: { name: 'ABC Supply' } },
     { id: 'c2', description: 'Crew labor', amount: 2800, cost_type: 'labor', approved: false },
     { id: 'c3', description: 'Dumpster', amount: 450, cost_type: 'misc', approved: true },
+    { id: 'c4', description: 'Architectural shingles, ice and water shield, drip edge and ridge vent (QXO order 4471-B)', amount: 123456.78, cost_type: 'material', approved: false, vendors: { name: 'Quality Exteriors Supply of the Carolinas' } },
   ],
-  summary: { total: 8671.03, materials: 5421.03, labor: 2800, other: 450, lineCount: 3 },
+  summary: { total: 132127.81, materials: 128877.81, labor: 2800, other: 450, lineCount: 4 },
 }
 
 export const TEMPLATE_META = (templates: unknown[]) => ({
@@ -492,6 +493,25 @@ export const HARNESS_SIGNING_REQUESTS = {
     { id: 'sr3', title: 'Access form - Bill Cox', status: 'declined', created_at: '2026-09-10T14:00:00Z', completed_at: null, expires_at: '2026-10-10T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Bill Cox', status: 'declined', order_index: 0 }] },
   ],
 }
+/** "Sign in order" (2026-12-21): one request waiting on its 2nd of 3 signers, with the company countersigning last. */
+export const HARNESS_SIGNING_REQUESTS_IN_ORDER = {
+  ready: true, limit: 100, windows: HARNESS_WEEK,
+  requests: [
+    { id: 'sr4', title: 'Lease - 12 Elm St', status: 'pending', signing_order: 'serial', created_at: '2026-09-29T14:00:00Z', completed_at: null, expires_at: '2099-10-29T14:00:00Z', signers: [{ id: 'a', role_label: 'Owner', name: 'Olive Owner', status: 'signed', order_index: 0 }, { id: 'b', role_label: 'Tenant', name: 'Tom Tenant', status: 'viewed', order_index: 1 }, { id: 'c', role_label: 'Company', name: 'Nathan Hall', status: 'pending', order_index: 2, is_company: true }] },
+    ...HARNESS_SIGNING_REQUESTS.requests,
+  ],
+}
+export const HARNESS_SIGNING_DETAIL_IN_ORDER = {
+  id: 'sr4', title: 'Lease - 12 Elm St', status: 'viewed', statusLabel: 'Opened', signingOrder: 'serial',
+  signers: [
+    { id: 'a', role: 'Owner', name: 'Olive Owner', email: 'olive@example.com', order: 0, isCompany: false, status: 'signed', signedAt: '2026-09-30T14:00:00Z' },
+    { id: 'b', role: 'Tenant', name: 'Tom Tenant', email: 'tom@example.com', order: 1, isCompany: false, status: 'viewed', signedAt: null },
+    { id: 'c', role: 'Company', name: 'Nathan Hall', email: 'nathan@example.com', order: 2, isCompany: true, status: 'pending', signedAt: null },
+  ],
+  events: [], hasSigned: false, hasCertificate: false, pdfSha256: null, voidReason: null, declineReason: null,
+}
+export const HARNESS_SEND_TEMPLATES_IN_ORDER = { ready: true, canManage: false, saleFlow: true, templates: [{ id: 't2', name: 'Lease', page_count: 2, roles: [{ key: 'owner', label: 'Owner', order: 0 }, { key: 'tenant', label: 'Tenant', order: 1 }, { key: 'guarantor', label: 'Guarantor', order: 2 }] }] }
+export const HARNESS_SEND_TEMPLATE_IN_ORDER = { id: 't2', name: 'Lease', pageCount: 2, roles: HARNESS_SEND_TEMPLATES_IN_ORDER.templates[0].roles, fields: [], signingOrder: 'serial' }
 export const HARNESS_WORK_ORDERS = [
   { id: 'w1', work_order_number: 'WO-0015', title: 'Go-back: ridge cap lifting at rear slope', work_order_type: 'go_back', status: 'pending', priority: 'high', address: '12 Elm St', city: 'Concord', state: 'NC', scheduled_date: null, created_at: '2026-10-20T12:00:00Z', customers: { id: 'c1', name: 'Ashley Gaines' }, assigned_user: null, assigned_sub: { id: 's1', company_name: 'Carolina Roofing' } },
   { id: 'w2', work_order_number: 'WO-0014', title: 'Warranty: skylight leak', work_order_type: 'warranty', status: 'scheduled', priority: 'normal', address: '88 Oak Ave', city: 'Kannapolis', state: 'NC', scheduled_date: '2026-10-29', created_at: '2026-10-18T12:00:00Z', customers: { id: 'c2', name: 'Bill Cox' }, assigned_user: { id: 'u1', full_name: 'Steve Potts' }, assigned_sub: null },

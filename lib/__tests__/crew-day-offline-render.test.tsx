@@ -51,3 +51,11 @@ it('reopened offline: shows the taps made with no signal, how many saves wait, a
   // Nothing went out: the taps are still on the phone.
   expect(useTimeClockQueue.getState().pending).toHaveLength(2)
 })
+
+it('the plain location line shows before the first job start only when the company flags starts away from the lot', async () => {
+  const { startLocationNote } = await import('@/app/crew/day/[token]/CrewDayList')
+  expect(startLocationNote(true, false)).toBe('Your location is checked when you start a job.')
+  expect(startLocationNote(true, true)).toBeNull() // a job is already running
+  expect(startLocationNote(false, false)).toBeNull()
+  expect(startLocationNote(undefined, false)).toBeNull()
+})

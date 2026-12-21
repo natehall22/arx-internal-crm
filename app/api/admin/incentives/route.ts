@@ -4,7 +4,8 @@ import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { cleanHeatInput, heatDay, HEAT_METRICS, mayPutMoneyOnHeat } from '@/lib/sisu-heat-input'
+import { cleanHeatInput, heatDay, heatMetricsFor, heatRewardTypesFor, HEAT_EXTRAS_NOT_READY, mayPutMoneyOnHeat, type HeatOptionsContext } from '@/lib/sisu-heat-input'
+import { heatExtrasReady } from '@/lib/sisu-heat-prize'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +32,18 @@ async function requireIncentivesAdmin(): Promise<AdminContext | NextResponse> {
     return NextResponse.json({ error: 'No org found' }, { status: 400 })
   }
   return { userId: profile.id, orgId: profile.org_id, role: profile.role, canSetMoney: mayPutMoneyOnHeat(profile) }
+}
+
+/** What this company may pick on a heat now: soft wash sales (switch on) and the prize reward, once migration 202612210100 is in. */
+async function heatOptionsContext(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<HeatOptionsContext> {
+  const [softWash, extrasReady] = await Promise.all([isOrgFeatureOn(orgId, 'softWash'), heatExtrasReady(admin, orgId)])
+  return { softWash, extrasReady }
+}
+
+/** The DB refused a heat value (an enum the migration adds): a plain sentence, never the raw database error. */
+function heatSaveError(error: { code?: string; message: string }): NextResponse {
+  if (error.code === '22P02') return NextResponse.json({ error: HEAT_EXTRAS_NOT_READY }, { status: 409 })
+  return NextResponse.json({ error: error.message }, { status: 500 })
 }
 
 /** Sisu incentives switched off (Settings → Features): heats/badges/payout reads and every write are refused. */
@@ -89,12 +102,15 @@ export async function GET(req: NextRequest) {
 
   // default: load all lists
 
-  const [spiffsRes, cyclesRes, badgesRes, usersRes] = await Promise.all([
+  const [spiffsRes, cyclesRes, badgesRes, usersRes, options] = await Promise.all([
     admin.from('spiff_programs').select('*').eq('org_id', orgId).order('created_at', { ascending: false }),
     admin.from('incentive_cycles').select('*').eq('org_id', orgId).order('starts_at', { ascending: false }),
     admin.from('incentive_badges').select('*').eq('org_id', orgId).order('sort_order'),
     admin.from('users').select('id, full_name, role').eq('org_id', orgId).eq('active', true).order('full_name'),
+    heatOptionsContext(admin, orgId),
   ])
+  // Prize store items to pick a heat prize from (names only; a failed read just means "type the prize").
+  const storeRes = options.extrasReady ? await admin.from('sisu_store_items').select('id, name').eq('org_id', orgId).eq('active', true).order('name') : { data: [] }
 
   const firstError = spiffsRes.error ?? cyclesRes.error ?? badgesRes.error ?? usersRes.error
   if (firstError) return NextResponse.json({ error: firstError.message }, { status: 500 })
@@ -110,7 +126,12 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     heats,
     // What this person may set (the form hides what the route would refuse).
-    heatOptions: { metrics: HEAT_METRICS, canSetMoneyReward: authResult.canSetMoney },
+    heatOptions: {
+      metrics: heatMetricsFor(options),
+      rewardTypes: heatRewardTypesFor({ canSetMoney: authResult.canSetMoney, extrasReady: options.extrasReady }),
+      canSetMoneyReward: authResult.canSetMoney,
+      prizeItems: ((storeRes.data ?? []) as Array<{ id: string; name: string }>).map((i) => ({ id: i.id, name: i.name })),
+    },
     cycles: cyclesRes.data ?? [],
     badges: badgesRes.data ?? [],
     users: usersRes.data ?? [],
@@ -138,6 +159,7 @@ export async function POST(req: NextRequest) {
       mode: 'create',
       canSetMoney: authResult.canSetMoney,
       timeZone: await loadOrgTimeZone(admin, orgId),
+      options: await heatOptionsContext(admin, orgId),
     })
     if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })
     const { data, error } = await admin
@@ -145,7 +167,7 @@ export async function POST(req: NextRequest) {
       .insert({ ...cleaned.row, org_id: orgId, created_by: authResult.userId })
       .select()
       .single()
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return heatSaveError(error)
     return NextResponse.json({ spiff: data })
   }
 
@@ -233,7 +255,7 @@ export async function PATCH(req: NextRequest) {
     // is checked against the whole heat, and an edit that leaves money on it needs a payroll admin.
     const { data: existing, error: loadError } = await admin
       .from('spiff_programs')
-      .select('reward_type, reward_amount, starts_at, ends_at')
+      .select('trigger_metric, reward_type, reward_amount, reward_note, starts_at, ends_at')
       .eq('id', id)
       .eq('org_id', orgId)
       .maybeSingle()
@@ -244,6 +266,7 @@ export async function PATCH(req: NextRequest) {
       existing: { ...existing, reward_amount: existing.reward_amount != null ? Number(existing.reward_amount) : null },
       canSetMoney: authResult.canSetMoney,
       timeZone: await loadOrgTimeZone(admin, orgId),
+      options: await heatOptionsContext(admin, orgId),
     })
     if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })
     const { data, error } = await admin
@@ -253,7 +276,7 @@ export async function PATCH(req: NextRequest) {
       .eq('org_id', orgId) // prevent cross-org modification
       .select()
       .single()
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return heatSaveError(error)
     return NextResponse.json({ spiff: data })
   }
 

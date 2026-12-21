@@ -6,6 +6,7 @@ import { hasInsideSalesQueuePermissionGrant } from '@/lib/inside-sales-follow-up
 import { canSetReferredBy, getPartnerAccess } from '@/lib/referral-partners'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { mobileLook, type MobileLook } from '@/lib/company-look'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,7 +43,17 @@ export async function GET() {
     const features = await loadOrgFeatures(admin, profile.org_id)
     const canUseMeasure = canViewOpportunities && features.roofMeasure
 
+    // The company look (Settings → Company look) for the app's colors: this company's own settings only; any failure = Plain.
+    let look: MobileLook = { preset: 'plain', colors: null }
+    try {
+      const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+      look = mobileLook((orgRow as { settings?: unknown } | null)?.settings)
+    } catch {
+      look = { preset: 'plain', colors: null }
+    }
+
     return NextResponse.json({
+      look,
       app_access: !isInsideSalesQueueWorker,
       opportunities_tab: canViewOpportunities,
       measure_tab: canUseMeasure,

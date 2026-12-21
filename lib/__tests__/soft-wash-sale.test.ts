@@ -50,7 +50,7 @@ jest.mock('@/lib/quotes/links', () => ({
 }))
 
 // eslint-disable-next-line import/first
-import { loadSoftWashOpenDays, sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
+import { assignUnassignedSoftWashVisits, loadSoftWashOpenDays, loadUnassignedSoftWashVisits, moveUpcomingSoftWashVisits, sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
 // eslint-disable-next-line import/first
 import { readSoftWashSaleInput, readSoftWashSettings, softWashOpenDays, softWashReady } from '@/lib/soft-wash'
 // eslint-disable-next-line import/first
@@ -220,13 +220,59 @@ describe('door soft wash sale', () => {
     expect((await sell(canvasser, { date: '2027-03-25', requestKey: 'key-thursday1' })).ok).toBe(true)
   })
 
-  it('with a sub picked, the count is the sub\u2019s own visits as before (an unassigned soft wash visit does not count)', async () => {
-    seed({ visits: [{ id: 'v1', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: null, scheduled_date: '2027-03-23', status: 'scheduled' }] })
-    fake.tables.proposals.push({ id: 'sold-1', org_id: ORG_A, status: 'accepted', created_at: NOW.toISOString(), estimate_source_key: 'softwash:sold-1' })
-    fake.tables.proposal_line_items.push({ id: 'sold-line-1', org_id: ORG_A, proposal_id: 'sold-1', service_plan_template_id: TEMPLATE, plan_start_date: '2027-03-01' })
-    fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }]
+  it('with a sub picked: the sub\u2019s visits PLUS soft wash visits still on no crew count; soft wash visits on another crew do not', async () => {
+    seed({ visits: [
+      { id: 'v1', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: null, scheduled_date: '2027-03-23', status: 'scheduled' },
+      { id: 'v2', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw2', assigned_sub_id: 'other-crew', scheduled_date: '2027-03-23', status: 'scheduled' },
+      { id: 'v3', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: null, assigned_sub_id: SUB, scheduled_date: '2027-03-23', status: 'scheduled' },
+    ] })
+    for (const n of [1, 2]) {
+      fake.tables.proposals.push({ id: `sold-${n}`, org_id: ORG_A, status: 'accepted', created_at: NOW.toISOString(), estimate_source_key: `softwash:sold-${n}` })
+      fake.tables.proposal_line_items.push({ id: `sold-line-${n}`, org_id: ORG_A, proposal_id: `sold-${n}`, service_plan_template_id: TEMPLATE, plan_start_date: '2027-03-01' })
+    }
+    fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }, { id: 'plan-sw2', org_id: ORG_A, quote_line_id: 'sold-line-2' }]
     const counts = await softWashBookedCounts(fake.client, ORG_A, readSoftWashSettings({ softWash }), '2027-03-23', '2027-03-23', NOW)
-    expect(counts.get('2027-03-23') ?? 0).toBe(0)
+    expect(counts.get('2027-03-23')).toBe(2) // the sub's own visit + the unassigned soft wash
+  })
+
+  it('sub changed A \u2192 B: A\u2019s upcoming washes count on B only once moved (kept on A they are A\u2019s work, not B\u2019s load)', async () => {
+    const OLD = '55555555-5555-4555-8555-555555555555'
+    seed({ settings: { softWash: { ...softWash, subId: SUB } }, visits: [
+      { id: 'a1', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'scheduled' },
+      { id: 'a2', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'completed' },
+      { id: 'mow', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-mow', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'scheduled' },
+    ] })
+    fake.tables.proposals.push({ id: 'sold-1', org_id: ORG_A, status: 'accepted', created_at: NOW.toISOString(), estimate_source_key: 'softwash:sold-1' })
+    fake.tables.proposal_line_items.push({ id: 'sold-line-1', org_id: ORG_A, proposal_id: 'sold-1', service_plan_template_id: TEMPLATE, plan_start_date: '2027-03-25' })
+    fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }, { id: 'plan-mow', org_id: ORG_A, quote_line_id: null }]
+    fake.tables.ai_audit_log = []
+    const load = async () => (await softWashBookedCounts(fake.client, ORG_A, readSoftWashSettings({ softWash: { ...softWash, subId: SUB } }), '2027-03-25', '2027-03-25', NOW)).get('2027-03-25') ?? 0
+    expect(await load()).toBe(0) // kept on A
+    expect(await moveUpcomingSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', OLD, NOW)).toBe(1)
+    const crewOf = (id: string) => fake.tables.work_orders.find((w) => w.id === id)!.assigned_sub_id
+    expect([crewOf('a1'), crewOf('a2'), crewOf('mow')]).toEqual([SUB, OLD, OLD]) // only the upcoming scheduled soft wash moves
+    expect(await load()).toBe(1) // moved: now B's load
+    expect(await moveUpcomingSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', SUB, NOW)).toBe(0) // same sub = no-op
+  })
+
+  it('picking a sub hands it every UPCOMING soft wash visit still on no crew (one write + audit); assigned, past, cancelled and other visits stay', async () => {
+    seed({ settings: { softWash: { ...softWash, subId: null } }, visits: [
+      { id: 'up1', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: null, scheduled_date: '2027-03-25', status: 'scheduled' },
+      { id: 'up2', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: 'other-crew', scheduled_date: '2027-03-25', status: 'scheduled' },
+      { id: 'past', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: null, scheduled_date: '2027-03-20', status: 'scheduled' },
+      { id: 'gone', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: null, scheduled_date: '2027-03-26', status: 'cancelled' },
+      { id: 'mow', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-mow', assigned_sub_id: null, scheduled_date: '2027-03-25', status: 'scheduled' },
+    ] })
+    fake.tables.proposals.push({ id: 'sold-1', org_id: ORG_A, status: 'accepted', created_at: NOW.toISOString(), estimate_source_key: 'softwash:sold-1' })
+    fake.tables.proposal_line_items.push({ id: 'sold-line-1', org_id: ORG_A, proposal_id: 'sold-1', service_plan_template_id: TEMPLATE, plan_start_date: '2027-03-25' })
+    fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }, { id: 'plan-mow', org_id: ORG_A, quote_line_id: null }]
+    fake.tables.ai_audit_log = []
+    expect((await loadUnassignedSoftWashVisits(fake.client, ORG_A, NOW)).map((v) => v.id)).toEqual(['up1'])
+    expect(await assignUnassignedSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', NOW)).toBe(1)
+    const crewOf = (id: string) => fake.tables.work_orders.find((w) => w.id === id)!.assigned_sub_id
+    expect([crewOf('up1'), crewOf('up2'), crewOf('past'), crewOf('gone'), crewOf('mow')]).toEqual([SUB, 'other-crew', null, null, null])
+    expect(fake.tables.ai_audit_log).toEqual([expect.objectContaining({ tool: 'soft_wash.assign_to_sub', record_ids: ['up1'] })])
+    expect(await assignUnassignedSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', NOW)).toBe(0) // a second save moves nothing
   })
 
   it('crew (field tech) cannot sell', async () => {

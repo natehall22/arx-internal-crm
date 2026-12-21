@@ -32,6 +32,20 @@ export function softWashShareCents(priceCents: number, who: keyof typeof SOFT_WA
   return Math.round((Math.round(priceCents) * SOFT_WASH_SPLIT_BP[who]) / 10_000)
 }
 
+/** Pure: what is still owed, per sub (the "Sub owed" card's totals), biggest first. Paid rows are left out. */
+export function subOwedTotals(rows: ReadonlyArray<{ subId: string | null; subName: string | null; owedCents: number; paidAt: string | null }>): Array<{ subId: string | null; subName: string; owedCents: number; washes: number }> {
+  const by = new Map<string, { subId: string | null; subName: string; owedCents: number; washes: number }>()
+  for (const r of rows) {
+    if (r.paidAt || !(r.owedCents > 0)) continue
+    const k = r.subId ?? ''
+    const t = by.get(k) ?? { subId: r.subId, subName: r.subName ?? 'Sub', owedCents: 0, washes: 0 }
+    t.owedCents += r.owedCents
+    t.washes += 1
+    by.set(k, t)
+  }
+  return Array.from(by.values()).sort((a, b) => b.owedCents - a.owedCents || a.subName.localeCompare(b.subName))
+}
+
 /** Pure: is this proposal key a door soft wash sale's (`softwash:<request key>`)? The ONE test of "this came from a soft wash sale". */
 export function isSoftWashKey(key: unknown): boolean {
   return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)

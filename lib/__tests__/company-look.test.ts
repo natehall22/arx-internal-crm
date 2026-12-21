@@ -16,6 +16,8 @@ import {
   readableSurface,
   themeVar,
   themeVars,
+  mobileLook,
+  MOBILE_LOOK_KEYS,
   toneClass,
   uiToneOf,
 } from '@/lib/company-look'
@@ -174,5 +176,25 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
       for (const stop of stops) expect(contrast(v.heading, stop)).toBeGreaterThanOrEqual(7)
       for (const stop of [v.accentFill, v.accentFillMid, v.accentFillTo]) expect(contrast(v.onAccent, stop)).toBeGreaterThanOrEqual(MIN_CHIP_CONTRAST)
     }
+  })
+})
+
+describe('mobileLook (iPhone app colors)', () => {
+  it('is Plain with no colors when nothing is stored or the value is broken', () => {
+    expect(mobileLook(undefined)).toEqual({ preset: 'plain', colors: null })
+    expect(mobileLook({ look: { preset: 'nope' } })).toEqual({ preset: 'plain', colors: null })
+  })
+  it('sends exactly the themeVars hex values (one source) for a preset', () => {
+    const r = mobileLook({ look: { preset: 'navy_gold' } })
+    const v = themeVars({ preset: 'navy_gold' })
+    expect(r.preset).toBe('navy_gold')
+    for (const k of MOBILE_LOOK_KEYS) expect(r.colors![k]).toBe(v![k])
+    for (const k of MOBILE_LOOK_KEYS) expect(r.colors![k]).toMatch(/^#[0-9a-f]{6}$/i)
+  })
+  it('uses the stored custom colors', () => {
+    const c = { preset: 'custom', primary: '#112233', accent: '#c4a35a', card: '#f7f3e8' } as const
+    const r = mobileLook({ look: c })
+    expect(r.preset).toBe('custom')
+    expect(r.colors!.card).toBe(themeVars(c)!.card)
   })
 })

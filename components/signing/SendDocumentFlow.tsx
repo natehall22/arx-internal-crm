@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import FieldEditor from '@/components/signing/FieldEditor'
+import { Checkbox } from '@/components/ui/checkbox'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { toast } from '@/components/ui/toast'
 import { LIMITS, type PlacedField, type RoleDef } from '@/lib/signing/requests/types'
@@ -50,6 +51,9 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pageCount, setPageCount] = useState(0)
+  // "Sign in order" (Nathan, 2026-12-21): OFF = everyone at once, as before. ON = the list order below, one at a time; the company always last.
+  const [inOrder, setInOrder] = useState(false)
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
 
   useEffect(() => {
     if (mode !== 'send') return
@@ -79,7 +83,18 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
     setTemplate(t)
     setTemplateFields(d.fields)
     setTitle(t.name)
+    setInOrder(d.signingOrder === 'serial')
     setRows(t.roles.map((r, i) => (r.company ? { key: r.key, label: r.label, name: me?.name ?? '', email: me?.email ?? '', company: true } : { key: r.key, label: r.label, name: i === 0 ? prefill.name ?? '' : '', email: i === 0 ? prefill.email ?? '' : '' })))
+  }
+
+  // Move a signer up or down (buttons for phones, drag on a desktop). The company's countersignature never moves: it stays last.
+  const people = rows.filter((r) => !r.company)
+  function move(from: number, to: number) {
+    if (from === to || to < 0 || to >= people.length || from < 0 || from >= people.length) return
+    const next = [...people]
+    const [m] = next.splice(from, 1)
+    next.splice(to, 0, m)
+    setRows([...next, ...rows.filter((r) => r.company)])
   }
 
   const sendable = mode === 'template'
@@ -93,16 +108,17 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       const post = (url: string, body: unknown) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       if (mode === 'template') {
         const uploadPath = file ? await uploadPdf(file) : undefined
-        const res = await post('/api/signing/templates', { name: title.trim(), roles, fields, uploadPath })
+        const res = await post('/api/signing/templates', { name: title.trim(), roles, fields, uploadPath, signingOrder: inOrder ? 'serial' : 'parallel' })
         const d = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(d.error || 'Could not save the form')
         toast.success('Form saved')
         router.push('/signing#templates')
         return
       }
-      const signers = roles.map((r, i) => ({ roleKey: r.key, name: rows[i].name.trim(), email: rows[i].email.trim() }))
+      // By key, in the order on screen (a saved form's rows can be reordered, so its roles and the rows no longer line up by index).
+      const signers = rows.map((r) => ({ roleKey: r.key, name: r.name.trim(), email: r.email.trim() }))
       const uploadPath = !template && file ? await uploadPdf(file) : undefined
-      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, roles, fields: template ? templateFields : fields, signers, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
+      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, roles, fields: template ? templateFields : fields, signers, signingOrder: inOrder ? 'serial' : 'parallel', roleOrder: template && inOrder ? rows.map((r) => r.key) : undefined, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not send')
       toast.success(d.failed?.length ? `Created, but we could not email ${d.failed.join(', ')}. Use the list to send it again.` : 'Sent for signature')
@@ -157,9 +173,35 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
 
           <section aria-labelledby="who">
             <h2 id="who" className="mb-2 text-lg font-semibold">Who signs</h2>
+            {people.length >= 2 && (
+              <label className="mb-3 flex min-h-[48px] items-start gap-3 text-base">
+                <Checkbox role="switch" className="mt-1" checked={inOrder} onChange={(e) => setInOrder(e.target.checked)} />
+                <span><span className="block font-semibold">Sign in order</span><span className="block">{inOrder ? 'One at a time, top to bottom. The next person gets the email when the one before finishes.' : 'Off: everyone gets it at once.'}</span></span>
+              </label>
+            )}
             <div className="space-y-3">
-              {rows.map((r, i) => (
-                <div key={i} className="rounded-lg border-2 border-gray-300 bg-white p-3">
+              {rows.map((r, i) => {
+                const pos = r.company ? -1 : people.indexOf(r)
+                const ordered = inOrder && people.length >= 2
+                return (
+                <div key={r.key} className={`rounded-lg border-2 bg-white p-3 ${dragFrom === pos && ordered ? 'border-gray-900' : 'border-gray-300'}`}
+                  draggable={ordered && !r.company}
+                  onDragStart={ordered && !r.company ? (e) => { setDragFrom(pos); e.dataTransfer.effectAllowed = 'move' } : undefined}
+                  onDragOver={ordered && !r.company ? (e) => e.preventDefault() : undefined}
+                  onDrop={ordered && !r.company ? (e) => { e.preventDefault(); if (dragFrom !== null) move(dragFrom, pos); setDragFrom(null) } : undefined}
+                  onDragEnd={() => setDragFrom(null)}>
+                  {ordered && (
+                    <div className="mb-2 flex items-center gap-2">
+                      <span className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-full bg-gray-900 px-3 text-base font-bold text-white" aria-label={r.company ? 'Signs last' : `Signs ${pos + 1} of ${people.length}`}>{r.company ? 'Last' : pos + 1}</span>{/* ui-ok: place-in-line number, not a button */}
+                      {!r.company && (
+                        <span className="ml-auto flex gap-2">
+                          <span aria-hidden className="hidden cursor-grab select-none items-center px-2 text-xl sm:inline-flex" title="Drag to reorder">⠿</span>
+                          <button type="button" className={`${btn} min-w-[48px] px-3 disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink`} aria-label={`Move ${r.label || `signer ${i + 1}`} up`} disabled={pos === 0} onClick={() => move(pos, pos - 1)}>↑</button>
+                          <button type="button" className={`${btn} min-w-[48px] px-3 disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink`} aria-label={`Move ${r.label || `signer ${i + 1}`} down`} disabled={pos === people.length - 1} onClick={() => move(pos, pos + 1)}>↓</button>
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {!template && (
                     <div className="mb-2 flex gap-2">
                       <input aria-label={`Signer ${i + 1} role`} className={input} value={r.label} maxLength={40} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
@@ -174,10 +216,11 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
                     </div>
                   )}
                 </div>
-              ))}
+                )
+              })}
             </div>
             {!template && rows.length < LIMITS.maxRoles && (
-              <button type="button" className={`${btn} mt-2`} onClick={() => setRows([...rows, { key: nextKey(), label: `Signer ${rows.length + 1}`, name: '', email: '' }])}>+ Add a signer</button>
+              <button type="button" className={`${btn} mt-2`} onClick={() => setRows([...people, { key: nextKey(), label: `Signer ${people.length + 1}`, name: '', email: '' }, ...rows.filter((r) => r.company)])}>+ Add a signer</button>
             )}
             {mode === 'send' && !template && (
               <label className="mt-3 flex min-h-[44px] items-center gap-3 text-base">

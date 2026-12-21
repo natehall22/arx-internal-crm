@@ -21,3 +21,18 @@ export function printKitBrand(profile: Pick<ResolvedOrgProfile, 'id' | 'label' |
 export function doorDropAvailable(profile: Pick<ResolvedOrgProfile, 'id'>): boolean {
   return profile.id === 'roofing'
 }
+
+/**
+ * Nothing in the Print Kit is offered unless this is the original company on the roofing profile (its pieces are roofing copy and its artwork).
+ * Every other company sees an empty kit ("Nothing to print yet.") with no roofing words. `original` unknown/unset = not original.
+ */
+export function printKitAvailable(profile: Pick<ResolvedOrgProfile, 'id'>, original: boolean | undefined): boolean {
+  return profile.id === 'roofing' && original === true
+}
+
+export const PRINT_KIT_EMPTY_TEXT = 'Nothing to print yet.'
+
+/** The card's circle-one choices: Free inspection always; Soft wash only when door soft wash is set up (switch on + template and sub picked). */
+export function appointmentKinds(brand: Pick<PrintKitBrand, 'cardTagline'>, softWashOn: boolean): string[] {
+  return softWashOn ? [brand.cardTagline, 'Soft wash'] : [brand.cardTagline]
+}

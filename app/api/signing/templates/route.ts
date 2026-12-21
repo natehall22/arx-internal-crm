@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
-import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
+import { cleanFields, cleanRoles, cleanSigningOrder, LIMITS } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 
@@ -22,7 +22,7 @@ export async function GET() {
   return json({ ready: true, canManage: await canManageTemplates(g.admin, me), saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [] })
 }
 
-/** POST /api/signing/templates — JSON { name, roles, fields, uploadPath } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
+/** POST /api/signing/templates — JSON { name, roles, fields, uploadPath, signingOrder? } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
 export async function POST(request: NextRequest) {
   const g = await staffSigningGate(request)
   if ('error' in g) return g.error
@@ -40,7 +40,16 @@ export async function POST(request: NextRequest) {
   if ('error' in roles) return json({ error: roles.error }, 400)
   const fields = cleanFields(payload.fields, roles, stored.info.pageCount)
   if ('error' in fields) return json({ error: fields.error }, 400)
-  const { data, error } = await g.admin.from('signature_templates').insert({ org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles, fields, created_by: g.userId }).select('id').single()
+  // ONE write: the order rides in the insert. Before migration 202612210010 the column is missing: everyone at once (the default)
+  // saves without it; "Sign in order" is refused with nothing saved (same rule as PATCH).
+  const order = payload.signingOrder === undefined ? undefined : cleanSigningOrder(payload.signingOrder)
+  const row = { org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles, fields, created_by: g.userId }
+  const insert = (r: Record<string, unknown>) => g.admin.from('signature_templates').insert(r).select('id').single()
+  let { data, error } = await insert(order === undefined ? row : { ...row, signing_order: order })
+  if (error && order !== undefined) {
+    if (order === 'serial') return json({ error: '"Sign in order" cannot be saved on a form yet. Nothing was saved; turn it off to save the form.' }, 503)
+    ;({ data, error } = await insert(row))
+  }
   if (error || !data) return json({ error: 'Could not save the form' }, 500)
   return json({ id: (data as { id: string }).id }, 201)
 }

@@ -7,11 +7,7 @@ import {
   normalizeInspectionOutcomeId,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
-import {
-  getAttributedInstallationSales,
-  SALE_AGREEMENT_TYPES,
-  type InstallationSaleContractRow,
-} from '@/lib/sales-metrics'
+import { saleKeyOf } from '@/lib/reporting/period-metrics'
 import { countsAsInspectionSet } from '@/lib/inspection-set-metrics'
 
 export const dynamic = 'force-dynamic'
@@ -240,24 +236,32 @@ export async function GET(request: NextRequest) {
         .gte('inspection_outcome_at', overallStart.toISOString())
         .lt('inspection_outcome_at', overallEnd.toISOString()),
       supabase
-        .from('order_form_contracts')
-        .select('id, opportunity_id, customer_signed_at, opportunities(owner_user_id, setter_user_id)')
+        // `rpt_sales`, the ONE definition of a sale (signed agreements + door soft wash sales), credited as the boards credit it.
+        .from('rpt_sales')
+        .select('contract_id, opportunity_id, agreement_type, signed_at, closer_user_id, setter_user_id')
         .eq('org_id', profile.org_id)
-        .in('agreement_type', SALE_AGREEMENT_TYPES)
-        .eq('status', 'completed')
-        .not('customer_signed_at', 'is', null)
-        .gte('customer_signed_at', overallStart.toISOString())
-        .lt('customer_signed_at', overallEnd.toISOString())
-        .order('customer_signed_at', { ascending: false }),
+        .gte('signed_at', overallStart.toISOString())
+        .lt('signed_at', overallEnd.toISOString())
+        .order('signed_at', { ascending: false }),
     ])
 
     const allAppts = apptRes.data || []
     const allSitRows = (sitRes.data || []).filter(o =>
       sitOutcomeIdSet.has(normalizeInspectionOutcomeId(o.inspection_outcome))
     )
-    const allSales = getAttributedInstallationSales(
-      saleRes.data as InstallationSaleContractRow[] | null
-    )
+    // Each sale once (a split deal's two agreements = one sale; a door soft wash = its own sale).
+    const saleSeen = new Set<string>()
+    const allSales: Array<{ owner_user_id: string | null; setter_user_id: string | null; signed_at: string | null }> = []
+    for (const r of (saleRes.data || []) as Array<Record<string, unknown>>) {
+      const key = saleKeyOf(r)
+      if (!key || saleSeen.has(key)) continue
+      saleSeen.add(key)
+      allSales.push({
+        owner_user_id: (r.closer_user_id as string | null) ?? null,
+        setter_user_id: (r.setter_user_id as string | null) ?? null,
+        signed_at: (r.signed_at as string | null) ?? null,
+      })
+    }
 
     const result = (memberDetails || []).map(member => {
       const bucketed = buckets.map(bucket => {

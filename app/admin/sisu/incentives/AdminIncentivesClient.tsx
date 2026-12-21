@@ -29,6 +29,7 @@ const TRIGGER_METRIC_LABELS: Record<HeatTriggerMetric, string> = {
   doors_knocked: 'Doors Knocked',
   close_rate: 'Close Rate (%)',
   upgrade_attached: 'Upgrade Attached',
+  soft_wash_sales: 'Soft wash sales',
 }
 
 const THRESHOLD_LABELS: Record<HeatTriggerMetric, string> = {
@@ -39,7 +40,21 @@ const THRESHOLD_LABELS: Record<HeatTriggerMetric, string> = {
   doors_knocked: 'Number of doors knocked',
   close_rate: 'Close rate target (%)',
   upgrade_attached: 'Number of upgrades attached',
+  soft_wash_sales: 'Number of soft wash sales',
 }
+
+/** How a reward type reads on its button. */
+const REWARD_TYPE_LABELS: Record<HeatRewardType, string> = { cash: 'Cash', gift_card: 'Gift Card', recognition: 'Recognition Only', prize: 'Prize' }
+/** A reward with no dollar amount (recognition, or a prize: a thing handed out). */
+const rewardHasNoAmount = (t: HeatRewardType) => t === 'recognition' || t === 'prize'
+/** One line for a heat's reward in the list and the review step ("Prize · Company hat", "$100", "Recognition"). */
+function rewardSummary(h: { reward_type: HeatRewardType; reward_amount: number | string | null; reward_note: string | null }): string {
+  if (h.reward_type === 'recognition') return 'Recognition'
+  if (h.reward_type === 'prize') return h.reward_note ? `Prize · ${h.reward_note}` : 'Prize'
+  return `$${h.reward_amount || 0}${h.reward_type === 'gift_card' ? ' (gift card)' : ''}`
+}
+
+type HeatOptionsState = { metrics: HeatTriggerMetric[]; rewardTypes: HeatRewardType[]; prizeItems: Array<{ id: string; name: string }> }
 
 const BADGE_CRITERIA_LABELS: Record<BadgeCriteriaType, string> = {
   // Auto-awarded by the sync engine (api/sisu/sync)
@@ -175,9 +190,12 @@ function defaultBadgeForm(): BadgeFormState {
 function HeatStep1({
   form,
   setForm,
+  metrics,
 }: {
   form: HeatFormState
   setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
+  /** What this company may count now (the server's `heatOptions.metrics`; soft wash sales only with the switch on). */
+  metrics: HeatTriggerMetric[]
 }) {
   return (
     <div className="space-y-4">
@@ -214,8 +232,8 @@ function HeatStep1({
           className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
         >
           {(Object.entries(TRIGGER_METRIC_LABELS) as [HeatTriggerMetric, string][])
-            // The board's counts only (lib/sisu-heat-input.ts); an old heat keeps showing its own metric.
-            .filter(([value]) => isHeatMetric(value) || value === form.trigger_metric)
+            // What the server offers this company (lib/sisu-heat-input.ts heatMetricsFor); an old heat keeps showing its own metric.
+            .filter(([value]) => (isHeatMetric(value) && metrics.includes(value)) || value === form.trigger_metric)
             .map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -246,19 +264,26 @@ function HeatStep2({
   form,
   setForm,
   canSetMoney,
+  rewardTypes,
+  prizeItems,
 }: {
   form: HeatFormState
   setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
-  /** Only owners / admins may put money on a heat; others see recognition only (the route enforces the same rule). */
+  /** Only owners / admins may put money on a heat; others see recognition and prize only (the route enforces the same rule). */
   canSetMoney: boolean
+  /** Reward types the server offers this person (`heatOptions.rewardTypes`); an edited heat keeps its own. */
+  rewardTypes: HeatRewardType[]
+  /** Prize store items to pick a prize from. */
+  prizeItems: Array<{ id: string; name: string }>
 }) {
+  const types = rewardTypes.includes(form.reward_type) ? rewardTypes : [...rewardTypes, form.reward_type]
   return (
     <div className="space-y-4">
       <h3 className="font-semibold text-white">Step 2 — What is the reward?</h3>
       <div>
         <label className="block text-sm font-medium text-slate-300 mb-2">Reward type</label>
         <div className="flex gap-3">
-          {((canSetMoney ? ['cash', 'gift_card', 'recognition'] : ['recognition']) as HeatRewardType[]).map((rt) => (
+          {types.map((rt) => (
             <button
               key={rt}
               type="button"
@@ -269,7 +294,7 @@ function HeatStep2({
                   : 'border-slate-800 text-slate-400 hover:border-slate-600'
               }`}
             >
-              {rt === 'cash' ? 'Cash' : rt === 'gift_card' ? 'Gift Card' : 'Recognition Only'}
+              {REWARD_TYPE_LABELS[rt]}
             </button>
           ))}
         </div>
@@ -277,7 +302,40 @@ function HeatStep2({
       {!canSetMoney && (
         <p className="text-sm text-slate-300">Cash and gift-card rewards are set by an owner or admin.</p>
       )}
-      {form.reward_type !== 'recognition' && (
+      {form.reward_type === 'prize' && (
+        <div className="space-y-3">
+          {prizeItems.length > 0 && (
+            <div>
+              <label htmlFor="heat-prize-pick" className="block text-sm font-medium text-slate-300 mb-1">Pick from the prize store</label>
+              <select
+                id="heat-prize-pick"
+                value={prizeItems.some((i) => i.name === form.reward_note) ? form.reward_note : ''}
+                onChange={(e) => setForm((p) => ({ ...p, reward_note: e.target.value }))}
+                className="w-full min-h-[44px] px-4 py-2 border border-slate-700 rounded-ui bg-slate-950 text-white [color-scheme:dark]"
+              >
+                <option value="">Type a prize instead</option>
+                {prizeItems.map((i) => (
+                  <option key={i.id} value={i.name}>{i.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label htmlFor="heat-prize-name" className="block text-sm font-medium text-slate-300 mb-1">Prize</label>
+            <input
+              id="heat-prize-name"
+              type="text"
+              maxLength={80}
+              value={form.reward_note}
+              onChange={(e) => setForm((p) => ({ ...p, reward_note: e.target.value }))}
+              className="w-full px-4 py-2 border border-slate-700 rounded-ui bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
+              placeholder="e.g., Company hat"
+            />
+            <p className="mt-1 text-sm text-slate-300">Winners show up in the prize store for the owner to approve and hand out. No money, no points.</p>
+          </div>
+        </div>
+      )}
+      {!rewardHasNoAmount(form.reward_type) && (
         <div>
           <label className="block text-sm font-medium text-slate-300 mb-1">
             Reward amount ($)
@@ -293,7 +351,7 @@ function HeatStep2({
           />
         </div>
       )}
-      <div>
+      {form.reward_type !== 'prize' && <div>
         <label className="block text-sm font-medium text-slate-300 mb-1">
           Reward note <span className="font-normal text-slate-500">(optional)</span>
         </label>
@@ -304,7 +362,7 @@ function HeatStep2({
           className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
           placeholder='e.g., "Amazon gift card via manager"'
         />
-      </div>
+      </div>}
     </div>
   )
 }
@@ -438,10 +496,12 @@ function HeatStep4({
           <span className="font-medium text-white">
             {form.reward_type === 'recognition'
               ? 'Recognition Only'
-              : `${form.reward_type === 'cash' ? 'Cash' : 'Gift Card'} — $${form.reward_amount || '0'}`}
+              : form.reward_type === 'prize'
+                ? rewardSummary(form)
+                : `${form.reward_type === 'cash' ? 'Cash' : 'Gift Card'} — $${form.reward_amount || '0'}`}
           </span>
         </div>
-        {form.reward_note && (
+        {form.reward_note && form.reward_type !== 'prize' && (
           <div className="flex justify-between">
             <span className="text-slate-400">Note</span>
             <span className="font-medium text-white">{form.reward_note}</span>
@@ -503,6 +563,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   // data
   const [heats, setHeats] = useState<Array<Heat & { starts_on?: string | null; ends_on?: string | null }>>([])
   const [canSetMoneyReward, setCanSetMoneyReward] = useState(false)
+  const [heatOptions, setHeatOptions] = useState<HeatOptionsState>({ metrics: [], rewardTypes: ['recognition'], prizeItems: [] })
   const [cycles, setCycles] = useState<IncentiveCycle[]>([])
   const [badges, setBadges] = useState<IncentiveBadge[]>([])
   const [users, setUsers] = useState<SimpleUser[]>([])
@@ -560,6 +621,11 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       const data = await res.json()
       setHeats(Array.isArray(data.heats) ? data.heats : [])
       setCanSetMoneyReward(data.heatOptions?.canSetMoneyReward === true)
+      setHeatOptions({
+        metrics: Array.isArray(data.heatOptions?.metrics) ? data.heatOptions.metrics : [],
+        rewardTypes: Array.isArray(data.heatOptions?.rewardTypes) ? data.heatOptions.rewardTypes : data.heatOptions?.canSetMoneyReward === true ? ['cash', 'gift_card', 'recognition'] : ['recognition'],
+        prizeItems: Array.isArray(data.heatOptions?.prizeItems) ? data.heatOptions.prizeItems : [],
+      })
       setCycles(Array.isArray(data.cycles) ? data.cycles : [])
       setBadges(Array.isArray(data.badges) ? data.badges : [])
       setUsers(Array.isArray(data.users) ? data.users : [])
@@ -607,8 +673,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
     if (!heatForm.name.trim()) return 'Name is required'
     if (!heatForm.threshold || isNaN(parseFloat(heatForm.threshold)))
       return 'Threshold is required'
-    if (heatForm.reward_type !== 'recognition' && !heatForm.reward_amount)
+    if (!rewardHasNoAmount(heatForm.reward_type) && !heatForm.reward_amount)
       return 'Reward amount is required'
+    if (heatForm.reward_type === 'prize' && !heatForm.reward_note.trim()) return 'Name the prize'
     if (!heatForm.starts_at || !heatForm.ends_at) return 'Dates are required'
     if (heatForm.starts_at > heatForm.ends_at) return 'Start date must be before end date'
     return null
@@ -630,7 +697,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       threshold: parseFloat(heatForm.threshold),
       reward_type: heatForm.reward_type,
       reward_amount:
-        heatForm.reward_type !== 'recognition' && heatForm.reward_amount
+        !rewardHasNoAmount(heatForm.reward_type) && heatForm.reward_amount
           ? parseFloat(heatForm.reward_amount)
           : null,
       reward_note: heatForm.reward_note || null,
@@ -1062,9 +1129,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                     </td>
                     <td className="px-6 py-4 text-sm text-slate-300">{s.threshold}</td>
                     <td className="px-6 py-4 text-sm text-slate-300">
-                      {s.reward_type === 'recognition'
-                        ? 'Recognition'
-                        : `$${s.reward_amount ?? 0} ${s.reward_type === 'gift_card' ? '(gift card)' : ''}`}
+                      {rewardSummary(s)}
                     </td>
                     <td className="px-6 py-4 text-xs text-slate-400">
                       {s.starts_at.split('T')[0]} → {s.ends_at.split('T')[0]}
@@ -1286,8 +1351,8 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
               </div>
             </div>
             <div className="p-6">
-              {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} />}
-              {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} canSetMoney={canSetMoneyReward} />}
+              {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} metrics={heatOptions.metrics} />}
+              {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} canSetMoney={canSetMoneyReward} rewardTypes={heatOptions.rewardTypes} prizeItems={heatOptions.prizeItems} />}
               {heatStep === 3 && <HeatStep3 form={heatForm} setForm={setHeatForm} />}
               {heatStep === 4 && <HeatStep4 form={heatForm} />}
             </div>

@@ -59,6 +59,7 @@ import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningFor
 import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
 import SigningStatus from '@/components/signing/SigningStatus'
 import SigningList from '@/components/signing/SigningList'
+import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
 import SignerFlow from '@/components/signing/SignerFlow'
 import { esignDisclosure } from '@/lib/signing/consent'
@@ -1087,6 +1088,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="px-3 py-4"><SigningList openId="sr3" /></div>
     case 'signing-list':
       return <div className="px-3 py-4"><SigningList /></div>
+    case 'signing-list-in-order':
+      return <div className="px-3 py-4"><SigningList openId="sr4" /></div>
+    case 'send-document-in-order':
+      return <div className="px-3 py-4"><SendDocumentFlow prefill={{ templateId: 't2' }} me={{ name: 'Nathan Hall', email: 'nathan@example.com' }} /></div>
     case 'work-orders':
       return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} windows={HARNESS_WEEK} />
     case 'customers':

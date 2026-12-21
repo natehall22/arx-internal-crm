@@ -16,7 +16,7 @@ import { getCompPlanPayabilityWarnings, hasBlockingCompPlanWarning } from '@/lib
 import { DEFAULT_INSPECTION_OUTCOMES } from '@/lib/inspection-outcomes'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { dispositionLabel, inspectionsSetLabel, profileOutcomeRows, resolveOrgProfile, sitsLabel } from '@/lib/org-profile'
-import { doorDropAvailable, printKitBrand } from '@/lib/print-kit'
+import { doorDropAvailable, printKitAvailable, printKitBrand } from '@/lib/print-kit'
 import TeamScoreboardView from '@/components/dashboard/TeamScoreboardView'
 import { clientOrgProfile } from '@/lib/org-profile'
 import { SETTINGS_GROUPS, visibleSettingsGroups } from '@/lib/settings-registry'
@@ -69,14 +69,10 @@ describe('lawn company never reads roofing / ARX wording where gated', () => {
   })
 
 
-  it('Print Kit: another company’s cards carry its own name and logo, never ARX', () => {
+  it('Print Kit: another company gets an empty kit, never ARX or roofing cards', () => {
     for (const p of [lawn, cleaning]) {
-      const brand = printKitBrand(p, { name: 'Precision Maintenance', logoHref: '/api/org-logo/o1?v=1' })
-      const { container } = render(<AppointmentCardsClient brand={brand} />)
-      expect(container.textContent).toContain('Precision Maintenance')
-      expect(container.textContent).not.toMatch(/\bARX\b|roof|Alex Nunez|704-437/i)
-      const srcs = Array.from(container.querySelectorAll('img')).map((i) => i.getAttribute('src'))
-      expect(srcs.every((s) => s === '/api/org-logo/o1?v=1')).toBe(true)
+      expect(printKitAvailable(p, false)).toBe(false)
+      expect(printKitAvailable(p, true)).toBe(false)
     }
     expect(doorDropAvailable(lawn)).toBe(false)
     expect(doorDropAvailable(cleaning)).toBe(false)
