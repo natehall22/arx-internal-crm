@@ -37,7 +37,7 @@ describe('quick times', () => {
     expect(quickDayLabel('2026-12-23', '2026-12-21')).toBe('Wed, Dec 23')
   })
   it('takes at most 2 open slots per day, 2+ hours apart, up to 6, skipping busy ones', () => {
-    const t = (d: string, h: number, m = 0) => `${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`
+    const t = (d: string, h: number, m = 0) => `${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
     const d1 = '2026-12-21', d2 = '2026-12-22', d3 = '2026-12-23', d4 = '2026-12-24'
     const days = [
       { ymd: d1, slots: [slot(t(d1, 20), '3:00 PM', false), slot(t(d1, 21), '4:00 PM'), slot(t(d1, 21, 15), '4:15 PM'), slot(t(d1, 22, 30), '5:30 PM'), slot(t(d1, 23), '6:00 PM'), slot(t(d1, 23, 30), '6:30 PM')] },

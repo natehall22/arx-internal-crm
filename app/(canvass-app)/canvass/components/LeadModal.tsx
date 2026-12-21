@@ -7,7 +7,7 @@ import { lookupPinStorm, type WeatherContext } from '../lib/weather-overlay'
 import StormCard from './StormCard'
 import SoftWashSell from './SoftWashSell'
 import { useBackToClose } from '../lib/useBackToClose'
-import { timeZoneLabel, ymdInZone } from '@/lib/timezone'
+import { orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import {
   addDaysYmd,
   buildQuickTimes,
@@ -60,6 +60,8 @@ interface Props {
   /** Signed-in rep + company: key for the rep's remembered "Assign To" default. */
   currentUserId?: string | null
   orgId?: string | null
+  /** The company's time zone (from the canvass data API): the first guess before a closer's own zone is known. */
+  companyTimeZone?: string | null
 }
 
 // Default dispositions (fallback if no admin settings)
@@ -104,6 +106,7 @@ export default function LeadModal({
   weatherContext = null,
   currentUserId = null,
   orgId = null,
+  companyTimeZone = null,
 }: Props) {
   useBackToClose(true, onClose)
   const pinLat = pin?.lat ?? location?.lat
@@ -152,13 +155,19 @@ export default function LeadModal({
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [slotsError, setSlotsError] = useState<string | null>(null)
   const [calendarNotice, setCalendarNotice] = useState<'reconnect' | 'unknown' | null>(null)
-  const [closerTimezone, setCloserTimezone] = useState('America/New_York')
+  const [closerTimezone, setCloserTimezone] = useState(orgTimeZone(companyTimeZone))
   const [quickTimes, setQuickTimes] = useState<QuickTime[]>([])
   const [quickLoading, setQuickLoading] = useState(false)
   const [quickError, setQuickError] = useState(false)
   const [quickRetry, setQuickRetry] = useState(0)
+  const [offlineNote, setOfflineNote] = useState(false)
   /** Newest picker request wins; an older answer landing late is dropped (closer or day changed mid-load). */
   const slotsReqRef = useRef(0)
+  const retryTimerRef = useRef<{ id: ReturnType<typeof setTimeout>; resolve: () => void } | null>(null)
+  const cancelRetry = () => {
+    const t = retryTimerRef.current
+    if (t) { clearTimeout(t.id); retryTimerRef.current = null; t.resolve() }
+  }
   const [savedDefault, setSavedDefault] = useState('')
   const [fieldError, setFieldError] = useState<{ field: PinBookingField; message: string } | null>(null)
   const defaultAppliedRef = useRef(false)
@@ -313,7 +322,9 @@ export default function LeadModal({
     }
     return () => {
       slotsReqRef.current++
+      cancelRetry()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCloser, selectedDate, isOnline])
 
   // Reset date when closer changes
@@ -326,6 +337,7 @@ export default function LeadModal({
   const loadTimeSlots = async (closerOrTeamId: string, date: string, isRetry = false, reqId?: number) => {
     const myReq = reqId ?? ++slotsReqRef.current
     const stale = () => slotsReqRef.current !== myReq
+    if (stale()) return
     setLoadingSlots(true)
     setSlotsError(null)
     setCalendarNotice(null)
@@ -349,7 +361,9 @@ export default function LeadModal({
         setCloserTimezone(data.timezone || 'America/New_York')
         if (slots.length === 0 && !isRetry && data.hasCalendar !== false) {
           // First attempt returned empty - retry once after short delay (fixes cold-start / auth race)
-          await new Promise(r => setTimeout(r, 800))
+          await new Promise<void>((resolve) => {
+            retryTimerRef.current = { id: setTimeout(() => { retryTimerRef.current = null; resolve() }, 800), resolve }
+          })
           await loadTimeSlots(closerOrTeamId, date, true, myReq)
           return
         }
@@ -393,6 +407,10 @@ export default function LeadModal({
         phone: formData.phone,
         address: formData.address_text,
       })
+      if (!isOnline) {
+        setOfflineNote(true)
+        return
+      }
       if (missing.length > 0) {
         const first = missing[0]
         setFieldError(first)
@@ -540,6 +558,9 @@ export default function LeadModal({
         {/* Form */}
         <form id="lead-pin-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-4">
+            {offlineNote && !isOnline && (
+              <p className="text-sm font-semibold text-red-700" role="alert">You&apos;re offline. Booking needs a connection.</p>
+            )}
             {stormSummary && stormSummary.kind !== 'none' && (
               <StormCard summary={stormSummary} />
             )}

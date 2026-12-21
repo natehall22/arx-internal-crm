@@ -113,6 +113,7 @@ export default function CanvassPage() {
   const [users, setUsers] = useState<Array<{ id: string; full_name: string; has_calendar?: boolean }>>([])
   const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([])
   const [inspectionDuration, setInspectionDuration] = useState(60)
+  const [companyTimeZone, setCompanyTimeZone] = useState<string | null>(null)
   const [assignedTerritories, setAssignedTerritories] = useState<AssignedTerritoryMapPayload[]>([])
   const [weatherContext, setWeatherContext] = useState<WeatherContext | null>(null)
   const [peekLocation, setPeekLocation] = useState<{ lat: number; lng: number } | null>(null)
@@ -291,6 +292,7 @@ export default function CanvassPage() {
           name: t.name,
         })))
       }
+      if (data.orgTimeZone) setCompanyTimeZone(data.orgTimeZone)
       if (data.inspectionDuration) {
         setInspectionDuration(data.inspectionDuration)
       }
@@ -929,6 +931,7 @@ export default function CanvassPage() {
           weatherContext={weatherContext}
           currentUserId={profile?.id ?? null}
           orgId={profile?.org_id ?? null}
+          companyTimeZone={companyTimeZone}
         />
       )}
     </div>
