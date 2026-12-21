@@ -205,7 +205,7 @@ test('the request look never embeds orgs from users (ambiguous: users.org_id and
 })
 
 test('customer and signing routes are always Plain', () => {
-  for (const d of ['q', 'sign', 'm', 'pay', 'portal', 'contracts/sign', 'change-orders/sign', 'comp-agreements']) {
+  for (const d of ['q', 'sign', 'm', 'pay', 'portal', 'contracts/sign', 'change-orders/sign', 'comp-agreements', 'book', 's', 'r', 'po']) {
     expect(read(`app/${d}/layout.tsx`)).toContain('@/components/look/PlainLookLayout')
   }
 })
