@@ -898,7 +898,7 @@ struct APIClient {
         return try JSONDecoder().decode(SoftWashInPersonView.self, from: data)
     }
 
-    /// One step of the in-person flow: `check` (contact + read-aloud), `code` (send the 6-digit code), `sign`.
+    /// One step of the in-person flow: `check` (customer contact), `code` (send the 6-digit code), `sign`.
     /// Server refusals throw `SoftWashInPersonError` with the server's words (and its `code` / `changed` flags).
     static func softWashInPerson(_ body: SoftWashInPersonRequest) async throws -> SoftWashInPersonResponse {
         guard let bearer = await bearerToken() else { throw APIError.unauthenticated }
@@ -1355,7 +1355,6 @@ struct SoftWashInPersonRequest: Encodable {
     let token: String
     let customerEmail: String
     let customerPhone: String?
-    let readAloud: Bool
     var consent: Consent? = nil
     var code: String? = nil
     /// data:image/jpeg;base64,… (already shrunk on the phone)

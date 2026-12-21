@@ -353,7 +353,7 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
   }
   const sign = (db: ReturnType<typeof createFakeDb>, extra: Record<string, unknown> = {}) =>
     softWashInPerson(db.client, rep as never, {
-      action: 'sign', token: 'tok', customerEmail: 'pat@x.test', customerPhone: '704 555 9999', readAloud: true, gps: { lat: 35.4, lng: -80.6, accuracyM: 12 },
+      action: 'sign', token: 'tok', customerEmail: 'pat@x.test', customerPhone: '704 555 9999', gps: { lat: 35.4, lng: -80.6, accuracyM: 12 },
       consent: { accepted: true, version: ESIGN_CONSENT_VERSION },
       typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, signature: PNG, ...extra,
     }, req)
@@ -383,7 +383,7 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     expect(snap.doorSaleCancel).toEqual(FACTS)
     expect(snap.drawnSignature).toBe(PNG)
     expect(snap.inPerson).toMatchObject({ repUserId: 'rep1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: '7045559999', consentVersion: ESIGN_CONSENT_VERSION, gps: { lat: 35.4, lng: -80.6, accuracyM: 12 }, ip: '9.9.9.9', userAgent: 'Mozilla/5.0 (iPhone)', codeVerifiedAt: null })
-    expect(snap.inPerson?.readAloudAt).toEqual(expect.any(String))
+    expect(snap.inPerson).not.toHaveProperty('readAloudAt')
     expect(createServicePlan).toHaveBeenCalledTimes(1)
     expect(uploads.filter((p) => p.endsWith('_certificate.pdf'))).toHaveLength(1)
     // Before migration 202612210040: filed in the guard-legal shape (no link, no role) and still protected.
@@ -472,11 +472,12 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     expect(await softWashInPerson(db.client, rep as never, { action: 'check', token: 'tok', customerEmail: 'riley@clean.test' }, req)).toMatchObject({ status: 409 })
   })
 
-  it('read-aloud tick and e-sign consent are required', async () => {
+  it('e-sign consent is required; no read-aloud tick (owner, 2026-12-21), and an older app\u2019s readAloud / spanish are ignored', async () => {
     const { db } = repDb()
-    expect(await sign(db, { readAloud: false })).toMatchObject({ status: 400, body: { code: 'read_aloud' } })
-    expect(await sign(db, { consent: { accepted: false } })).toMatchObject({ status: 400, body: { code: 'consent_required' } })
+    expect(await sign(db, { consent: { accepted: false }, readAloud: true, spanish: false })).toMatchObject({ status: 400, body: { code: 'consent_required' } })
     expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    expect(await sign(db, { readAloud: false, spanish: true })).toMatchObject({ status: 200, body: { ok: true } })
+    expect(db.tables.quote_approvals).toHaveLength(1)
   })
 
   it('another company\u2019s link, or a rep the gate refuses: no signing', async () => {

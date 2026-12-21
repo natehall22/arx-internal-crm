@@ -15,8 +15,9 @@ describe('in-person rules', () => {
   it('reads the phone input: email required, phone optional but real, GPS only when sane, photo only a small picture', () => {
     expect(readInPersonInput({})).toEqual({ error: expect.any(String) })
     expect(readInPersonInput({ customerEmail: 'pat@x.test', customerPhone: '12' })).toEqual({ error: expect.any(String) })
-    const ok = readInPersonInput({ customerEmail: ' Pat@X.test ', customerPhone: '(704) 555-9999', readAloud: true, gps: { lat: 95, lng: 1 }, code: '12 34 56', consent: { accepted: true, version: 'v1' } })
-    expect(ok).toMatchObject({ customerEmail: 'pat@x.test', customerPhone: '7045559999', readAloud: true, gps: null, code: '123456', consent: { accepted: true, version: 'v1' }, photo: null })
+    const ok = readInPersonInput({ customerEmail: ' Pat@X.test ', customerPhone: '(704) 555-9999', readAloud: true, spanish: true, gps: { lat: 95, lng: 1 }, code: '12 34 56', consent: { accepted: true, version: 'v1' } })
+    expect(ok).toMatchObject({ customerEmail: 'pat@x.test', customerPhone: '7045559999', gps: null, code: '123456', consent: { accepted: true, version: 'v1' }, photo: null })
+    expect(ok).not.toHaveProperty('readAloud')
     expect(readInPersonInput({ customerEmail: 'pat@x.test', photo: 'data:text/html;base64,AAAA' })).toEqual({ error: expect.any(String) })
     expect(phoneDigits('+1 (704) 555-0101')).toBe('7045550101')
   })
@@ -29,12 +30,13 @@ describe('in-person rules', () => {
 })
 
 describe('certificate', () => {
-  const ev: InPersonEvidence = { version: 1, repUserId: 'u1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: '7045559999', readAloudAt: '2026-12-21T15:00:00Z', consentVersion: 'v1-2026-11', consentAt: '2026-12-21T15:01:00Z', gps: { lat: 35.41234, lng: -80.61234, accuracyM: 12 }, ip: '9.9.9.9', userAgent: 'iPhone', codeVerifiedAt: '2026-12-21T15:02:00Z', codeSentTo: 'p•••@x.test', photoPath: 'org/o/x.jpg' }
+  const ev: InPersonEvidence = { version: 1, repUserId: 'u1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: '7045559999', consentVersion: 'v1-2026-11', consentAt: '2026-12-21T15:01:00Z', gps: { lat: 35.41234, lng: -80.61234, accuracyM: 12 }, ip: '9.9.9.9', userAgent: 'iPhone', codeVerifiedAt: '2026-12-21T15:02:00Z', codeSentTo: 'p•••@x.test', photoPath: 'org/o/x.jpg' }
   const stamp = (iso: string | null) => String(iso)
 
-  it('prints who, where, consent, read-aloud, photo and the code as VERIFIED', () => {
+  it('prints who, where, consent, photo and the code as VERIFIED (no read-aloud line)', () => {
     const lines = inPersonCertificateLines(ev, stamp)
-    expect(lines).toEqual(expect.arrayContaining([expect.stringContaining('Riley Rep'), expect.stringContaining('35.41234, -80.61234 (within 12 m)'), 'Signing code: verified 2026-12-21T15:02:00Z (sent to p•••@x.test)', expect.stringContaining('read aloud'), 'Photo: taken at signing and stored with this record']))
+    expect(lines).toEqual(expect.arrayContaining([expect.stringContaining('Riley Rep'), expect.stringContaining('35.41234, -80.61234 (within 12 m)'), 'Signing code: verified 2026-12-21T15:02:00Z (sent to p•••@x.test)', 'Photo: taken at signing and stored with this record']))
+    expect(lines.some((l) => /aloud/i.test(l))).toBe(false)
     expect(inPersonCertificateLines({ ...ev, codeVerifiedAt: null, gps: null }, stamp)).toEqual(expect.arrayContaining(['Signing code: not required by the company', 'Location: not shared by the phone']))
   })
 

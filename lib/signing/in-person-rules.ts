@@ -24,8 +24,6 @@ export type InPersonEvidence = {
   /** The customer's OWN contact, as typed on the rep's phone (never a staff member's; refused before this is made). */
   customerEmail: string
   customerPhone: string | null
-  /** The rep ticked "I read the cancellation rights aloud" (door sales; null where the document has none). */
-  readAloudAt: string | null
   consentVersion: string
   consentAt: string
   gps: InPersonGps | null
@@ -42,7 +40,6 @@ export type InPersonEvidence = {
 export type InPersonInput = {
   customerEmail: string
   customerPhone: string | null
-  readAloud: boolean
   consent: { accepted: boolean; version: string | null }
   gps: InPersonGps | null
   code: string | null
@@ -67,7 +64,8 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** Pure: read what the rep's phone sent. Email required; phone optional but must be a real number when given. */
+/** Pure: read what the rep's phone sent. Email required; phone optional but must be a real number when given. Older apps still
+ * send `readAloud` / `spanish`: ignored (owner, 2026-12-21: no read-aloud tick, no Spanish switch). */
 export function readInPersonInput(body: unknown): InPersonInput | { error: string } {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
   const customerEmail = normalizeContactEmail(b.customerEmail)
@@ -86,7 +84,6 @@ export function readInPersonInput(body: unknown): InPersonInput | { error: strin
   return {
     customerEmail,
     customerPhone,
-    readAloud: b.readAloud === true,
     consent: { accepted: c.accepted === true, version: typeof c.version === 'string' ? c.version : null },
     gps,
     code,
@@ -131,7 +128,6 @@ export function inPersonCertificateLines(e: InPersonEvidence, stamp: (iso: strin
   return [
     `Representative: ${e.repName || '(no name)'} — the customer signed on this person’s phone`,
     `Customer’s own contact: ${e.customerEmail}${e.customerPhone ? `, mobile ${e.customerPhone}` : ''} (checked against every staff email and phone)`,
-    ...(e.readAloudAt ? [`Cancellation rights read aloud by the representative: confirmed ${stamp(e.readAloudAt)}`] : []),
     `Agreed to sign electronically (notice ${e.consentVersion}) ${stamp(e.consentAt)}`,
     `Location: ${e.gps ? `${e.gps.lat.toFixed(5)}, ${e.gps.lng.toFixed(5)}${e.gps.accuracyM != null ? ` (within ${Math.round(e.gps.accuracyM)} m)` : ''}` : 'not shared by the phone'}`,
     `Device / browser: ${e.userAgent ? (e.userAgent.length > 110 ? `${e.userAgent.slice(0, 107)}...` : e.userAgent) : 'not recorded'}${e.ip ? `   IP ${e.ip}` : ''}`,

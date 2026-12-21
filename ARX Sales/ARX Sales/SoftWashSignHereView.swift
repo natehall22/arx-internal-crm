@@ -28,7 +28,6 @@ struct SoftWashSignHereView: View {
     // Rep step
     @State private var email: String
     @State private var phone: String
-    @State private var readAloud = false
 
     // Customer step
     @State private var consent = false
@@ -138,13 +137,9 @@ struct SoftWashSignHereView: View {
                     Text(view?.cancelStatement ?? "")
                         .font(.body.weight(.bold)).foregroundColor(ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    CheckRow(isOn: $readAloud, text: "I read the cancellation rights aloud", tint: buttonFill)
                 }
                 .padding(14)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(ink, lineWidth: 2))
-                // 16 CFR 429.1: the notice must be in the language of the sale. No checked Spanish text yet (same as the web).
-                Text("Sold in Spanish? The Spanish notice isn’t available yet. Call the office before the homeowner signs.")
-                    .font(.footnote).foregroundColor(ink)
                 if let error { errorText(error) }
                 bigButton(isBusy ? "Checking…" : "Hand the phone to the homeowner", fill: buttonFill, busy: isBusy) { Task { await check() } }
             }
@@ -396,7 +391,6 @@ struct SoftWashSignHereView: View {
         error = nil
         let em = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard em.contains("@"), em.contains(".") else { error = "Enter the homeowner’s own email"; return }
-        guard readAloud else { error = "Read the cancellation rights aloud, then tick the box"; return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -467,7 +461,7 @@ struct SoftWashSignHereView: View {
 
     private func request(action: String, email: String) -> SoftWashInPersonRequest {
         let ph = phone.trimmingCharacters(in: .whitespacesAndNewlines)
-        return SoftWashInPersonRequest(action: action, token: token, customerEmail: email, customerPhone: ph.isEmpty ? nil : ph, readAloud: readAloud)
+        return SoftWashInPersonRequest(action: action, token: token, customerEmail: email, customerPhone: ph.isEmpty ? nil : ph)
     }
 
     // MARK: - Small views and helpers

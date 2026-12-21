@@ -473,7 +473,7 @@ const HARNESS_SOFTWASH_VIEW: QuoteView = {
 /** Puts the rep's step in this tab before the quote page mounts (what "Sign here on my phone" does in the real sheet). */
 function SoftWashHere() {
   const token = 'harness-quote-token-harness-quote-token-ab'
-  if (typeof window !== 'undefined') saveRepStep(token, { email: 'pat@example.test', phone: '7045559999', readAloud: true, gps: null, sentTo: 'p•••@example.test' })
+  if (typeof window !== 'undefined') saveRepStep(token, { email: 'pat@example.test', phone: '7045559999', gps: null, sentTo: 'p•••@example.test' })
   return <QuoteClient token={token} view={HARNESS_SOFTWASH_VIEW} />
 }
 

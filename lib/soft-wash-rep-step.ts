@@ -6,7 +6,6 @@
 export type RepStep = {
   email: string
   phone: string | null
-  readAloud: boolean
   gps: { lat: number; lng: number; accuracyM: number | null } | null
   /** Masked email for the code line ("p•••@example.com"). */
   sentTo: string
@@ -26,8 +25,8 @@ export function readRepStep(token: string): RepStep | null {
   try {
     const raw = sessionStorage.getItem(slot(token))
     const v = raw ? (JSON.parse(raw) as Partial<RepStep>) : null
-    if (!v || typeof v.email !== 'string' || v.readAloud !== true) return null
-    return { email: v.email, phone: typeof v.phone === 'string' ? v.phone : null, readAloud: true, gps: v.gps ?? null, sentTo: typeof v.sentTo === 'string' ? v.sentTo : '' }
+    if (!v || typeof v.email !== 'string') return null
+    return { email: v.email, phone: typeof v.phone === 'string' ? v.phone : null, gps: v.gps ?? null, sentTo: typeof v.sentTo === 'string' ? v.sentTo : '' }
   } catch {
     return null
   }

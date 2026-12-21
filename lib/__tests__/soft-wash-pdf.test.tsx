@@ -58,7 +58,7 @@ describe('door sale (16 CFR 429): cancel statement by the signature, Notice of C
   })
 
   it('signed on the rep\u2019s phone: says so, and names the representative', () => {
-    const ev = { version: 1, repUserId: 'u1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: null, readAloudAt: 'x', consentVersion: 'v1', consentAt: 'x', gps: null, ip: null, userAgent: null, codeVerifiedAt: '2026-12-21T15:00:00Z', codeSentTo: 'p•••@x.test', photoPath: null }
+    const ev = { version: 1, repUserId: 'u1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: null, consentVersion: 'v1', consentAt: 'x', gps: null, ip: null, userAgent: null, codeVerifiedAt: '2026-12-21T15:00:00Z', codeSentTo: 'p•••@x.test', photoPath: null }
     const h = renderToStaticMarkup(<QuoteApprovalPDF data={approvalPdfData({ ...base, snapshot: snap({ drawnSignature: PNG, doorSaleCancel: facts, inPerson: ev }) } as never, { name: 'Co' }, { name: '', address: '' })} />)
     expect(h).toContain('Signed in person by Pat Doe')
     expect(h).toContain('Riley Rep')
