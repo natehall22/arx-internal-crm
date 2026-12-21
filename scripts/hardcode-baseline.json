@@ -1,7 +1,4 @@
 {
-  "app/(canvass-app)/canvass/components/LeadModal.tsx": {
-    "timezone": 2
-  },
   "app/admin/comp-plans/CompPlansClient.tsx": {
     "timezone": 1
   },

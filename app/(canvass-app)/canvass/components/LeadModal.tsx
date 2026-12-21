@@ -156,6 +156,7 @@ export default function LeadModal({
   const [slotsError, setSlotsError] = useState<string | null>(null)
   const [calendarNotice, setCalendarNotice] = useState<'reconnect' | 'unknown' | null>(null)
   const [closerTimezone, setCloserTimezone] = useState(orgTimeZone(companyTimeZone))
+  useEffect(() => { if (companyTimeZone) setCloserTimezone((z) => (z === orgTimeZone(null) ? orgTimeZone(companyTimeZone) : z)) }, [companyTimeZone])
   const [quickTimes, setQuickTimes] = useState<QuickTime[]>([])
   const [quickLoading, setQuickLoading] = useState(false)
   const [quickError, setQuickError] = useState(false)
@@ -358,7 +359,7 @@ export default function LeadModal({
         const slots = data.slots || []
         setTimeSlots(slots)
         setCalendarNotice(data.calendarNeedsReconnect ? 'reconnect' : data.calendarUnknown ? 'unknown' : null)
-        setCloserTimezone(data.timezone || 'America/New_York')
+        setCloserTimezone(orgTimeZone(data.timezone || companyTimeZone))
         if (slots.length === 0 && !isRetry && data.hasCalendar !== false) {
           // First attempt returned empty - retry once after short delay (fixes cold-start / auth race)
           await new Promise<void>((resolve) => {
