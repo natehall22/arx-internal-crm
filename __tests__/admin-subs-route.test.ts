@@ -130,6 +130,29 @@ describe('GET /api/admin/subs', () => {
     const builder = supabase._builders.sub_contractors[0]
     expect(builder.eq).toHaveBeenCalledWith('org_id', 'org-1')
   })
+
+  it('refuses to delete a sub with soft wash pay on record (deactivate instead); missing column = nothing to protect yet', async () => {
+    mockRequireAuthApi.mockResolvedValue(adminAuth)
+    let supabase = mockSupabaseQueues({ production_jobs: [{ data: [] }], work_orders: [{ data: [] }], service_visit_charges: [{ data: [{ work_order_id: 'v1' }] }] })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    const res = await DELETE(makeDeleteRequest('sub-1'))
+    expect(res.status).toBe(400)
+    expect(supabase._builders.sub_contractors).toBeUndefined()
+    expect(supabase._builders.service_visit_charges[0].eq).toHaveBeenCalledWith('org_id', 'org-1')
+
+    supabase = mockSupabaseQueues({
+      production_jobs: [{ data: [] }],
+      work_orders: [{ data: [] }],
+      service_visit_charges: [{ data: null, error: { code: '42703', message: 'column service_visit_charges.sub_owed_to_id does not exist' } }],
+      sub_contractors: [{ data: null, error: null }],
+    })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    expect((await DELETE(makeDeleteRequest('sub-1'))).status).toBe(200)
+
+    supabase = mockSupabaseQueues({ production_jobs: [{ data: [] }], work_orders: [{ data: [] }], service_visit_charges: [{ data: null, error: { code: '08006', message: 'connection lost' } }] })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    expect((await DELETE(makeDeleteRequest('sub-1'))).status).toBe(503)
+  })
 })
 
 describe('POST /api/admin/subs', () => {
@@ -380,5 +403,28 @@ describe('DELETE /api/admin/subs', () => {
     const builder = supabase._builders.sub_contractors[0]
     expect(builder.eq).toHaveBeenCalledWith('id', 'sub-1')
     expect(builder.eq).toHaveBeenCalledWith('org_id', 'org-1')
+  })
+
+  it('refuses to delete a sub with soft wash pay on record (deactivate instead); missing column = nothing to protect yet', async () => {
+    mockRequireAuthApi.mockResolvedValue(adminAuth)
+    let supabase = mockSupabaseQueues({ production_jobs: [{ data: [] }], work_orders: [{ data: [] }], service_visit_charges: [{ data: [{ work_order_id: 'v1' }] }] })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    const res = await DELETE(makeDeleteRequest('sub-1'))
+    expect(res.status).toBe(400)
+    expect(supabase._builders.sub_contractors).toBeUndefined()
+    expect(supabase._builders.service_visit_charges[0].eq).toHaveBeenCalledWith('org_id', 'org-1')
+
+    supabase = mockSupabaseQueues({
+      production_jobs: [{ data: [] }],
+      work_orders: [{ data: [] }],
+      service_visit_charges: [{ data: null, error: { code: '42703', message: 'column service_visit_charges.sub_owed_to_id does not exist' } }],
+      sub_contractors: [{ data: null, error: null }],
+    })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    expect((await DELETE(makeDeleteRequest('sub-1'))).status).toBe(200)
+
+    supabase = mockSupabaseQueues({ production_jobs: [{ data: [] }], work_orders: [{ data: [] }], service_visit_charges: [{ data: null, error: { code: '08006', message: 'connection lost' } }] })
+    mockCreateServiceClient.mockReturnValue(supabase as never)
+    expect((await DELETE(makeDeleteRequest('sub-1'))).status).toBe(503)
   })
 })

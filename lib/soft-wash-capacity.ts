@@ -104,7 +104,7 @@ export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string,
 }
 
 /** The plans made from a door soft wash quote (plan ← its quote line ← a 'softwash:' quote; the key, never the template), sold since `sinceYmd`. Read errors throw. */
-export async function softWashPlanIds(admin: SupabaseClient, orgId: string, sinceYmd: string): Promise<string[]> {
+async function softWashPlanIds(admin: SupabaseClient, orgId: string, sinceYmd: string): Promise<string[]> {
   const db = orgDb(admin, orgId)
   const { data: props, error } = await db
     .from('proposals')
