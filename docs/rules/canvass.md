@@ -43,6 +43,8 @@ Sisu 444 bonus retired 2026-12-02; tables left.
 
 - Dispositions: `not_home`, `bad_roof`, `renter`, `go_back`, `hot_lead`, `not_interested`
 
+- **Pin follow-ups (2026-12-21):** "Follow up" on a saved pin makes a timed task for the rep on their own calendar; rules in `customers-and-threads.md` → "Pin follow-ups". One-pin visibility check: `lib/canvass-pin-access.ts` (KR-115). `/canvass?lead=<id>` opens that pin's sheet.
+
 - Offline-first: Zustand + IndexedDB queue syncs when connectivity returns
 
 - Rep geo-tagging: captures rep's physical GPS at knock time (`rep_lat/lng/accuracy/captured_at`) — separate from pin lat/lng (property address)

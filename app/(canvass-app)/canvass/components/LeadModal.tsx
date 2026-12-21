@@ -6,6 +6,7 @@ import type { CanvassPin } from '../page'
 import { lookupPinStorm, type WeatherContext } from '../lib/weather-overlay'
 import StormCard from './StormCard'
 import SoftWashSell from './SoftWashSell'
+import FollowUpSection from './FollowUpSection'
 import { useBackToClose } from '../lib/useBackToClose'
 import { orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import {
@@ -671,6 +672,8 @@ export default function LeadModal({
                 placeholder="Additional notes..."
               />
             </div>
+
+            <FollowUpSection leadId={pin?.id} disposition={formData.disposition} savedDisposition={pin?.disposition} isOnline={isOnline} />
 
             {/* Schedule Inspection Toggle */}
             {isOnline && (users.length > 0 || teams.length > 0) && (

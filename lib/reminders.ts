@@ -7,6 +7,8 @@
  *  - The assignee is any ACTIVE person of the same company. A reminder carries only what its writer typed plus ids — never a
  *    customer's name, phone or address — so a person who cannot open the record still sees only that text, and the link opens
  *    the record through its own access rules.
+ *    ONE owner-approved exception (2026-12-21): a canvass pin follow-up (lib/pin-follow-up.ts, `lead_id`) reads
+ *    "Follow up: <address> — <note>" so the rep's own calendar shows where to go.
  *  - A person sees reminders assigned to them or made by them; owner / admin / operations (`canSeeAllReminders`) see everyone's.
  *  - A PRIVATE reminder (`is_private`, migration 202612190050) is seen only by its maker, its assignee and `visible_user_ids`;
  *    `canSeeAllReminders` does NOT override it. ONE rule: `canReadReminder`, applied by every reader in this file. Only the maker
@@ -63,9 +65,11 @@ export type ReminderRow = {
   /** Optional start, 'HH:MM' wall clock on `dueOn` in the company zone; null = any time that day (unscheduled). */
   dueTime: string | null
   durationMinutes: number | null
+  /** The canvass pin (`leads` row) a pin follow-up is about (migration 202612210110); null before it or for any other task. */
+  leadId: string | null
 }
 
-export type ReminderTarget = { jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null }
+export type ReminderTarget = { jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null; leadId?: string | null }
 export type ReminderInput = ReminderTarget & { assigneeId: string; dueOn: string; body: string; isPrivate?: boolean; visibleUserIds?: string[]; dueTime?: string | null; durationMinutes?: number | null }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -77,6 +81,8 @@ const COLUMNS = 'id, org_id, body, due_on, assignee_user_id, created_by, done_at
 const PRIVACY_COLUMNS = 'is_private, visible_user_ids'
 /** Added by migration 202612190060 (task times); same fallback. */
 const TIME_COLUMNS = 'due_time, duration_minutes'
+/** Added by migration 202612210110 (pin follow-ups); same fallback (= linked to no pin). */
+const LEAD_COLUMNS = 'lead_id'
 
 /** What the read rule needs from a row. A row read without the privacy columns is a normal reminder. */
 export type ReminderGate = { org_id?: string | null; assignee_user_id: string; created_by: string | null; is_private?: boolean | null; visible_user_ids?: string[] | null }
@@ -97,23 +103,37 @@ export function canReadReminder(r: ReminderGate, viewer: ReminderReader): boolea
 type DbError = { code?: string; message?: string } | null | undefined
 const privacyMissing = (e: DbError) => isMissingColumn(e, 'is_private') || isMissingColumn(e, 'visible_user_ids')
 export const timesMissing = (e: DbError) => isMissingColumn(e, 'due_time') || isMissingColumn(e, 'duration_minutes')
+export const leadMissing = (e: DbError) => isMissingColumn(e, 'lead_id')
+/**
+ * `reminders.lead_id` seen missing once in this server process: later reads skip it without a second round trip (same per-process
+ * cache as `category_limit` in lib/category-scope.ts). A new process re-checks, so it turns on soon after the migration.
+ */
+let leadColumnMissing = false
+export const leadColumnKnownMissing = () => leadColumnMissing
+export const noteLeadColumnMissing = () => { leadColumnMissing = true }
+/** Test hook. */
+export function resetReminderColumnCacheForTests() { leadColumnMissing = false }
 
 // The column list is a runtime string, so the builder cannot type the rows: callers cast `data`.
 type Res = { data: any; error: { code?: string; message?: string } | null }
 /** Which optional column groups a read includes. */
-export type OptionalCols = { privacy: boolean; time: boolean }
+export type OptionalCols = { privacy: boolean; time: boolean; lead?: boolean }
 /** `base` plus the optional groups that are on. */
-export const withCols = (base: string, o: OptionalCols) => [base, o.privacy ? PRIVACY_COLUMNS : '', o.time ? TIME_COLUMNS : ''].filter(Boolean).join(', ')
+export const withCols = (base: string, o: OptionalCols) => [base, o.privacy ? PRIVACY_COLUMNS : '', o.time ? TIME_COLUMNS : '', o.lead ? LEAD_COLUMNS : ''].filter(Boolean).join(', ')
 /**
  * Run a reminders read with the optional columns (privacy, times); when a migration is not applied yet, run it again without
  * the group the database says is missing (= not private / untimed). Each group is dropped at most once.
  */
 export async function withOptionalCols(run: (o: OptionalCols) => PromiseLike<Res>): Promise<Res> {
-  const o: OptionalCols = { privacy: true, time: true }
+  const o: OptionalCols = { privacy: true, time: true, lead: !leadColumnMissing }
   for (;;) {
     const res = await run({ ...o })
     if (res.error && o.privacy && privacyMissing(res.error)) o.privacy = false
     else if (res.error && o.time && timesMissing(res.error)) o.time = false
+    else if (res.error && o.lead && leadMissing(res.error)) {
+      o.lead = false
+      leadColumnMissing = true
+    }
     else return res
   }
 }
@@ -122,7 +142,7 @@ export async function withOptionalCols(run: (o: OptionalCols) => PromiseLike<Res
 async function loadReminderGate<T extends object>(admin: SupabaseClient, orgId: string, id: string, extra: string): Promise<(ReminderGate & T) | null> {
   const db = orgDb(admin, orgId)
   const base = `org_id, assignee_user_id, created_by${extra ? `, ${extra}` : ''}`
-  const { data, error } = await withOptionalCols((o) => db.from('reminders').select(withCols(base, { ...o, time: false })).eq('id', id).maybeSingle())
+  const { data, error } = await withOptionalCols((o) => db.from('reminders').select(withCols(base, { ...o, time: false, lead: false })).eq('id', id).maybeSingle())
   // A failed read answers like a missing row (fails closed, same as before this check existed).
   if (error) console.error('[reminders] read failed', { id, message: error.message })
   return error ? null : ((data as (ReminderGate & T) | null) ?? null)
@@ -144,8 +164,9 @@ export function canSeeAllReminders(profile: { role?: string | null; is_super_adm
   return profile.active !== false && ['admin', 'operations'].includes(String(profile.role ?? '').toLowerCase())
 }
 
-/** Where a reminder opens: the record it is about (the page applies its own access rules). */
-export function reminderHref(r: Pick<ReminderRow, 'jobId' | 'customerId' | 'partnerId'>): string | null {
+/** Where a reminder opens: the record it is about (the page applies its own access rules). A pin follow-up opens the pin on the canvass map. */
+export function reminderHref(r: Pick<ReminderRow, 'jobId' | 'customerId' | 'partnerId'> & { leadId?: string | null }): string | null {
+  if (r.leadId) return `/canvass?lead=${r.leadId}`
   if (r.jobId) return `/ops/jobs/${r.jobId}`
   if (r.customerId) return `/customers/${r.customerId}`
   if (r.partnerId) return `/referral-partners/${r.partnerId}`
@@ -206,6 +227,7 @@ export function parseReminderInput(raw: unknown, today: string): { ok: true; inp
   const assigneeId = typeof b.assigneeId === 'string' ? b.assigneeId : ''
   if (!isReminderId(assigneeId)) return { ok: false, status: 400, error: 'Pick who to remind' }
   const id = (k: string): string | null | 'bad' => (b[k] === undefined || b[k] === null || b[k] === '' ? null : isReminderId(b[k]) ? (b[k] as string) : 'bad')
+  // `leadId` is NOT read here: only the pin follow-up tool (lib/pin-follow-up.ts) links a task to a pin (createReminder `extra`).
   const target = { jobId: id('jobId'), customerId: id('customerId'), partnerId: id('partnerId'), propertyId: id('propertyId') }
   if (Object.values(target).includes('bad')) return { ok: false, status: 400, error: 'That record is not valid' }
   // No record is fine (a plain task from Today): it opens Today.
@@ -279,6 +301,7 @@ function toRow(r: Record<string, unknown>, names: Map<string, string | null>): R
     visibleNames: r.is_private === true && Array.isArray(r.visible_user_ids) ? (r.visible_user_ids as string[]).map((id) => names.get(id) ?? 'Someone') : [],
     dueTime: normalizeDueTime(r.due_time),
     durationMinutes: normalizeDueTime(r.due_time) && typeof r.duration_minutes === 'number' ? r.duration_minutes : null,
+    leadId: (r.lead_id as string | null) ?? null,
   }
 }
 
@@ -307,6 +330,8 @@ export async function listReminders(
     if (o.target?.jobId) q = q.eq('job_id', o.target.jobId)
     if (o.target?.customerId) q = q.eq('customer_id', o.target.customerId)
     if (o.target?.partnerId) q = q.eq('partner_id', o.target.partnerId)
+    // A pin's follow-ups: before migration 202612210110 no task is linked to a pin, so the answer is none.
+    if (o.target?.leadId) q = cols.lead ? q.eq('lead_id', o.target.leadId) : q.eq('id', '00000000-0000-0000-0000-000000000000')
     if (o.dueOnOrBefore) q = q.lte('due_on', o.dueOnOrBefore)
     if (o.dueOnOrAfter) q = q.gte('due_on', o.dueOnOrAfter)
     return q.order('due_on', { ascending: true }).order('created_at', { ascending: true }).limit(o.limit ?? LIST_LIMIT)
@@ -329,7 +354,7 @@ async function activeMember(admin: SupabaseClient, orgId: string, userId: string
 /** Every id the reminder names must be this company's row. */
 async function targetsExist(admin: SupabaseClient, orgId: string, t: ReminderTarget): Promise<boolean> {
   const db = orgDb(admin, orgId)
-  const checks: Array<[string, string | null | undefined]> = [['production_jobs', t.jobId], ['customers', t.customerId], ['referral_partners', t.partnerId], ['properties', t.propertyId]]
+  const checks: Array<[string, string | null | undefined]> = [['production_jobs', t.jobId], ['customers', t.customerId], ['referral_partners', t.partnerId], ['properties', t.propertyId], ['leads', t.leadId]]
   for (const [table, id] of checks) {
     if (!id) continue
     const { data } = await db.from(table).select('id').eq('id', id).maybeSingle()
@@ -346,6 +371,11 @@ async function targetsExist(admin: SupabaseClient, orgId: string, t: ReminderTar
  */
 export async function viewerMaySee(admin: SupabaseClient, viewer: ThreadViewer, t: ReminderTarget): Promise<boolean> {
   if (t.jobId && !(viewer.ownerLike || viewer.jobBoard)) return false
+  // A canvass pin: the map's own rule for one pin (company, category limit, pin visibility / work areas).
+  if (t.leadId) {
+    const { canvassPinVisibleTo } = await import('@/lib/canvass-pin-access')
+    if (!(await canvassPinVisibleTo(admin, viewer.orgId, viewer.userId, t.leadId))) return false
+  }
   const customerIds = new Set<string>()
   if (t.customerId) customerIds.add(t.customerId)
   if (t.propertyId) {
@@ -451,18 +481,39 @@ async function ringDueAgain(admin: SupabaseClient, orgId: string, r: { id: strin
   return true
 }
 
+/** Tool name of the pin follow-up audit row. Written BEFORE its task (lib/pin-follow-up.ts) with record ids [task id, pin id]. */
+export const PIN_FOLLOW_UP_AUDIT_TOOL = 'canvass.pin_follow_up'
+
+/**
+ * The pin a task is a follow-up for, or null. `lead_id` when the link exists; otherwise the follow-up's audit row, which is
+ * written before the task itself, so every pin follow-up has one (including those made before migration 202612210110, or
+ * whose pin was since deleted: then the pin check refuses). A failed read is 'error' (callers refuse: fails closed).
+ */
+async function pinOfFollowUp(admin: SupabaseClient, orgId: string, reminderId: string, leadId: string | null): Promise<string | null | 'error'> {
+  if (leadId) return leadId
+  const { data, error } = await orgDb(admin, orgId).from('ai_audit_log').select('record_ids').eq('tool', PIN_FOLLOW_UP_AUDIT_TOOL).contains('record_ids', [reminderId]).limit(1)
+  if (error) return 'error'
+  const ids = ((data ?? []) as Array<{ record_ids: string[] | null }>)[0]?.record_ids ?? null
+  if (!ids) return null
+  // Record ids are [task id, pin id]; a marker without a pin id still counts as a pin follow-up (refused by the pin check).
+  return ids.find((x) => x !== reminderId) ?? '00000000-0000-0000-0000-000000000000'
+}
+
 /** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
 export async function createReminder(
   admin: SupabaseClient,
   orgId: string,
   actor: { id: string; name: string | null; viewer: ThreadViewer; mayPrivate?: boolean },
   input: ReminderInput,
-  now = new Date()
+  now = new Date(),
+  // Trusted extras from server tools only (never from a request body): a pre-made id, and the canvass pin a follow-up is about.
+  extra: { id?: string; leadId?: string } = {}
 ): Promise<{ ok: true; reminder: ReminderRow } | Fail> {
   const today = await orgTodayYmd(admin, orgId, now)
   const parsed = parseReminderInput(input, today)
   if (!parsed.ok) return parsed
-  const i = parsed.input
+  const i: ReminderInput = { ...parsed.input, leadId: extra.leadId && isReminderId(extra.leadId) ? extra.leadId : null }
+  if (extra.id !== undefined && !isReminderId(extra.id)) return { ok: false, status: 400, error: 'Not a valid reminder' }
   if (i.isPrivate && actor.mayPrivate !== true) return ONLY_ADMINS_PRIVATE
   // A time the company's clock skips (2:30 AM on the spring-forward day) does not exist: refuse it rather than guess.
   if (i.dueTime && !wallClockExists(i.dueOn, i.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
@@ -476,26 +527,33 @@ export async function createReminder(
   if (!(await targetsExist(admin, orgId, i))) return { ok: false, status: 404, error: 'Not found' }
   // Same answer as a missing record, so existence is not leaked.
   if (!(await viewerMaySee(admin, actor.viewer, i))) return { ok: false, status: 404, error: 'Not found' }
-  const { data, error } = await orgDb(admin, orgId)
-    .from('reminders')
-    .insert({
-      created_by: actor.id,
-      assignee_user_id: i.assigneeId,
-      due_on: i.dueOn,
-      body: i.body,
-      job_id: i.jobId ?? null,
-      customer_id: i.customerId ?? null,
-      partner_id: i.partnerId ?? null,
-      property_id: i.propertyId ?? null,
-      // The privacy columns are written only for a private one, so a normal reminder saves before the migration too.
-      ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers.length ? viewers : null } : {}),
-      // Same for the time columns: an unscheduled task writes exactly the row it always did.
-      ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}),
-      // Setting one for yourself needs no bell.
-      ...(i.assigneeId === actor.id ? { assigned_notified_at: now.toISOString() } : {}),
-    })
-    .select(COLUMNS)
-    .single()
+  const row: Record<string, unknown> = {
+    ...(extra.id ? { id: extra.id } : {}),
+    created_by: actor.id,
+    assignee_user_id: i.assigneeId,
+    due_on: i.dueOn,
+    body: i.body,
+    job_id: i.jobId ?? null,
+    customer_id: i.customerId ?? null,
+    partner_id: i.partnerId ?? null,
+    property_id: i.propertyId ?? null,
+    // The privacy columns are written only for a private one, so a normal reminder saves before the migration too.
+    ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers.length ? viewers : null } : {}),
+    // Same for the time columns: an unscheduled task writes exactly the row it always did.
+    ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}),
+    // Setting one for yourself needs no bell.
+    ...(i.assigneeId === actor.id ? { assigned_notified_at: now.toISOString() } : {}),
+    // The pin link is written only for a pin follow-up (migration 202612210110).
+    ...(i.leadId && !leadColumnMissing ? { lead_id: i.leadId } : {}),
+  }
+  const insert = () => orgDb(admin, orgId).from('reminders').insert(row).select(COLUMNS).single()
+  let { data, error } = await insert()
+  // Before migration 202612210110 a pin follow-up still saves as a plain task (its text names the house); only the link is lost.
+  if (error && row.lead_id && leadMissing(error)) {
+    noteLeadColumnMissing()
+    delete row.lead_id
+    ;({ data, error } = await insert())
+  }
   if (error || !data) {
     if (privacyMissing(error)) return NOT_READY
     if (timesMissing(error)) return TIMES_NOT_READY
@@ -503,7 +561,7 @@ export async function createReminder(
     return { ok: false, status: 500, error: 'Could not save the reminder' }
   }
   const names = await namesFor(admin, orgId, [i.assigneeId, actor.id, ...viewers])
-  const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}), ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}) }, names)
+  const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}), ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}), lead_id: row.lead_id ?? null }, names)
   if (i.assigneeId !== actor.id) await ring(admin, orgId, reminder, 'assigned', actor, today).catch((e) => console.error('[reminders] assign bell failed', e))
   if (reminder.dueTime) await syncCalendar(admin, orgId, reminder.id)
   return { ok: true, reminder }
@@ -692,6 +750,15 @@ export async function updateReminder(
   if (parsed.dueTime && !wallClockExists(dueOn, parsed.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
   const oldAssignee = row.assignee_user_id
   if (e.assigneeId && e.assigneeId !== oldAssignee && !(await activeMember(admin, orgId, e.assigneeId))) return { ok: false, status: 400, error: 'Pick someone from your company' }
+  // A pin follow-up names the house's address (owner exception, 2026-12-21): it goes only to someone who can see that pin on the map.
+  if (e.assigneeId && e.assigneeId !== oldAssignee) {
+    const pin = await pinOfFollowUp(admin, orgId, reminderId, (row.lead_id as string | null | undefined) ?? null)
+    if (pin === 'error') return { ok: false, status: 503, error: 'Could not check this task. Try again.' }
+    if (pin) {
+      const { canvassPinVisibleTo } = await import('@/lib/canvass-pin-access')
+      if (!(await canvassPinVisibleTo(admin, orgId, e.assigneeId, pin))) return { ok: false, status: 403, error: 'That person can’t see this house on the map, so this follow-up can’t go to them.' }
+    }
+  }
   // A PRIVATE task is handed off only by its maker or an admin / owner, and only to someone already allowed to read it (the maker
   // or a listed person) — or an admin / owner adds the new person to the list in the same edit (`visibleUserIds`, additions only).
   // Otherwise a hand-off would quietly show private text to someone the maker never chose.
