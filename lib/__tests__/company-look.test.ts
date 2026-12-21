@@ -16,6 +16,8 @@ import {
   readableSurface,
   themeVar,
   themeVars,
+  mobileLook,
+  MOBILE_LOOK_KEYS,
   toneClass,
   uiToneOf,
 } from '@/lib/company-look'
@@ -178,8 +180,6 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
 })
 
 describe('mobileLook (iPhone app colors)', () => {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { mobileLook, themeVars, MOBILE_LOOK_KEYS } = require('@/lib/company-look')
   it('is Plain with no colors when nothing is stored or the value is broken', () => {
     expect(mobileLook(undefined)).toEqual({ preset: 'plain', colors: null })
     expect(mobileLook({ look: { preset: 'nope' } })).toEqual({ preset: 'plain', colors: null })
