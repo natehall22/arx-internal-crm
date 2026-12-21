@@ -2,7 +2,8 @@
  * How full a wash day is for the soft wash sub (server only). ONE counting rule, used for the days a rep may offer
  * (`softWashBookedCounts`) and for the re-check when the customer signs (`softWashDayHasRoom`).
  *
- * A day's load = the sub's live service visits that day (not cancelled / skipped), plus every soft wash quote line for that day that
+ * A day's load = the sub's live service visits that day (not cancelled / skipped) — or, with NO sub picked (owner, 2026-12-20), every live
+ * visit of a soft wash plan that day, assigned or not (`softWashPlanVisits`) — plus every soft wash quote line for that day that
  * has no plan yet and whose quote is still live: SIGNED (an approval row, or status accepted) or OPEN and
  * not past its hold (`proposals.expires_at`, set to sale time + 24 h by the sale; the link ends then too). A soft wash quote is known by
  * its key (`estimate_source_key` 'softwash:…'), never by its plan template.
@@ -25,6 +26,8 @@ export type SoftWashDayLoad = { visits: number; entries: SoftWashDayEntry[] }
 const LIVE_STATUSES = ['draft', 'sent', 'viewed', 'accepted']
 /** A wash day is at most 41 days after its sale; read quotes made a little earlier than that. */
 const SALE_LOOKBACK_DAYS = 45
+/** With no sub: soft wash plans sold up to this long before the window (room for a visit moved later than its first day). */
+const PLAN_LOOKBACK_DAYS = 120
 
 export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string, sub: { subId: string | null }, from: string, to: string, now = new Date()): Promise<Map<string, SoftWashDayLoad>> {
   const db = orgDb(admin, orgId)
@@ -80,7 +83,10 @@ export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string,
     for (const p of (part.data ?? []) as Array<{ quote_line_id: string | null }>) if (p.quote_line_id) planned.add(p.quote_line_id)
   }
   for (const v of Array.from(out.values())) v.entries = v.entries.filter((e) => !planned.has(e.lineId))
-  if (!sub.subId) return out
+  if (!sub.subId) {
+    for (const d of await softWashPlanVisits(admin, orgId, from, to)) day(d).visits++
+    return out
+  }
   const { data: visits, error: vErr } = await db
     .from('work_orders')
     .select('scheduled_date, status')
@@ -93,6 +99,40 @@ export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string,
     if (v.scheduled_date && v.status !== 'cancelled' && v.status !== 'skipped') day(v.scheduled_date.slice(0, 10)).visits++
   }
   return out
+}
+
+/**
+ * No sub picked: the days of every live visit (not cancelled / skipped) of a plan made from a soft wash quote, assigned or not, in the
+ * window. Plan ← its quote line ← a 'softwash:' quote (the key, never the template). Read errors throw.
+ */
+async function softWashPlanVisits(admin: SupabaseClient, orgId: string, from: string, to: string): Promise<string[]> {
+  const db = orgDb(admin, orgId)
+  const { data: props, error } = await db
+    .from('proposals')
+    .select('id')
+    .like('estimate_source_key', `${SOFT_WASH_KEY_PREFIX}%`)
+    .gte('created_at', new Date(Date.parse(`${addDaysYmd(from, -PLAN_LOOKBACK_DAYS)}T00:00:00Z`)).toISOString())
+  if (error) throw new Error(`soft wash: sold quotes: ${error.message}`)
+  const lineIds: string[] = []
+  for (const part of await Promise.all(chunks(((props ?? []) as Array<{ id: string }>).map((p) => p.id)).map((ids) => db.from('proposal_line_items').select('id').in('proposal_id', ids).not('service_plan_template_id', 'is', null)))) {
+    if (part.error) throw new Error(`soft wash: sold lines: ${part.error.message}`)
+    for (const l of (part.data ?? []) as Array<{ id: string }>) lineIds.push(l.id)
+  }
+  const planIds: string[] = []
+  for (const part of await Promise.all(chunks(lineIds).map((ids) => db.from('service_plans').select('id').in('quote_line_id', ids)))) {
+    if (part.error) throw new Error(`soft wash: sold plans: ${part.error.message}`)
+    for (const p of (part.data ?? []) as Array<{ id: string }>) planIds.push(p.id)
+  }
+  const days: string[] = []
+  for (const part of await Promise.all(
+    chunks(planIds).map((ids) => db.from('work_orders').select('scheduled_date, status').eq('work_order_type', SERVICE_VISIT_TYPE).in('service_plan_id', ids).gte('scheduled_date', from).lte('scheduled_date', to))
+  )) {
+    if (part.error) throw new Error(`soft wash: plan visits: ${part.error.message}`)
+    for (const v of (part.data ?? []) as Array<{ scheduled_date: string | null; status: string | null }>) {
+      if (v.scheduled_date && v.status !== 'cancelled' && v.status !== 'skipped') days.push(v.scheduled_date.slice(0, 10))
+    }
+  }
+  return days
 }
 
 /** Washes booked or held per day (the open-days count). */

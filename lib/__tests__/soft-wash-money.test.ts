@@ -40,10 +40,11 @@ const wo = (id: string, plan: string) => ({
   scheduled_date: '2026-12-19', service_planned_date: '2026-12-19', assigned_sub_id: 'sub1', completed_at: null, updated_at: '2026-12-01T00:00:00Z',
 })
 
-function seed(o: { email?: string | null; price?: number; key?: string; autoDraft?: boolean } = {}) {
+const SW_SUB = '22222222-2222-4222-8222-222222222222'
+function seed(o: { email?: string | null; price?: number; key?: string; autoDraft?: boolean; noSub?: boolean } = {}) {
   const db = createFakeDb(
     {
-      orgs: [{ id: ORG, name: 'Wash Co', settings: { features: { servicePlans: true }, ...(o.autoDraft ? { serviceBilling: { autoDraftOnDone: true } } : {}) }, timezone: 'America/New_York' }],
+      orgs: [{ id: ORG, name: 'Wash Co', settings: { features: { servicePlans: true }, ...(o.noSub ? {} : { softWash: { subId: SW_SUB } }), ...(o.autoDraft ? { serviceBilling: { autoDraftOnDone: true } } : {}) }, timezone: 'America/New_York' }],
       customers: [{ id: 'c1', org_id: ORG, name: 'Pat', email: o.email === undefined ? 'pat@example.com' : o.email, tax_exempt: false }],
       properties: [{ id: 'p1', org_id: ORG, customer_id: 'c1', address_text: '1 Oak St' }],
       sub_contractors: [{ id: 'sub1', org_id: ORG, name: 'Wash Sub' }],
@@ -121,6 +122,17 @@ describe('sub taps Done', () => {
     expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
     expect(sent).toHaveLength(1)
     expect(d.tables.job_invoices).toHaveLength(1)
+  })
+
+  it('no soft wash sub picked (owner 2026-12-20): billed and emailed once as usual, but nothing is owed to a sub', async () => {
+    const d = seed({ noSub: true })
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
+    expect(sent).toHaveLength(1)
+    expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
+    expect(sent).toHaveLength(1)
+    expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [] })
+    expect(await markSoftWashSubPaid(d.client, ORG, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 409 })
   })
 
   it('custom price: sub owed is 50% of it', async () => {

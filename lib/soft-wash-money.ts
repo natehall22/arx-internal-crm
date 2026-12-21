@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { writeAudit } from '@/lib/ai-connector/audit'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { isSoftWashKey, softWashShareCents } from '@/lib/soft-wash'
+import { isSoftWashKey, readSoftWashSettings, softWashShareCents } from '@/lib/soft-wash'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
 
@@ -75,6 +75,12 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
   const customerId = (plan as { customer_id?: string | null } | null)?.customer_id ?? null
 
+  // No soft wash sub picked in the setup (owner, 2026-12-20: the office assigns these visits by hand): the claim still runs (it is the
+  // one-bill-one-email gate) but writes 0, so nothing shows as owed to a sub. With a sub picked, the share is 50% as before.
+  const { data: orgRow, error: orgErr } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  if (orgErr) throw new Error(`soft wash: read setup: ${orgErr.message}`)
+  const hasSub = !!readSoftWashSettings((orgRow as { settings?: unknown } | null)?.settings).subId
+
   // 1. Claim: the sub's share, written once. The request that writes it is the only one that bills and emails.
   const { data: ch, error: chErr } = await db.from('service_visit_charges').select('price, sub_cost_cents').eq('work_order_id', visitId).maybeSingle()
   if (chErr) {
@@ -91,7 +97,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   if (charge?.sub_cost_cents == null) {
     const { data: claimed, error: claimErr } = await db
       .from('service_visit_charges')
-      .update({ sub_cost_cents: softWashShareCents(priceCents, 'sub') })
+      .update({ sub_cost_cents: hasSub ? softWashShareCents(priceCents, 'sub') : 0 })
       .eq('work_order_id', visitId)
       .is('sub_cost_cents', null)
       .select('work_order_id')
@@ -167,13 +173,13 @@ export type SubOwedRow = {
   paidAt: string | null
 }
 
-/** Done soft washes with the sub's share: everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
+/** Done soft washes with the sub's share (above $0: a wash done with no sub picked owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
 export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
   const db = orgDb(admin, orgId)
   const cols = 'work_order_id, sub_cost_cents, sub_paid_at'
   const [open, paid] = await Promise.all([
-    db.from('service_visit_charges').select(cols).not('sub_cost_cents', 'is', null).is('sub_paid_at', null).limit(500),
-    db.from('service_visit_charges').select(cols).not('sub_cost_cents', 'is', null).not('sub_paid_at', 'is', null).order('sub_paid_at', { ascending: false }).limit(30),
+    db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).is('sub_paid_at', null).limit(500),
+    db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).not('sub_paid_at', 'is', null).order('sub_paid_at', { ascending: false }).limit(30),
   ])
   for (const r of [open, paid]) {
     if (r.error) {
@@ -235,7 +241,7 @@ export async function markSoftWashSubPaid(
     .from('service_visit_charges')
     .update({ sub_paid_at: now.toISOString(), sub_paid_by: userId })
     .eq('work_order_id', visitId)
-    .not('sub_cost_cents', 'is', null)
+    .gt('sub_cost_cents', 0)
     .is('sub_paid_at', null)
     .select('work_order_id, sub_cost_cents')
   if (error) {
