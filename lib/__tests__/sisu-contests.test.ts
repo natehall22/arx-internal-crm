@@ -461,7 +461,8 @@ describe('prize store: request, owner approves, handed out takes the points off 
   })
   it('without the request_key column (migration not applied) the insert falls back and still works', async () => {
     const db = store()
-    const real = db.client.from.bind(db.client)
+    const anyClient = db.client as unknown as { from: (t: string) => unknown }
+    const real = anyClient.from.bind(db.client)
     let first = true
     ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
       const q = real(t) as { insert: (r: Record<string, unknown>) => unknown }
