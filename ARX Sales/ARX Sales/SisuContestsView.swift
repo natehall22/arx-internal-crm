@@ -119,28 +119,16 @@ extension APIClient {
         try await request(path: "/api/sisu/store")
     }
 
-    /// POST /api/sisu/store `{ action: "request", itemId }`. Refusals (not enough points, prize gone) come back as
+    /// POST /api/sisu/store `{ action: "request", itemId, requestKey }`. The same `requestKey` always answers with the same
+    /// request (a retry after a lost answer never makes a second one). Refusals (not enough points, prize gone) come back as
     /// `APIError.serverMessage` with the server's own words.
-    static func sisuRequestPrize(itemId: String) async throws {
+    static func sisuRequestPrize(itemId: String, requestKey: String) async throws {
         struct Body: Encodable {
             let action: String
             let itemId: String
+            let requestKey: String
         }
-        guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        var req = URLRequest(url: URL(string: baseURL + "/api/sisu/store")!)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(Body(action: "request", itemId: itemId))
-        req.timeoutInterval = 20
-        let (data, response) = try await URLSession.shared.data(for: req)
-        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-        if http.statusCode < 400 { return }
-        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let msg = obj["error"] as? String, !msg.isEmpty {
-            throw APIError.serverMessage(msg)
-        }
-        throw APIError.httpError(http.statusCode)
+        _ = try await post(path: "/api/sisu/store", body: Body(action: "request", itemId: itemId, requestKey: requestKey), timeout: 20, surfaceServerError: true)
     }
 }
 
@@ -157,24 +145,53 @@ final class SisuContestsModel: ObservableObject {
     @Published var unavailableMessage: String?
     /// Showing saved data because the network failed.
     @Published var isOffline = false
+    /// A non-network failure (server error, unreadable answer): shown inline for this section only; Request stays usable.
+    @Published var sectionError: String?
     @Published var hasLoaded = false
     /// One prize request at a time: set before the network call, so a second tap does nothing.
     @Published var requestingItemId: String?
 
     private let decoder = JSONDecoder()
 
-    private func cacheKey(_ name: String, userId: String?) -> String { "sisu.cache.\(name).\(userId ?? "anon")" }
+    private static let cachePrefix = "sisu.cache."
+
+    /// Nil without a signed-in user id: nothing is cached for "nobody" (a shared phone must never show another person's data).
+    private func cacheKey(_ name: String, userId: String?) -> String? {
+        guard let userId, !userId.isEmpty else { return nil }
+        return Self.cachePrefix + userId + "." + name
+    }
 
     private func save(_ data: Data, _ name: String, userId: String?) {
-        UserDefaults.standard.set(data, forKey: cacheKey(name, userId: userId))
+        guard let key = cacheKey(name, userId: userId) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 
     private func cached(_ name: String, userId: String?) -> Data? {
-        UserDefaults.standard.data(forKey: cacheKey(name, userId: userId))
+        guard let key = cacheKey(name, userId: userId) else { return nil }
+        return UserDefaults.standard.data(forKey: key)
+    }
+
+    /// Sign-out: drop every saved Sisu answer.
+    static func clearCaches() {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(cachePrefix) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    /// Only "the phone can't reach the server" counts as offline.
+    private static func isConnectivity(_ error: Error) -> Bool {
+        guard let u = error as? URLError else { return false }
+        switch u.code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
     }
 
     func load(userId: String?) async {
         var failedNetwork = false
+        var failedOther = false
 
         // Contests list
         do {
@@ -195,7 +212,7 @@ final class SisuContestsModel: ObservableObject {
                 hasLoaded = true
                 return
             }
-            failedNetwork = true
+            if Self.isConnectivity(error) { failedNetwork = true } else { failedOther = true }
             if let data = cached("list", userId: userId), let list = try? decoder.decode(SisuContestListResponse.self, from: data), list.available {
                 contests = list.contests ?? []
             }
@@ -211,7 +228,7 @@ final class SisuContestsModel: ObservableObject {
                     save(data, "board.\(c.id)", userId: userId)
                 }
             } catch {
-                failedNetwork = true
+                if Self.isConnectivity(error) { failedNetwork = true } else { failedOther = true }
                 if boards[c.id] == nil, let data = cached("board.\(c.id)", userId: userId),
                    let r = try? decoder.decode(SisuContestBoardResponse.self, from: data), let board = r.board {
                     boards[c.id] = board
@@ -226,35 +243,49 @@ final class SisuContestsModel: ObservableObject {
             store = s.available ? s : nil
             if s.available { save(data, "store", userId: userId) }
         } catch {
-            failedNetwork = true
+            if Self.isConnectivity(error) { failedNetwork = true } else { failedOther = true }
             if store == nil, let data = cached("store", userId: userId), let s = try? decoder.decode(SisuStoreResponse.self, from: data), s.available {
                 store = s
             }
         }
 
         isOffline = failedNetwork
+        sectionError = (failedOther && !failedNetwork) ? "Some contest or prize info could not load. Pull down to try again." : nil
         hasLoaded = true
     }
 
     /// Returns a message to show (success or refusal). Nil when a request is already running.
+    /// One key per tap of "Request" in the confirm sheet: the server answers a repeated key with the same request.
     func requestPrize(_ item: SisuStoreItem, userId: String?) async -> String? {
         guard requestingItemId == nil else { return nil }
         requestingItemId = item.id
         defer { requestingItemId = nil }
+        let key = UUID().uuidString
+        let before = openCount(for: item.name)
         do {
-            try await APIClient.sisuRequestPrize(itemId: item.id)
+            try await APIClient.sisuRequestPrize(itemId: item.id, requestKey: key)
             await load(userId: userId)
             return "Requested \(item.name). You will get a notification when it is approved."
         } catch let urlError as URLError {
-            switch urlError.code {
-            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost:
-                return "No connection. Your request was not sent. Try again when you are back online."
-            default:
-                return "Could not send the request. Try again."
+            if urlError.code == .timedOut || urlError.code == .networkConnectionLost {
+                // The answer may have been lost after the server saved it: look before saying anything.
+                await load(userId: userId)
+                if !isOffline, openCount(for: item.name) > before {
+                    return "Requested \(item.name). You will get a notification when it is approved."
+                }
+                return "Checking… could not confirm that the request went through. Look under My prize requests before trying again."
             }
+            if Self.isConnectivity(urlError) {
+                return "No connection. Your request was not sent. Try again when you are back online."
+            }
+            return "Could not send the request. Try again."
         } catch {
             return error.localizedDescription
         }
+    }
+
+    private func openCount(for itemName: String) -> Int {
+        (store?.mine ?? []).filter { $0.item_name == itemName && ($0.status == "requested" || $0.status == "approved") }.count
     }
 }
 
@@ -265,6 +296,7 @@ struct SisuContestsSection: View {
     let currentUserId: String?
 
     @ObservedObject private var theme = AppTheme.shared
+    @Environment(\.colorScheme) private var colorScheme
     @State private var pendingItem: SisuStoreItem?
     @State private var showConfirm = false
     @State private var resultMessage: String?
@@ -284,6 +316,16 @@ struct SisuContestsSection: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color(hex: "#FEF3C7"))
+                        .cornerRadius(10)
+                        .padding(.horizontal)
+                }
+                if let err = model.sectionError {
+                    Text(err)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(AppSettings.darkText)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(hex: "#FEE2E2"))
                         .cornerRadius(10)
                         .padding(.horizontal)
                 }
@@ -317,7 +359,8 @@ struct SisuContestsSection: View {
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
-            .foregroundColor(theme.isThemed ? theme.tint : .secondary)
+            // Titles sit on the page itself (dark in dark mode): the company color only on the light page; otherwise the system label color.
+            .foregroundColor(theme.isThemed && colorScheme == .light ? theme.tint : .secondary)
             .padding(.horizontal)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

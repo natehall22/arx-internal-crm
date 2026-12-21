@@ -114,24 +114,19 @@ final class AppTheme: ObservableObject {
 
 // MARK: - Card style
 
-/// The Sisu panel look: system secondary background in Plain (unchanged); the company's card color when themed.
-/// Themed cards are light, so their content is forced to the light color scheme: text stays dark even in a phone's dark mode.
+/// The Sisu panel look: system secondary background in Plain; the company's card color when themed.
+/// Cards are always light (background AND content are rendered in the light color scheme), so dark text is readable
+/// even when the phone is in dark mode.
 struct ThemedCard: ViewModifier {
     @ObservedObject private var theme = AppTheme.shared
     var radius: CGFloat = 16
 
     func body(content: Content) -> some View {
-        if theme.isThemed {
-            content
-                .environment(\.colorScheme, .light)
-                .background(theme.cardBackground)
-                .cornerRadius(radius)
-                .overlay(RoundedRectangle(cornerRadius: radius).stroke(theme.cardEdge, lineWidth: 1))
-        } else {
-            content
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(radius)
-        }
+        content
+            .background(theme.cardBackground)
+            .cornerRadius(radius)
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(theme.cardEdge, lineWidth: 1))
+            .environment(\.colorScheme, .light)
     }
 }
 

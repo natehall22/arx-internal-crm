@@ -63,6 +63,7 @@ struct ARX_SalesApp: App {
                         }
                     case .signedOut, .userDeleted:
                         await PushManager.shared.unregisterOnSignOut()
+                        SisuContestsModel.clearCaches()
                         isAuthenticated = false
                         await OfflineLeadQueueBridge.shared.configure(forUserId: nil)
                     case .passwordRecovery, .mfaChallengeVerified:

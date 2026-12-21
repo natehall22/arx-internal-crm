@@ -448,6 +448,17 @@ describe('prize store: request, owner approves, handed out takes the points off 
     const view = await loadStore(db.client, ORG, actor(R1, 'sales_rep'))
     expect(view).toMatchObject({ available: true, points: { balance: 20, held: 0, available: 20 }, canRunStore: false, queue: [] })
   })
+  it('a retry with the same request key returns the same request (no second one, no second hold)', async () => {
+    const db = store()
+    const a = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')) as { id: string }
+    const b = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')) as { id: string; ok: boolean }
+    expect(b).toMatchObject({ ok: true, id: a.id })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
+    // A different key is a new tap: refused only because 100 - 80 held cannot cover another.
+    expect(await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-bbbbbbbb-2')).toMatchObject({ ok: false, status: 409 })
+    // Someone else's key never returns my request.
+    expect(await requestRedemption(db.client, ORG, actor(R2, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')).toMatchObject({ ok: false })
+  })
   it('the rep cancels their own request (not someone else\'s); held points come back', async () => {
     const db = store()
     const { id } = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)) as { id: string }

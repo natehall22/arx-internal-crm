@@ -94,9 +94,18 @@ export async function saveStoreItem(admin: SupabaseClient, orgId: string, actor:
  * A rep asks for a prize. Refused when their available points (balance minus points on open requests) can't cover it.
  * Two taps at once: both may insert, so the request re-checks after inserting and cancels itself if it overdrew.
  */
-export async function requestRedemption(admin: SupabaseClient, orgId: string, actor: ContestActor, itemId: string): Promise<{ ok: true; id: string; status: RedemptionStatus } | Fail> {
+export async function requestRedemption(admin: SupabaseClient, orgId: string, actor: ContestActor, itemId: string, requestKey?: string): Promise<{ ok: true; id: string; status: RedemptionStatus } | Fail> {
   if (!(await contestsAvailable(admin, orgId))) return { ok: false, status: 409, error: CONTESTS_UNAVAILABLE }
   const db = orgDb(admin, orgId)
+  // A retry with the same key (the phone lost the answer) returns the request that key already made; no second one.
+  if (requestKey) {
+    const { data: prior } = await db.from('sisu_audit_log').select('subject_id, detail').eq('actor_user_id', actor.id).eq('action', 'redemption.requested').order('created_at', { ascending: false }).limit(50)
+    const hit = ((prior ?? []) as Array<{ subject_id: string | null; detail: { requestKey?: string } | null }>).find((r) => r.detail?.requestKey === requestKey && r.subject_id)
+    if (hit?.subject_id) {
+      const { data: row } = await db.from('sisu_prize_redemptions').select('id, status').eq('id', hit.subject_id).eq('user_id', actor.id).maybeSingle()
+      if (row) return { ok: true, id: (row as { id: string }).id, status: (row as { status: RedemptionStatus }).status }
+    }
+  }
   const { data: item } = await db.from('sisu_store_items').select('id, name, points, active').eq('id', itemId).maybeSingle()
   const it = item as StoreItem | null
   if (!it || !it.active) return { ok: false, status: 404, error: 'That prize is not in the store.' }
@@ -117,7 +126,7 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
     await db.from('sisu_prize_redemptions').update({ status: 'cancelled' }).eq('id', id).in('status', ['requested', 'approved'])
     return { ok: false, status: 409, error: 'Not enough points for that (another request just used them).' }
   }
-  await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status })
+  await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status, ...(requestKey ? { requestKey } : {}) })
   if (status === 'approved') await notifyPrizeApproved(admin, orgId, actor.id, it.name)
   return { ok: true, id, status }
 }

@@ -47,6 +47,7 @@ struct SisuView: View {
                                 .tint(theme.isThemed ? theme.buttonFill : nil)
                         }
                         .padding(.top, 60)
+                        SisuContestsSection(model: contestsModel, currentUserId: currentUserId)
                     } else {
                         myRankCard
                         payEstimateSection
@@ -352,6 +353,9 @@ struct SisuView: View {
         error = nil
         do {
             currentUserId = try? await supabase.auth.session.user.id.uuidString.lowercased()
+            // Contests, points and the prize store load on their own (cached for offline; hide on a 403): a failed
+            // leaderboard must not hide them, and they never throw.
+            await contestsModel.load(userId: currentUserId)
             async let lb = APIClient.sisuLeaderboard()
             let board = try await lb
             leaderboard = board
@@ -365,9 +369,6 @@ struct SisuView: View {
 
             // Pay estimate is additive — failure hides only this card.
             weeklyPayEstimate = try? await APIClient.weeklyCommissionEstimate()
-
-            // Contests, points and the prize store are additive too (cached for offline; hide themselves on a 403).
-            await contestsModel.load(userId: currentUserId)
 
             // Board defaults to wherever the rep actually shows up.
             if let myBoard = myEntryBoard {

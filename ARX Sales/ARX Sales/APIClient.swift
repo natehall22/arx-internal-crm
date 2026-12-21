@@ -768,12 +768,14 @@ struct APIClient {
         return data
     }
 
-    static func post(path: String, body: some Encodable, timeout: TimeInterval = 15) async throws -> Data {
+    /// `surfaceServerError`: on a 4xx/5xx with `{ "error": "..." }`, throw `APIError.serverMessage` with the server's words
+    /// instead of `httpError(code)` (opt-in: existing callers match on `httpError`).
+    static func post(path: String, body: some Encodable, timeout: TimeInterval = 15, surfaceServerError: Bool = false) async throws -> Data {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        return try await post(path: path, body: body, accessToken: token, timeout: timeout)
+        return try await post(path: path, body: body, accessToken: token, timeout: timeout, surfaceServerError: surfaceServerError)
     }
 
-    static func post(path: String, body: some Encodable, accessToken: String, timeout: TimeInterval = 15) async throws -> Data {
+    static func post(path: String, body: some Encodable, accessToken: String, timeout: TimeInterval = 15, surfaceServerError: Bool = false) async throws -> Data {
         var req = URLRequest(url: URL(string: baseURL + path)!)
         req.httpMethod = "POST"
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -785,6 +787,11 @@ struct APIClient {
             throw APIError.invalidResponse
         }
         guard http.statusCode < 400 else {
+            if surfaceServerError,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let msg = obj["error"] as? String, !msg.isEmpty {
+                throw APIError.serverMessage(msg)
+            }
             throw APIError.httpError(http.statusCode)
         }
         return data

@@ -18,7 +18,7 @@ export async function GET() {
 
 /**
  * POST { action }:
- *  - request { itemId } (anyone) · cancel { id } (the rep, their own)
+ *  - request { itemId, requestKey? } (anyone; the same key never makes a second request) · cancel { id } (the rep, their own)
  *  - approve | decline | hand_out { id } (the owner; points come off at hand_out)
  *  - save_item { id?, name, points, active } (owner / admin)
  */
@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
   if (body.action === 'request') {
     const itemId = typeof body.itemId === 'string' ? body.itemId : ''
     if (!UUID.test(itemId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const r = await requestRedemption(ctx.admin, ctx.orgId, ctx.actor, itemId)
+    const requestKey = typeof body.requestKey === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.requestKey) ? body.requestKey : undefined
+    const r = await requestRedemption(ctx.admin, ctx.orgId, ctx.actor, itemId, requestKey)
     return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error }, { status: r.status })
   }
   if (body.action === 'approve' || body.action === 'decline' || body.action === 'hand_out' || body.action === 'cancel') {
