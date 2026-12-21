@@ -5,8 +5,7 @@
  *                       soft wash page both read this)
  *   sendInPersonCode    6-digit code to the CUSTOMER's own email (and a text only when the company's `texting` feature is on and
  *                       the number may be texted; never a new paid channel), hashed, 10-minute expiry, rate-limited
- *   checkInPerson       THE gate before a signature taken in person counts: staff contact refused (office bell), read-aloud tick
- *                       (door sales), e-sign consent (always, in person), the code when the company requires it, the photo stored.
+ *   checkInPerson       THE gate before a signature taken in person counts: staff contact refused (office bell), e-sign consent (always, in person), the code when the company requires it, the photo stored.
  *                       Returns the evidence the caller stores with the signature and passes to completion.
  *   completeInPersonQuote  certificate + signing_events for a door-sold quote (a quote has no contract row; completeEnvelope
  *                       covers contracts / change orders with the same `inPerson` evidence).
@@ -232,8 +231,7 @@ async function storePhoto(admin: SupabaseClient, orgId: string, subject: InPerso
 }
 
 /**
- * THE gate before a signature taken in person counts. Order: staff contact (bell) → read-aloud tick (when the document has a
- * cancellation notice) → e-sign consent (always in person, current version) → the code (company setting) → photo stored.
+ * THE gate before a signature taken in person counts. Order: staff contact (bell) → e-sign consent (always in person, current version) → the code (company setting) → photo stored.
  */
 export async function checkInPerson(
   admin: SupabaseClient,
@@ -243,8 +241,6 @@ export async function checkInPerson(
     input: InPersonInput
     subject: InPersonSubject
     documentTitle: string
-    /** Door sales: the rep must confirm reading the cancellation rights aloud. */
-    readAloudRequired: boolean
     ip: string | null
     userAgent: string | null
     /** Where the office bell points (the deal / record). */
@@ -255,7 +251,6 @@ export async function checkInPerson(
   const now = a.now ?? new Date()
   const staff = await refuseStaffContact(admin, a.orgId, { email: a.input.customerEmail, phone: a.input.customerPhone }, { actorUserId: a.actor.id, actorName: a.actor.name, link: a.link, what: a.documentTitle })
   if (!staff.ok) return staff
-  if (a.readAloudRequired && !a.input.readAloud) return { ok: false, status: 400, code: 'read_aloud', error: 'Read the cancellation rights to the customer and tick the box.' }
   const consent = consentCheck(true, a.input.consent)
   if (!consent.ok) return { ok: false, status: 400, code: consent.code, error: consent.error }
   const settings = await loadSigningSettings(admin, a.orgId)
@@ -276,7 +271,6 @@ export async function checkInPerson(
       repName: a.actor.name,
       customerEmail: a.input.customerEmail,
       customerPhone: a.input.customerPhone,
-      readAloudAt: a.readAloudRequired ? now.toISOString() : null,
       consentVersion: consent.version as string,
       consentAt: now.toISOString(),
       gps: a.input.gps,

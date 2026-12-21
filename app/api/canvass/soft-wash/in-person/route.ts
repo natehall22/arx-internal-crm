@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 /**
  * The door soft wash signed on the rep's phone (lib/soft-wash-in-person.ts). Signed-in rep only (the customer signs on the rep's
  * device, so the rep's session is the key, never the link alone). POST { action: 'check' | 'code' | 'sign', token, customerEmail,
- * customerPhone?, readAloud, gps?, consent, code?, photo?, typedName, selectedIds, fingerprint, agreed, signature }.
+ * customerPhone?, gps?, consent, code?, photo?, typedName, selectedIds, fingerprint, agreed, signature }.
  */
 export async function POST(request: Request) {
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

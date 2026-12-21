@@ -162,14 +162,13 @@ function SoftWashSheet({ setup, leadId, initial, address, onClose }: { setup: Se
 }
 
 /**
- * After the sale: "Sign here on my phone" (the customer signs on this phone: the rep confirms the customer's OWN email + mobile and
- * that the cancellation rights were read aloud, then hands the phone over) or "Send link" (the customer signs on their own phone).
+ * After the sale: "Sign here on my phone" (the customer signs on this phone: the rep confirms the customer's OWN email + mobile,
+ * reads the cancellation statement to them, then hands the phone over) or "Send link" (the customer signs on their own phone).
  */
 function SignChoice({ done, email: soldEmail, phone: soldPhone }: { done: Done; email: string; phone: string }) {
   const [step, setStep] = useState<'choose' | 'here'>('choose')
   const [email, setEmail] = useState(soldEmail.trim())
   const [phone, setPhone] = useState(soldPhone.trim())
-  const [readAloud, setReadAloud] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -200,14 +199,13 @@ function SignChoice({ done, email: soldEmail, phone: soldPhone }: { done: Done; 
     if (busy) return
     setError(null)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter the homeowner’s own email')
-    if (!readAloud) return setError('Read the cancellation rights aloud, then tick the box')
     setBusy(true)
     const gps = await position()
-    const res = await fetch('/api/canvass/soft-wash/in-person', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', token, customerEmail: email, customerPhone: phone, readAloud: true, gps }) }).catch(() => null)
+    const res = await fetch('/api/canvass/soft-wash/in-person', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', token, customerEmail: email, customerPhone: phone, gps }) }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; sentTo?: string }) : {}
     setBusy(false)
     if (!res || !res.ok) return setError(data.error || 'No connection. Check your signal and try again.')
-    saveRepStep(token, { email: email.trim().toLowerCase(), phone: phone.trim() || null, readAloud: true, gps, sentTo: data.sentTo ?? '' })
+    saveRepStep(token, { email: email.trim().toLowerCase(), phone: phone.trim() || null, gps, sentTo: data.sentTo ?? '' })
     window.location.assign(`/q/${token}?here=1`)
   }
 
@@ -223,19 +221,7 @@ function SignChoice({ done, email: soldEmail, phone: soldPhone }: { done: Done; 
         <div className="rounded-xl border-2 border-gray-900 p-3">
           <p className="text-sm font-semibold text-gray-900">Read this to the homeowner:</p>
           <p className="mt-1 text-base font-bold text-gray-900">{DOOR_SALE_CANCEL_STATEMENT}</p>
-          <label className="mt-3 flex min-h-[44px] items-center gap-3 text-base text-gray-900">
-            <input type="checkbox" className="h-6 w-6 shrink-0" checked={readAloud} onChange={(e) => setReadAloud(e.target.checked)} />
-            I read the cancellation rights aloud
-          </label>
         </div>
-        {/* 16 CFR 429.1: the notice must be in the language of the sale. No checked Spanish text yet (owner to supply): off. */}
-        <label className="flex min-h-[44px] items-start gap-3 text-base text-gray-900">
-          <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" disabled checked={false} readOnly aria-describedby="sw-spanish-note" />
-          <span>
-            Sale made in Spanish
-            <span id="sw-spanish-note" className="block text-sm text-gray-900">Not available yet: the Spanish notice has to be checked first. If you sold in Spanish, call the office before the homeowner signs.</span>
-          </span>
-        </label>
         {error ? <p role="alert" className="text-base font-semibold text-red-800">{error}</p> : null}
         <button type="button" onClick={() => void handOver()} disabled={busy} className="min-h-[56px] w-full rounded-xl bg-sky-800 px-4 text-lg font-bold text-white active:bg-sky-900 disabled:bg-gray-200 disabled:text-gray-900">
           {busy ? 'Checking…' : 'Hand the phone to the homeowner'}

@@ -4,7 +4,7 @@ import SwiftUI
 /// (POST /api/canvass/soft-wash → sellSoftWashAtPin). The rep confirms name / email / phone, picks the wash day from the
 /// soft wash sub's open days, keeps the standard price or types a bigger one for a very large house, then the homeowner
 /// signs with a finger: either "Sign here on my phone" (SoftWashSignHereView, the in-person path: the customer's own email,
-/// the rep's read-aloud tick, e-sign consent, optional code and photo) or "Send link" (they sign on their own phone).
+/// e-sign consent, optional code and photo) or "Send link" (they sign on their own phone).
 /// iOS 15 safe (NavigationView, no ShareLink).
 ///
 /// Double tap / retry: `isSelling` blocks a second tap, and the request key is kept for the same answers while the sheet

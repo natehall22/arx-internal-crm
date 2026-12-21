@@ -85,7 +85,7 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
     if (!again.ok) return { status: again.status, body: { error: again.error } }
     return { status: 200, body: { ok: true, already: true, finalized: again.finalized } }
   }
-  const check = await checkInPerson(admin, { orgId: who.org_id, actor: { id: who.id, name }, input, subject, documentTitle: TITLE, readAloudRequired: true, ip: req.ip, userAgent: req.userAgent, link: dealLink })
+  const check = await checkInPerson(admin, { orgId: who.org_id, actor: { id: who.id, name }, input, subject, documentTitle: TITLE, ip: req.ip, userAgent: req.userAgent, link: dealLink })
   if (!check.ok) return { status: check.status, body: { error: check.error, code: check.code } }
   await saveContact(admin, ctx, input)
   // THE approve function — the link path's own (capacity hold, one approval per quote, one plan).

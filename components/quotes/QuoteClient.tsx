@@ -107,7 +107,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   function repBody() {
-    return { token, customerEmail: rep!.email, customerPhone: rep!.phone, readAloud: rep!.readAloud, gps: rep!.gps }
+    return { token, customerEmail: rep!.email, customerPhone: rep!.phone, gps: rep!.gps }
   }
 
   async function sendCode() {
