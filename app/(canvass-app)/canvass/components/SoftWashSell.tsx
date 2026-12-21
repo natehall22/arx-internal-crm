@@ -139,13 +139,19 @@ function SoftWashSheet({ setup, leadId, initial, address, onClose }: { setup: Se
               </select>
             </label>
             <div className="rounded-xl border border-gray-300 p-3">
-              <p className="text-base font-semibold text-gray-900">Price: {big ? 'custom' : `${money(standard)} (most houses)`}</p>
-              <label className="mt-2 flex min-h-[44px] items-center gap-3 text-base text-gray-900">
-                <input type="checkbox" className="h-6 w-6" checked={big} onChange={(e) => setBig(e.target.checked)} />
-                Very large house — custom price
-              </label>
+              <p className="text-base font-semibold text-gray-900">Price</p>
+              <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Price">
+                <button type="button" role="radio" aria-checked={!big} onClick={() => setBig(false)}
+                  className={`min-h-[56px] rounded-lg border-2 px-2 text-base font-semibold text-gray-900 ${!big ? 'border-sky-800 bg-sky-50' : 'border-gray-300 bg-white'}`}>
+                  {money(standard)}<span className="block text-sm font-medium text-gray-900">Standard</span>
+                </button>
+                <button type="button" role="radio" aria-checked={big} onClick={() => setBig(true)}
+                  className={`min-h-[56px] rounded-lg border-2 px-2 text-base font-semibold text-gray-900 ${big ? 'border-sky-800 bg-sky-50' : 'border-gray-300 bg-white'}`}>
+                  Higher price<span className="block text-sm font-medium text-gray-900">Bigger house</span>
+                </button>
+              </div>
               {big ? (
-                <label className="mt-2 block text-sm font-medium text-gray-900">Price ($, at least {money(standard)})
+                <label className="mt-2 block text-sm font-medium text-gray-900">Price for this house ({money(standard)} or more)
                   <input value={custom} onChange={(e) => setCustom(e.target.value)} inputMode="decimal" className={input} />
                 </label>
               ) : null}

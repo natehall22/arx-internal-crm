@@ -103,11 +103,15 @@ struct SoftWashSellSheet: View {
                         }
                     }
                     Section("Price") {
-                        Toggle("Very large house — custom price", isOn: $bigHouse)
+                        Picker("Price", selection: $bigHouse) {
+                            Text("Standard \(money(standardCents))").tag(false)
+                            Text("Bigger house").tag(true)
+                        }
+                        .pickerStyle(.segmented)
                         if bigHouse {
-                            TextField("Price (at least \(money(standardCents)))", text: $customPrice).keyboardType(.decimalPad)
+                            TextField("Price for this house (\(money(standardCents)) or more)", text: $customPrice).keyboardType(.decimalPad)
                         } else {
-                            Text("\(money(standardCents)) (most houses) · due after the wash").foregroundColor(.primary)
+                            Text("\(money(standardCents)) · due after the wash").foregroundColor(.primary)
                         }
                     }
                     if let error {
