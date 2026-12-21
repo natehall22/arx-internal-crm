@@ -1362,6 +1362,14 @@ struct SoftWashInPersonView: Decodable {
         let deadlineLine: String?
         let cancelLine: String?
     }
+    struct TaxRow: Decodable {
+        let label: String
+        let cents: Int
+    }
+    struct AutoLine: Decodable {
+        let name: String
+        let cents: Int
+    }
     struct Disclosure: Decodable {
         let version: String
         let heading: String?
@@ -1380,6 +1388,16 @@ struct SoftWashInPersonView: Decodable {
     let recurring: [Recurring]?
     let recurringTerms: [String]?
     let totalCents: Int?
+    let subtotalCents: Int?
+    let discountCents: Int?
+    let taxRows: [TaxRow]?
+    let autoLines: [AutoLine]?
+    /// The server's words for what is due ("Deposit due after you approve: $X" / "Nothing due today" / empty).
+    let dueText: String?
+    /// The quote's full terms (the fingerprint covers them: the customer must be able to read them before signing).
+    let terms: String?
+    /// The sentence beside the agree tick, built on the server (one source with the web page).
+    let agreeLabel: String?
     let fingerprint: String?
     let selectedIds: [String]?
     let cancelStatement: String?

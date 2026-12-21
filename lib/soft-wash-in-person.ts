@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { doorSaleCancelNotice, DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { approveQuote, loadApproval } from '@/lib/quotes/approve'
+import { quoteAgreeLabel, quoteDueText, quoteOpenState, quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { buildQuoteView, companyForQuote, priceForSelection, type QuoteContext } from '@/lib/quotes/load'
@@ -116,7 +117,7 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
   const { ctx } = opened
   const p = ctx.proposal
   if (await loadApproval(admin, who.org_id, p.id)) return { status: 200, body: { ok: true, already: true } }
-  if ((p.expires_at && Date.parse(p.expires_at) < Date.now()) || !['draft', 'sent', 'viewed'].includes(String(p.status))) return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
+  if (quoteOpenState(p) !== 'open') return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
   const facts = await softWashCancelFacts(admin, who.org_id).catch(() => null)
   const notice = facts ? doorSaleCancelNotice(facts) : null
   if (!notice) return { status: 409, body: { error: 'This agreement can’t be signed yet. Ask the office.' } }
@@ -125,6 +126,7 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
   const view = buildQuoteView({ ctx, state: 'open', company, approval: null, doorNotice: notice, inPerson })
   if (view.state !== 'open') return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
   const selectedIds = [...view.options.filter((o) => o.defaultOn).map((o) => o.id), ...view.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id)]
+  const price = priceForSelection(ctx, selectedIds)
   const lineOf = (l: { id: string; name: string; description: string; cents?: number }) => ({ id: l.id, name: l.name, description: l.description, cents: l.cents ?? 0 })
   return {
     status: 200,
@@ -140,7 +142,14 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
       lines: [...view.required.map(lineOf), ...view.options.filter((o) => selectedIds.includes(o.id)).map(lineOf)],
       recurring: view.recurring.filter((r) => !r.optional || selectedIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description, detail: r.detail })),
       recurringTerms: view.recurringTerms,
-      totalCents: priceForSelection(ctx, selectedIds).totalCents,
+      totalCents: price.totalCents,
+      subtotalCents: price.subtotalCents,
+      discountCents: price.discountCents,
+      taxRows: quoteTaxRows(price, view.tax),
+      autoLines: price.autoLines.map((l) => ({ name: l.name, cents: l.cents })),
+      dueText: quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } }),
+      terms: view.terms,
+      agreeLabel: quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents }),
       fingerprint: view.fingerprint,
       selectedIds,
       cancelStatement: DOOR_SALE_CANCEL_STATEMENT,

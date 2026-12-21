@@ -9,7 +9,7 @@ import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { depositCents } from '@/lib/quotes/settings'
-import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
+import { quoteAgreeLabel, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
 import type { QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
@@ -18,7 +18,7 @@ import { shrinkImage } from '@/lib/photo-shrink'
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
 
-const money = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
+const money = usd
 
 /**
  * The customer's quote page (`/q/<token>`, no login, the company's brand only). Tick the optional items and the total, tax
@@ -161,11 +161,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
-  const taxRows = price.legacy
-    ? [{ label: legacyTaxLabel(view.tax.kind === 'legacy' ? view.tax.percent : 0), cents: price.taxCents }]
-    : price.exempt
-      ? [{ label: 'Sales tax (exempt)', cents: 0 }]
-      : price.taxLines.map((l) => ({ label: taxLineLabel(l), cents: l.amount_cents }))
+  const taxRows = quoteTaxRows(price, view.tax)
 
   return (
     <Shell company={view.company} bottomBar={!a}>
@@ -382,7 +378,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
             ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
               <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
-              <span>{view.hasOneTime ? `I approve this quote for ${money(price.totalCents)}${view.recurring.length > 0 ? ' and the recurring service above' : ''}` : view.drawnSignature ? 'I agree to the service above' : 'I approve the recurring service above'}{view.terms ? ' and agree to the terms' : ''}.</span>
+              <span>{quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
           </section>

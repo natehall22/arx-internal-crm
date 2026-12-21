@@ -160,12 +160,13 @@ struct SoftWashSignHereView: View {
                 Text("Signing on our representative’s phone")
                     .font(.footnote.weight(.semibold)).foregroundColor(ink).textCase(.uppercase)
                 if let v = view { summaryCard(v) }
+                if let t = view?.terms, !t.isEmpty { termsCard }
                 noticeCard
                 consentCard
                 if codeRequired { codeCard }
                 signatureCard
                 photoCard
-                CheckRow(isOn: $agreed, text: "I agree to this agreement and I’m signing it now.", tint: buttonFill)
+                CheckRow(isOn: $agreed, text: view?.agreeLabel ?? "I agree to this agreement and I’m signing it now.", tint: buttonFill)
                 if let error { errorText(error) }
                 bigButton(isBusy ? "Signing…" : "Sign", fill: buttonFill, busy: isBusy) { Task { await sign() } }
                 Button {
@@ -210,13 +211,39 @@ struct SoftWashSignHereView: View {
             }
             if let total = v.totalCents {
                 Divider()
+                ForEach(Array((v.autoLines ?? []).enumerated()), id: \.offset) { _, l in
+                    totalRow(l.name, Self.money(l.cents))
+                }
+                if let sub = v.subtotalCents { totalRow("Subtotal", Self.money(sub)) }
+                if let d = v.discountCents, d > 0 { totalRow("Discount", "-" + Self.money(d)) }
+                ForEach(Array((v.taxRows ?? []).enumerated()), id: \.offset) { _, t in
+                    totalRow(t.label, Self.money(t.cents))
+                }
                 HStack {
                     Text("Total").font(.headline).foregroundColor(ink)
                     Spacer()
                     Text(Self.money(total)).font(.headline).foregroundColor(ink)
                 }
-                Text("Due after the wash").font(.footnote).foregroundColor(ink)
+                if let due = v.dueText, !due.isEmpty {
+                    Text(due).font(.subheadline.weight(.semibold)).foregroundColor(ink)
+                }
             }
+        }
+        .cardStyle()
+    }
+
+    private func totalRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label).font(.body).foregroundColor(ink)
+            Spacer(minLength: 8)
+            Text(value).font(.body).foregroundColor(ink)
+        }
+    }
+
+    private var termsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Terms").font(.headline).foregroundColor(ink)
+            Text(view?.terms ?? "").font(.subheadline).foregroundColor(ink).fixedSize(horizontal: false, vertical: true)
         }
         .cardStyle()
     }
@@ -342,6 +369,7 @@ struct SoftWashSignHereView: View {
 
     // MARK: - Actions
 
+    @MainActor
     private func loadView() async {
         loadError = nil
         do {
@@ -362,6 +390,7 @@ struct SoftWashSignHereView: View {
         }
     }
 
+    @MainActor
     private func check() async {
         guard !isBusy else { return }
         error = nil
@@ -381,6 +410,7 @@ struct SoftWashSignHereView: View {
         }
     }
 
+    @MainActor
     private func sendCode() async {
         guard !isSendingCode, !isBusy else { return }
         error = nil
@@ -396,6 +426,7 @@ struct SoftWashSignHereView: View {
         }
     }
 
+    @MainActor
     private func sign() async {
         guard !isBusy, let v = view, let fingerprint = v.fingerprint, let disclosure = v.disclosure else { return }
         error = nil
@@ -425,7 +456,10 @@ struct SoftWashSignHereView: View {
         } catch let e as SoftWashInPersonError {
             error = e.message
             // The quote changed while the customer read it: reload so the next Sign uses the new fingerprint.
-            if e.changed { await loadView() }
+            if e.changed {
+                await loadView()
+                if let loadError { self.error = "This quote was just updated, and it could not be reloaded: \(loadError)" }
+            }
         } catch {
             self.error = "No connection. Check your signal and tap Sign again."
         }

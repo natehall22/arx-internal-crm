@@ -27,6 +27,7 @@ struct SoftWashSellSheet: View {
     @State private var signingURL: URL?
     @State private var showSignHere = false
     @State private var showShare = false
+    @State private var signedInPerson = false
     @State private var saleSummary: String?
     @State private var keyAnswers = ""
     @State private var requestKey = UUID().uuidString.lowercased()
@@ -136,7 +137,7 @@ struct SoftWashSellSheet: View {
             .sheet(isPresented: $showShare) {
                 if let signingURL { ShareSheet(items: [signingURL]) }
             }
-            .fullScreenCover(isPresented: $showSignHere) {
+            .fullScreenCover(isPresented: $showSignHere, onDismiss: { if signedInPerson { dismiss() } }) {
                 if let signingURL {
                     SoftWashSignHereView(
                         token: Self.token(from: signingURL),
@@ -144,8 +145,8 @@ struct SoftWashSellSheet: View {
                         soldEmail: email,
                         soldPhone: phone,
                         onFinished: { signed in
+                            signedInPerson = signed
                             showSignHere = false
-                            if signed { dismiss() }
                         }
                     )
                 }
