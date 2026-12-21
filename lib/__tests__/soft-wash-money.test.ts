@@ -333,13 +333,6 @@ describe('sub taps Done', () => {
 })
 
 describe('sub owed: small fixes (2026-12-21)', () => {
-  /** The plan's sale chain softWashPlanIds reads (quote → line → plan). */
-  const soldChain = (d: ReturnType<typeof seed>) => {
-    const pr = d.tables.proposals.find((p) => p.id === 'pr1')!
-    pr.created_at = NOW.toISOString()
-    d.tables.proposal_line_items = [{ id: 'line1', org_id: ORG, proposal_id: 'pr1', service_plan_template_id: 'tpl' }]
-    d.tables.service_plans.find((p) => p.id === 'sw')!.quote_line_id = 'line1'
-  }
   const breakCrewReads = (d: ReturnType<typeof seed>) => {
     const client = d.client as unknown as { from: (t: string) => unknown }
     const realFrom = client.from.bind(client)
@@ -350,7 +343,6 @@ describe('sub owed: small fixes (2026-12-21)', () => {
 
   it('a NULL share is listed as "needs a share decision"; an owner sets who did it once (audited); not on an open wash', async () => {
     const d = seed()
-    soldChain(d)
     const heal = breakCrewReads(d)
     expect((await done(d, 'v1')).ok).toBe(true)
     heal()
@@ -370,9 +362,40 @@ describe('sub owed: small fixes (2026-12-21)', () => {
     expect(await setSoftWashShare(d.client, ORG, 'm1', null, 'u-owner')).toMatchObject({ ok: false })
   })
 
+  it('flagged at Done: the crew-unreadable Done stamps sub_share_unknown_at (after billing); older than 365 days is not listed', async () => {
+    const d = seed()
+    const heal = breakCrewReads(d)
+    await done(d, 'v1')
+    heal()
+    const c = d.tables.service_visit_charges.find((x) => x.work_order_id === 'v1')!
+    expect(c.sub_share_unknown_at).toBe(NOW.toISOString())
+    c.sub_share_unknown_at = new Date(NOW.getTime() - 366 * 86_400_000).toISOString()
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [] })
+  })
+
+  it('a wash done while the softWash switch was OFF is never listed for a decision', async () => {
+    const d = seed()
+    swOn = false
+    await done(d, 'v1')
+    swOn = true
+    expect(d.tables.service_visit_charges.find((x) => x.work_order_id === 'v1')!.sub_cost_cents).toBeNull()
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [] })
+  })
+
+  it('owner pick wins the claim over a re-Done (no invoice sent yet): the pick bills once, the Done finds it taken, one email', async () => {
+    const d = seed()
+    // A re-Done after a reopen voided the draft: done again, share still NULL (flagged earlier), no live invoice.
+    const w = d.tables.work_orders.find((x) => x.id === 'v1')!
+    Object.assign(w, { status: 'completed', completed_at: NOW.toISOString(), completed_by: 'u1' })
+    d.tables.service_visit_charges.find((x) => x.work_order_id === 'v1')!.sub_share_unknown_at = NOW.toISOString()
+    expect(await setSoftWashShare(d.client, ORG, 'v1', 'sub1', 'u-owner')).toEqual({ ok: true, owedCents: 15_000 })
+    expect(sent).toHaveLength(1)
+    expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
+    expect(sent).toHaveLength(1)
+  })
+
   it('"nobody is owed" writes 0 and drops it off the list', async () => {
     const d = seed()
-    soldChain(d)
     const heal = breakCrewReads(d)
     await done(d, 'v1')
     heal()

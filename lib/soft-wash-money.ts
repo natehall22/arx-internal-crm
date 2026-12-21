@@ -53,6 +53,12 @@ async function writeSoftWashShare(admin: SupabaseClient, orgId: string, visitId:
   return ((r.data ?? []) as unknown[]).length
 }
 
+/** Crew unreadable at Done: `sub_share_unknown_at` (migration 202612210050) puts the wash on "Needs a share decision". Before the migration: logged only. */
+async function markShareUnknown(admin: SupabaseClient, orgId: string, visitId: string, now: Date): Promise<void> {
+  const { error } = await orgDb(admin, orgId).from('service_visit_charges').update({ sub_share_unknown_at: now.toISOString() }).eq('work_order_id', visitId).is('sub_cost_cents', null)
+  if (error) console.error('[soft wash] could not flag the share for a decision', { orgId, visitId, error })
+}
+
 /** Was this plan made by a door soft wash sale (plan → its quote approval → the proposal's key)? Read errors throw. */
 export async function isSoftWashPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
   const db = orgDb(admin, orgId)
@@ -149,6 +155,19 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
     if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
   }
 
+  const billed = await billSoftWashVisit(admin, orgId, visitId, customerId, userId, now)
+  // Crew unreadable: mark the share for an owner's decision only now, after billing ran, so a pick never races this Done's bill.
+  if (share === 'unknown') await markShareUnknown(admin, orgId, visitId, now)
+  return billed
+}
+
+/**
+ * Steps 2–3: the visit's invoice (the live one, else the auto draft) and the pay-link email. Run by whoever WON the share claim (the
+ * Done that claimed it, or an owner's "Needs a share decision" pick that claimed it first), or by a Done whose crew was unreadable.
+ */
+async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: string, customerId: string | null, userId: string | null, now: Date): Promise<SoftWashDoneResult> {
+  const db = orgDb(admin, orgId)
+  const billing = await import('@/lib/service-billing-db')
   // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now. Any failure
   // here leaves an office note (never silent); the completion and the sub's share stand.
   let invoice: JobInvoice | null = null
@@ -214,7 +233,7 @@ export type SubOwedRow = {
   needsShare?: true
 }
 
-/** How far back "Needs a share decision" looks for soft wash sales (a NULL share is a rare read failure; a year covers any wash). */
+/** How far back "Needs a share decision" looks (by the date the wash was flagged at Done). */
 const NEEDS_SHARE_LOOKBACK_DAYS = 365
 
 /**
@@ -284,31 +303,31 @@ export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string, 
   return { rows }
 }
 
-/** Done soft washes (plans from a `softwash:` sale in the last year) with a price whose share is still NULL: the crew was unreadable at Done. */
+/**
+ * Done washes flagged at Done because their crew could not be read (`sub_share_unknown_at`, set only while the softWash switch was on
+ * — a wash done with the switch off never ran the money step and is never listed), in the last 365 days, share still NULL, with a price.
+ * One query on the flag's date (partial index in 202612210050). Before that migration: none (the flag does not exist yet).
+ */
 async function loadNeedsShareVisitIds(admin: SupabaseClient, orgId: string, now: Date): Promise<string[]> {
-  const db = orgDb(admin, orgId)
-  const [{ softWashPlanIds }, { chunks }] = await Promise.all([import('@/lib/soft-wash-capacity'), import('@/lib/id-chunks')])
-  const since = new Date(now.getTime() - NEEDS_SHARE_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10)
-  const planIds = await softWashPlanIds(admin, orgId, since)
-  const visitIds: string[] = []
-  for (const part of chunks(planIds)) {
-    const { data, error } = await db.from('work_orders').select('id').in('service_plan_id', part).eq('status', 'completed')
-    if (error) throw new Error(`soft wash: read done washes: ${error.message}`)
-    for (const r of (data ?? []) as Array<{ id: string }>) visitIds.push(r.id)
+  const since = new Date(now.getTime() - NEEDS_SHARE_LOOKBACK_DAYS * 86_400_000).toISOString()
+  const { data, error } = await orgDb(admin, orgId)
+    .from('service_visit_charges')
+    .select('work_order_id, price')
+    .gte('sub_share_unknown_at', since)
+    .is('sub_cost_cents', null)
+    .limit(200)
+  if (error) {
+    if (isMissingColumnError(error, 'sub_share_unknown_at')) return []
+    throw new Error(`soft wash: read unset shares: ${error.message}`)
   }
-  const out: string[] = []
-  for (const part of chunks(visitIds)) {
-    const { data, error } = await db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', part).is('sub_cost_cents', null)
-    if (error) throw new Error(`soft wash: read unset shares: ${error.message}`)
-    for (const r of (data ?? []) as Array<{ work_order_id: string; price: number | string | null }>) if (Number(r.price) > 0) out.push(r.work_order_id)
-  }
-  return out
+  return ((data ?? []) as Array<{ work_order_id: string; price: number | string | null }>).filter((r) => Number(r.price) > 0).map((r) => r.work_order_id)
 }
 
 /**
  * "Needs a share decision": an owner says who did a done soft wash whose share was never worked out (owners only; the route checks).
  * `crewId` = one of the company's crews (an outside sub is owed 50%, our own crew 0) or null = nobody is owed. Through the ONE share
- * writer (only while still NULL), with an audit row. No billing or email here: that already ran at Done.
+ * writer (only while still NULL), with an audit row. The claim winner bills: when no invoice was sent yet (a re-Done that lost the claim to
+ * this pick), the pick runs the same invoice + pay-link step; once one is sent, never again.
  */
 export async function setSoftWashShare(
   admin: SupabaseClient,
@@ -350,6 +369,18 @@ export async function setSoftWashShare(
   await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.set_share', recordIds: [visitId], result: 'ok', detail: `Soft wash share set by an owner: ${(cents / 100).toFixed(2)}` }).catch((e) =>
     console.error('[soft wash] audit row not written for set share', { orgId, visitId, error: e })
   )
+  // This pick won the claim, so it bills when the visit has no invoice sent yet (a re-Done after a reopen that lost the claim to this
+  // pick returned without billing). A visit whose invoice is already sent or settled is never billed or emailed again.
+  try {
+    const { visitLiveInvoice } = await import('@/lib/service-billing-db')
+    const prior = await visitLiveInvoice(admin, orgId, visitId)
+    if (!prior || prior.status === 'draft') {
+      const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
+      await billSoftWashVisit(admin, orgId, visitId, (plan as { customer_id?: string | null } | null)?.customer_id ?? null, userId, new Date())
+    }
+  } catch (e) {
+    console.error('[soft wash] billing after an owner share pick failed', { orgId, visitId, error: e })
+  }
   return { ok: true, owedCents: cents }
 }
 

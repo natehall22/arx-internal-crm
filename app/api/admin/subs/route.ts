@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+
+import { isMissingColumnError } from '@/lib/missing-column'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadInstallAccountState } from '@/lib/install-account-db'
@@ -284,6 +286,21 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({
         error: 'Cannot delete subcontractor with assigned jobs or work orders. Reassign or complete them first, or deactivate the sub instead.'
       }, { status: 400 })
+    }
+
+    // A sub owed (or paid) a soft wash share keeps its row: the owed list names it (FK RESTRICT, migration 202612210050).
+    // Before that migration the column is missing: nothing to protect yet.
+    const { data: owedRows, error: owedErr } = await supabase
+      .from('service_visit_charges')
+      .select('work_order_id')
+      .eq('sub_owed_to_id', id)
+      .eq('org_id', profile.org_id)
+      .limit(1)
+    if (owedErr && !isMissingColumnError(owedErr, 'sub_owed_to_id') && !/does not exist|schema cache/i.test(owedErr.message ?? '')) {
+      return NextResponse.json({ error: 'Could not check this sub. Try again.' }, { status: 503 })
+    }
+    if (owedRows && owedRows.length > 0) {
+      return NextResponse.json({ error: 'This sub has soft wash pay on record. Deactivate the sub instead.' }, { status: 400 })
     }
 
     const { error } = await supabase
