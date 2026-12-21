@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { dueTimeLabel } from '@/lib/reminder-time'
 
 /**
@@ -24,7 +25,9 @@ function dayLabel(ymd: string, today: string | undefined): string {
 }
 
 export default function FollowUpSection({ leadId, disposition, savedDisposition, isOnline }: { leadId: string | null | undefined; disposition: string; savedDisposition?: string | null; isOnline: boolean }) {
-  const usable = !!leadId && UUID_RE.test(leadId) && isOnline
+  // Tasks + door knocking from the shared, cached feature map (no extra request when the company has Tasks off).
+  const features = useOrgFeatures()
+  const usable = !!leadId && UUID_RE.test(leadId) && isOnline && features.reminders && features.canvassing
   const [setup, setSetup] = useState<Setup | null>(null)
   const [open, setOpen] = useState(false)
   const [pick, setPick] = useState<string>('')

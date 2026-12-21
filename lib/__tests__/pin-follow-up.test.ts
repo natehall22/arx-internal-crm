@@ -19,14 +19,14 @@ jest.mock('@/lib/calendar/connection', () => ({
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { buildTaskEvent } from '@/lib/reminder-calendar'
-import { createReminder, reminderHref } from '@/lib/reminders'
+import { createReminder, parseReminderInput, reminderHref, resetReminderColumnCacheForTests, updateReminder } from '@/lib/reminders'
 import { createPinFollowUp, followUpBody, followUpPresets, loadPinFollowUps, readPinFollowUpInput } from '@/lib/pin-follow-up'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
 const ORG_B = '22222222-2222-4222-8222-222222222222'
 const NY = 'America/New_York'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const [REP, OTHER, PIN, PIN_OTHER, PIN_B, OUTSIDER] = [1, 2, 3, 4, 5, 6].map(id)
+const [REP, OTHER, PIN, PIN_OTHER, PIN_B, OUTSIDER, SALES_LEAD, OWNPINS] = [1, 2, 3, 4, 5, 6, 7, 8].map(id)
 // Fri Nov 20 2026, 3:30 PM in New York.
 const NOW = new Date('2026-11-20T20:30:00Z')
 const TOMORROW = '2026-11-21'
@@ -40,10 +40,12 @@ const make = (o: { features?: Record<string, boolean>; visibility?: string } = {
       { id: REP, org_id: ORG, active: true, full_name: 'Rep', role: 'sales_rep', canvass_pin_visibility: o.visibility ?? 'org', team_id: null, region_id: null },
       { id: OTHER, org_id: ORG, active: true, full_name: 'Other', role: 'sales_rep', canvass_pin_visibility: 'org', team_id: null, region_id: null },
       { id: OUTSIDER, org_id: ORG_B, active: true, full_name: 'B person', role: 'sales_rep' },
+      { id: OWNPINS, org_id: ORG, active: true, full_name: 'Own pins only', role: 'sales_rep', canvass_pin_visibility: 'own', team_id: null, region_id: null },
     ],
     leads: [
       { id: PIN, org_id: ORG, address_text: '410 Amhurst St SW', lat: 35.4, lng: -80.6, owner_user_id: REP, pin_attributed_user_id: REP, category: null },
       { id: PIN_OTHER, org_id: ORG, address_text: '12 Oak St', lat: 35.41, lng: -80.61, owner_user_id: OTHER, pin_attributed_user_id: OTHER, category: null },
+      { id: SALES_LEAD, org_id: ORG, address_text: '1 Main St', lat: null, lng: null, owner_user_id: REP, pin_attributed_user_id: REP, category: null },
       { id: PIN_B, org_id: ORG_B, address_text: '9 Elm St', lat: 35.4, lng: -80.6, owner_user_id: OUTSIDER, pin_attributed_user_id: OUTSIDER, category: null },
     ],
     customers: [], production_jobs: [], referral_partners: [], properties: [], reminders: [], notifications: [], ai_audit_log: [],
@@ -51,6 +53,7 @@ const make = (o: { features?: Record<string, boolean>; visibility?: string } = {
   }, { idFactory: () => id(seq++) })
 
 beforeEach(() => {
+  resetReminderColumnCacheForTests()
   connected.clear()
   created = 0
   calendar.createEvent.mockClear()
@@ -127,9 +130,13 @@ describe('permission', () => {
 
     const db = make()
     expect(await createPinFollowUp(db.client as never, rep, { ...input, leadId: PIN_B }, NOW)).toMatchObject({ ok: false, status: 404 })
-    // The generic task route cannot attach a task to a pin the person cannot see either.
+    // A lead with no point is not a pin.
+    expect(await createPinFollowUp(db.client as never, rep, { ...input, leadId: SALES_LEAD }, NOW)).toMatchObject({ ok: false, status: 404 })
+    // The generic task route never links a pin (leadId in a request body is ignored); the trusted extra is still pin-checked.
+    const parsed = parseReminderInput({ assigneeId: REP, dueOn: TOMORROW, body: 'x', leadId: PIN }, '2026-11-20')
+    expect(parsed.ok && parsed.input).not.toHaveProperty('leadId')
     const viewer = { userId: REP, orgId: ORG, ownerLike: false, jobBoard: false, managerLike: false, pricingBarred: false } as never
-    expect(await createReminder(own.client as never, ORG, { id: REP, name: 'Rep', viewer }, { assigneeId: REP, dueOn: TOMORROW, body: 'x', leadId: PIN_OTHER }, NOW)).toMatchObject({ ok: false, status: 404 })
+    expect(await createReminder(own.client as never, ORG, { id: REP, name: 'Rep', viewer }, { assigneeId: REP, dueOn: TOMORROW, body: 'x' }, NOW, { leadId: PIN_OTHER })).toMatchObject({ ok: false, status: 404 })
     expect(db.tables.reminders).toHaveLength(0)
 
     const off = make({ features: { reminders: false, canvassing: true } })
@@ -163,5 +170,37 @@ describe('before migration 202612210110 (no reminders.lead_id)', () => {
     expect(calendar.createEvent).toHaveBeenCalledTimes(1)
     expect((calendar.createEvent.mock.calls[0] as unknown[])[0]).toMatchObject({ summary: 'Task: Follow up: 410 Amhurst St SW — come back after 5' })
     expect(await loadPinFollowUps(db.client as never, rep, PIN, NOW)).toMatchObject({ ok: true, linkReady: false, followUps: [] })
+    // No link, but the audit marker still stops a hand-off to someone who can't see the house.
+    const other = { ...rep, id: OTHER }
+    const o = await createPinFollowUp(db.client as never, other, { leadId: PIN_OTHER, dueOn: TOMORROW, dueTime: '09:00', note: '' }, NOW)
+    if (!o.ok) throw new Error('setup')
+    expect(await updateReminder(db.client as never, ORG, { id: OTHER, name: 'Other', seesAll: false, mayEditAll: false }, o.reminder.id, { assigneeId: OWNPINS }, NOW)).toMatchObject({ ok: false, status: 403 })
+  })
+})
+
+describe('hand-off of a follow-up (it names an address)', () => {
+  const office = { id: REP, name: 'Rep', seesAll: false, mayEditAll: false }
+  test('linked: only to someone who can see the pin', async () => {
+    const db = make()
+    const r = await createPinFollowUp(db.client as never, rep, { leadId: PIN_OTHER, dueOn: TOMORROW, dueTime: '09:00', note: '' }, NOW)
+    if (!r.ok) throw new Error('setup')
+    expect(await updateReminder(db.client as never, ORG, office, r.reminder.id, { assigneeId: OWNPINS }, NOW)).toMatchObject({ ok: false, status: 403 })
+    expect((db.tables.reminders[0] as Record<string, unknown>).assignee_user_id).toBe(REP)
+    expect(await updateReminder(db.client as never, ORG, office, r.reminder.id, { assigneeId: OTHER }, NOW)).toMatchObject({ ok: true })
+  })
+
+  test('audit row failing = no task; a plain task still hands off freely', async () => {
+    const db = make()
+    const realFrom = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    ;(db.client as { from: unknown }).from = (table: string) => {
+      const q = (realFrom as (t: string) => unknown)(table) as Record<string, unknown>
+      return table === 'ai_audit_log' ? { ...q, insert: () => Promise.resolve({ data: null, error: { message: 'down' } }) } : q
+    }
+    expect(await createPinFollowUp(db.client as never, rep, { leadId: PIN, dueOn: TOMORROW, dueTime: '09:00', note: '' }, NOW)).toMatchObject({ ok: false, status: 503 })
+    expect(db.tables.reminders).toHaveLength(0)
+    const viewer = { userId: REP, orgId: ORG, ownerLike: true, jobBoard: true, managerLike: false, pricingBarred: false } as never
+    const plain = await createReminder(db.client as never, ORG, { id: REP, name: 'Rep', viewer }, { assigneeId: REP, dueOn: TOMORROW, body: 'Call', dueTime: '10:00' }, NOW)
+    if (!plain.ok) throw new Error('setup')
+    expect(await updateReminder(db.client as never, ORG, office, plain.reminder.id, { assigneeId: OWNPINS }, NOW)).toMatchObject({ ok: true })
   })
 })

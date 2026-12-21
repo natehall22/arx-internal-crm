@@ -8,14 +8,17 @@
  *    an address" — for pin follow-ups only (docs/rules/customers-and-threads.md). Never private.
  *  - Link: `reminders.lead_id` (migration 202612210110). Before it the task saves without the link (its text names the house).
  *  - Double tap / retry: an OPEN task of this person with the same text, day and time answers with that task (no second one).
- *  - Audit: one `ai_audit_log` row per follow-up made (`writeAudit`; no address or note in it).
+ *  - Audit: one `ai_audit_log` row per follow-up, written BEFORE the task (ids, day and time; no address or note). It doubles as
+ *    the marker `updateReminder` uses to refuse handing a follow-up to someone who can't see the pin when `lead_id` is absent.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { canvassPinVisibleTo } from '@/lib/canvass-pin-access'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { canSeeAllReminders, createReminder, listReminders, REMINDER_BODY_MAX, type ReminderRow } from '@/lib/reminders'
+import { randomUUID } from 'crypto'
+
+import { canSeeAllReminders, createReminder, leadColumnKnownMissing, listReminders, noteLeadColumnMissing, PIN_FOLLOW_UP_AUDIT_TOOL, REMINDER_BODY_MAX, type ReminderRow } from '@/lib/reminders'
 import { dueTimeLabel, parseDueTime, TASK_DEFAULT_MINUTES } from '@/lib/reminder-time'
 import { addDaysYmd, isYmd } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -66,7 +69,9 @@ async function gate(admin: SupabaseClient, orgId: string): Promise<Fail | null> 
 
 /** Is the pin link there yet (migration 202612210110)? */
 export async function pinLinkReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  if (leadColumnKnownMissing()) return false
   const { error } = await orgDb(admin, orgId).from('reminders').select('id, lead_id').limit(1)
+  if (error) noteLeadColumnMissing()
   return !error
 }
 
@@ -107,26 +112,27 @@ export async function createPinFollowUp(
     if (row) return { ok: true, reminder: row, linked: row.leadId === input.leadId, reused: true }
   }
 
+  // The audit row goes FIRST, with the task's id made here: it is also the marker that this task is a pin follow-up (a hand-off
+  // check in `updateReminder` reads it when there is no `lead_id`). No audit row = no task.
+  const taskId = randomUUID()
+  const { writeAudit } = await import('@/lib/ai-connector/audit')
+  try {
+    await writeAudit(admin, { orgId, userId: actor.id, clientId: null, tool: PIN_FOLLOW_UP_AUDIT_TOOL, recordIds: [taskId, pin.id], result: 'ok', detail: `Pin follow-up set for ${input.dueOn} ${input.dueTime}` })
+  } catch (e) {
+    console.error('[pin follow-up] audit row not written', { orgId, error: e })
+    return { ok: false, status: 503, error: 'Could not save the follow-up. Try again.' }
+  }
   const { resolveThreadViewer } = await import('@/lib/threads/viewer')
   const viewer = await resolveThreadViewer(admin, actor)
   const made = await createReminder(
     admin,
     orgId,
     { id: actor.id, name: actor.full_name, viewer, mayPrivate: false },
-    { assigneeId: actor.id, dueOn: input.dueOn, dueTime: input.dueTime, durationMinutes: TASK_DEFAULT_MINUTES, body, leadId: pin.id },
-    now
+    { assigneeId: actor.id, dueOn: input.dueOn, dueTime: input.dueTime, durationMinutes: TASK_DEFAULT_MINUTES, body },
+    now,
+    { id: taskId, leadId: pin.id }
   )
   if (!made.ok) return made
-  const { writeAudit } = await import('@/lib/ai-connector/audit')
-  await writeAudit(admin, {
-    orgId,
-    userId: actor.id,
-    clientId: null,
-    tool: 'canvass.pin_follow_up',
-    recordIds: [made.reminder.id, pin.id],
-    result: 'ok',
-    detail: `Pin follow-up set for ${input.dueOn} ${input.dueTime}`,
-  }).catch((e) => console.error('[pin follow-up] audit row not written', { orgId, reminderId: made.reminder.id, error: e }))
   return { ok: true, reminder: made.reminder, linked: made.reminder.leadId === pin.id, reused: false }
 }
 

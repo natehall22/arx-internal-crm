@@ -1,7 +1,7 @@
 /**
  * May this person see this canvass pin (a `leads` row)? The single-pin form of the map's own rules, for tools that act on one pin
  * by id (pin follow-ups, the task that links to a pin). Same answer as the map:
- *  - the pin is this company's (`orgDb`) and inside the person's work-category limit (`loadCategoryScope` + `leadInScope` rule);
+ *  - the pin is this company's (`orgDb`), is on the map (has lat + lng, the map's own filter) and inside the person's work-category limit (`loadCategoryScope` + `leadInScope` rule);
  *  - managers (`CANVASS_PIN_MANAGER_ROLES`) and super admins, or `canvass_pin_visibility` = org (the default): every pin;
  *  - territory: the pin's point sits inside one of the person's / their team's work areas;
  *  - own / team / region: the pin's owner or first pinner is the person, or someone on their team / region.
@@ -43,6 +43,8 @@ export async function canvassPinVisibleTo(admin: SupabaseClient, orgId: string, 
   const viewer = me as Viewer | null
   if (meErr || !viewer || viewer.active === false || !pinData) return null
   const pin = pinData
+  // Only a real pin: the map shows a lead only when it has a point (lat + lng), so a plain sales lead is not a pin.
+  if (pin.lat == null || pin.lng == null) return null
   const scope = await loadCategoryScope(admin, orgId, { id: userId })
   if (!categoryAllowed(scope, pin.category ?? null)) return null
   const out: VisiblePin = { id: pin.id, address_text: pin.address_text, lat: pin.lat, lng: pin.lng }
