@@ -260,33 +260,48 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
 /** How far ahead "upcoming" soft wash visits are looked for when a sub is picked (the visit window plus moves). */
 const UPCOMING_DAYS = 90
 
-/** Upcoming (today on) soft wash visits still on no crew: what picking a sub would hand them. Read errors throw. */
-export async function loadUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Array<{ id: string; day: string }>> {
+/** Upcoming (today on, scheduled) soft wash visits on `crew` (null = still on no crew): what picking / changing the sub would move. Read errors throw. */
+export async function loadUpcomingSoftWashVisits(admin: SupabaseClient, orgId: string, crew: string | null, now = new Date()): Promise<Array<{ id: string; day: string }>> {
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
   const { softWashPlanVisits } = await import('@/lib/soft-wash-capacity')
-  return (await softWashPlanVisits(admin, orgId, today, addDaysYmd(today, UPCOMING_DAYS), { onlyUnassigned: true })).filter((v) => v.status === 'scheduled')
+  return (await softWashPlanVisits(admin, orgId, today, addDaysYmd(today, UPCOMING_DAYS), { crew })).filter((v) => v.status === 'scheduled')
+}
+
+/** Upcoming soft wash visits still on no crew. */
+export function loadUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Array<{ id: string; day: string }>> {
+  return loadUpcomingSoftWashVisits(admin, orgId, null, now)
 }
 
 /**
- * A sub was just picked in the setup (owner, 2026-12-20): every upcoming soft wash visit still on no crew goes to them, in one
- * conditional write (only rows still unassigned and scheduled, so a visit the office assigned in between keeps its crew), with an audit row.
- * Their crew-day link then lists them (it reads the visit's crew live). Returns how many moved.
+ * The sub was just picked or changed in the setup (owner, 2026-12-20/21): upcoming soft wash visits on `fromCrew` (null = on no crew;
+ * an id = the previous sub's, only when the owner said yes) go to `toSub`, in one conditional write per chunk (only rows still on
+ * `fromCrew` and scheduled, so a visit the office moved in between keeps its crew), with an audit row. Their crew-day link then lists
+ * them (it reads the visit's crew live). Returns how many moved. Throws on a read / write error.
  */
-export async function assignUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, subId: string, userId: string, now = new Date()): Promise<number> {
-  const ids = (await loadUnassignedSoftWashVisits(admin, orgId, now)).map((v) => v.id)
+export async function moveUpcomingSoftWashVisits(admin: SupabaseClient, orgId: string, toSub: string, userId: string, fromCrew: string | null, now = new Date()): Promise<number> {
+  if (fromCrew === toSub) return 0
+  const ids = (await loadUpcomingSoftWashVisits(admin, orgId, fromCrew, now)).map((v) => v.id)
   if (ids.length === 0) return 0
   const db = orgDb(admin, orgId)
   let moved: string[] = []
   for (const part of chunks(ids)) {
-    const { data, error } = await db.from('work_orders').update({ assigned_sub_id: subId, stop_order: null }).in('id', part).is('assigned_sub_id', null).eq('status', 'scheduled').select('id')
+    let q = db.from('work_orders').update({ assigned_sub_id: toSub, stop_order: null }).in('id', part).eq('status', 'scheduled')
+    q = fromCrew === null ? q.is('assigned_sub_id', null) : q.eq('assigned_sub_id', fromCrew)
+    const { data, error } = await q.select('id')
     if (error) throw new Error(`soft wash: assign visits: ${error.message}`)
     moved = moved.concat(((data ?? []) as Array<{ id: string }>).map((r) => r.id))
   }
   if (moved.length) {
     const { writeAudit } = await import('@/lib/ai-connector/audit')
-    await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.assign_to_sub', recordIds: moved, result: 'ok', detail: `${moved.length} upcoming soft wash visit(s) assigned to the soft wash sub` }).catch((e) =>
+    const what = fromCrew === null ? 'on no crew' : 'from the previous soft wash sub'
+    await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.assign_to_sub', recordIds: moved, result: 'ok', detail: `${moved.length} upcoming soft wash visit(s) ${what} assigned to the soft wash sub` }).catch((e) =>
       console.error('[soft wash] audit row not written for assign', { orgId, error: e })
     )
   }
   return moved.length
+}
+
+/** Upcoming soft wash visits on no crew go to the sub just picked. */
+export function assignUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, subId: string, userId: string, now = new Date()): Promise<number> {
+  return moveUpcomingSoftWashVisits(admin, orgId, subId, userId, null, now)
 }

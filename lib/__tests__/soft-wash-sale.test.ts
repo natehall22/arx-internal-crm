@@ -50,7 +50,7 @@ jest.mock('@/lib/quotes/links', () => ({
 }))
 
 // eslint-disable-next-line import/first
-import { assignUnassignedSoftWashVisits, loadSoftWashOpenDays, loadUnassignedSoftWashVisits, sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
+import { assignUnassignedSoftWashVisits, loadSoftWashOpenDays, loadUnassignedSoftWashVisits, moveUpcomingSoftWashVisits, sellSoftWashAtPin, softWashBookedCounts } from '@/lib/soft-wash-db'
 // eslint-disable-next-line import/first
 import { readSoftWashSaleInput, readSoftWashSettings, softWashOpenDays, softWashReady } from '@/lib/soft-wash'
 // eslint-disable-next-line import/first
@@ -233,6 +233,26 @@ describe('door soft wash sale', () => {
     fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }, { id: 'plan-sw2', org_id: ORG_A, quote_line_id: 'sold-line-2' }]
     const counts = await softWashBookedCounts(fake.client, ORG_A, readSoftWashSettings({ softWash }), '2027-03-23', '2027-03-23', NOW)
     expect(counts.get('2027-03-23')).toBe(2) // the sub's own visit + the unassigned soft wash
+  })
+
+  it('sub changed A \u2192 B: A\u2019s upcoming washes count on B only once moved (kept on A they are A\u2019s work, not B\u2019s load)', async () => {
+    const OLD = '55555555-5555-4555-8555-555555555555'
+    seed({ settings: { softWash: { ...softWash, subId: SUB } }, visits: [
+      { id: 'a1', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'scheduled' },
+      { id: 'a2', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-sw1', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'completed' },
+      { id: 'mow', org_id: ORG_A, work_order_type: 'service_visit', service_plan_id: 'plan-mow', assigned_sub_id: OLD, scheduled_date: '2027-03-25', status: 'scheduled' },
+    ] })
+    fake.tables.proposals.push({ id: 'sold-1', org_id: ORG_A, status: 'accepted', created_at: NOW.toISOString(), estimate_source_key: 'softwash:sold-1' })
+    fake.tables.proposal_line_items.push({ id: 'sold-line-1', org_id: ORG_A, proposal_id: 'sold-1', service_plan_template_id: TEMPLATE, plan_start_date: '2027-03-25' })
+    fake.tables.service_plans = [{ id: 'plan-sw1', org_id: ORG_A, quote_line_id: 'sold-line-1' }, { id: 'plan-mow', org_id: ORG_A, quote_line_id: null }]
+    fake.tables.ai_audit_log = []
+    const load = async () => (await softWashBookedCounts(fake.client, ORG_A, readSoftWashSettings({ softWash: { ...softWash, subId: SUB } }), '2027-03-25', '2027-03-25', NOW)).get('2027-03-25') ?? 0
+    expect(await load()).toBe(0) // kept on A
+    expect(await moveUpcomingSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', OLD, NOW)).toBe(1)
+    const crewOf = (id: string) => fake.tables.work_orders.find((w) => w.id === id)!.assigned_sub_id
+    expect([crewOf('a1'), crewOf('a2'), crewOf('mow')]).toEqual([SUB, OLD, OLD]) // only the upcoming scheduled soft wash moves
+    expect(await load()).toBe(1) // moved: now B's load
+    expect(await moveUpcomingSoftWashVisits(fake.client, ORG_A, SUB, 'owner-1', SUB, NOW)).toBe(0) // same sub = no-op
   })
 
   it('picking a sub hands it every UPCOMING soft wash visit still on no crew (one write + audit); assigned, past, cancelled and other visits stay', async () => {

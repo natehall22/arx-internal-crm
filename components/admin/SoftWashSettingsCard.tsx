@@ -24,10 +24,12 @@ export default function SoftWashSettingsCard() {
   const [max, setMax] = useState('3')
   const [terms, setTerms] = useState('')
   const [unassigned, setUnassigned] = useState<number | null>(null)
+  const [onSub, setOnSub] = useState<number | null>(null)
 
-  function fill(d: { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null }) {
+  function fill(d: { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null; subUpcoming?: number | null }) {
     if (!d.settings) return
     setUnassigned(d.unassignedUpcoming ?? null)
+    setOnSub(d.subUpcoming ?? null)
     setS(d.settings)
     if (d.templates) setTemplates(d.templates)
     if (d.subs) setSubs(d.subs)
@@ -42,20 +44,30 @@ export default function SoftWashSettingsCard() {
       .catch(() => null)
   }, [])
 
-  async function save(patch: Record<string, unknown>) {
+  async function save(patch: Record<string, unknown>, extra: Record<string, unknown> = {}) {
     setBusy(true)
-    const res = await fetch('/api/admin/soft-wash', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ softWash: patch }) }).catch(() => null)
-    const data = res ? ((await res.json().catch(() => ({}))) as { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null; assigned?: number | null; error?: string }) : null
+    const res = await fetch('/api/admin/soft-wash', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ softWash: patch, ...extra }) }).catch(() => null)
+    const data = res
+      ? ((await res.json().catch(() => ({}))) as { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null; subUpcoming?: number | null; assigned?: number | null; assignFailed?: boolean; error?: string })
+      : null
     setBusy(false)
-    if (!res?.ok || !data?.settings) return toast.error(data?.error || 'Could not save')
-    fill(data)
+    if (!res?.ok || (!data?.settings && !data?.assignFailed)) return toast.error(data?.error || 'Could not save')
+    if (data.settings) fill(data)
+    if (data.assignFailed) return toast.error('Sub saved, but the upcoming washes could not be moved to them. Try picking the sub again, or assign them on the Visits board.')
     toast.success(data.assigned ? `Saved · ${data.assigned} upcoming ${data.assigned === 1 ? 'wash' : 'washes'} moved to the sub` : 'Saved')
   }
 
   async function pickSub(id: string | null) {
     const name = subs.find((c) => c.id === id)?.name ?? 'the sub'
-    if (id && unassigned && !(await confirmDialog({ title: `${unassigned} upcoming ${unassigned === 1 ? 'wash' : 'washes'} will go to ${name}`, description: 'Washes with no crew yet move to their crew list now. Washes already on a crew stay where they are.', confirmLabel: 'Pick this sub' }))) return
-    await save({ subId: id })
+    const prevName = subs.find((c) => c.id === s?.subId)?.name ?? 'the current sub'
+    const washes = (n: number) => `${n} upcoming ${n === 1 ? 'wash' : 'washes'}`
+    if (id && unassigned && !(await confirmDialog({ title: `${washes(unassigned)} will go to ${name}`, description: 'Washes with no crew yet move to their crew list now. Washes already on a crew stay where they are.', confirmLabel: 'Pick this sub' }))) return
+    // Changing A → B: A's own upcoming washes move only when the owner says so (closing the question keeps them on A).
+    let moveFromPrevious = false
+    if (id && s?.subId && s.subId !== id && onSub) {
+      moveFromPrevious = await confirmDialog({ title: `${washes(onSub)} on ${prevName} — move them to ${name} too?`, description: `Move them to ${name}'s crew list now, or keep them on ${prevName}.`, confirmLabel: `Move to ${name}`, cancelLabel: `Keep on ${prevName}` })
+    }
+    await save({ subId: id }, moveFromPrevious ? { moveFromPrevious: true } : {})
   }
 
   if (!s) return null

@@ -28,7 +28,7 @@ import { join } from 'path'
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { PICK_CREW_FOR_DONE, applyVisitAction, loadVisits } from '@/lib/service-plans-db'
-import { loadSoftWashSubOwed, markSoftWashSubPaid, onSoftWashVisitDone } from '@/lib/soft-wash-money'
+import { loadSoftWashSubOwed, markSoftWashSubPaid, onSoftWashVisitDone, setSoftWashShare } from '@/lib/soft-wash-money'
 import { softWashShareCents, subOwedTotals } from '@/lib/soft-wash'
 
 const ORG = 'org-a'
@@ -50,7 +50,7 @@ function seed(o: { email?: string | null; price?: number; key?: string; autoDraf
       orgs: [{ id: ORG, name: 'Wash Co', settings: { features: { servicePlans: true }, ...(o.noSub ? {} : { softWash: { subId: SW_SUB } }), ...(o.autoDraft ? { serviceBilling: { autoDraftOnDone: true } } : {}) }, timezone: 'America/New_York' }],
       customers: [{ id: 'c1', org_id: ORG, name: 'Pat', email: o.email === undefined ? 'pat@example.com' : o.email, tax_exempt: false }],
       properties: [{ id: 'p1', org_id: ORG, customer_id: 'c1', address_text: '1 Oak St' }],
-      sub_contractors: [{ id: 'sub1', org_id: ORG, name: 'Wash Sub' }],
+      sub_contractors: [{ id: 'sub1', org_id: ORG, company_name: 'Wash Sub' }],
       service_plans: [
         { id: 'sw', org_id: ORG, customer_id: 'c1', property_id: 'p1', name: 'Soft wash', billing_basis: 'per_visit', price: o.price ?? 300, taxable: false, quote_approval_id: 'qa1', one_off: true },
         { id: 'mow', org_id: ORG, customer_id: 'c1', property_id: 'p1', name: 'Mowing', billing_basis: 'per_visit', price: 45, taxable: false, quote_approval_id: 'qa2' },
@@ -153,7 +153,7 @@ describe('sub taps Done', () => {
 
   it('pay follows the calendar: a sub picked in the setup, wash scheduled to ANOTHER outside sub -> that sub is owed', async () => {
     const d = seed()
-    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, company_name: 'Other Sub' })
     d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = 'sub2'
     expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: null, subId: 'sub2' }, { now: NOW, onlySubId: 'sub2' })).ok).toBe(true)
     expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', owedCents: 15_000, subId: 'sub2', subName: 'Other Sub' })] })
@@ -185,7 +185,7 @@ describe('sub taps Done', () => {
     await done(d, 'v1')
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
     expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'reopen' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
-    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, company_name: 'Other Sub' })
     expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'assign', subId: 'sub2' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
     expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
@@ -206,7 +206,7 @@ describe('sub taps Done', () => {
 
   it('reassigning a wash moves it between crew-day lists (the only calendar a sub sees: it reads the crew live)', async () => {
     const d = seed()
-    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, company_name: 'Other Sub' })
     const listOf = async (subId: string) => (await loadVisits(d.client, ORG, { from: '2026-12-19', to: '2026-12-19', subId, accessNotes: true })).map((v) => v.id)
     expect(await listOf('sub1')).toContain('v1')
     expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'assign', subId: 'sub2' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
@@ -332,13 +332,101 @@ describe('sub taps Done', () => {
   })
 })
 
+describe('sub owed: small fixes (2026-12-21)', () => {
+  /** The plan's sale chain softWashPlanIds reads (quote → line → plan). */
+  const soldChain = (d: ReturnType<typeof seed>) => {
+    const pr = d.tables.proposals.find((p) => p.id === 'pr1')!
+    pr.created_at = NOW.toISOString()
+    d.tables.proposal_line_items = [{ id: 'line1', org_id: ORG, proposal_id: 'pr1', service_plan_template_id: 'tpl' }]
+    d.tables.service_plans.find((p) => p.id === 'sw')!.quote_line_id = 'line1'
+  }
+  const breakCrewReads = (d: ReturnType<typeof seed>) => {
+    const client = d.client as unknown as { from: (t: string) => unknown }
+    const realFrom = client.from.bind(client)
+    const broken = { maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }
+    client.from = (t: string) => (t === 'sub_contractors' ? { select: () => ({ eq: () => ({ ...broken, eq: () => broken }) }) } : realFrom(t))
+    return () => void (client.from = realFrom)
+  }
+
+  it('a NULL share is listed as "needs a share decision"; an owner sets who did it once (audited); not on an open wash', async () => {
+    const d = seed()
+    soldChain(d)
+    const heal = breakCrewReads(d)
+    expect((await done(d, 'v1')).ok).toBe(true)
+    heal()
+    const list = await loadSoftWashSubOwed(d.client, ORG, NOW)
+    expect(list).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', needsShare: true, owedCents: 0 })] })
+    audits.length = 0
+    expect(await setSoftWashShare(d.client, ORG, 'v1', 'nope', 'u-owner')).toMatchObject({ ok: false, status: 400 })
+    expect(await setSoftWashShare(d.client, OTHER, 'v1', 'sub1', 'u-owner')).toMatchObject({ ok: false, status: 404 })
+    expect(await setSoftWashShare(d.client, ORG, 'v1', 'sub1', 'u-owner')).toEqual({ ok: true, owedCents: 15_000 })
+    expect(await setSoftWashShare(d.client, ORG, 'v1', null, 'u-owner')).toMatchObject({ ok: false, status: 409 })
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')).toMatchObject({ sub_cost_cents: 15_000, sub_owed_to_id: 'sub1' })
+    expect(audits).toEqual([expect.objectContaining({ tool: 'soft_wash.set_share', recordIds: ['v1'] })])
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', owedCents: 15_000, subName: 'Wash Sub' })] })
+    expect(sent).toHaveLength(1) // setting the share never bills or emails again
+    // Not done (scheduled) → refused.
+    d.tables.work_orders.find((w) => w.id === 'm1')!.status = 'scheduled'
+    expect(await setSoftWashShare(d.client, ORG, 'm1', null, 'u-owner')).toMatchObject({ ok: false })
+  })
+
+  it('"nobody is owed" writes 0 and drops it off the list', async () => {
+    const d = seed()
+    soldChain(d)
+    const heal = breakCrewReads(d)
+    await done(d, 'v1')
+    heal()
+    expect(await setSoftWashShare(d.client, ORG, 'v1', null, 'u-owner')).toEqual({ ok: true, owedCents: 0 })
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [] })
+  })
+
+  it('the row shows the crew the share was owed to at Done, not the visit’s crew now', async () => {
+    const d = seed()
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, company_name: 'Other Sub' })
+    await done(d, 'v1')
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_owed_to_id).toBe('sub1')
+    d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = 'sub2'
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', subId: 'sub1', subName: 'Wash Sub' })] })
+  })
+
+  it('before migration 202612210010 the claim still writes (retry without the column) and the list falls back to the visit’s crew', async () => {
+    const d = seed()
+    const client = d.client as unknown as { from: (t: string) => unknown }
+    const realFrom = client.from.bind(client)
+    const missing = { data: null, error: { code: '42703', message: 'column service_visit_charges.sub_owed_to_id does not exist' } }
+    // Any chain on the new column answers "missing column" (filters chain; awaiting it resolves to the error).
+    const fails = (): unknown => new Proxy({}, { get: (_t, k) => (k === 'then' ? (res: (v: unknown) => void) => res(missing) : () => fails()) })
+    client.from = (t: string) => {
+      const b = realFrom(t) as Record<string, (...a: unknown[]) => unknown>
+      if (t !== 'service_visit_charges') return b
+      return {
+        ...b,
+        update: (v: Record<string, unknown>) => ('sub_owed_to_id' in v ? fails() : b.update(v)),
+        select: (cols: string) => (String(cols).includes('sub_owed_to_id') ? fails() : b.select(cols)),
+      }
+    }
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+    expect(sent).toHaveLength(1)
+    expect(await loadSoftWashSubOwed(d.client, ORG, NOW)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', subId: 'sub1', owedCents: 15_000 })] })
+  })
+
+  it('Mark paid refuses a wash that is no longer done (reopened), even with a share on it', async () => {
+    const d = seed()
+    await done(d, 'v1')
+    d.tables.work_orders.find((w) => w.id === 'v1')!.status = 'scheduled'
+    expect(await markSoftWashSubPaid(d.client, ORG, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 409 })
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_paid_at).toBeNull()
+  })
+})
+
 describe('sub owed list + Mark paid (one writer)', () => {
   it('lists the done wash, marks it paid once with an audit row; another company cannot', async () => {
     const d = seed()
     await done(d, 'v1')
     const list = await loadSoftWashSubOwed(d.client, ORG)
     expect(list).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', owedCents: 15_000, subName: 'Wash Sub', customerName: 'Pat', customerPaid: false, paidAt: null })] })
-    expect(await markSoftWashSubPaid(d.client, OTHER, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 409 })
+    expect(await markSoftWashSubPaid(d.client, OTHER, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 404 })
     expect(await markSoftWashSubPaid(d.client, ORG, 'v1', 'u-owner', NOW)).toEqual({ ok: true })
     expect(await markSoftWashSubPaid(d.client, ORG, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 409 })
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')).toMatchObject({ sub_paid_by: 'u-owner', sub_paid_at: NOW.toISOString() })

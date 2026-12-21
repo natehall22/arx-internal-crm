@@ -9,7 +9,8 @@
  *     3. email  — the existing service invoice sender (`sendCustomerInvoiceOnline`: issues the draft, email with the pay link; a card
  *                 on file is charged first when autopay is on). No customer email → nothing sent + an office note on the customer.
  *   Rep 25%   → lib/payroll-recurring-commission.ts (`SOFT_WASH_REP_RULE`, paid only once the invoice is paid in full).
- *   Sub 50%   → the owner-only "Soft wash sub owed" list (`loadSoftWashSubOwed`) and its ONE writer `markSoftWashSubPaid`.
+ *   Sub 50%   → ONE share writer `writeSoftWashShare` (claim, re-Done, an owner's "Needs a share decision" pick via `setSoftWashShare`);
+ *               the owner-only "Soft wash sub owed" list (`loadSoftWashSubOwed`) and its ONE paid writer `markSoftWashSubPaid`.
  *
  * Switch `softWash` off → nothing here runs. Migration 202612190020 (NOT applied) adds the three columns; before it, step 1 cannot
  * claim, so nothing is sent automatically (logged) and the list answers "not ready".
@@ -19,6 +20,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { writeAudit } from '@/lib/ai-connector/audit'
+import { isMissingColumnError } from '@/lib/missing-column'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, softWashShareCents } from '@/lib/soft-wash'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -27,6 +29,28 @@ import type { JobInvoice } from '@/lib/types/invoices'
 const isMissing = (e: unknown) => {
   const x = e as { code?: string; message?: string } | null
   return !!x && (x.code === '42703' || x.code === '42P01' || x.code === 'PGRST204' || /does not exist|schema cache|could not find/i.test(String(x.message ?? '')))
+}
+
+/**
+ * THE writer of a soft wash share: `sub_cost_cents` + who it is owed to (`sub_owed_to_id`, migration 202612210010; before it the write
+ * retries without that column). Conditional on the value read (`expect`: null = not claimed yet) and never once marked paid, so two
+ * writers cannot both win. Returns how many rows it wrote (0 = someone else got there first). Throws on a write error.
+ */
+async function writeSoftWashShare(admin: SupabaseClient, orgId: string, visitId: string, cents: number, owedTo: string | null, expect: number | null): Promise<number> {
+  const db = orgDb(admin, orgId)
+  const run = (withOwedTo: boolean) => {
+    let q = db
+      .from('service_visit_charges')
+      .update(withOwedTo ? { sub_cost_cents: cents, sub_owed_to_id: owedTo } : { sub_cost_cents: cents })
+      .eq('work_order_id', visitId)
+      .is('sub_paid_at', null)
+    q = expect === null ? q.is('sub_cost_cents', null) : q.eq('sub_cost_cents', expect)
+    return q.select('work_order_id')
+  }
+  let r = await run(true)
+  if (r.error && isMissingColumnError(r.error, 'sub_owed_to_id')) r = await run(false)
+  if (r.error) throw new Error(`soft wash: write sub cost: ${r.error.message}`)
+  return ((r.data ?? []) as unknown[]).length
 }
 
 /** Was this plan made by a door soft wash sale (plan → its quote approval → the proposal's key)? Read errors throw. */
@@ -105,15 +129,9 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   if (!(priceCents > 0)) return { done: false, reason: 'no_price' }
   const billing = await import('@/lib/service-billing-db')
   const shareCents = share === 'sub' ? softWashShareCents(priceCents, 'sub') : 0
+  const owedTo = share === 'sub' ? visit.assigned_sub_id ?? null : null
   if (charge?.sub_cost_cents == null && share !== 'unknown') {
-    const { data: claimed, error: claimErr } = await db
-      .from('service_visit_charges')
-      .update({ sub_cost_cents: shareCents })
-      .eq('work_order_id', visitId)
-      .is('sub_cost_cents', null)
-      .select('work_order_id')
-    if (claimErr) throw new Error(`soft wash: write sub cost: ${claimErr.message}`)
-    if (!claimed || (claimed as unknown[]).length !== 1) return { done: false, reason: 'already' }
+    if ((await writeSoftWashShare(admin, orgId, visitId, shareCents, owedTo, null)) !== 1) return { done: false, reason: 'already' }
   } else if (charge?.sub_cost_cents == null) {
     // Crew unreadable: no claim. Billing below is still once only: a visit whose invoice is past draft is never sent again.
     const prior = await billing.visitLiveInvoice(admin, orgId, visitId)
@@ -121,9 +139,8 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   } else {
     // Done again after a reopen (maybe on another crew): the share follows the crew it is done on now, while it is not yet paid
     // (conditional on the value read, so a Mark paid in between wins).
-    if (share !== 'unknown' && charge.sub_cost_cents !== shareCents) {
-      const { error: reErr } = await db.from('service_visit_charges').update({ sub_cost_cents: shareCents }).eq('work_order_id', visitId).eq('sub_cost_cents', charge.sub_cost_cents).is('sub_paid_at', null)
-      if (reErr) console.error('[soft wash] sub share not updated after re-Done', { orgId, visitId, error: reErr })
+    if (share !== 'unknown') {
+      await writeSoftWashShare(admin, orgId, visitId, shareCents, owedTo, charge.sub_cost_cents).catch((e) => console.error('[soft wash] sub share not updated after re-Done', { orgId, visitId, error: e }))
     }
     // Claimed before (a double tap, or done → reopened → done again). Bill again only when the visit has NO live invoice (its draft was
     // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. A live invoice that is only a draft is still sent below. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
@@ -185,6 +202,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
 export type SubOwedRow = {
   visitId: string
   washDay: string | null
+  /** The crew the share is owed to: the one stored when it was worked out (`sub_owed_to_id`), else (before migration 202612210010) the visit's crew. */
   subId: string | null
   subName: string | null
   customerName: string | null
@@ -192,41 +210,55 @@ export type SubOwedRow = {
   /** The customer's invoice for the wash is paid in full. */
   customerPaid: boolean
   paidAt: string | null
+  /** Done, but its crew could not be read at Done: nothing worked out yet. An owner picks who did it (`setSoftWashShare`). */
+  needsShare?: true
 }
 
-/** Done soft washes with the sub's share (above $0: a wash done by our own crew owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
-export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
+/** How far back "Needs a share decision" looks for soft wash sales (a NULL share is a rare read failure; a year covers any wash). */
+const NEEDS_SHARE_LOOKBACK_DAYS = 365
+
+/**
+ * Done soft washes with the sub's share (above $0: a wash done by our own crew owes none): everything not yet paid, plus the last 30
+ * paid, plus done washes whose share was never worked out (`needsShare`). 'not_ready' = migration missing.
+ */
+export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
   const db = orgDb(admin, orgId)
-  const cols = 'work_order_id, sub_cost_cents, sub_paid_at'
-  const [open, paid] = await Promise.all([
-    db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).is('sub_paid_at', null).limit(500),
-    db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).not('sub_paid_at', 'is', null).order('sub_paid_at', { ascending: false }).limit(30),
-  ])
+  const read = (cols: string) =>
+    Promise.all([
+      db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).is('sub_paid_at', null).limit(500),
+      db.from('service_visit_charges').select(cols).gt('sub_cost_cents', 0).not('sub_paid_at', 'is', null).order('sub_paid_at', { ascending: false }).limit(30),
+    ])
+  let [open, paid] = await read('work_order_id, sub_cost_cents, sub_paid_at, sub_owed_to_id')
+  if ([open, paid].some((r) => isMissingColumnError(r.error, 'sub_owed_to_id'))) [open, paid] = await read('work_order_id, sub_cost_cents, sub_paid_at')
   for (const r of [open, paid]) {
     if (r.error) {
       if (isMissing(r.error)) return 'not_ready'
       throw new Error(`soft wash: read sub owed: ${r.error.message}`)
     }
   }
-  type C = { work_order_id: string; sub_cost_cents: number; sub_paid_at: string | null }
-  const charges = [...((open.data ?? []) as C[]), ...((paid.data ?? []) as C[])]
+  type C = { work_order_id: string; sub_cost_cents: number | null; sub_paid_at: string | null; sub_owed_to_id?: string | null; needsShare?: true }
+  const charges = [...((open.data ?? []) as unknown as C[]), ...((paid.data ?? []) as unknown as C[])]
+  // Unreadable → the list still shows what is owed (logged); the decisions come back on the next load.
+  const needs = await loadNeedsShareVisitIds(admin, orgId, now).catch((e) => (console.error('[soft wash] needs-share read failed', { orgId, error: e }), [] as string[]))
+  for (const id of needs) charges.push({ work_order_id: id, sub_cost_cents: null, sub_paid_at: null, needsShare: true })
   if (charges.length === 0) return { rows: [] }
   const ids = charges.map((c) => c.work_order_id)
   const { data: wos, error: wErr } = await db.from('work_orders').select('id, status, scheduled_date, assigned_sub_id, service_plan_id').in('id', ids)
   if (wErr) throw new Error(`soft wash: read visits: ${wErr.message}`)
   type W = { id: string; status: string; scheduled_date: string | null; assigned_sub_id: string | null; service_plan_id: string | null }
   const woById = new Map(((wos ?? []) as W[]).map((w) => [w.id, w]))
+  const owedTo = (c: C) => (c.sub_owed_to_id !== undefined && c.sub_owed_to_id !== null ? c.sub_owed_to_id : woById.get(c.work_order_id)?.assigned_sub_id ?? null)
   const planIds = Array.from(new Set(((wos ?? []) as W[]).map((w) => w.service_plan_id).filter(Boolean))) as string[]
-  const subIds = Array.from(new Set(((wos ?? []) as W[]).map((w) => w.assigned_sub_id).filter(Boolean))) as string[]
+  const subIds = Array.from(new Set(charges.map(owedTo).filter(Boolean))) as string[]
   const [{ data: plans }, { data: subs }] = await Promise.all([
     planIds.length ? db.from('service_plans').select('id, customer_id').in('id', planIds) : Promise.resolve({ data: [] }),
-    subIds.length ? db.from('sub_contractors').select('id, name').in('id', subIds) : Promise.resolve({ data: [] }),
+    subIds.length ? db.from('sub_contractors').select('id, company_name').in('id', subIds) : Promise.resolve({ data: [] }),
   ])
   const customerOfPlan = new Map(((plans ?? []) as Array<{ id: string; customer_id: string }>).map((p) => [p.id, p.customer_id]))
   const custIds = Array.from(new Set(Array.from(customerOfPlan.values())))
   const { data: custs } = custIds.length ? await db.from('customers').select('id, name').in('id', custIds) : { data: [] }
   const custName = new Map(((custs ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name]))
-  const subName = new Map(((subs ?? []) as Array<{ id: string; name: string | null }>).map((s) => [s.id, s.name]))
+  const subName = new Map(((subs ?? []) as Array<{ id: string; company_name: string | null }>).map((s) => [s.id, s.company_name]))
   const billing = await import('@/lib/service-billing-db')
   const rows: SubOwedRow[] = []
   for (const c of charges) {
@@ -235,22 +267,93 @@ export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string):
     if (!w || (w.status !== 'completed' && !c.sub_paid_at)) continue
     const live = await billing.visitLiveInvoice(admin, orgId, w.id)
     const custId = w.service_plan_id ? customerOfPlan.get(w.service_plan_id) : undefined
+    const to = c.needsShare ? null : owedTo(c)
     rows.push({
       visitId: w.id,
       washDay: w.scheduled_date,
-      subId: w.assigned_sub_id,
-      subName: w.assigned_sub_id ? subName.get(w.assigned_sub_id) ?? null : null,
+      subId: to,
+      subName: to ? subName.get(to) ?? null : null,
       customerName: custId ? custName.get(custId) ?? null : null,
       owedCents: Number(c.sub_cost_cents) || 0,
       customerPaid: live?.status === 'paid',
       paidAt: c.sub_paid_at,
+      ...(c.needsShare ? { needsShare: true as const } : {}),
     })
   }
-  rows.sort((a, b) => (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || String(a.washDay).localeCompare(String(b.washDay)))
+  rows.sort((a, b) => (a.needsShare ? 0 : 1) - (b.needsShare ? 0 : 1) || (a.paidAt ? 1 : 0) - (b.paidAt ? 1 : 0) || String(a.washDay).localeCompare(String(b.washDay)))
   return { rows }
 }
 
-/** THE writer of "sub paid": owners only (the route checks), once per visit (conditional), with an audit row. */
+/** Done soft washes (plans from a `softwash:` sale in the last year) with a price whose share is still NULL: the crew was unreadable at Done. */
+async function loadNeedsShareVisitIds(admin: SupabaseClient, orgId: string, now: Date): Promise<string[]> {
+  const db = orgDb(admin, orgId)
+  const [{ softWashPlanIds }, { chunks }] = await Promise.all([import('@/lib/soft-wash-capacity'), import('@/lib/id-chunks')])
+  const since = new Date(now.getTime() - NEEDS_SHARE_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const planIds = await softWashPlanIds(admin, orgId, since)
+  const visitIds: string[] = []
+  for (const part of chunks(planIds)) {
+    const { data, error } = await db.from('work_orders').select('id').in('service_plan_id', part).eq('status', 'completed')
+    if (error) throw new Error(`soft wash: read done washes: ${error.message}`)
+    for (const r of (data ?? []) as Array<{ id: string }>) visitIds.push(r.id)
+  }
+  const out: string[] = []
+  for (const part of chunks(visitIds)) {
+    const { data, error } = await db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', part).is('sub_cost_cents', null)
+    if (error) throw new Error(`soft wash: read unset shares: ${error.message}`)
+    for (const r of (data ?? []) as Array<{ work_order_id: string; price: number | string | null }>) if (Number(r.price) > 0) out.push(r.work_order_id)
+  }
+  return out
+}
+
+/**
+ * "Needs a share decision": an owner says who did a done soft wash whose share was never worked out (owners only; the route checks).
+ * `crewId` = one of the company's crews (an outside sub is owed 50%, our own crew 0) or null = nobody is owed. Through the ONE share
+ * writer (only while still NULL), with an audit row. No billing or email here: that already ran at Done.
+ */
+export async function setSoftWashShare(
+  admin: SupabaseClient,
+  orgId: string,
+  visitId: string,
+  crewId: string | null,
+  userId: string
+): Promise<{ ok: true; owedCents: number } | { ok: false; status: number; error: string }> {
+  const db = orgDb(admin, orgId)
+  const { data: wo, error: woErr } = await db.from('work_orders').select('id, status, service_plan_id').eq('id', visitId).maybeSingle()
+  if (woErr) return { ok: false, status: 503, error: 'Could not read this wash. Try again.' }
+  const visit = wo as { id: string; status: string; service_plan_id: string | null } | null
+  if (!visit?.service_plan_id) return { ok: false, status: 404, error: 'Wash not found' }
+  if (visit.status !== 'completed') return { ok: false, status: 409, error: 'This wash is not done.' }
+  try {
+    if (!(await isSoftWashPlan(admin, orgId, visit.service_plan_id))) return { ok: false, status: 404, error: 'Wash not found' }
+  } catch {
+    return { ok: false, status: 503, error: 'Could not read this wash. Try again.' }
+  }
+  const { data: ch, error: chErr } = await db.from('service_visit_charges').select('price, sub_cost_cents').eq('work_order_id', visitId).maybeSingle()
+  if (chErr) return { ok: false, status: isMissing(chErr) ? 409 : 503, error: isMissing(chErr) ? 'Not ready yet (a database update is waiting to be applied).' : 'Could not read this wash. Try again.' }
+  const charge = ch as { price: number | string | null; sub_cost_cents: number | null } | null
+  const priceCents = charge?.price == null ? 0 : Math.round(Number(charge.price) * 100)
+  if (!charge || !(priceCents > 0)) return { ok: false, status: 409, error: 'This wash has no price.' }
+  if (charge.sub_cost_cents != null) return { ok: false, status: 409, error: 'The share for this wash is already worked out.' }
+  let cents = 0
+  if (crewId) {
+    const { ownCrewState } = await import('@/lib/crew-flow-db')
+    const own = await ownCrewState(admin, orgId, crewId)
+    if (own === null) return { ok: false, status: 400, error: 'Pick one of your crews' }
+    cents = own ? 0 : softWashShareCents(priceCents, 'sub')
+  }
+  const wrote = await writeSoftWashShare(admin, orgId, visitId, cents, cents > 0 ? crewId : null, null).catch((e) => {
+    console.error('[soft wash] set share failed', { orgId, visitId, error: e })
+    return -1
+  })
+  if (wrote < 0) return { ok: false, status: 500, error: 'Could not save' }
+  if (wrote !== 1) return { ok: false, status: 409, error: 'The share for this wash is already worked out.' }
+  await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.set_share', recordIds: [visitId], result: 'ok', detail: `Soft wash share set by an owner: ${(cents / 100).toFixed(2)}` }).catch((e) =>
+    console.error('[soft wash] audit row not written for set share', { orgId, visitId, error: e })
+  )
+  return { ok: true, owedCents: cents }
+}
+
+/** THE writer of "sub paid": owners only (the route checks), once per visit (conditional), with an audit row. Only a done wash with its share worked out. */
 export async function markSoftWashSubPaid(
   admin: SupabaseClient,
   orgId: string,
@@ -259,6 +362,11 @@ export async function markSoftWashSubPaid(
   now: Date = new Date()
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const db = orgDb(admin, orgId)
+  // Reopened (not done any more) → nothing is owed until it is done again.
+  const { data: wo, error: woErr } = await db.from('work_orders').select('status').eq('id', visitId).maybeSingle()
+  if (woErr) return { ok: false, status: 503, error: 'Could not read this wash. Try again.' }
+  if (!wo) return { ok: false, status: 404, error: 'Wash not found' }
+  if ((wo as { status: string }).status !== 'completed') return { ok: false, status: 409, error: 'This wash is not done (it was reopened). Mark it paid once it is done again.' }
   const { data, error } = await db
     .from('service_visit_charges')
     .update({ sub_paid_at: now.toISOString(), sub_paid_by: userId })

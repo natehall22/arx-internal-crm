@@ -11,7 +11,7 @@ import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
-import { assignUnassignedSoftWashVisits, loadUnassignedSoftWashVisits } from '@/lib/soft-wash-db'
+import { loadUpcomingSoftWashVisits, moveUpcomingSoftWashVisits } from '@/lib/soft-wash-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,8 +61,11 @@ async function view(admin: ReturnType<typeof createServiceClient>, orgId: string
   const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   if (error) throw new Error(`soft wash: read settings: ${error.message}`)
   // Upcoming soft wash visits on no crew: the card says "N upcoming washes will go to <sub>" before a sub is picked. Unreadable = null.
-  const unassignedUpcoming = await loadUnassignedSoftWashVisits(admin, orgId).then((v) => v.length).catch((e) => (console.error('soft wash: unassigned count failed', e), null))
-  return { settings: readSoftWashSettings((data as { settings?: unknown } | null)?.settings), unassignedUpcoming, ...(await choices(admin, orgId)) }
+  const settings = readSoftWashSettings((data as { settings?: unknown } | null)?.settings)
+  const count = (crew: string | null) => loadUpcomingSoftWashVisits(admin, orgId, crew).then((v) => v.length).catch((e) => (console.error('soft wash: upcoming count failed', e), null))
+  // ...and on the current sub: a change of sub asks whether those move too ("N upcoming washes on <A> — move them to <B>?").
+  const [unassignedUpcoming, subUpcoming] = await Promise.all([count(null), settings.subId ? count(settings.subId) : Promise.resolve(0)])
+  return { settings, unassignedUpcoming, subUpcoming, ...(await choices(admin, orgId)) }
 }
 
 export async function GET() {
@@ -75,11 +78,16 @@ export async function GET() {
   }
 }
 
-/** PATCH { softWash: { templateId?, subId?, weekdays?, maxPerDay?, priceCents?, terms? } } (null / '' clears an id or the terms). */
+/**
+ * PATCH { softWash: { templateId?, subId?, weekdays?, maxPerDay?, priceCents?, terms? }, moveFromPrevious? } (null / '' clears an id or the terms).
+ * A sub set: upcoming soft wash visits on no crew go to it; `moveFromPrevious: true` also moves the previous sub's upcoming ones.
+ * Answers `assigned` (how many moved) or `assignFailed: true` (the setting is saved, the move was not: the card warns).
+ */
 export async function PATCH(request: Request) {
   const o = await owner(request)
   if ('error' in o) return o.error
-  const parsed = parseSoftWashPatch(await request.json().catch(() => null))
+  const body = (await request.json().catch(() => null)) as unknown
+  const parsed = parseSoftWashPatch(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   if (typeof parsed.set.templateId === 'string' || typeof parsed.set.subId === 'string') {
     let c
@@ -100,20 +108,33 @@ export async function PATCH(request: Request) {
     }
     if (used) return NextResponse.json({ error: 'That plan type is already on other quotes or plans. Make a new plan type just for the door soft wash.' }, { status: 409 })
   }
+  const moveFromPrevious = (body as { moveFromPrevious?: unknown } | null)?.moveFromPrevious === true
+  // The sub before this save (only needed when the owner asked to move its upcoming washes too).
+  let previousSub: string | null = null
+  if (typeof parsed.set.subId === 'string' && moveFromPrevious) {
+    const { data: before, error: bErr } = await o.admin.from('orgs').select('settings').eq('id', o.orgId).maybeSingle()
+    if (bErr) return NextResponse.json({ error: 'Could not read the current sub. Try again.' }, { status: 503 })
+    previousSub = readSoftWashSettings((before as { settings?: unknown } | null)?.settings).subId
+  }
   const { error } = await mergeOrgSettings(o.admin, o.orgId, parsed.set, { path: [SOFT_WASH_SETTINGS_KEY], remove: parsed.remove })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  // A sub picked (first time or a change): upcoming soft wash visits on no crew go to them now. The setting stands even if this fails.
+  // A sub picked (first time or a change): upcoming soft wash visits on no crew go to them now, and the previous sub's when asked.
+  // The setting stands even if this fails; the answer then says so (assignFailed) so the card never says just "Saved".
   let assigned: number | null = null
+  let assignFailed = false
   if (typeof parsed.set.subId === 'string') {
     try {
-      assigned = await assignUnassignedSoftWashVisits(o.admin, o.orgId, parsed.set.subId, o.userId)
+      assigned = await moveUpcomingSoftWashVisits(o.admin, o.orgId, parsed.set.subId, o.userId, null)
+      if (previousSub && previousSub !== parsed.set.subId) assigned += await moveUpcomingSoftWashVisits(o.admin, o.orgId, parsed.set.subId, o.userId, previousSub)
     } catch (e) {
       console.error('soft wash: assigning upcoming visits failed', e)
+      assigned = null
+      assignFailed = true
     }
   }
   try {
-    return NextResponse.json({ ok: true, assigned, ...(await view(o.admin, o.orgId)) })
+    return NextResponse.json({ ok: true, assigned, assignFailed, ...(await view(o.admin, o.orgId)) })
   } catch {
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, assigned, assignFailed })
   }
 }
