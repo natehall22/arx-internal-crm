@@ -150,6 +150,7 @@ struct FloatingTabBar: View {
     @Binding var selectedTab: AppTab
     let tabs: [AppTab]
     var onSearch: (() -> Void)? = nil
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         HStack(spacing: 4) {
@@ -165,7 +166,7 @@ struct FloatingTabBar: View {
         .background {
             Capsule()
                 .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.black.opacity(0.55)))
+                .overlay(Capsule().fill(theme.tabBarFill))
                 .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
         }
         .padding(.horizontal, 16)
@@ -187,7 +188,7 @@ struct FloatingTabBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundColor(isSelected ? AppSettings.brandBlue : Color.white.opacity(0.78))
+            .foregroundColor(isSelected ? theme.tabSelected : theme.tabUnselected)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .padding(.horizontal, 4)
@@ -209,7 +210,7 @@ struct FloatingTabBar: View {
                 Text("Search")
                     .font(.system(size: 10, weight: .semibold))
             }
-            .foregroundColor(Color.white.opacity(0.78))
+            .foregroundColor(theme.tabUnselected)
             .frame(width: 56)
             .padding(.vertical, 6)
         }

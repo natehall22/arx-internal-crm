@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { contestsAvailable, CONTESTS_UNAVAILABLE, writeSisuAudit } from '@/lib/sisu-contests-db'
 import { initialRedemptionStatus, isContestAdmin, nextRedemptionStatus, pointsSummary, redemptionPointsKey, type ContestActor, type RedemptionAction, type RedemptionStatus } from '@/lib/sisu-contest-rules'
+import { sendSisuNotice } from '@/lib/sisu-heats'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -117,7 +118,13 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
     return { ok: false, status: 409, error: 'Not enough points for that (another request just used them).' }
   }
   await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status })
+  if (status === 'approved') await notifyPrizeApproved(admin, orgId, actor.id, it.name)
   return { ok: true, id, status }
+}
+
+/** "Your prize was approved": in-app notice + iPhone push to the Sisu tab. Best effort (sendSisuNotice never throws into the caller's decision). */
+async function notifyPrizeApproved(admin: SupabaseClient, orgId: string, userId: string, itemName: string): Promise<void> {
+  await sendSisuNotice(admin, orgId, userId, { type: 'sisu_prize_approved', title: 'Prize approved', body: `${itemName} was approved. Your manager will hand it out.`, push: { type: 'sisu_prize' } })
 }
 
 const handOutLedgerRow = (r: Redemption, actorId: string) => ({ user_id: r.user_id, delta: -r.points, reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: redemptionPointsKey(r.id), redemption_id: r.id, created_by: actorId })
@@ -156,5 +163,7 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
     }
   }
   await writeSisuAudit(admin, orgId, actor.id, `redemption.${action}`, id, { from: r.status, to: next, points: r.points })
+  // Once per approval: the conditional flip above only passes for the one call that moved it requested → approved.
+  if (action === 'approve') await notifyPrizeApproved(admin, orgId, r.user_id, r.item_name)
   return { ok: true, status: next }
 }

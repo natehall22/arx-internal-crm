@@ -401,6 +401,18 @@ export function lookStyle(look: CompanyLook): Record<string, string> {
   return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]]))
 }
 
+/** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
+export const MOBILE_LOOK_KEYS = ['page', 'cardTop', 'card', 'cardDeep', 'edge', 'primary', 'primaryTo', 'onPrimary', 'heading', 'accentFill', 'accentFillMid', 'accentFillTo', 'onAccent'] as const
+export type MobileLook = { preset: LookPreset; colors: Record<(typeof MOBILE_LOOK_KEYS)[number], string> | null }
+
+/** Plain (or anything unreadable) = colors null: the app keeps its own look exactly. */
+export function mobileLook(settings: unknown): MobileLook {
+  const look = readCompanyLook(settings)
+  const v = themeVars(look)
+  if (!v) return { preset: 'plain', colors: null }
+  return { preset: look.preset, colors: Object.fromEntries(MOBILE_LOOK_KEYS.map((k) => [k, v[k]])) as MobileLook['colors'] }
+}
+
 /** Every variable at its Plain value: a preview of Plain inside a themed page sets these so it does not inherit the page's look. */
 export function plainLookStyle(): Record<string, string> {
   return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]]))

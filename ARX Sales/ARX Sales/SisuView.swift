@@ -15,6 +15,10 @@ struct SisuView: View {
     @State private var error: String?
     @State private var selectedBoard: Board = .closers
     @State private var appointmentRefreshToken = 0
+    @StateObject private var contestsModel = SisuContestsModel()
+    @ObservedObject private var theme = AppTheme.shared
+    @ObservedObject private var pushManager = PushManager.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     private enum Board: String, CaseIterable {
         case setters = "Setters"
@@ -40,12 +44,14 @@ struct SisuView: View {
                             Text(error).foregroundColor(.secondary)
                             Button("Retry") { Task { await loadData() } }
                                 .buttonStyle(.borderedProminent)
+                                .tint(theme.isThemed ? theme.buttonFill : nil)
                         }
                         .padding(.top, 60)
                     } else {
                         myRankCard
                         payEstimateSection
                         spiffsSection
+                        SisuContestsSection(model: contestsModel, currentUserId: currentUserId)
                         goalSection
                         badgesSection
                         leaderboardSection
@@ -69,6 +75,15 @@ struct SisuView: View {
             }
         }
         .task { await loadData() }
+        // A Sisu push tap (contest started / ended, prize approved) or coming back to the app reloads contests and points.
+        .onChange(of: pushManager.sisuRefreshToken) { _ in
+            Task { await loadData() }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active, !isLoading {
+                Task { await contestsModel.load(userId: currentUserId) }
+            }
+        }
     }
 
     // MARK: - My Rank
@@ -98,7 +113,7 @@ struct SisuView: View {
                     if let board = myEntryBoard {
                         Text(board == .closers ? "Closer" : "Setter")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(AppSettings.brandBlue)
+                            .foregroundColor(theme.tint)
                     }
                 }
 
@@ -129,8 +144,7 @@ struct SisuView: View {
                 }
             }
             .padding()
-            .background(Color(.secondarySystemBackground))
-            .cornerRadius(16)
+            .themedCard()
             .padding(.horizontal)
         }
     }
@@ -157,10 +171,10 @@ struct SisuView: View {
                     Spacer()
                     Text(payEstimateLaneChip(est.perspectiveLane))
                         .font(.caption2.weight(.semibold))
-                        .foregroundColor(AppSettings.brandBlue)
+                        .foregroundColor(theme.tint)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(AppSettings.brandBlue.opacity(0.12))
+                        .background(theme.tint.opacity(0.12))
                         .cornerRadius(8)
                 }
 
@@ -189,8 +203,7 @@ struct SisuView: View {
                 }
             }
             .padding()
-            .background(Color(.secondarySystemBackground))
-            .cornerRadius(16)
+            .themedCard()
             .padding(.horizontal)
         }
     }
@@ -266,8 +279,7 @@ struct SisuView: View {
                     }
                 }
                 .padding()
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(16)
+                .themedCard()
                 .padding(.horizontal)
             }
         }
@@ -327,8 +339,7 @@ struct SisuView: View {
                         }
                     }
                 }
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(14)
+                .themedCard(radius: 14)
                 .padding(.horizontal)
             }
         }
@@ -355,6 +366,9 @@ struct SisuView: View {
             // Pay estimate is additive — failure hides only this card.
             weeklyPayEstimate = try? await APIClient.weeklyCommissionEstimate()
 
+            // Contests, points and the prize store are additive too (cached for offline; hide themselves on a 403).
+            await contestsModel.load(userId: currentUserId)
+
             // Board defaults to wherever the rep actually shows up.
             if let myBoard = myEntryBoard {
                 selectedBoard = myBoard
@@ -370,11 +384,12 @@ struct SisuView: View {
 
 struct SpiffCard: View {
     let spiff: SisuSpiff
+    @ObservedObject private var theme = AppTheme.shared
 
     private var accent: Color {
         if spiff.qualified { return Color(hex: "#10B981") }
         if spiff.isUrgent { return Color(hex: "#EF4444") }
-        return AppSettings.brandBlue
+        return theme.tint
     }
 
     var body: some View {
@@ -431,8 +446,7 @@ struct SpiffCard: View {
             }
         }
         .padding()
-        .background(Color(.secondarySystemBackground))
-        .cornerRadius(16)
+        .themedCard()
         .overlay(
             RoundedRectangle(cornerRadius: 16)
                 .stroke(spiff.qualified ? accent.opacity(0.5) : Color.clear, lineWidth: 1.5)
@@ -446,6 +460,7 @@ struct GoalProgressRow: View {
     let label: String
     let current: Int
     let target: Int
+    @ObservedObject private var theme = AppTheme.shared
 
     private var fraction: Double {
         guard target > 0 else { return 0 }
@@ -467,7 +482,7 @@ struct GoalProgressRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.15))
                     Capsule()
-                        .fill(fraction >= 1 ? Color(hex: "#10B981") : AppSettings.brandBlue)
+                        .fill(fraction >= 1 ? Color(hex: "#10B981") : theme.tint)
                         .frame(width: max(4, geo.size.width * fraction))
                 }
             }
@@ -480,12 +495,13 @@ struct GoalProgressRow: View {
 
 struct BadgeChip: View {
     let badge: SisuBadge
+    @ObservedObject private var theme = AppTheme.shared
 
     private var tint: Color {
         if let hex = badge.incentive_badges?.color_hex, !hex.isEmpty {
             return Color(hex: hex)
         }
-        return AppSettings.brandBlue
+        return theme.tint
     }
 
     private var symbolName: String {
@@ -525,6 +541,7 @@ struct SisuLeaderboardRow: View {
     let entry: SisuLeaderboardEntry
     let metricLabel: String
     let isMe: Bool
+    @ObservedObject private var theme = AppTheme.shared
 
     private var rankDisplay: String {
         switch entry.rank {
@@ -570,7 +587,7 @@ struct SisuLeaderboardRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(isMe ? AppSettings.brandBlue.opacity(0.06) : Color.clear)
+        .background(isMe ? theme.tint.opacity(0.06) : Color.clear)
     }
 }
 

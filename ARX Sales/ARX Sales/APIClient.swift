@@ -1290,6 +1290,8 @@ struct MobileAppCapabilities: Decodable, Equatable {
     let solarLayer: Bool
     /// Referred By decides who is paid on a deal; only payroll-attribution roles may set it.
     let referredByEdit: Bool
+    /// Company look colors (Settings → Company look). Nil / null colors = Plain. Older servers omit it.
+    let look: CompanyLookPayload?
 
     enum CodingKeys: String, CodingKey {
         case appAccess = "app_access"
@@ -1299,9 +1301,10 @@ struct MobileAppCapabilities: Decodable, Equatable {
         case roofAgeLayer = "roof_age_layer"
         case solarLayer = "solar_layer"
         case referredByEdit = "referred_by_edit"
+        case look
     }
 
-    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, roofAgeLayer: Bool = false, solarLayer: Bool = false, referredByEdit: Bool = false) {
+    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, roofAgeLayer: Bool = false, solarLayer: Bool = false, referredByEdit: Bool = false, look: CompanyLookPayload? = nil) {
         self.appAccess = appAccess
         self.opportunitiesTab = opportunitiesTab
         self.measureTab = measureTab
@@ -1309,6 +1312,7 @@ struct MobileAppCapabilities: Decodable, Equatable {
         self.roofAgeLayer = roofAgeLayer
         self.solarLayer = solarLayer
         self.referredByEdit = referredByEdit
+        self.look = look
     }
 
     init(from decoder: Decoder) throws {
@@ -1320,6 +1324,7 @@ struct MobileAppCapabilities: Decodable, Equatable {
         roofAgeLayer = try c.decodeIfPresent(Bool.self, forKey: .roofAgeLayer) ?? false
         solarLayer = try c.decodeIfPresent(Bool.self, forKey: .solarLayer) ?? false
         referredByEdit = try c.decodeIfPresent(Bool.self, forKey: .referredByEdit) ?? false
+        look = try? c.decodeIfPresent(CompanyLookPayload.self, forKey: .look)
     }
 }
 
