@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { stripReference } from '@/lib/siding-order-reference'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { getOrgBrand } from '@/lib/org-brand'
@@ -177,10 +178,10 @@ export default async function OpportunityMeasurePrintPage({ params }: { params: 
           })}
         </section>
 
-        {report.notes && (
+        {stripReference(report.notes) && (
           <section className="mt-8 rounded-lg border border-gray-200 p-4">
             <h2 className="text-lg font-bold">Notes</h2>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{report.notes}</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{stripReference(report.notes)}</p>
           </section>
         )}
       </article>

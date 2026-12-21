@@ -26,6 +26,23 @@ const save = (db: ReturnType<typeof createFakeDb>, body: Record<string, unknown>
 const el = (id: string, over: Record<string, unknown> = {}) => ({ id, elevation_name: id === 'e1' ? 'Front' : 'Right', wall_width_ft: 30, wall_height_ft: 9, waste_percent: null, updated_at: V1, openings: [], ...over })
 
 describe('saveExteriorMeasure', () => {
+  it('renaming a wall alone is not a hand edit of its numbers (the source badge stays)', async () => {
+    const db = createFakeDb(seed() as never)
+    await save(db, { report: {}, elevations: [el('e1', { elevation_name: 'Street side' }), el('e2')], expected_report_updated_at: V1 })
+    const rows = db.tables.job_measure_elevations
+    expect(rows.find((r) => r.id === 'e1')!.elevation_name).toBe('Street side')
+    expect(rows.find((r) => r.id === 'e1')!.hand_edited_at).toBeUndefined()
+    expect(rows.find((r) => r.id === 'e1')!.renamed_at).toBeTruthy()
+    expect(rows.find((r) => r.id === 'e2')!.renamed_at).toBeUndefined()
+  })
+
+  it('a save keeps the stored order-reference line when the notes box comes back without it', async () => {
+    const ref = '[Order reference] Measured 10 sq · Ordered 11 sq'
+    const db = createFakeDb({ ...seed(), job_measure_reports: [{ ...seed().job_measure_reports[0], notes: `old\n${ref}` }] } as never)
+    await save(db, { report: { notes: 'new note' }, elevations: [el('e1'), el('e2')], expected_report_updated_at: V1 })
+    expect(db.tables.job_measure_reports[0].notes).toBe(`new note\n${ref}`)
+  })
+
   it('does not delete walls the page did not send (a scan landed while it was open)', async () => {
     const db = createFakeDb({ ...seed(), job_measure_elevations: [...seed().job_measure_elevations, wall({ id: 'scan', elevation_name: 'Rear', updated_at: V1 })] } as never)
     await save(db, { report: {}, elevations: [el('e1'), el('e2')], expected_report_updated_at: V1 })

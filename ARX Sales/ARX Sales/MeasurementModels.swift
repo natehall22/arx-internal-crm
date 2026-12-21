@@ -88,6 +88,13 @@ struct WallFace: Identifiable {
     var label: String
     var isSelected: Bool = false
     var color: FaceColor = .wall
+    /// Gable triangle on this wall, only when the rep typed it (the scan itself never guesses a gable). nil = not known, sent as nothing.
+    var gableBaseFt: Double? = nil
+    var gableHeightFt: Double? = nil
+    /// The rep removed a gable that was saved earlier: sent as 0 with clear_gable so the server removes it.
+    var gableCleared: Bool = false
+    /// Stable id the server uses to match this wall on a re-upload.
+    var clientFaceId: UUID { id }
 
     var centroid: SIMD3<Float> {
         guard !vertices.isEmpty else { return .zero }
@@ -109,7 +116,11 @@ struct WallFace: Identifiable {
         self.label           = WallFace.label(for: az)
     }
 
-    static func defaultElevation(for azimuth: Double) -> String {
+    /// Names the wall by where it sits relative to the street: "Front" is the wall that faces the street.
+    /// `streetAzimuth` is the compass direction the street is in (0 = north); the default keeps the old behaviour
+    /// (north-facing wall = Front).
+    static func defaultElevation(for azimuth: Double, streetAzimuth: Double = 0) -> String {
+        let azimuth = (azimuth - streetAzimuth + 720).truncatingRemainder(dividingBy: 360)
         switch azimuth {
         case 315...360, 0..<45:   return "Front"
         case 45..<135:            return "Right"
@@ -134,8 +145,42 @@ struct WallFace: Identifiable {
         }
     }
 
+    /// Renames this wall for the side of the house the street is on.
+    /// Only a name the app chose is changed: a wall the rep renamed by hand keeps its name.
+    mutating func relabel(from previous: StreetSide?, to street: StreetSide) {
+        let auto = WallFace.defaultElevation(for: azimuthDegrees, streetAzimuth: previous?.azimuth ?? 0)
+        guard elevationName == auto else { return }
+        elevationName = WallFace.defaultElevation(for: azimuthDegrees, streetAzimuth: street.azimuth)
+        label = "\(elevationName) Wall"
+    }
+
+    /// "north-facing" etc., shown next to a wall's name so a rep can spot a Front/Rear mix-up.
+    var facingDescription: String {
+        switch azimuthDegrees {
+        case 315...360, 0..<45:   return "north-facing"
+        case 45..<135:            return "east-facing"
+        case 135..<225:           return "south-facing"
+        default:                  return "west-facing"
+        }
+    }
+
     mutating func recalcNet() {
         netAreaSqFt = max(0, areaSqFt - openings.reduce(0) { $0 + $1.areaSqFt })
+    }
+}
+
+// MARK: - Street side (which way the street is, so "Front" is the street-facing wall)
+
+enum StreetSide: String, CaseIterable, Identifiable {
+    case north = "North", east = "East", south = "South", west = "West"
+    var id: String { rawValue }
+    var azimuth: Double {
+        switch self {
+        case .north: return 0
+        case .east:  return 90
+        case .south: return 180
+        case .west:  return 270
+        }
     }
 }
 
