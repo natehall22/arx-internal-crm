@@ -1,0 +1,97 @@
+/**
+ * THE saved-form writer (server only). Every way a saved form is made goes through `createSavedForm`: the screen's "New saved
+ * form" (an uploaded PDF), a starter form the owner edited, and the AI connector's draft_saved_form (after the person approves).
+ * One permission check (`savedFormRefusal`), one insert into `signature_templates`. A text form is rendered to a PDF
+ * (`renderFormPdf`), stored in the company's own upload folder and then checked exactly like an upload (`adoptUploadedPdf`).
+ */
+import { randomUUID } from 'node:crypto'
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { brandDocument, getOrgBrandResult } from '@/lib/org-brand'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { canManageTemplates } from '@/lib/signing/access'
+import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
+import { adoptUploadedPdf } from '@/lib/signing/requests/store'
+import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
+import { loadSigningSettings } from '@/lib/signing/settings-server'
+
+type Me = { id: string; role: string; custom_role_id?: string | null }
+export type SavedFormRefusal = { status: number; error: string }
+
+export const SAVED_FORM_FORBIDDEN = 'Only people who manage saved forms can create one.'
+export const CUSTOM_DOCS_OFF = 'Sending your own documents is turned off for your company.'
+
+/**
+ * Same rule as the screen has always had: never a person barred from sales documents (field roles; the staff signing door's rule),
+ * a template manager (`teams:manage`), and the company's "send your own documents" switch on. A failed read refuses.
+ */
+export async function savedFormRefusal(admin: SupabaseClient, orgId: string, me: Me): Promise<SavedFormRefusal | null> {
+  try {
+    if (await resolveSalesDocAccessBarred(admin, me.id, me)) return { status: 403, error: SAVED_FORM_FORBIDDEN }
+  } catch {
+    return { status: 403, error: SAVED_FORM_FORBIDDEN }
+  }
+  if (!(await canManageTemplates(admin, me))) return { status: 403, error: SAVED_FORM_FORBIDDEN }
+  if (!(await loadSigningSettings(admin, orgId)).customDocuments) return { status: 403, error: CUSTOM_DOCS_OFF }
+  return null
+}
+
+export type SavedFormInput =
+  | { kind: 'upload'; name: unknown; roles: unknown; fields: unknown; uploadPath: unknown }
+  | { kind: 'text'; doc: Parameters<typeof cleanFormDoc>[0] }
+
+export type SavedFormResult = { ok: true; id: string; name: string } | ({ ok: false } & SavedFormRefusal)
+
+const cleanName = (v: unknown) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.maxTitle)
+
+export async function createSavedForm(admin: SupabaseClient, actor: { orgId: string; me: Me }, input: SavedFormInput): Promise<SavedFormResult> {
+  const { orgId, me } = actor
+  const refused = await savedFormRefusal(admin, orgId, me)
+  if (refused) return { ok: false, ...refused }
+
+  let name: string
+  let uploadPath: string
+  let roles: unknown
+  let fields: unknown
+  if (input.kind === 'upload') {
+    name = cleanName(input.name)
+    if (!name) return { ok: false, status: 400, error: 'Give the form a name' }
+    uploadPath = String(input.uploadPath ?? '')
+    roles = input.roles
+    fields = input.fields
+  } else {
+    const doc = cleanFormDoc(input.doc)
+    if ('error' in doc) return { ok: false, status: 400, error: doc.error }
+    name = doc.title
+    // The PDF carries this company's own letterhead only; if it cannot be read, refuse rather than print neutral defaults.
+    const brand = await getOrgBrandResult(admin, orgId)
+    if (!brand.ok) return { ok: false, status: 503, error: 'Could not read your company details. Please try again.' }
+    const d = brandDocument(brand.brand)
+    const rendered = await renderFormPdf(doc, { legalName: d.legalName || d.name, addressLine: d.addressLine, phone: d.phone, email: d.email })
+    uploadPath = `org/${orgId}/signing/uploads/${randomUUID()}.pdf`
+    const { error: upErr } = await admin.storage.from('files').upload(uploadPath, rendered.bytes, { contentType: 'application/pdf', upsert: false })
+    if (upErr) return { ok: false, status: 500, error: 'Could not save the form. Please try again.' }
+    roles = rendered.roles
+    fields = rendered.fields
+  }
+
+  const stored = await adoptUploadedPdf(admin, orgId, uploadPath)
+  if (!stored.ok) return { ok: false, status: stored.status, error: stored.error }
+  // A PDF we rendered ourselves is removed again when the save fails (an upload keeps its old behaviour).
+  const fail = async (status: number, error: string): Promise<SavedFormResult> => {
+    if (input.kind === 'text') await admin.storage.from('files').remove([stored.path])
+    return { ok: false, status, error }
+  }
+  const cleanR = cleanRoles(roles)
+  if ('error' in cleanR) return fail(400, cleanR.error)
+  const cleanF = cleanFields(fields, cleanR, stored.info.pageCount)
+  if ('error' in cleanF) return fail(400, cleanF.error)
+  const { data, error } = await admin
+    .from('signature_templates')
+    .insert({ org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles: cleanR, fields: cleanF, created_by: me.id })
+    .select('id')
+    .single()
+  if (error || !data) return fail(500, 'Could not save the form')
+  return { ok: true, id: (data as { id: string }).id, name }
+}

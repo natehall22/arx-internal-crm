@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { StarterFormList } from '@/components/signing/StarterForms'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { toast } from '@/components/ui/toast'
 import { computeSigningStats, signingMatches, signingTiles, type SigningShow } from '@/lib/signing-tiles'
+import type { StarterSummary } from '@/lib/signing/starter-forms'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
 type Signer = { role_label?: string; role?: string; name: string; status: string; order_index?: number; order?: number }
@@ -27,6 +29,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
   const [items, setItems] = useState<Item[] | null>(null)
   const [templates, setTemplates] = useState<Template[]>([])
   const [canManage, setCanManage] = useState(false)
+  const [starters, setStarters] = useState<StarterSummary[]>([])
   const [open, setOpen] = useState<string | null>(openId)
   const [bulk, setBulk] = useState<Template | null>(null)
   // ?open= (from Today's queue): once that row is on the page, bring it into view once.
@@ -40,6 +43,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
     setPageSize(typeof a?.limit === 'number' ? a.limit : null)
     setTemplates(b?.templates ?? [])
     setCanManage(!!b?.canManage)
+    setStarters(Array.isArray(b?.starters) ? b.starters : [])
   }, [])
   useEffect(() => { void load() }, [load])
   // Counted from the very rows listed below; a full page means there may be older ones, so the counts say "+".
@@ -70,6 +74,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
             ))}
           </ul>
         )}
+        {canManage && <div className="mt-3"><StarterFormList starters={starters} collapsed={templates.length > 0} /></div>}
       </section>
 
       <section aria-labelledby="rq">
