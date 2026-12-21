@@ -188,13 +188,13 @@ describe('mobileLook (iPhone app colors)', () => {
     const r = mobileLook({ look: { preset: 'navy_gold' } })
     const v = themeVars({ preset: 'navy_gold' })
     expect(r.preset).toBe('navy_gold')
-    for (const k of MOBILE_LOOK_KEYS) expect(r.colors[k]).toBe(v[k])
-    for (const k of MOBILE_LOOK_KEYS) expect(r.colors[k]).toMatch(/^#[0-9a-f]{6}$/i)
+    for (const k of MOBILE_LOOK_KEYS) expect(r.colors![k]).toBe(v![k])
+    for (const k of MOBILE_LOOK_KEYS) expect(r.colors![k]).toMatch(/^#[0-9a-f]{6}$/i)
   })
   it('uses the stored custom colors', () => {
     const c = { preset: 'custom', primary: '#112233', accent: '#c4a35a', card: '#f7f3e8' } as const
     const r = mobileLook({ look: c })
     expect(r.preset).toBe('custom')
-    expect(r.colors.card).toBe(themeVars(c).card)
+    expect(r.colors!.card).toBe(themeVars(c)!.card)
   })
 })
