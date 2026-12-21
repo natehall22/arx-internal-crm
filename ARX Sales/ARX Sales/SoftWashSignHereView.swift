@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// "Sign here on my phone" for the door soft wash — the iPhone twin of the web flow (POST /api/canvass/soft-wash/in-person).
-/// Step 1 (rep): the customer's OWN email + mobile, and the tick "I read the cancellation rights aloud" next to the bold
-/// statement. The server checks the contact is not a staff member's (`check`). Step 2 (customer, phone handed over): agreement
+/// Step 1 (rep): the customer's OWN email + mobile, with the bold cancellation statement to read out (no tick). The server
+/// checks the contact is not a staff member's (`check`). Step 2 (customer, phone handed over): agreement
 /// summary, cancellation notice, e-sign notice, optional emailed code, finger signature, printed name, optional photo, Sign.
 /// Step 3: "Signed — a copy was emailed to …".
 ///
