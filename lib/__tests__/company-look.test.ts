@@ -198,3 +198,8 @@ describe('mobileLook (iPhone app colors)', () => {
     expect(r.colors!.card).toBe(themeVars(c)!.card)
   })
 })
+
+test('the request look never embeds orgs from users (ambiguous: users.org_id and orgs.install_scheduling_user_id)', () => {
+  const src = read('lib/company-look-server.ts')
+  expect(src).not.toMatch(/from\('users'\)\.select\('[^']*orgs\(/)
+})
