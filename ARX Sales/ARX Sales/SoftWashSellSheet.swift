@@ -104,8 +104,8 @@ struct SoftWashSellSheet: View {
                     }
                     Section("Price") {
                         Picker("Price", selection: $bigHouse) {
-                            Text("\(money(standardCents)) standard").tag(false)
-                            Text("Higher price").tag(true)
+                            Text("Standard \(money(standardCents))").tag(false)
+                            Text("Bigger house").tag(true)
                         }
                         .pickerStyle(.segmented)
                         if bigHouse {
