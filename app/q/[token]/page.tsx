@@ -10,6 +10,7 @@ import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
 import { buildQuoteView, companyForQuote, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import { doorSaleCancelNotice } from '@/lib/contracts/terms'
+import { esignDisclosure } from '@/lib/signing/consent'
 import { inPersonConsentFor } from '@/lib/signing/in-person'
 import { softWashCancelFacts } from '@/lib/soft-wash-notice'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -76,7 +77,12 @@ export default async function QuotePage({ params }: { params: { token: string } 
   if (ctx.softWash && state === 'open') {
     const facts = await softWashCancelFacts(admin, orgId).catch(() => null)
     doorNotice = facts ? doorSaleCancelNotice(facts) : null
-    inPerson = await inPersonConsentFor(admin, orgId).catch(() => undefined)
+    // Never hide the consent box: if the company's settings cannot be read, show the standard notice with the company's own
+    // name (the server's in-person gate still reads the code setting itself and fails closed).
+    inPerson = await inPersonConsentFor(admin, orgId).catch((e) => {
+      console.error('[q] in-person consent could not be loaded; showing the standard notice', e)
+      return { disclosure: esignDisclosure({ name: company.name, phone: company.phone, email: company.email }), codeRequired: true }
+    })
   }
   return <QuoteClient token={params.token} view={buildQuoteView({ ctx, state, company, approval: approvalView, photos: await loadQuotePhotos(admin, orgId, ctx), doorNotice, inPerson })} />
 }

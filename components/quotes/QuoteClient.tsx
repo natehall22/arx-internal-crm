@@ -45,8 +45,6 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const [codeState, setCodeState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [codeNote, setCodeNote] = useState<string | null>(null)
   const [photo, setPhoto] = useState<string | null>(null)
-  // One key per signing attempt (this page load): a retried submit stores the photo once.
-  const [attemptKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`))
   useEffect(() => {
     if (!view?.inPerson || !token) return
     if (new URLSearchParams(window.location.search).get('here') === '1') setRep(readRepStep(token))
@@ -88,7 +86,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     const res = await fetch(here ? '/api/canvass/soft-wash/in-person' : `/api/q/${token}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo, attemptKey } : { ...common, ...(view!.inPerson ? { consent: { accepted: consent, version: view!.inPerson.disclosure.version } } : {}) }),
+      body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo } : { ...common, ...(view!.inPerson ? { consent: { accepted: consent, version: view!.inPerson.disclosure.version } } : {}) }),
     }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
     if (!res || !res.ok) {

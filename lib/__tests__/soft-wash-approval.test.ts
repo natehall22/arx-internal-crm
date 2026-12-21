@@ -55,6 +55,7 @@ import { buildQuoteView, fingerprintOf, recurringLineSellable, type QuoteContext
 import { recurringFacts, recurringKey } from '@/lib/quotes/recurring'
 import { ESIGN_CONSENT_VERSION } from '@/lib/signing/consent'
 import { softWashInPerson } from '@/lib/soft-wash-in-person'
+import { completeInPersonQuote } from '@/lib/signing/in-person'
 
 process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
 const ORG = 'org-1'
@@ -394,7 +395,7 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     // Double submit: the first approval back, still one plan, nothing filed, uploaded or recorded twice, no new photo.
     const eventsBefore = db.tables.signing_events.length
     const uploadsBefore = uploads.length
-    expect(await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })).toMatchObject({ status: 200, body: { ok: true, already: true } })
+    expect(await sign(db, { photo: 'data:image/jpeg;base64,AAAA' })).toMatchObject({ status: 200, body: { ok: true, already: true } })
     expect(db.tables.quote_approvals).toHaveLength(1)
     expect(createServicePlan).toHaveBeenCalledTimes(1)
     expect(db.tables.documents).toHaveLength(2)
@@ -432,16 +433,32 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     expect(db.tables.documents).toHaveLength(0)
   })
 
-  it('the photo is stored once per attempt (a retry of the same attempt reuses it) beside the signed documents', async () => {
+  it('the photo is named by the document, the rep and its own fingerprint: a retry with the same photo reuses the stored file', async () => {
     const { db, uploads } = repDb()
     cancelFacts = null // the first try is refused after the checks ran
-    await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })
+    await sign(db, { photo: 'data:image/jpeg;base64,AAAA' })
     cancelFacts = FACTS
     pdfLands(db)
-    await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })
+    await sign(db, { photo: 'data:image/jpeg;base64,AAAA' })
     const photos = uploads.filter((p) => p.includes('_photo_'))
-    expect(photos).toEqual(['org/org-1/signing/quote/p1_photo_attempt-1234.jpg', 'org/org-1/signing/quote/p1_photo_attempt-1234.jpg'])
-    expect((db.tables.quote_approvals[0].snapshot as { inPerson: { photoPath: string } }).inPerson.photoPath).toBe('org/org-1/signing/quote/p1_photo_attempt-1234.jpg')
+    expect(photos).toHaveLength(2)
+    expect(photos[0]).toBe(photos[1])
+    expect(photos[0]).toMatch(/^org\/org-1\/signing\/quote\/p1_photo_rep1_[0-9a-f]{24}\.jpg$/)
+    expect((db.tables.quote_approvals[0].snapshot as { inPerson: { photoPath: string } }).inPerson.photoPath).toBe(photos[0])
+  })
+
+  it('a finalize rerun after a partial failure writes consent / signed / completed once', async () => {
+    const { db } = repDb()
+    pdfLands(db)
+    await sign(db)
+    const approval = db.tables.quote_approvals[0] as { id: string; typed_name: string; approved_at: string; snapshot: { inPerson: never } }
+    const count = () => Object.fromEntries(['consent_given', 'signed', 'completed', 'certificate_issued', 'filed'].map((e) => [e, db.tables.signing_events.filter((x) => x.event === e).length]))
+    const before = count()
+    expect(before).toEqual({ consent_given: 1, signed: 1, completed: 1, certificate_issued: 1, filed: 1 })
+    // Run the completion again as a rerun would (the certificate is already stored, filing already claimed).
+    await completeInPersonQuote(db.client, { orgId: ORG, proposalId: 'p1', approvalId: approval.id, contractId: null, evidence: approval.snapshot.inPerson, signerName: approval.typed_name, signedAt: approval.approved_at, pdfPath: 'org/org-1/quotes/a.pdf', documentTitle: 'Signed agreement P-1', documentNumber: 'P-1', customerId: 'c1', link: '/opportunities/o1' })
+    expect(count()).toEqual(before)
+    expect(db.tables.documents).toHaveLength(2)
   })
 
   it('a staff email or phone as the "customer\u2019s" is refused, rings the office, and nothing is signed', async () => {

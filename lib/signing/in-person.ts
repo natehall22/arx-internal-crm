@@ -214,14 +214,16 @@ export async function verifyInPersonCode(
 
 /**
  * The optional photo, in the private files bucket beside the signed documents (`org/<org>/signing/<kind>/…`). Named by the
- * attempt key when there is one, so a retry of the same attempt finds the stored photo instead of storing a second.
+ * document, the rep and the picture's own SHA-256, so a retry with the same photo (a refused try, a double tap, a reload) finds
+ * the stored file instead of storing a second; nothing on the phone decides the name.
  */
-async function storePhoto(admin: SupabaseClient, orgId: string, subject: InPersonSubject, dataUrl: string, attemptKey: string | null): Promise<string | null> {
+async function storePhoto(admin: SupabaseClient, orgId: string, subject: InPersonSubject, repUserId: string, dataUrl: string): Promise<string | null> {
   const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl)
   if (!m) return null
+  const bytes = Buffer.from(m[2], 'base64')
   const ext = m[1] === 'jpeg' ? 'jpg' : m[1]
-  const path = `org/${orgId}/signing/${subject.kind}/${subject.id}_photo_${attemptKey ?? Date.now()}.${ext}`
-  const { error } = await admin.storage.from('files').upload(path, Buffer.from(m[2], 'base64'), { contentType: `image/${m[1]}`, upsert: false })
+  const path = `org/${orgId}/signing/${subject.kind}/${subject.id}_photo_${repUserId}_${sha256Hex(bytes).slice(0, 24)}.${ext}`
+  const { error } = await admin.storage.from('files').upload(path, bytes, { contentType: `image/${m[1]}`, upsert: false })
   if (error && !/already exists|duplicate|resource already/i.test(`${error.message} ${(error as { statusCode?: string }).statusCode ?? ''}`)) {
     console.error('[in-person] photo upload failed', error.message)
     return null
@@ -265,7 +267,7 @@ export async function checkInPerson(
     codeVerifiedAt = v.verifiedAt
     codeSentTo = v.sentTo
   }
-  const photoPath = a.input.photo ? await storePhoto(admin, a.orgId, a.subject, a.input.photo, a.input.attemptKey) : null
+  const photoPath = a.input.photo ? await storePhoto(admin, a.orgId, a.subject, a.actor.id, a.input.photo) : null
   return {
     ok: true,
     evidence: {
