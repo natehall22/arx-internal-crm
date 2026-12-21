@@ -1,5 +1,5 @@
-const CACHE_NAME = 'canvass-v4';
-const RUNTIME_CACHE = 'canvass-runtime-v4';
+const CACHE_NAME = 'canvass-v5';
+const RUNTIME_CACHE = 'canvass-runtime-v5';
 const RUNTIME_MAX_ENTRIES = 60;
 const OFFLINE_URL = '/canvass/offline';
 
@@ -40,14 +40,15 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate: clean up old caches. No clients.claim: pages already open keep their current behaviour; the worker takes
-// over on the next navigation.
+// Activate: delete only this worker's OWN old caches (names starting 'canvass-'). Every other cache belongs to someone
+// else (the crew day worker's crew-* caches, 2026-12-20) and is never touched here (owner decision 2026-12-21). No
+// clients.claim: pages already open keep their current behaviour; the worker takes over on the next navigation.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME && name !== RUNTIME_CACHE)
+          .filter((name) => name.startsWith('canvass-') && name !== CACHE_NAME && name !== RUNTIME_CACHE)
           .map((name) => caches.delete(name))
       );
     })

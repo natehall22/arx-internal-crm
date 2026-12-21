@@ -54,20 +54,27 @@ beforeEach(() => {
 describe('the setting', () => {
   it('lawn & landscape default ON (both boxes), every other company OFF (ARX unchanged)', async () => {
     mockDb = createFakeDb(seed())
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true, startAway: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: true, startAway: true })
     mockProfile.mockResolvedValue({ id: 'roofing' })
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: true })
     expect(afterPhotosOn(null, 'roofing')).toBe(false)
     expect(afterPhotosOn(undefined, 'lawn_landscape')).toBe(true)
   })
   it('the owner switch wins per box, either way', async () => {
     mockDb = createFakeDb(seed({ afterPhotos: { lot: false, visits: true } }))
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true, startAway: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: true, startAway: true })
     mockProfile.mockResolvedValue({ id: 'roofing' })
     mockDb.tables.orgs[0].settings = { afterPhotos: { lot: true } }
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false, startAway: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: true, visits: false, startAway: true })
   })
-  it('"Flag job starts away from the lot" is OFF by default for every company; ON only when ticked AND service plans is on', async () => {
+  it('"Flag job starts away from the lot" is ON by default for every company (owner decision 2026-12-21); an explicit false wins; OFF while service plans is off', async () => {
+    for (const profile of ['roofing', 'lawn_landscape', 'home_builder']) {
+      mockProfile.mockResolvedValue({ id: profile })
+      mockDb = createFakeDb(seed())
+      expect((await loadAfterPhotoRules(mockDb.client as never, O)).startAway).toBe(true)
+    }
+    mockDb = createFakeDb(seed({ afterPhotos: { startAway: false } }))
+    expect((await loadAfterPhotoRules(mockDb.client as never, O)).startAway).toBe(false)
     mockDb = createFakeDb(seed({ afterPhotos: { startAway: true } }))
     expect((await loadAfterPhotoRules(mockDb.client as never, O)).startAway).toBe(true)
     mockFeature.mockResolvedValue(false)
@@ -83,7 +90,7 @@ describe('the setting', () => {
     mockDb = createFakeDb(seed())
     mockProfile.mockRejectedValue(new Error('boom'))
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: false })
+    expect(await loadAfterPhotoRules(mockDb.client as never, O)).toEqual({ lot: false, visits: false, startAway: true }) // the start check reads its own setting (ON by default)
     spy.mockRestore()
   })
 })
@@ -184,5 +191,15 @@ describe('service visit Done (crew phone)', () => {
   it('a follow-on step visit (inspection) is not gated', async () => {
     mockDb = createFakeDb(seed())
     expect((await visitAction(req({ action: 'done', result: 'green' }), visitP('v2'))).status).toBe(200)
+  })
+})
+
+describe('the settings card saves only what the owner changed', () => {
+  it('an untouched box is never sent, so saving the card never pins the company default', async () => {
+    const { changedRules } = await import('@/components/service-plans/AfterPhotosSettingsCard')
+    const loaded = { lot: true, visits: true, startAway: true }
+    expect(changedRules(loaded, { lot: false, visits: true, startAway: true })).toEqual({ lot: false })
+    expect(changedRules(loaded, { ...loaded })).toBeNull()
+    expect(changedRules(loaded, { lot: true, visits: true, startAway: false })).toEqual({ startAway: false })
   })
 })

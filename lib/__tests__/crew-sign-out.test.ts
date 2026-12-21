@@ -32,11 +32,11 @@ it('sign-out deletes every crew- cache and the sent / failed lists; waiting taps
   stores[CREW_PAGE_CACHE] = new Map([['https://x/crew/day/t', 'day']])
   stores[`${CREW_MY_CACHE_PREFIX}lead-a`] = new Map([['https://x/my-day', 'A’s day']])
   stores[CREW_META_CACHE] = new Map([[CREW_OWNER_KEY, 'lead-a']])
-  stores['canvass-v4'] = new Map()
+  stores['canvass-v5'] = new Map()
   const tap = { id: 't1', endpoint: '/api/crew/day/me.c1/clock', body: {}, queuedAt: '2026-12-20T12:00:00.000Z', owner: 'lead-a' }
   useTimeClockQueue.setState({ pending: [tap], sent: [{ ...tap, id: 't0', sentAt: 'x', result: null }], failed: [{ ...tap, id: 't2', error: 'no' }] })
   await forgetCrewDataOnSignOut()
-  expect(Object.keys(stores)).toEqual(['canvass-v4'])
+  expect(Object.keys(stores)).toEqual(['canvass-v5'])
   expect(useTimeClockQueue.getState().sent).toEqual([])
   expect(useTimeClockQueue.getState().failed).toEqual([])
   expect(useTimeClockQueue.getState().pending).toEqual([tap])
