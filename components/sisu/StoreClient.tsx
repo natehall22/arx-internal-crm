@@ -24,6 +24,12 @@ export type StorePayload =
 const STATUS: Record<string, string> = { requested: 'Waiting for the owner', approved: 'Approved — to hand out', handed_out: 'Handed out', declined: 'Declined', cancelled: 'Cancelled' }
 const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 
+/** What a request cost: its points, or "Heat win" for a prize won in a heat (no points; lib/sisu-heat-prize.ts). */
+export function redemptionCostLabel(points: number | string): string {
+  const n = Number(points) || 0
+  return n > 0 ? `${n} pts` : 'Heat win'
+}
+
 /** The prize store (phone first): points to spend, prizes, my requests; the owner approves and hands out here too. */
 export default function StoreClient({ initial }: { initial?: StorePayload }) {
   const [data, setData] = useState<StorePayload | null>(initial ?? null)
@@ -96,11 +102,11 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
             <ul className="mt-2 divide-y divide-surface-line">
               {data.queue.map((r) => (
                 <li key={r.id} className="space-y-2 py-3">
-                  <p className="break-words text-base text-ink"><span className="font-semibold">{r.who}</span> · {r.item_name} · {r.points} pts</p>
+                  <p className="break-words text-base text-ink"><span className="font-semibold">{r.who}</span> · {r.item_name} · {redemptionCostLabel(r.points)}</p>
                   <p className="text-sm text-ink-muted">{STATUS[r.status]}</p>
                   <div className="flex flex-wrap gap-2">
                     {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'approve', id: r.id }, 'Approved')} className="look-btn-primary min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Approve</button>}
-                    {r.status === 'approved' && <Button onClick={() => post({ action: 'hand_out', id: r.id }, 'Handed out · points taken off')}>Handed out</Button>}
+                    {r.status === 'approved' && <Button onClick={() => post({ action: 'hand_out', id: r.id }, r.points > 0 ? 'Handed out · points taken off' : 'Handed out')}>Handed out</Button>}
                     <button type="button" onClick={() => post({ action: 'decline', id: r.id }, 'Declined')} className="look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Decline</button>
                   </div>
                 </li>
@@ -118,7 +124,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           <ul className="mt-2 divide-y divide-surface-line">
             {data.mine.map((r) => (
               <li key={r.id} className="flex min-h-[44px] flex-wrap items-center gap-2 py-2">
-                <span className="min-w-0 flex-1 break-words text-base text-ink">{r.item_name} · {r.points} pts</span>
+                <span className="min-w-0 flex-1 break-words text-base text-ink">{r.item_name} · {redemptionCostLabel(r.points)}</span>
                 <span className="text-sm text-ink-muted">{STATUS[r.status]}</span>
                 {r.status === 'requested' && <button type="button" onClick={() => post({ action: 'cancel', id: r.id }, 'Cancelled')} className="look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">Cancel</button>}
               </li>

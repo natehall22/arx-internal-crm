@@ -13,7 +13,7 @@ import {
   resolveMorningUpdateToDateWindows,
   shareOfMonthGoalPct,
 } from '@/lib/morning-update-windows'
-import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
+import { saleKeyOf } from '@/lib/reporting/period-metrics'
 
 const TIMEZONE = EASTERN_TZ
 const PAGE_SIZE = 1000
@@ -109,8 +109,11 @@ type SignedContractRow = {
   id: string
   opportunity_id: string | null
   project_cost: number | string | null
+  /** `rpt_sales.agreement_type` ('soft_wash' = a door soft wash sale). Optional for rows built by hand. */
+  agreement_type?: string | null
 }
 
+/** Sales in a window from `rpt_sales`, the ONE definition (signed agreements + door soft wash sales). */
 export async function fetchSignedContractsInPeriod(
   supabase: SupabaseClient,
   orgId: string,
@@ -122,15 +125,13 @@ export async function fetchSignedContractsInPeriod(
 
   while (true) {
     const { data, error } = await supabase
-      .from('order_form_contracts')
-      .select('id, opportunity_id, project_cost')
+      .from('rpt_sales')
+      .select('id:contract_id, opportunity_id, agreement_type, project_cost:amount')
       .eq('org_id', orgId)
-      .in('agreement_type', SALE_AGREEMENT_TYPES)
-      .eq('status', 'completed')
-      .not('customer_signed_at', 'is', null)
-      .gte('customer_signed_at', startIso)
-      .lt('customer_signed_at', endIso)
-      .order('customer_signed_at', { ascending: true })
+      .gte('signed_at', startIso)
+      .lt('signed_at', endIso)
+      .order('signed_at', { ascending: true })
+      .order('contract_id', { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1)
 
     if (error) throw error
@@ -148,7 +149,8 @@ export function summarizeSignedContracts(rows: SignedContractRow[]): { salesCoun
   let revenue = 0
 
   for (const row of rows) {
-    const key = row.opportunity_id || row.id
+    // Each sale once (a split deal's two agreements = one sale; a soft wash = its own sale): the boards' key.
+    const key = saleKeyOf({ contract_id: row.id, opportunity_id: row.opportunity_id, agreement_type: row.agreement_type }) ?? row.id
     if (!seen.has(key)) {
       seen.add(key)
     }

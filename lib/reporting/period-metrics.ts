@@ -25,14 +25,31 @@ export type PeriodMetricRows = {
   sets: Array<{ setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /** Sits (inspection happened with a sit outcome) in the period, one per opportunity. */
   sits: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
-  /** Signed sales in the period, one per opportunity (a cancelled job voids its agreement, so it drops out). */
-  sales: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
+  /**
+   * Sales in the period (`rpt_sales`, the ONE definition): signed agreements one per opportunity (a cancelled job voids its
+   * agreement, so it drops out), plus door soft wash sales one per approval (`soft_wash`; migration 202612210100 — before it
+   * the view has none). `key` is what makes a sale one sale: the opportunity for agreements, the approval for a soft wash, so a
+   * soft wash on a deal that also has a roof sale is a second sale, never folded into it and never counted twice.
+   */
+  sales: Array<{ key?: string; opportunity_id: string; soft_wash?: boolean; setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /** Appointments on a closer's calendar in the period (efficiency denominator). */
   calendar: Array<{ closer_user_id: string; at: string }>
 }
 
 type Row = Record<string, unknown>
 const s = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+/** `rpt_sales.agreement_type` of a door soft wash sale (migration 202612210100). */
+export const SOFT_WASH_SALE_TYPE = 'soft_wash'
+const isSoftWashSaleRow = (r: Row): boolean => r.agreement_type === SOFT_WASH_SALE_TYPE
+/** What makes an `rpt_sales` row one sale: the approval for a soft wash, else the opportunity (falling back to the agreement). */
+export function saleKeyOf(r: Row): string | null {
+  if (isSoftWashSaleRow(r)) {
+    const id = s(r.contract_id)
+    return id ? `soft_wash:${id}` : null
+  }
+  return s(r.opportunity_id) ?? s(r.contract_id)
+}
 
 /**
  * @param args.timeBasis `knock` (default; screens) places a door by the knock time; `receipt` (contests: heats) by the
@@ -71,7 +88,7 @@ export async function fetchPeriodMetricRows(
     }),
     page('rpt_inspection_sets', 'appointment_id, setter_user_id, closer_user_id, set_at', 'set_at', 'appointment_id'),
     page('rpt_sits', 'opportunity_id, setter_user_id, closer_user_id, sat_at', 'sat_at', 'opportunity_id'),
-    page('rpt_sales', 'opportunity_id, contract_id, setter_user_id, closer_user_id, signed_at', 'signed_at', 'contract_id'),
+    page('rpt_sales', 'opportunity_id, contract_id, agreement_type, setter_user_id, closer_user_id, signed_at', 'signed_at', 'contract_id'),
     // Appointments an owner closed out as "outcome not recorded" are not part of the efficiency denominator.
     page('rpt_appointments', 'appointment_id, closer_user_id, scheduled_for, outcome_not_recorded_at', 'scheduled_for', 'appointment_id'),
   ])
@@ -82,15 +99,16 @@ export async function fetchPeriodMetricRows(
     return id && testIds.has(id) ? null : id
   }
 
-  // One sale per opportunity (a split cash/finance deal has two signed agreements). Rows come oldest first, so the
-  // kept row is when the deal was first signed.
+  // One sale per opportunity for agreements (a split cash/finance deal has two signed agreements), one per approval for a
+  // soft wash (`saleKeyOf`). Rows come oldest first, so the kept row is when the deal was first signed.
   const saleSeen = new Set<string>()
   const saleRows: PeriodMetricRows['sales'] = []
   for (const r of sales) {
-    const key = s(r.opportunity_id) ?? s(r.contract_id)
+    const key = saleKeyOf(r)
     if (!key || saleSeen.has(key)) continue
     saleSeen.add(key)
-    saleRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.signed_at) ?? startIso })
+    const soft = isSoftWashSaleRow(r)
+    saleRows.push({ key, opportunity_id: s(r.opportunity_id) ?? s(r.contract_id) ?? key, soft_wash: soft, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.signed_at) ?? startIso })
   }
   const sitSeen = new Set<string>()
   const sitRows: PeriodMetricRows['sits'] = []
@@ -137,6 +155,8 @@ export type PeriodStats = {
   inspectionsReceived: number
   sits: number
   sales: number
+  /** The door soft wash sales among `sales` (credited to the seller; the heat metric "Soft wash sales"). */
+  softWashSales: number
   /** Appointments on the closer's calendar in the period (efficiency denominator). */
   calendar: number
 }
@@ -152,24 +172,37 @@ export function summarizePeriodRows(
 ): PeriodStats {
   const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
   const doors = rows.doors.filter((d) => inScope(d.user_id))
+  const scopedSales = salesInScope(rows, scope)
   return {
     doors: doors.length,
     contacts: countContacts(doors, opts.contactDispositionIdSet),
     inspectionsSet: rows.sets.filter((r) => inScope(r.setter_user_id)).length,
     inspectionsReceived: rows.sets.filter((r) => inScope(r.closer_user_id)).length,
     sits: rows.sits.filter((r) => inScope(opts.setterLane ? r.setter_user_id : r.closer_user_id)).length,
-    sales: saleOpportunityIds(rows, scope).length,
+    sales: scopedSales.length,
+    softWashSales: scopedSales.filter((r) => r.soft_wash).length,
     calendar: rows.calendar.filter((r) => inScope(r.closer_user_id)).length,
   }
 }
 
+/** The sales a scope was credited on (as setter or closer), each sale once (`key`). */
+export function salesInScope(rows: PeriodMetricRows, scope: ReadonlySet<string> | null): PeriodMetricRows['sales'] {
+  const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
+  const seen = new Set<string>()
+  return rows.sales.filter((r) => {
+    const k = r.key ?? r.opportunity_id // rows built by hand (older callers / tests) may carry only the opportunity
+    if (!(inScope(r.setter_user_id) || inScope(r.closer_user_id)) || seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
 /**
- * The sales behind `summarizePeriodRows(...).sales` (one id per opportunity, the same filter). Contests keep these for a
- * placed result so a later cancel can be flagged for the owner (KR-97).
+ * The deals behind `summarizePeriodRows(...).sales` (one id per opportunity, the same filter). Contests keep these for a
+ * placed result so a later cancel can be flagged for the owner (KR-97); a sale's leaving `rpt_sales` is the signal.
  */
 export function saleOpportunityIds(rows: PeriodMetricRows, scope: ReadonlySet<string> | null): string[] {
-  const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
-  return Array.from(new Set(rows.sales.filter((r) => inScope(r.setter_user_id) || inScope(r.closer_user_id)).map((r) => r.opportunity_id)))
+  return Array.from(new Set(salesInScope(rows, scope).map((r) => r.opportunity_id)))
 }
 
 /**
@@ -180,7 +213,7 @@ export async function countUserDoors(admin: SupabaseClient, orgId: string, userI
   return (await loadBoardDoors(admin, orgId, range, { userId })).length
 }
 
-/** Sales one person was credited on (as closer or setter) in a window, once per opportunity. */
+/** Sales one person was credited on (as closer or setter) in a window, each sale once (`saleKeyOf`). */
 export async function countUserSales(admin: SupabaseClient, orgId: string, userId: string, range: { start: Date; end: Date }): Promise<number> {
   return (await loadUserSaleSignedAts(admin, orgId, userId, range)).length
 }
@@ -200,7 +233,7 @@ export async function loadUserSaleSignedAts(
   const rows = await fetchSupabaseAllPages<Row>(async (from, to) => {
     let q = admin
       .from('rpt_sales')
-      .select('opportunity_id, contract_id, signed_at')
+      .select('opportunity_id, contract_id, agreement_type, signed_at')
       .eq('org_id', orgId)
       .or(`closer_user_id.eq.${userId},setter_user_id.eq.${userId}`)
     if (range) q = q.gte('signed_at', range.start.toISOString()).lt('signed_at', range.end.toISOString())
@@ -209,11 +242,11 @@ export async function loadUserSaleSignedAts(
       .order('contract_id', { ascending: true })
       .range(from, to) as never
   })
-  // Rows come oldest first, so the first row of an opportunity is when it was first signed.
+  // Rows come oldest first, so the first row of a sale is when it was first signed (same key as the boards).
   const seen = new Set<string>()
   const signedAts: string[] = []
   for (const r of rows) {
-    const key = s(r.opportunity_id) ?? s(r.contract_id)
+    const key = saleKeyOf(r)
     if (!key || seen.has(key)) continue
     seen.add(key)
     signedAts.push(s(r.signed_at) ?? '')

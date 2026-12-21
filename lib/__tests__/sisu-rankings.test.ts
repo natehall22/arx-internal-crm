@@ -265,8 +265,8 @@ describe('heat input: allowlist, dates, threshold, status, roles, money gate', (
     expect(r).toMatchObject({ ok: true, row: { trigger_metric: 'doors_knocked', reward_amount: null, starts_at: '2026-12-01T05:00:00.000Z', ends_at: '2027-01-01T04:59:59.999Z', eligible_roles: [] } })
   })
   it('only the board metrics are allowed (no revenue)', () => {
-    expect(HEAT_METRICS).toEqual(['doors_knocked', 'inspections_set', 'inspections_sat', 'closed_sales'])
-    for (const m of ['closed_revenue', 'close_rate', 'upgrade_attached', 'x']) expect(cleanHeatInput({ ...ok, trigger_metric: m }, ctx)).toMatchObject({ ok: false, status: 400 })
+    expect(HEAT_METRICS).toEqual(['doors_knocked', 'inspections_set', 'inspections_sat', 'closed_sales', 'soft_wash_sales'])
+    for (const m of ['closed_revenue', 'close_rate', 'upgrade_attached', 'soft_wash_sales', 'x']) expect(cleanHeatInput({ ...ok, trigger_metric: m }, ctx)).toMatchObject({ ok: false, status: 400 })
   })
   it('rejects bad threshold, status, roles and dates', () => {
     for (const threshold of [0, -1, 'abc', 2_000_000]) expect(cleanHeatInput({ ...ok, threshold }, ctx).ok).toBe(false)

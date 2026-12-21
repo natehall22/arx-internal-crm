@@ -20,14 +20,34 @@ export function mayPutMoneyOnHeat(profile: NonNullable<SuperAdminProfile> & { ro
   return isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)
 }
 
-/** Metrics a heat may be created or edited to use — the same counts as the leaderboard. */
-export const HEAT_METRICS = ['doors_knocked', 'inspections_set', 'inspections_sat', 'closed_sales'] as const satisfies readonly HeatTriggerMetric[]
+/**
+ * Metrics a heat may count — the same counts as the leaderboard. `soft_wash_sales` (owner, 2026-12-20) = the door soft
+ * wash sales credited to the rep (`rpt_sales` soft_wash rows, lib/reporting/period-metrics.ts); offered only to a company
+ * with the `softWash` switch on, and only once migration 202612210100 is applied (`heatMetricsFor`).
+ */
+export const HEAT_METRICS = ['doors_knocked', 'inspections_set', 'inspections_sat', 'closed_sales', 'soft_wash_sales'] as const satisfies readonly HeatTriggerMetric[]
 export type HeatMetric = (typeof HEAT_METRICS)[number]
 export function isHeatMetric(v: unknown): v is HeatMetric {
   return typeof v === 'string' && (HEAT_METRICS as readonly string[]).includes(v)
 }
 
-const REWARD_TYPES: readonly HeatRewardType[] = ['cash', 'gift_card', 'recognition']
+/**
+ * What a company may pick right now. `softWash`: the company's switch. `extrasReady`: migration 202612210100 is applied
+ * (the DB enum takes 'soft_wash_sales' / 'prize'; probe `heatExtrasReady`). Before it the new options are hidden and refused.
+ */
+export type HeatOptionsContext = { softWash: boolean; extrasReady: boolean }
+export function heatMetricsFor(c: HeatOptionsContext): HeatMetric[] {
+  return HEAT_METRICS.filter((m) => m !== 'soft_wash_sales' || (c.softWash && c.extrasReady))
+}
+/** Reward types a person may pick: money only for owners / admins; a prize (no money) for anyone who makes heats, once the migration is in. */
+export function heatRewardTypesFor(c: { canSetMoney: boolean; extrasReady: boolean }): HeatRewardType[] {
+  return [...(c.canSetMoney ? (['cash', 'gift_card'] as const) : []), 'recognition', ...(c.extrasReady ? (['prize'] as const) : [])]
+}
+
+const REWARD_TYPES: readonly HeatRewardType[] = ['cash', 'gift_card', 'recognition', 'prize']
+/** A heat prize's name (store item name or typed, e.g. "Company hat") lives in `reward_note`; the store's item name limit. */
+export const HEAT_PRIZE_NAME_MAX = 80
+export const HEAT_EXTRAS_NOT_READY = 'Soft wash sales and prize rewards are waiting for a database update. Ask the owner to run it, then try again.'
 const STATUSES: readonly HeatStatus[] = ['draft', 'active', 'completed', 'cancelled']
 /** `users.role` enum values (a heat may be limited to some of them). */
 export const HEAT_ELIGIBLE_ROLES = [
@@ -55,6 +75,8 @@ export type HeatRow = Partial<{
 }>
 
 export type ExistingHeat = {
+  trigger_metric?: string | null
+  reward_note?: string | null
   reward_type: HeatRewardType
   reward_amount: number | null
   starts_at: string
@@ -92,8 +114,10 @@ function optText(v: unknown, max: number): string | null | undefined {
 
 export function cleanHeatInput(
   raw: Record<string, unknown>,
-  ctx: { mode: 'create' | 'patch'; existing?: ExistingHeat | null; canSetMoney: boolean; timeZone: string }
+  ctx: { mode: 'create' | 'patch'; existing?: ExistingHeat | null; canSetMoney: boolean; timeZone: string; options?: HeatOptionsContext }
 ): HeatInputResult {
+  // Without options (older callers) the new choices are treated as not available.
+  const opts: HeatOptionsContext = ctx.options ?? { softWash: false, extrasReady: false }
   const row: HeatRow = {}
   const create = ctx.mode === 'create'
 
@@ -110,6 +134,11 @@ export function cleanHeatInput(
   }
   if (create || has(raw, 'trigger_metric')) {
     if (!isHeatMetric(raw.trigger_metric)) return bad('Pick what the heat counts: doors, appointments set, appointments sat or sales.')
+    // A heat that already counts soft wash sales keeps it on edit (even if the switch went off since); a new pick needs it offered.
+    const keeps = ctx.existing?.trigger_metric === raw.trigger_metric
+    if (!keeps && !heatMetricsFor(opts).includes(raw.trigger_metric)) {
+      return bad(opts.softWash && !opts.extrasReady ? HEAT_EXTRAS_NOT_READY : 'Soft wash sales are only for companies that sell soft wash.')
+    }
     row.trigger_metric = raw.trigger_metric
   }
   if (create || has(raw, 'threshold')) {
@@ -119,6 +148,7 @@ export function cleanHeatInput(
   }
   if (create || has(raw, 'reward_type')) {
     if (!REWARD_TYPES.includes(raw.reward_type as HeatRewardType)) return bad('Pick a reward type.')
+    if (raw.reward_type === 'prize' && !opts.extrasReady && ctx.existing?.reward_type !== 'prize') return bad(HEAT_EXTRAS_NOT_READY)
     row.reward_type = raw.reward_type as HeatRewardType
   }
   if (has(raw, 'reward_amount')) {
@@ -170,6 +200,15 @@ export function cleanHeatInput(
     result.reward_amount = null
   }
   if (result.reward_type === 'cash' && result.reward_amount == null) return bad('A cash heat needs an amount.')
+  if (result.reward_type === 'prize') {
+    // A prize is a thing, never money: no amount, and it needs a name (picked from the store or typed).
+    if (has(raw, 'reward_amount') && raw.reward_amount !== null && raw.reward_amount !== '') return bad('A prize heat has no amount.')
+    if (result.reward_amount != null) row.reward_amount = null
+    result.reward_amount = null
+    const prizeName = has(row, 'reward_note') ? row.reward_note : ctx.existing?.reward_note ?? null
+    if (!prizeName) return bad('Name the prize (pick one from the prize store or type it, e.g. "Company hat").')
+    if (prizeName.length > HEAT_PRIZE_NAME_MAX) return bad(`Keep the prize name to ${HEAT_PRIZE_NAME_MAX} characters.`)
+  }
   if (heatCarriesMoney(result) && !ctx.canSetMoney) {
     return {
       ok: false,

@@ -70,12 +70,14 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'sale_amount' }],
   },
   sales: {
-    idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements, credited to the closer and setter.',
+    idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements and door soft wash sales, credited to the closer (and setter). Filter or group by "Soft wash sale" to split them.',
     view: 'rpt_sales', dateColumn: 'signed_at', ownerColumn: 'closer_user_id',
     columns: [
       c('signed_at', 'Signed', 'date'), c('address', 'Address'), c('amount', 'Sale amount', 'money', false, true), c('agreement_type', 'Type'),
       c('payment_method', 'Payment method'), c('closer', 'Closer'), c('setter', 'Setter'), c('job_source', 'Lead source'),
       c('is_self_generated', 'Self-generated', 'bool'),
+      // Door soft wash sales count as full sales; this ONE field splits them out (filter Yes / No, group by it, CSV).
+      { ...c('is_soft_wash', 'Soft wash sale', 'bool'), pendingMigration: '202612210100_heat_metric_prize' },
     ],
   },
   recurring_sales: {

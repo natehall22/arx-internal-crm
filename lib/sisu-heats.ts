@@ -16,7 +16,8 @@ import type { Heat } from '@/lib/types/incentive'
  * depends on a rep opening the page.
  *
  * Money: a qualified CASH heat records its amount on the achievement (`payout_amount`) — that is a win waiting for
- * payroll, not pay. Non-cash heats record no amount. Turning wins into payroll lines is Phase 2 (not built).
+ * payroll, not pay. Non-cash heats record no amount. A PRIZE heat's win becomes one prize store request
+ * (lib/sisu-heat-prize.ts); no money, no payroll line.
  */
 
 const SELECT_HEAT = 'id, org_id, name, trigger_metric, threshold, reward_type, reward_amount, reward_note, eligible_roles, starts_at, ends_at, status'
@@ -41,6 +42,8 @@ export function heatMetricValue(stats: PeriodStats, metric: HeatMetric): number 
       return stats.sits
     case 'closed_sales':
       return stats.sales
+    case 'soft_wash_sales':
+      return stats.softWashSales
   }
 }
 
@@ -79,6 +82,7 @@ async function computeHeat(admin: SupabaseClient, heat: HeatLite, people: OrgPer
     const stats = summarizePeriodRows(rows, only, { setterLane: laneForPerson(p) === 'setters', contactDispositionIdSet })
     out.set(p.id, heatMetricValue(stats, heat.trigger_metric))
     if (heat.trigger_metric === 'closed_sales') saleIds.set(p.id, saleOpportunityIds(rows, only))
+    if (heat.trigger_metric === 'soft_wash_sales') saleIds.set(p.id, saleOpportunityIds({ ...rows, sales: rows.sales.filter((r) => r.soft_wash) }, only))
   }
   return { values: out, saleIds }
 }
@@ -143,7 +147,12 @@ export async function recordHeatProgress(
       if (flipError) throw new Error(flipError.message)
       didQualify = (flipRows?.length ?? 0) > 0
     }
-    if (didQualify) await notifyQualified(admin, heat, userId)
+    if (didQualify) {
+      // A prize heat: the win becomes ONE prize store request (owner approves and hands out). Only the flip's winner makes
+      // it here; the settle re-ensures it for every qualified person (idempotent key), so a failed insert is retried.
+      if (heat.reward_type === 'prize') await (await import('@/lib/sisu-heat-prize')).awardHeatPrize(admin, heat, userId)
+      await notifyQualified(admin, heat, userId)
+    }
     out.push({
       spiff_program_id: heat.id,
       user_id: userId,
@@ -272,6 +281,13 @@ export async function settleEndedHeats(admin: SupabaseClient, orgId: string, now
  */
 async function afterHeatCompleted(admin: SupabaseClient, heat: HeatLite, progress: HeatProgress[], saleIds: Map<string, string[]>, people: OrgPerson[]) {
   const db = orgDb(admin, heat.org_id)
+  if (heat.reward_type === 'prize') {
+    // Every qualified person has exactly one prize request (a live-sync win whose insert failed gets it now).
+    const { data: winners, error: wErr } = await db.from('spiff_achievements').select('user_id').eq('spiff_program_id', heat.id).eq('qualified', true)
+    if (wErr) console.warn('[sisu-heats] prize winners not read:', wErr.message)
+    const { awardHeatPrize } = await import('@/lib/sisu-heat-prize')
+    for (const w of (winners ?? []) as Array<{ user_id: string }>) await awardHeatPrize(admin, heat, w.user_id)
+  }
   for (const p of progress) {
     const userId = p.user_id
     if (!userId || !p.qualified) continue
