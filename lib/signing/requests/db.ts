@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fenceAllowsOrg } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { hashSigningToken, openSigningToken, sealSigningToken } from '@/lib/signing-tokens'
@@ -199,7 +200,8 @@ export async function emailSigner(admin: SupabaseClient, a: { request: RequestRo
   if (!base) return false
   const brand = await getDocumentBrand(admin, a.request.org_id)
   const reminder = a.variant === 'reminder'
-  const until = new Date(a.request.expires_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
+  // The real last day, in the company's own time zone (a "Sign in order" request may have been pushed out when this signer's turn came).
+  const until = new Date(a.request.expires_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: await loadOrgTimeZone(admin, a.request.org_id) })
   const phone = String(brand.phone ?? '').trim()
   const email = String(brand.email ?? '').trim()
   const contact = phone && email ? `Questions? Call ${phone} or email ${email}.` : phone ? `Questions? Call ${phone}.` : email ? `Questions? Email ${email}.` : null
@@ -239,9 +241,39 @@ export async function inviteSigners(admin: SupabaseClient, request: RequestRow, 
   return { sent, failed }
 }
 
-/** After a signer signs: email whoever's wave has come (the company, once every other signer has signed). */
-export async function notifyNext(admin: SupabaseClient, loaded: { request: RequestRow; signers: SignerRow[] }, justSigned: string): Promise<void> {
+/**
+ * After a signer signs: email whoever's wave has come (the company, once every other signer has signed). Re-reads the request first,
+ * so nothing goes out once it was voided or declined. On a "Sign in order" request the link's last day is pushed out to at least
+ * the default window from now, so the person whose turn it is gets full time (never shortened). A failed email rings the sender.
+ */
+export async function notifyNext(admin: SupabaseClient, loaded: { request: RequestRow; signers: SignerRow[] }, justSigned: string, now = new Date()): Promise<void> {
   const next = nextToNotify(loaded.request.signing_order, loaded.signers, justSigned).map((n) => loaded.signers.find((s) => s.id === n.id) as SignerRow)
   const fresh = next.filter((s) => !s.notified_at)
-  if (fresh.length) await inviteSigners(admin, loaded.request, fresh, new Map())
+  if (fresh.length === 0) return
+  const { data: cur } = await admin.from('signature_requests').select('status, expires_at').eq('id', loaded.request.id).eq('org_id', loaded.request.org_id).maybeSingle()
+  if (!cur || (cur as { status: string }).status !== 'pending') return
+  let request: RequestRow = { ...loaded.request, status: 'pending', expires_at: String((cur as { expires_at: string }).expires_at) }
+  if (request.signing_order === 'serial') {
+    const floor = now.getTime() + LIMITS.defaultExpiryDays * 86400000
+    if (new Date(request.expires_at).getTime() < floor) {
+      const expires = new Date(floor).toISOString()
+      const { data: moved } = await admin.from('signature_requests').update({ expires_at: expires, updated_at: now.toISOString() }).eq('id', request.id).eq('org_id', request.org_id).eq('status', 'pending').select('id')
+      if (!moved || moved.length === 0) return // closed a moment ago
+      request = { ...request, expires_at: expires }
+    }
+  }
+  const result = await inviteSigners(admin, request, fresh, new Map())
+  if (result.failed.length) await ringSenderEmailFailed(admin, request, result.failed)
+}
+
+/** The sender's bell: the next signer's email did not go out, so they know to Resend. Never throws. */
+async function ringSenderEmailFailed(admin: SupabaseClient, request: RequestRow, names: readonly string[]): Promise<void> {
+  if (!request.created_by) return
+  try {
+    const title = `Couldn't email ${names.join(', ')} — Resend`
+    const { error } = await admin.from('notifications').insert({ org_id: request.org_id, recipient_user_id: request.created_by, actor_user_id: null, type: 'signing_email_failed', title, body: request.title, link_url: `/signing?open=${request.id}`, data: { request_id: request.id } })
+    if (error) console.error('[signing] sender bell failed', error.message)
+  } catch (e) {
+    console.error('[signing] sender bell failed', e)
+  }
 }

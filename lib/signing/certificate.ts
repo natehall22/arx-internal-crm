@@ -25,6 +25,8 @@ export type CertificateInput = {
   providerRef?: string | null
   sentAt: string | null
   signers: EnvelopeSigner[]
+  /** "Sign in order": the signers signed one at a time in `order`; the certificate says so and numbers them. */
+  signedInOrder?: boolean
   /** Per signer: where it was signed from. Keyed by role. */
   evidence: Record<string, { ip?: string | null; userAgent?: string | null; consentVersion?: string | null; consentAt?: string | null }>
   events: Array<Pick<SigningEventRow, 'event' | 'actor_type' | 'actor_name' | 'ip' | 'created_at'> & { meta?: Record<string, unknown> }>
@@ -111,17 +113,19 @@ export function buildCertificatePdf(input: CertificateInput): Buffer {
   rule()
 
   text('Signers', { size: 12, bold: true, gap: 2 })
-  for (const s of [...input.signers].sort((a, b) => a.order - b.order)) {
+  if (input.signedInOrder) text('Signed in order: each signer was emailed after the one before them had signed.', { size: 9.5, gap: 2 })
+  const ordered = [...input.signers].sort((a, b) => a.order - b.order)
+  ordered.forEach((s, i) => {
     const ev = input.evidence[s.role] ?? {}
     ensure(70)
-    text(`${s.name || '(no name)'} — ${s.label ?? (s.role === 'company' ? 'company representative' : 'customer')}`, { size: 10.5, bold: true })
+    text(`${input.signedInOrder ? `${i + 1}. ` : ''}${s.name || '(no name)'} — ${s.label ?? (s.role === 'company' ? 'company representative' : 'customer')}`, { size: 10.5, bold: true })
     if (s.email) text(`Email: ${s.email}`, { size: 9.5, indent: 10 })
     text(`Status: ${s.status === 'signed' ? 'Signed' : s.status === 'declined' ? 'Declined' : 'Not signed'}${s.signedAt ? ` on ${utcStamp(s.signedAt)}` : ''}`, { size: 9.5, indent: 10 })
     if (ev.ip) text(`From IP address: ${ev.ip}`, { size: 9.5, indent: 10 })
     if (ev.ip || ev.userAgent) text(`Device / browser: ${device(ev.userAgent)}`, { size: 9.5, indent: 10 })
     if (ev.consentVersion) text(`Agreed to sign electronically (notice ${ev.consentVersion})${ev.consentAt ? ` on ${utcStamp(ev.consentAt)}` : ''}`, { size: 9.5, indent: 10 })
     y += 4
-  }
+  })
   rule()
 
   text('Record of events', { size: 12, bold: true, gap: 2 })

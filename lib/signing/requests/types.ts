@@ -111,13 +111,43 @@ export function cleanFields(input: unknown, roles: readonly RoleDef[], pageCount
 export type SignerLite = { id: string; role_key: string; order_index: number; status: string; is_company?: boolean }
 
 /**
- * Which wave a signer belongs to; a lower wave signs first. The send screen always asks for "everyone at once" (parallel: wave 0),
- * with ONE automatic exception: the company's own countersignature is wave 1, after every other signer, with no setting.
- * (Serial stays in the engine: waves are the order numbers, with the company moved to the end.)
+ * Which wave a signer belongs to; a lower wave signs first. "Everyone at once" (parallel, the default): wave 0, with ONE automatic
+ * exception: the company's own countersignature is wave 1, after every other signer. "Sign in order" (serial, Nathan 2026-12-21):
+ * waves are the order numbers, with the company moved to the end.
  */
 export function signingWave(order: SigningOrder, s: SignerLite, all: readonly SignerLite[]): number {
   if (order === 'serial') return s.is_company ? Math.max(...all.map((x) => x.order_index)) + 1 : s.order_index
   return s.is_company ? 1 : 0
+}
+
+/** The order a request is sent with: only the exact word 'serial' turns "Sign in order" on; anything else is everyone at once. */
+export function cleanSigningOrder(v: unknown, fallback: SigningOrder = 'parallel'): SigningOrder {
+  return v === 'serial' ? 'serial' : v === 'parallel' ? 'parallel' : fallback
+}
+
+/**
+ * A saved form's roles in the order the sender picked: `keys` must name every role exactly once (else the saved order stands).
+ * The company's countersignature stays last whatever the list says (`signingWave` puts it last too).
+ */
+export function reorderRoles<T extends { key: string; company?: boolean }>(roles: readonly T[], keys: unknown): T[] {
+  const list = Array.isArray(keys) ? keys.map(String) : null
+  const byKey = new Map(roles.map((r) => [r.key, r]))
+  const ok = !!list && list.length === roles.length && new Set(list).size === list.length && list.every((k) => byKey.has(k))
+  const picked = ok ? (list as string[]).map((k) => byKey.get(k) as T) : [...roles]
+  return [...picked.filter((r) => !r.company), ...picked.filter((r) => r.company)]
+}
+
+/**
+ * Who an open request is waiting on, for the office list and detail: the signers whose turn it is, and on a "Sign in order"
+ * request their place in line ("2 of 3"). Null when nobody is left to sign or someone declined.
+ */
+export function waitingOn<T extends SignerLite & { name: string }>(order: SigningOrder, signers: readonly T[]): { names: string[]; position: number | null; total: number } | null {
+  if (signers.length === 0 || signers.some((s) => s.status === 'declined')) return null
+  const now = signers.filter((s) => canSignNow(order, signers, s.id))
+  if (now.length === 0) return null
+  if (order !== 'serial') return { names: now.map((s) => s.name), position: null, total: signers.length }
+  const line = [...signers].sort((a, b) => signingWave(order, a, signers) - signingWave(order, b, signers))
+  return { names: now.map((s) => s.name), position: line.findIndex((s) => s.id === now[0].id) + 1, total: signers.length }
 }
 
 /** Whose turn it is: a signer may sign once nobody in an earlier wave is still unsigned. */
