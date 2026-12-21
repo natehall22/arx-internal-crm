@@ -34,7 +34,7 @@ export default function AfterPhotosSettingsCard() {
         <input type="checkbox" className="h-6 w-6" checked={s.startAway} onChange={(e) => setS({ ...s, startAway: e.target.checked })} />
         <span className="font-semibold text-[#2c2c2a]">Flag job starts away from the lot</span>
       </label>
-      <p className="text-base text-[#2c2c2a]">The crew’s phone location is saved when they tap Start job. Farther than 300 m from the lot (or no location) still starts, and the office sees “Started away from the lot” or “No location” on the job’s labor card and the labor report.</p>
+      <p className="text-base text-[#2c2c2a]">On unless you turn it off. The crew’s phone location is saved when they tap Start job. Farther than 300 m from the lot (or no location) still starts, and the office sees “Started away from the lot” or “No location” on the job’s labor card and the labor report.</p>
       {msg ? <p className="text-base font-semibold text-[#2c2c2a]">{msg}</p> : null}
       <Button
         className="self-start"

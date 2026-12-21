@@ -78,10 +78,19 @@ describe('start away from the lot', () => {
     expect(work(db)[0].start_flag ?? null).toBeNull()
     expect(work(db)[0].start_lat ?? null).toBeNull()
   })
-  it('setting never saved (company default) is OFF', async () => {
+  it('setting never saved (company default) is ON for every company (owner decision 2026-12-21)', async () => {
     const db = seed(null)
     await applyClockTap(db.client as never, crew, tap({}), now)
-    expect(work(db)[0].start_flag ?? null).toBeNull()
+    expect(work(db)[0]).toMatchObject({ start_flag: 'no_location' })
+    const far = seed(null)
+    await applyClockTap(far.client as never, crew, tap({ lat: 35.4123, lng: -80.5795 }), now)
+    expect(work(far)[0]).toMatchObject({ start_flag: 'away', start_lat: 35.4123 })
+  })
+  it('no afterPhotos object saved at all is ON too; an explicit false still wins', async () => {
+    const db = seed(null)
+    db.tables.orgs[0].settings = {}
+    await applyClockTap(db.client as never, crew, tap({}), now)
+    expect(work(db)[0]).toMatchObject({ start_flag: 'no_location' })
   })
   it('before the migration (no start_flag column) the tap still succeeds', async () => {
     const db = seed(true)
