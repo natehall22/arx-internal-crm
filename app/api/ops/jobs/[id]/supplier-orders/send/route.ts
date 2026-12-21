@@ -78,13 +78,14 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         markMaterialsOrdered: ({ orgId, jobId }) =>
           markMaterialsOrdered(auth.admin, { orgId, jobId, source: 'one_tap' }),
         unmarkMaterialsOrdered: ({ orgId, jobId }) => unmarkMaterialsOrdered(auth.admin, { orgId, jobId }),
-        recordOrderReference: async ({ orgId, jobId, poLabel, lines, sentAt }) =>
+        recordOrderReference: async ({ orgId, jobId, poLabel, lines, sentAt, cancelled }) =>
           recordSidingOrderReference(auth.admin, {
             orgId,
             jobId,
             opportunityId: (await resolveJobMeasureContext(auth.admin, orgId, jobId).catch(() => null))?.opportunityId ?? null,
             lines,
             poLabel,
+            cancelled,
             today: formatInTimeZone(new Date(sentAt), await loadOrgTimeZone(auth.admin, orgId), 'yyyy-MM-dd'),
           }),
       }

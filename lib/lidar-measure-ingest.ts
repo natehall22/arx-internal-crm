@@ -255,6 +255,8 @@ export function planFaceMatches(
 export type ProtectionReason = 'report_reviewed' | 'hand_edited' | 'has_values'
 
 export type ProtectionRow = {
+  /** A person renamed the wall after its last scan (numbers untouched): the badge stays, the safety question returns. */
+  renamed_at?: string | null
   hand_edited_at?: string | null
   lidar_ingested_at?: string | null
   hasContent: boolean
@@ -269,6 +271,8 @@ export function protectionReason(
   const ingested = row.lidar_ingested_at ? new Date(row.lidar_ingested_at).getTime() : null
   const edited = row.hand_edited_at ? new Date(row.hand_edited_at).getTime() : null
   if (edited !== null && (ingested === null || edited > ingested)) return 'hand_edited'
+  const renamed = row.renamed_at ? new Date(row.renamed_at).getTime() : null
+  if (renamed !== null && (ingested === null || renamed > ingested)) return 'hand_edited'
   // Never written by a scan (or scans were not tracked yet) and already holds numbers: a person typed them.
   if (ingested === null && row.hasContent) return 'has_values'
   return null
@@ -285,7 +289,7 @@ export function rowHasContent(row: Record<string, unknown>, openingCount: number
 
 // ─── Ingestion logic ──────────────────────────────────────────────────────────
 
-const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at', 'scan_source', 'scan_confidence'] as const
+const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at', 'renamed_at', 'scan_source', 'scan_confidence'] as const
 
 /**
  * Runs a write; if it fails only because an optional scan-safety column is missing (migration not applied yet), drops
@@ -419,6 +423,7 @@ export async function ingestLidarPayload(
     const row = existing.find((r) => r.id === plan.existingId)!
     return protectionReason(report!.status, {
       hand_edited_at: row.hand_edited_at as string | null | undefined,
+      renamed_at: row.renamed_at as string | null | undefined,
       lidar_ingested_at: row.lidar_ingested_at as string | null | undefined,
       hasContent: rowHasContent(row, openingCount.get(row.id) ?? 0),
     })

@@ -443,12 +443,15 @@ export async function saveExteriorMeasure(args: {
         })
       : rowHasContent(elevationPayload, openingPayloads.length)
     if (changed) elevationPayload.hand_edited_at = now
+    // A rename alone keeps the badge (numbers untouched) but a later scan must still ask before taking the wall.
+    if (previous && String(previous.elevation_name ?? '') !== String(elevationPayload.elevation_name)) elevationPayload.renamed_at = now
 
     let elevationError: { code?: string; message?: string } | null = null
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       ;({ error: elevationError } = await supabase.from('job_measure_elevations').upsert(elevationPayload, { onConflict: 'id' }))
-      if (!(elevationError && 'hand_edited_at' in elevationPayload && isMissingColumn(elevationError, 'hand_edited_at'))) break
-      delete elevationPayload.hand_edited_at // migration not applied yet: save without the mark
+      const missing = (['hand_edited_at', 'renamed_at'] as const).find((c) => c in elevationPayload && isMissingColumn(elevationError, c))
+      if (!elevationError || !missing) break
+      delete elevationPayload[missing] // migration not applied yet: save without the mark
     }
     if (elevationError) throw elevationError
     keptElevationIds.add(elevationId)

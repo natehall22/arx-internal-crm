@@ -20,7 +20,7 @@ export const poKey = (label: string) => label.replace(/-R\d+$/i, '').replace(/[=
 
 // The siding product lines themselves. Housewrap, soffit, trim, corners etc. are other siding-trade lines and never count.
 const SIDING_PRODUCT = /\b(siding|lap|clapboard|shake|shingle panel|board\s*(?:&|and)\s*batten|vinyl|fiber\s*cement|hardie)\b/i
-const NOT_SIDING_PRODUCT = /\b(house\s*wrap|housewrap|soffit|fascia|trim|j[-\s]?channel|corner|flashing|nail|caulk|sealant|starter|underlayment|accessor|vent|gutter|insulat|foam|furring|paint|primer|tape)\w*/i
+const NOT_SIDING_PRODUCT = /\b(?:house\s*wrap|housewrap|soffits?|fascias?|trim|j[-\s]?channel|corners?|flashing|nails?|caulk|sealants?|starters?|underlayment|accessor(?:y|ies)|vents?|gutters?|insulation|foam|furring|paint|primer|tape)\b/i
 // "32 sq", "32.5 squares": squares only. "320 sq ft" is a floor-area count, not squares.
 const SQUARES_QTY = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:sq|squares?)\b(?!\.?\s*(?:ft|feet|foot)\b)/i
 
@@ -38,6 +38,23 @@ export function orderedSidingSquares(lines: ReadonlyArray<{ trade: string; qty: 
     found = true
   }
   return found ? r1(total) : null
+}
+
+/** Siding-trade lines that did NOT count (housewrap, trim, not in squares, unknown product): logged so a mismatch is visible. */
+export function skippedSidingLines(lines: ReadonlyArray<{ trade: string; qty: string | null; label?: string | null }>): string[] {
+  return lines
+    .filter((l) => String(l.trade).toLowerCase() === 'siding')
+    .filter((l) => orderedSidingSquares([l]) === null)
+    .map((l) => `${String(l.label ?? '').slice(0, 60)} [${String(l.qty ?? '').slice(0, 30)}]`)
+}
+
+/** Drops one PO's entry (the order was cancelled). No entries left = no line. */
+export function removePoFromReference(prev: SidingReference | null, poLabel: string | null): SidingReference | null {
+  if (!prev) return null
+  const pos = { ...prev.pos }
+  delete pos[poLabel ? poKey(poLabel) || 'PO' : 'PO']
+  if (Object.keys(pos).length === 0) return null
+  return { ...prev, pos, orderedSq: r1(Object.values(pos).reduce((a, b) => a + b, 0)) }
 }
 
 export function formatReferenceLine(ref: SidingReference): string {
@@ -89,11 +106,19 @@ export function keepStoredReference(incomingNotes: string | null, storedNotes: s
  */
 export async function recordSidingOrderReference(
   admin: SupabaseClient,
-  args: { orgId: string; jobId: string; opportunityId?: string | null; lines: ReadonlyArray<{ trade: string; qty: string | null; label?: string | null }>; poLabel: string | null; today: string }
+  args: { orgId: string; jobId: string; opportunityId?: string | null; lines: ReadonlyArray<{ trade: string; qty: string | null; label?: string | null }>; poLabel: string | null; today: string; cancelled?: boolean }
 ): Promise<boolean> {
   try {
-    const ordered = orderedSidingSquares(args.lines)
-    if (ordered === null) return false
+    const ordered = args.cancelled ? 0 : orderedSidingSquares(args.lines)
+    if (ordered === null) {
+      const skipped = skippedSidingLines(args.lines)
+      if (skipped.length > 0) console.warn('[siding-reference] siding lines not counted as squares:', skipped.join('; '))
+      return false
+    }
+    if (!args.cancelled) {
+      const skipped = skippedSidingLines(args.lines)
+      if (skipped.length > 0) console.warn('[siding-reference] siding lines not counted as squares:', skipped.join('; '))
+    }
     // The report belongs to the job when linked, otherwise to the job's opportunity.
     type RRow = { id: string; notes: string | null; waste_percent: number; updated_at: string | null }
     let report = null as RRow | null
@@ -121,8 +146,11 @@ export async function recordSidingOrderReference(
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const cur = attempt === 0 ? report : ((await admin.from('job_measure_reports').select('id, notes, waste_percent, updated_at').eq('id', report.id).eq('org_id', args.orgId).maybeSingle()).data as RRow | null)
       if (!cur) return false
-      const ref = addPoToReference(parseReference(cur.notes), { measuredSq: totals.siding_squares, poLabel: args.poLabel, orderedSq: ordered, date: args.today })
-      let q = admin.from('job_measure_reports').update({ notes: withReference(cur.notes, ref) }).eq('id', cur.id).eq('org_id', args.orgId)
+      const prevRef = parseReference(cur.notes)
+      const ref = args.cancelled
+        ? removePoFromReference(prevRef, args.poLabel)
+        : addPoToReference(prevRef, { measuredSq: totals.siding_squares, poLabel: args.poLabel, orderedSq: ordered, date: args.today })
+      let q = admin.from('job_measure_reports').update({ notes: ref ? withReference(cur.notes, ref) : stripReference(cur.notes) }).eq('id', cur.id).eq('org_id', args.orgId)
       q = cur.updated_at ? q.eq('updated_at', cur.updated_at) : q.is('updated_at', null)
       const { data, error } = await q.select('id')
       if (!error && data && data.length > 0) return true

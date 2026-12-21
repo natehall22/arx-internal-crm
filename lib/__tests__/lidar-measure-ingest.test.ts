@@ -367,6 +367,17 @@ describe('ingestLidarPayload', () => {
     expect(cleared.db.tables.job_measure_elevations[0]).toMatchObject({ gable_width_ft: 0, gable_height_ft: 0 })
   })
 
+  it('a renamed wall (numbers untouched) still asks before a scan replaces it', async () => {
+    const seed = {
+      job_measure_reports: [report()],
+      job_measure_elevations: [wall({ id: 'e1', lidar_ingested_at: '2026-12-01T09:00:00Z', renamed_at: '2026-12-02T09:00:00Z', wall_width_ft: 10 })],
+    }
+    const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9 }])
+    const r = await done
+    expect(r.needsConfirm).toEqual(['Front'])
+    expect(db.tables.job_measure_elevations[0].wall_width_ft).toBe(10)
+  })
+
   it('ignores an unknown source value', async () => {
     const { db, done } = run({ job_measure_reports: [report()] }, [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9, source: 'hacked' }])
     await done

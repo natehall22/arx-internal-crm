@@ -32,6 +32,8 @@ describe('saveExteriorMeasure', () => {
     const rows = db.tables.job_measure_elevations
     expect(rows.find((r) => r.id === 'e1')!.elevation_name).toBe('Street side')
     expect(rows.find((r) => r.id === 'e1')!.hand_edited_at).toBeUndefined()
+    expect(rows.find((r) => r.id === 'e1')!.renamed_at).toBeTruthy()
+    expect(rows.find((r) => r.id === 'e2')!.renamed_at).toBeUndefined()
   })
 
   it('a save keeps the stored order-reference line when the notes box comes back without it', async () => {

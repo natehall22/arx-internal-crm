@@ -4,4 +4,5 @@
 
 ALTER TABLE job_measure_elevations
   ADD COLUMN IF NOT EXISTS scan_source TEXT CHECK (scan_source IN ('lidar', 'scan')),  -- phone: ARKit depth vs camera only
-  ADD COLUMN IF NOT EXISTS scan_confidence NUMERIC(4, 3);                               -- phone: 0..1 confidence for the wall
+  ADD COLUMN IF NOT EXISTS scan_confidence NUMERIC(4, 3),                               -- phone: 0..1 confidence for the wall
+  ADD COLUMN IF NOT EXISTS renamed_at TIMESTAMPTZ;                                     -- a person renamed the wall after its last scan (numbers untouched)

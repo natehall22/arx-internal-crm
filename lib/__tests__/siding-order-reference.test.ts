@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { calculateExteriorMeasureTotals } from '@/lib/exterior-measure'
-import { addPoToReference, keepStoredReference, orderedSidingSquares, parseReference, recordSidingOrderReference, stripReference, withReference } from '@/lib/siding-order-reference'
+import { removePoFromReference, skippedSidingLines, addPoToReference, keepStoredReference, orderedSidingSquares, parseReference, recordSidingOrderReference, stripReference, withReference } from '@/lib/siding-order-reference'
 
 jest.mock('@/lib/files/storage', () => ({ FILES_BUCKET: 'files', safeUploadFilename: (n: string) => n }))
 
@@ -21,6 +21,27 @@ describe('siding order reference', () => {
     ])).toBe(35.5)
     expect(orderedSidingSquares([line('Siding panels', '320 sq. ft')])).toBeNull()
     expect(orderedSidingSquares([line('Roofing shingles', '40 sq', 'roofing')])).toBeNull()
+  })
+
+  it('whole words only: Ventura / Trimline siding still counts, a vent or trim line does not; unmatched lines are listed', () => {
+    expect(orderedSidingSquares([line('Ventura vinyl siding lap', '10 sq'), line('Trimline fiber cement siding', '5 sq')])).toBe(15)
+    expect(orderedSidingSquares([line('Siding ridge vent', '2 sq'), line('Siding trim', '2 sq'), line('Siding vents', '1 sq')])).toBeNull()
+    expect(skippedSidingLines([line('Housewrap', '4 sq'), line('Vinyl siding lap', '10 sq'), line('Mystery item', '3 sq')])).toEqual(['Housewrap [4 sq]', 'Mystery item [3 sq]'])
+  })
+
+  it('a cancelled PO drops its entry from the total; the last one removes the line', async () => {
+    let ref = addPoToReference(null, { measuredSq: 30, poLabel: '26-1-A', orderedSq: 20, date: null })
+    ref = addPoToReference(ref, { measuredSq: 30, poLabel: '26-1-B', orderedSq: 15, date: null })
+    expect(removePoFromReference(ref, '26-1-A')?.orderedSq).toBe(15)
+    expect(removePoFromReference(removePoFromReference(ref, '26-1-A'), '26-1-B')).toBeNull()
+    const db = createFakeDb(base() as never)
+    await recordSidingOrderReference(db.client, { orgId: 'o', jobId: 'j1', lines: lines('5 sq'), poLabel: 'A', today: '2026-12-21' })
+    await recordSidingOrderReference(db.client, { orgId: 'o', jobId: 'j1', lines: lines('2 sq'), poLabel: 'B', today: '2026-12-21' })
+    await recordSidingOrderReference(db.client, { orgId: 'o', jobId: 'j1', lines: [], poLabel: 'A', today: '2026-12-21', cancelled: true })
+    expect(parseReference(db.tables.job_measure_reports[0].notes as string)?.orderedSq).toBe(2)
+    await recordSidingOrderReference(db.client, { orgId: 'o', jobId: 'j1', lines: [], poLabel: 'B', today: '2026-12-21', cancelled: true })
+    expect(parseReference(db.tables.job_measure_reports[0].notes as string)).toBeNull()
+    expect(String(db.tables.job_measure_reports[0].notes)).toBe('hello')
   })
 
   it('round-trips one line in the notes, keeps a save from erasing it, strips it for display and print', () => {
