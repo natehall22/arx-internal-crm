@@ -246,7 +246,7 @@ export default function JobMaterialsCard({
                   <button
                     type="button"
                     onClick={() => setSheet({ line })}
-                    className="text-sm font-medium text-brand-800 hover:text-brand-900 min-h-[44px] min-w-[44px] px-3 rounded-ui border border-gray-300 bg-white sm:border-0 sm:bg-transparent"
+                    className="text-sm text-brand-800 hover:text-brand-900 min-h-[44px] min-w-[44px] px-3 font-medium rounded-ui border border-gray-300 bg-white sm:px-2 sm:font-normal sm:rounded-none sm:border-0 sm:bg-transparent"
                   >
                     Edit
                   </button>
@@ -254,7 +254,7 @@ export default function JobMaterialsCard({
                     <button
                       type="button"
                       onClick={() => handleDelete(line.id)}
-                      className="text-sm font-medium text-red-700 hover:text-red-900 min-h-[44px] min-w-[44px] px-3 rounded-ui border border-gray-300 bg-white sm:border-0 sm:bg-transparent"
+                      className="text-sm text-red-700 hover:text-red-900 min-h-[44px] min-w-[44px] px-3 font-medium rounded-ui border border-gray-300 bg-white sm:px-2 sm:font-normal sm:rounded-none sm:border-0 sm:bg-transparent"
                     >
                       Delete
                     </button>

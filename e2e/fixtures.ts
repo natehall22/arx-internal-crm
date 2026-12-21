@@ -71,7 +71,7 @@ export const COST_LINES = {
     { id: 'c3', description: 'Dumpster', amount: 450, cost_type: 'misc', approved: true },
     { id: 'c4', description: 'Architectural shingles, ice and water shield, drip edge and ridge vent (QXO order 4471-B)', amount: 123456.78, cost_type: 'material', approved: false, vendors: { name: 'Quality Exteriors Supply of the Carolinas' } },
   ],
-  summary: { total: 8671.03, materials: 5421.03, labor: 2800, other: 450, lineCount: 3 },
+  summary: { total: 132127.81, materials: 128877.81, labor: 2800, other: 450, lineCount: 4 },
 }
 
 export const TEMPLATE_META = (templates: unknown[]) => ({
