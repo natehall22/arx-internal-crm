@@ -18,7 +18,7 @@ jest.mock('@/lib/signing/requests/store', () => ({
 import { cancelByYmd } from '@/lib/door-sale-cancel'
 import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
 import { createRequest } from '@/lib/signing/requests/db'
-import { autoDateOf, autoDateValue } from '@/lib/signing/requests/auto-dates'
+import { autoDateOf, autoDateValue, parseAutoValue, previewAutoDate } from '@/lib/signing/requests/auto-dates'
 import { applySenderValues, resolveSenderValues } from '@/lib/signing/requests/prefill'
 import { stampSignedPdf } from '@/lib/signing/requests/pdf'
 import { cleanFields, cleanRoles, senderBlanks, type PlacedField } from '@/lib/signing/requests/types'
@@ -59,6 +59,17 @@ describe('the cancel-by day', () => {
     expect(autoDateOf(' Cancel-by DATE ')).toBe('cancelBy')
     expect(autoDateOf('Date')).toBeNull()
   })
+  it('the signer preview uses the COMPANY zone: late evening in Los Angeles is still the 21st even when the phone or UTC says the 22nd', () => {
+    const now = new Date('2026-12-22T06:30:00Z')
+    expect(previewAutoDate('today', 'America/Los_Angeles', now)).toBe('Monday, December 21, 2026')
+    expect(previewAutoDate('today', 'America/New_York', now)).toBe('Tuesday, December 22, 2026')
+    expect(previewAutoDate('cancelBy', 'America/Los_Angeles', now)).toBe('Thursday, December 24, 2026')
+  })
+  it('stored markers parse only for known kinds', () => {
+    expect(parseAutoValue('auto:cancelBy|Saturday, December 26, 2026')).toEqual({ auto: 'cancelBy', text: 'Saturday, December 26, 2026' })
+    expect(parseAutoValue('auto:nope|x')).toBeNull()
+    expect(parseAutoValue('12/22/2026')).toBeNull()
+  })
 })
 
 describe('resolveSenderValues', () => {
@@ -95,8 +106,8 @@ describe('applySenderValues (single send and bulk)', () => {
     if (!r.ok) throw new Error(r.error)
     expect(f.uploads).toHaveLength(0)
     expect(r.path).toBe('org/org-b/n.pdf')
-    expect(r.fields.some((x) => x.sender || x.auto)).toBe(false)
-    const autos = r.fields.filter((x) => autoDateOf(x.label))
+    expect(r.fields.some((x) => x.sender)).toBe(false)
+    const autos = r.fields.filter((x) => x.auto)
     expect(autos.map((x) => x.kind)).toEqual(['date', 'date', 'date', 'date'])
     expect(autos.map((x) => x.label).sort()).toEqual(['Cancel-by date', 'Cancel-by date', 'Transaction date', 'Transaction date'])
     const roles = cleanRoles(out.roles)
@@ -111,12 +122,22 @@ describe('applySenderValues (single send and bulk)', () => {
     const spy = jest.spyOn(PDFPage.prototype, 'drawText')
     spy.mockImplementation(function (this: PDFPage, t: string, o?: { size?: number; font?: { name: string } }) { drawn.push({ t, size: o?.size ?? 0, font: o?.font?.name ?? '' }) } as never)
     try {
-      await stampSignedPdf(out.bytes, r.fields.filter((x) => autoDateOf(x.label)).map((x) => ({ ...x, value: autoDateOf(x.label) === 'cancelBy' ? 'Wednesday, September 30, 2026' : 'Wednesday, September 23, 2026' })), [])
+      await stampSignedPdf(out.bytes, r.fields.filter((x) => x.auto).map((x) => ({ ...x, value: x.auto === 'cancelBy' ? 'Wednesday, September 30, 2026' : 'Wednesday, September 23, 2026' })), [])
     } finally {
       spy.mockRestore()
     }
     expect(drawn).toHaveLength(4)
     for (const d of drawn) { expect(d.size).toBeGreaterThanOrEqual(10); expect(d.font).toMatch(/Bold/) }
+    // An ordinary date field with the same label (an uploaded form) is not made bold.
+    const plain: Array<{ font: string }> = []
+    const spy2 = jest.spyOn(PDFPage.prototype, 'drawText')
+    spy2.mockImplementation(function (this: PDFPage, _t: string, o?: { font?: { name: string } }) { plain.push({ font: o?.font?.name ?? '' }) } as never)
+    try {
+      await stampSignedPdf(out.bytes, [{ id: 'p', roleKey: 'customer', kind: 'date', page: 0, x: 0.1, y: 0.1, w: 0.3, h: 0.03, required: true, label: 'Cancel-by date', value: '12/22/2026' }], [])
+    } finally {
+      spy2.mockRestore()
+    }
+    expect(plain[0].font).not.toMatch(/Bold/)
   })
   it('a change order needs every price before it can go; nothing is stored until then', async () => {
     const out = await starterForm('change-order')

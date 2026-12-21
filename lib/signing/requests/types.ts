@@ -118,7 +118,8 @@ export function cleanFields(input: unknown, roles: readonly RoleDef[], pageCount
     const label = clean(f.label, 60)
     const sender = f.sender === true && f.kind === 'text'
     if (sender && !label) return { error: 'A field filled before sending needs a label' }
-    const auto = sender && SENDER_AUTO.includes(f.auto as SenderAuto) ? (f.auto as SenderAuto) : undefined
+    // `auto` = an automatic notice date: a sender blank of a starter, or (after send) that signer's date field. Never from a label.
+    const auto = (sender || f.kind === 'date') && SENDER_AUTO.includes(f.auto as SenderAuto) ? (f.auto as SenderAuto) : undefined
     out.push({ id, roleKey: String(f.roleKey), kind: f.kind as FieldKind, page: f.page as number, x: fx, y: fy, w: fw, h: fh, required: f.required !== false, ...(label ? { label } : {}), ...(sender ? { sender: true as const } : {}), ...(auto ? { auto } : {}) })
   }
   for (const r of roles) {

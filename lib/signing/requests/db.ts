@@ -16,6 +16,7 @@ import { hashSigningToken, openSigningToken, sealSigningToken } from '@/lib/sign
 import { emailCompanyFromBrand } from '@/lib/signing/complete'
 import { recordSigningEvent } from '@/lib/signing/events'
 import { sendSigningEmail } from '@/lib/signing/mail'
+import { autoValueMarker } from '@/lib/signing/requests/auto-dates'
 import { cleanFields, cleanRoles, firstWave, LIMITS, nextToNotify, type PlacedField, type RoleDef, type SigningOrder } from '@/lib/signing/requests/types'
 import type { EnvelopeRow } from '@/lib/signing/types'
 
@@ -123,7 +124,7 @@ export async function createRequest(admin: SupabaseClient, a: NewRequest): Promi
   if (signerErr || !signerData) { await undo(); return { ok: false, error: 'Could not add the signers', status: 500 } }
   const { data: fieldData, error: fieldErr } = await admin
     .from('signature_fields')
-    .insert(fields.map((f: PlacedField) => ({ org_id: a.orgId, request_id: request.id, role_key: f.roleKey, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? null })))
+    .insert(fields.map((f: PlacedField) => ({ org_id: a.orgId, request_id: request.id, role_key: f.roleKey, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? null, ...(f.kind === 'date' && f.auto ? { value: autoValueMarker(f.auto) } : {}) })))
     .select('*')
   if (fieldErr || !fieldData) { await undo(); return { ok: false, error: 'Could not save the fields', status: 500 } }
 

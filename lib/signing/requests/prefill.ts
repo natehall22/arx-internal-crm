@@ -47,7 +47,7 @@ export async function applySenderValues(
 ): Promise<PreparedSource> {
   const all = (Array.isArray(template.fields) ? template.fields : []) as PlacedField[]
   // Automatic dates -> the signer's own date fields (filled when they sign; same label = same value on both copies).
-  const fields = all.map((f): PlacedField => (f.sender && f.auto ? { id: f.id, roleKey: f.roleKey, kind: 'date', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: true, label: f.label } : f))
+  const fields = all.map((f): PlacedField => (f.sender && f.auto ? { id: f.id, roleKey: f.roleKey, kind: 'date', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: true, label: f.label, auto: f.auto } : f))
   const typedFields = fields.filter((f) => f.sender)
   if (typedFields.length === 0) return { ok: true, path: template.source_path, sha256: template.source_sha256, pageCount: template.page_count, fields }
   const resolved = resolveSenderValues(fields, typed)

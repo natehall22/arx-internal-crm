@@ -4,6 +4,8 @@ import Link from 'next/link'
 
 import { getAuthContext } from '@/lib/auth'
 import SignerFlow, { type SignerField } from '@/components/signing/SignerFlow'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { parseAutoValue } from '@/lib/signing/requests/auto-dates'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { findSignerByToken, requestExpired } from '@/lib/signing/requests/db'
@@ -50,7 +52,7 @@ export default async function SignPage({ params }: { params: { token: string } }
   }
   const settings = await loadSigningSettings(admin, request.org_id)
   const roleLabels = new Map(signers.map((s) => [s.role_key, s.role_label]))
-  const view: SignerField[] = fields.map((f) => ({ id: f.id, roleKey: f.role_key, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, ...(f.label ? { label: f.label } : {}), mine: f.role_key === signer.role_key, roleLabel: roleLabels.get(f.role_key) ?? '' }))
+  const view: SignerField[] = fields.map((f) => ({ id: f.id, roleKey: f.role_key, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, ...(f.label ? { label: f.label } : {}), ...(f.kind === 'date' && parseAutoValue(f.value) ? { auto: parseAutoValue(f.value)!.auto } : {}), mine: f.role_key === signer.role_key, roleLabel: roleLabels.get(f.role_key) ?? '' }))
   const turn = request.status === 'pending' && signer.status !== 'signed' ? canSignNow(request.signing_order, signers, signer.id) : true
   const earlier = signers.filter((s) => signingWave(request.signing_order, s, signers) < signingWave(request.signing_order, signer, signers) && s.status !== 'signed').sort((a, b) => a.order_index - b.order_index)[0]
   return (
@@ -61,6 +63,7 @@ export default async function SignPage({ params }: { params: { token: string } }
       signerName={signer.name}
       roleLabel={signer.role_label}
       fields={view}
+      timeZone={await loadOrgTimeZone(admin, request.org_id)}
       consent={settings.consentStep ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null}
       declineEnabled={settings.declineEnabled}
       alreadySigned={signer.status === 'signed'}

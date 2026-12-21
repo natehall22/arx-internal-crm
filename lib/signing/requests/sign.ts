@@ -18,7 +18,7 @@ import { sendSigningEmail } from '@/lib/signing/mail'
 import {
   emailSigner, ensureRequestEnvelope, findSignerByToken, loadRequest, notifyNext, REQUEST_KIND, requestExpired, signerLinkToken, type FieldRow, type RequestRow, type SignerRow,
 } from '@/lib/signing/requests/db'
-import { autoDateOf, autoDateValue } from '@/lib/signing/requests/auto-dates'
+import { autoDateValue, autoValueMarker, parseAutoValue } from '@/lib/signing/requests/auto-dates'
 import { stampSignedPdf } from '@/lib/signing/requests/pdf'
 import { canSignNow, missingFields, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -38,7 +38,7 @@ export function dateStamp(now: Date, timeZone: string): string {
 }
 
 function fieldsOf(rows: readonly FieldRow[]): PlacedField[] {
-  return rows.map((f) => ({ id: f.id, roleKey: f.role_key, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, ...(f.label ? { label: f.label } : {}) }))
+  return rows.map((f) => { const auto = f.kind === 'date' ? parseAutoValue(f.value)?.auto : undefined; return { id: f.id, roleKey: f.role_key, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, ...(f.label ? { label: f.label } : {}), ...(auto ? { auto } : {}) } })
 }
 
 async function envelopeSignersPatch(admin: SupabaseClient, request: RequestRow, signers: readonly SignerRow[]) {
@@ -93,7 +93,7 @@ export async function submitSignature(admin: SupabaseClient, input: SubmitInput)
     const v = raw[f.id]
     if (f.kind === 'checkbox') values[f.id] = v === true
     else if (f.kind === 'text') values[f.id] = typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 500) : ''
-    else if (f.kind === 'date') { const auto = autoDateOf(f.label); values[f.id] = auto ? autoDateValue(auto, signYmd) : today }
+    else if (f.kind === 'date') { const auto = parseAutoValue(f.value)?.auto; values[f.id] = auto ? autoValueMarker(auto, autoDateValue(auto, signYmd)) : today }
     else if (f.kind === 'name') values[f.id] = printName
   }
   const missing = missingFields(fieldsOf(mine), signer.role_key, values, { signature: !!signature, initials: !!initials })
@@ -172,7 +172,7 @@ export async function completeRequest(admin: SupabaseClient, orgId: string, requ
       const source = await download(admin, request.source_path)
       if (!source) return { ok: false, reason: 'error', error: 'The document could not be read from storage' }
       if (sha256Hex(source) !== request.source_sha256) return { ok: false, reason: 'source_changed' }
-      const stamped = await stampSignedPdf(source, fields.map((f) => ({ ...fieldsOf([f])[0], value: f.kind === 'checkbox' ? f.value === 'true' : f.value })), signers)
+      const stamped = await stampSignedPdf(source, fields.map((f) => ({ ...fieldsOf([f])[0], value: f.kind === 'checkbox' ? f.value === 'true' : f.kind === 'date' && parseAutoValue(f.value) ? parseAutoValue(f.value)!.text : f.value })), signers)
       const path = `org/${orgId}/signing/requests/${requestId}_signed.pdf`
       const { error: upErr } = await admin.storage.from('files').upload(path, Buffer.from(stamped), { contentType: 'application/pdf', upsert: false })
       // upsert:false: the first completer's file is THE signed copy; a second one finds it already there and reads that back (the hash is taken from what is stored).

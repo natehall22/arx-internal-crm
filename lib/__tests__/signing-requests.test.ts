@@ -20,6 +20,7 @@ jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () =>
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { readSigningSettings } from '@/lib/signing/settings'
 import { createRequest, findSignerByToken, loadRequest, sendInvitations } from '@/lib/signing/requests/db'
+import { parseAutoValue } from '@/lib/signing/requests/auto-dates'
 import { completeRequest, declineRequest, markSignerViewed, resendToSigner, submitSignature, voidRequest } from '@/lib/signing/requests/sign'
 
 const ORG = 'org-a'
@@ -214,8 +215,8 @@ describe('creating and sending', () => {
 })
 
 describe('automatic notice dates are filled when the customer SIGNS (owner review, 2026-12-21)', () => {
-  it('a customer signing days after the send gets the cancel-by day counted from their signing day, in the company zone', async () => {
-    const dated = [F('s', 'owner', 'signature'), F('t1', 'owner', 'date', { y: 0.2, label: 'Transaction date' }), F('c1', 'owner', 'date', { y: 0.3, label: 'Cancel-by date' }), F('t2', 'owner', 'date', { y: 0.4, label: 'Transaction date' }), F('c2', 'owner', 'date', { y: 0.5, label: 'Cancel-by date' }), F('d', 'owner', 'date', { y: 0.6 })]
+  it('a customer signing days after the send gets the cancel-by day counted from their signing day, in the company zone; only FLAGGED fields are automatic', async () => {
+    const dated = [F('s', 'owner', 'signature'), F('t1', 'owner', 'date', { y: 0.2, label: 'Transaction date', auto: 'today' }), F('c1', 'owner', 'date', { y: 0.3, label: 'Cancel-by date', auto: 'cancelBy' }), F('t2', 'owner', 'date', { y: 0.4, label: 'Transaction date', auto: 'today' }), F('c2', 'owner', 'date', { y: 0.5, label: 'Cancel-by date', auto: 'cancelBy' }), F('d', 'owner', 'date', { y: 0.6 }), F('u', 'owner', 'date', { y: 0.7, label: 'Cancel-by date' })]
     const r = await createRequest(admin(), { orgId: ORG, createdBy: 'u1', title: 'Notice', sourcePath: 'org/org-a/src.pdf', sourceSha256: sha256Hex(Buffer.from(sourceBytes)), pageCount: 1, roles: [roles[0]], fields: dated, signers: [{ roleKey: 'owner', name: 'Olive Owner', email: 'olive@example.test' }] } as any)
     if (!r.ok) throw new Error(r.error)
     // Sent on Monday Dec 21; signed late Tuesday evening Dec 22 in New York (already Wednesday in UTC).
@@ -226,11 +227,21 @@ describe('automatic notice dates are filled when the customer SIGNS (owner revie
     } finally {
       jest.useRealTimers()
     }
-    const byLabel = (l: string | null) => (db.tables.signature_fields as any[]).filter((f) => f.request_id === r.created.request.id && f.kind === 'date' && (f.label ?? null) === l).map((f) => f.value)
-    expect(byLabel('Transaction date')).toEqual(['Tuesday, December 22, 2026', 'Tuesday, December 22, 2026'])
+    const rows = (db.tables.signature_fields as any[]).filter((f) => f.request_id === r.created.request.id && f.kind === 'date')
+    const at = (y: number) => rows.find((f) => Math.abs(f.y - y) < 1e-9)?.value
+    expect([at(0.2), at(0.4)].map((v) => parseAutoValue(v)?.text)).toEqual(['Tuesday, December 22, 2026', 'Tuesday, December 22, 2026'])
     // Wed 23, Thu 24, (Fri 25 Christmas skipped), Sat 26: the third business day after the 22nd.
-    expect(byLabel('Cancel-by date')).toEqual(['Saturday, December 26, 2026', 'Saturday, December 26, 2026'])
-    expect(byLabel(null)).toEqual(['12/22/2026'])
+    expect([at(0.3), at(0.5)].map((v) => parseAutoValue(v)?.text)).toEqual(['Saturday, December 26, 2026', 'Saturday, December 26, 2026'])
+    expect(at(0.6)).toBe('12/22/2026')
+    // An uploaded form's field merely LABELLED "Cancel-by date" (no flag) is an ordinary date field.
+    expect(at(0.7)).toBe('12/22/2026')
+  })
+  it('before signing, a flagged field carries only the marker (no printed value, not filled)', async () => {
+    const r = await createRequest(admin(), { orgId: ORG, createdBy: 'u1', title: 'Notice', sourcePath: 'org/org-a/src.pdf', sourceSha256: sha256Hex(Buffer.from(sourceBytes)), pageCount: 1, roles: [roles[0]], fields: [F('s', 'owner', 'signature'), F('c', 'owner', 'date', { y: 0.3, label: 'Cancel-by date', auto: 'cancelBy' })], signers: [{ roleKey: 'owner', name: 'Olive Owner', email: 'olive@example.test' }] } as any)
+    if (!r.ok) throw new Error(r.error)
+    const row = (db.tables.signature_fields as any[]).find((f) => f.request_id === r.created.request.id && f.kind === 'date')
+    expect(row.value).toBe('auto:cancelBy|')
+    expect(row.filled_at ?? null).toBeNull()
   })
 })
 

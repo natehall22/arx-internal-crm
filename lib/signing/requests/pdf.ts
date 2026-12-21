@@ -4,7 +4,6 @@
  */
 import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
 
-import { autoDateOf } from '@/lib/signing/requests/auto-dates'
 import { LIMITS, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 
 export type PdfInfo = { pageCount: number; pages: Array<{ width: number; height: number; rotation: 0 | 90 | 180 | 270 }> }
@@ -120,7 +119,7 @@ export async function stampSignedPdf(source: Uint8Array, fields: readonly StampF
     const text = safeText(sans, raw.trim())
     let size = Math.min(geo.height * 0.72, 12)
     // An automatic date (a door-sale notice's transaction / cancel-by day) prints bold and never below 10 pt (16 CFR 429.1).
-    const strong = f.kind === 'date' && autoDateOf(f.label) !== null
+    const strong = f.kind === 'date' && !!f.auto
     const font = strong ? (bold ??= await doc.embedFont(StandardFonts.HelveticaBold)) : sans
     const shown = strong ? safeText(font, raw.trim()) : text
     if (strong) size = Math.max(size, 10)
