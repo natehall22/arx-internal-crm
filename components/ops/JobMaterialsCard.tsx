@@ -209,30 +209,44 @@ export default function JobMaterialsCard({
           {lines.map((line) => {
             const amount = line.amount
             const isCredit = amount != null && amount < 0
+            const amountText = amount == null ? '—' : formatCurrency(amount)
+            const pillText = isCredit ? 'Return' : JOB_COST_TYPE_LABELS[normalizeJobCostType(line.cost_type, 'other')]
+            const pillClass = `px-2 py-1 text-xs font-medium rounded-full whitespace-nowrap ${
+              isCredit ? 'bg-red-100 text-red-800' : typePill[line.cost_type] || 'bg-gray-200 text-gray-900'
+            }`
             return (
-              <div key={line.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div className="flex-1 min-w-0 mr-3">
-                  <div className="text-sm font-medium text-gray-900 truncate">{line.description}</div>
-                  {line.vendors?.name && (
-                    <div className="text-xs text-gray-700 truncate">{line.vendors.name}</div>
-                  )}
-                  {!line.approved && <div className="text-xs text-gray-700">Waiting for admin review</div>}
+              <div
+                key={line.id}
+                className="p-3 bg-gray-50 rounded-lg flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 sm:flex-1 sm:mr-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-sm font-medium text-gray-900 break-words min-w-0">{line.description}</div>
+                    <span className={`sm:hidden text-sm font-semibold tabular-nums whitespace-nowrap ${isCredit ? 'text-red-700' : 'text-gray-900'}`}>
+                      {amountText}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {line.vendors?.name && (
+                      <span className="text-xs text-gray-700 break-words">{line.vendors.name}</span>
+                    )}
+                    <span className={`sm:hidden ${pillClass}`}>{pillText}</span>
+                  </div>
+                  {!line.approved && <div className="mt-1 text-xs text-gray-700">Waiting for admin review</div>}
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className={`text-sm font-medium tabular-nums ${isCredit ? 'text-red-700' : 'text-gray-900'}`}>
-                    {amount == null ? '—' : formatCurrency(amount)}
-                  </span>
+                <div className="flex items-center gap-2 sm:flex-shrink-0">
                   <span
-                    className={`px-2 py-1 text-xs font-medium rounded-full ${
-                      isCredit ? 'bg-red-100 text-red-800' : typePill[line.cost_type] || 'bg-gray-200 text-gray-900'
+                    className={`hidden sm:inline text-sm font-medium tabular-nums whitespace-nowrap ${
+                      isCredit ? 'text-red-700' : 'text-gray-900'
                     }`}
                   >
-                    {isCredit ? 'Return' : JOB_COST_TYPE_LABELS[normalizeJobCostType(line.cost_type, 'other')]}
+                    {amountText}
                   </span>
+                  <span className={`hidden sm:inline ${pillClass}`}>{pillText}</span>
                   <button
                     type="button"
                     onClick={() => setSheet({ line })}
-                    className="text-sm text-brand-800 hover:text-brand-900 min-h-[44px] min-w-[44px] px-2"
+                    className="text-sm text-brand-800 hover:text-brand-900 min-h-[44px] min-w-[44px] px-3 font-medium rounded-ui border border-gray-300 bg-white sm:px-2 sm:font-normal sm:rounded-none sm:border-0 sm:bg-transparent"
                   >
                     Edit
                   </button>
@@ -240,7 +254,7 @@ export default function JobMaterialsCard({
                     <button
                       type="button"
                       onClick={() => handleDelete(line.id)}
-                      className="text-sm text-red-700 hover:text-red-900 min-h-[44px] min-w-[44px] px-2"
+                      className="text-sm text-red-700 hover:text-red-900 min-h-[44px] min-w-[44px] px-3 font-medium rounded-ui border border-gray-300 bg-white sm:px-2 sm:font-normal sm:rounded-none sm:border-0 sm:bg-transparent"
                     >
                       Delete
                     </button>
