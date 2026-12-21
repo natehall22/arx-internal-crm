@@ -25,6 +25,11 @@ export type SigningSettings = {
   autoFile: boolean
   /** Send any PDF for signature with placed fields, templates and bulk send. OFF for every company until an owner turns it on. */
   customDocuments: boolean
+  /**
+   * Signing in person on a rep's phone (lib/signing/in-person.ts): a 6-digit code goes to the CUSTOMER's own email (or text, only
+   * when texting is on) and is typed on the rep's phone before the signature counts. OFF for every company by default (owner).
+   */
+  inPersonCode: boolean
   /** Most bulk-send recipients a company can email in a rolling 24 hours (a leaked login cannot mass-mail through this). */
   bulkDailyCap: number
   reminders: { enabled: boolean; days: number[] }
@@ -52,6 +57,7 @@ export function defaultSigningSettings(hasProfile: boolean): SigningSettings {
     declineEnabled: hasProfile,
     autoFile: hasProfile,
     customDocuments: false,
+    inPersonCode: false,
     bulkDailyCap: DEFAULT_BULK_DAILY_CAP,
     reminders: { enabled: false, days: [...DEFAULT_REMINDER_DAYS] },
     extendDays: 7,
@@ -86,6 +92,7 @@ export function readSigningSettings(storedSettings: unknown): SigningSettings {
     declineEnabled: typeof s.declineEnabled === 'boolean' ? s.declineEnabled : d.declineEnabled,
     autoFile: typeof s.autoFile === 'boolean' ? s.autoFile : d.autoFile,
     customDocuments: typeof s.customDocuments === 'boolean' ? s.customDocuments : d.customDocuments,
+    inPersonCode: typeof s.inPersonCode === 'boolean' ? s.inPersonCode : d.inPersonCode,
     bulkDailyCap: Number.isInteger(Number(s.bulkDailyCap)) && Number(s.bulkDailyCap) >= BULK_DAILY_CAP_RANGE.min && Number(s.bulkDailyCap) <= BULK_DAILY_CAP_RANGE.max ? Number(s.bulkDailyCap) : d.bulkDailyCap,
     reminders: {
       enabled: typeof rem.enabled === 'boolean' ? rem.enabled : d.reminders.enabled,
@@ -104,7 +111,7 @@ export function parseSigningPatch(current: SigningSettings, body: unknown): { se
   const p = obj(obj(body).settings)
   const next: SigningSettings = { ...current, reminders: { ...current.reminders }, emails: { ...current.emails } }
   for (const [k, v] of Object.entries(p)) {
-    if (k === 'consentStep' || k === 'declineEnabled' || k === 'autoFile' || k === 'customDocuments') {
+    if (k === 'consentStep' || k === 'declineEnabled' || k === 'autoFile' || k === 'customDocuments' || k === 'inPersonCode') {
       if (typeof v !== 'boolean') return { error: 'Use on or off' }
       next[k] = v
     } else if (k === 'provider') {

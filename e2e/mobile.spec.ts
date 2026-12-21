@@ -1885,6 +1885,8 @@ const SCREENS: Screen[] = [
   { name: 'quote-page-recurring', path: '/dev-harness/quote-page-recurring', ready: 'text=Recurring service' },
   { name: 'quote-page-recurring-only', path: '/dev-harness/quote-page-recurring-only', ready: 'text=Nothing due today' },
   { name: 'quote-page-approved', path: '/dev-harness/quote-page-approved', ready: 'text=Approved — thank you!' },
+  { name: 'quote-page-softwash', path: '/dev-harness/quote-page-softwash', ready: 'text=Date of transaction: Monday, December 21, 2026' },
+  { name: 'quote-page-softwash-here', path: '/dev-harness/quote-page-softwash-here?here=1', ready: 'text=Signing on our representative’s phone' },
   { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs an owner or admin OK before it goes out', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/price-approval', (route) => route.fulfill(json({ lockOn: true, fingerprint: 'fp1', timeZone: 'America/Chicago', state: 'needed', requestedAt: null, approvedAt: null, mayApprove: false, settings: { repBandPercent: 5 }, assessment: { listTotalCents: 200000, quotedNetCents: 170000, belowPercent: 15, typedCount: 0, exceedsRepLimit: true, changes: [{ name: 'Bermuda sod, 10 pallets with a rather long line name for a phone', listCents: 20000, priceCents: 17000, reason: 'Matching a competitor quote the customer showed us', belowPercent: 15 }] }, log: [{ id: 'l1', kind: 'override', lineName: 'Bermuda sod', listCents: 20000, newCents: 17000, belowPercent: 15, reason: 'Matching a competitor', at: '2026-12-02T15:00:00.000Z', byName: 'Riley Rep' }] })))
   } },

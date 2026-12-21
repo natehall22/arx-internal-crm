@@ -4,6 +4,8 @@
  * customer saw and what the server checks are the same numbers.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { DoorSaleCancelNotice } from '@/lib/contracts/terms'
+import type { ConsentDisclosure } from '@/lib/signing/consent'
 
 import { getDocumentBrand } from '@/lib/org-brand'
 import { orgLogoHref } from '@/lib/files/files-object'
@@ -305,6 +307,13 @@ export type QuoteView = {
   hasOneTime: boolean
   /** A door soft wash: the customer signs by drawing with a finger (typed name + drawing); every other quote keeps the typed name only. */
   drawnSignature?: boolean
+  /**
+   * A door sale (16 CFR 429): the Notice of Cancellation as if signed now (seller from the company brand, cancel-by day in the
+   * company zone). Undefined on every other quote; null on a door sale whose company has no name/address yet (cannot be signed).
+   */
+  doorNotice?: DoorSaleCancelNotice | null
+  /** A door sale, for signing on the rep's phone: the e-sign notice and whether the company requires a code (lib/signing/in-person.ts). */
+  inPerson?: { disclosure: ConsentDisclosure; codeRequired: boolean }
   /** For the live total on the page: every line's own amount with its option flag. */
   lines: QuoteLine[]
   /** Small-order rules, so the page works the charge out for what the customer ticks (the same function the server approves with). */
@@ -340,6 +349,8 @@ export function buildQuoteView(args: {
   approval: QuoteView['approval']
   /** Photo URL by line id (`loadQuotePhotos`): only lines of THIS quote can appear, and a line without an entry shows no photo. */
   photos?: Record<string, string>
+  doorNotice?: DoorSaleCancelNotice | null
+  inPerson?: QuoteView['inPerson']
 }): QuoteView {
   const { ctx } = args
   const photoOf = (id: string) => (args.photos?.[id] ? { imageUrl: args.photos[id] } : {})
@@ -380,6 +391,8 @@ export function buildQuoteView(args: {
     recurringTerms: terms,
     hasOneTime: ctx.lines.some((l) => !isRecurringLine(l)),
     drawnSignature: ctx.softWash != null,
+    ...(args.doorNotice !== undefined ? { doorNotice: args.doorNotice } : {}),
+    ...(args.inPerson ? { inPerson: args.inPerson } : {}),
     lines: ctx.lines.map((l) => ({ id: l.id, unit: l.unit, pricebook_item_id: l.pricebook_item_id ?? null, quantity: l.quantity, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
     smallOrderRules: ctx.smallOrderRules,
     tax: ctx.tax,

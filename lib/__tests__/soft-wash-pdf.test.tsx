@@ -28,3 +28,46 @@ it('an approval without a drawing (every other quote) prints exactly the typed-n
   expect(html).toContain('The customer typed their name and agreed to the terms above.')
   expect(html).toContain('Recurring service approved')
 })
+
+describe('door sale (16 CFR 429): cancel statement by the signature, Notice of Cancellation twice, bold and 10pt or more', () => {
+  const facts = { transactionDate: '2026-12-21', cancelBy: '2026-12-24', sellerName: 'Clean Co LLC', sellerAddress: ['1 Main St', 'Concord, NC 28025'] }
+  const html = renderToStaticMarkup(<QuoteApprovalPDF data={approvalPdfData({ ...base, snapshot: snap({ drawnSignature: PNG, doorSaleCancel: facts }) } as never, { name: 'Co' }, { name: '', address: '' })} />)
+  const count = (needle: string) => html.split(needle).length - 1
+
+  it('prints the statement once, beside the signature, in bold type of 10pt or more', () => {
+    expect(count('You, the buyer, may cancel this transaction at any time prior to midnight of the third business day after the date of this transaction.')).toBe(1)
+    const at = html.indexOf('You, the buyer, may cancel')
+    const tag = html.slice(html.lastIndexOf('<pdf-text', at), at)
+    expect(tag).toMatch(/font-family:Helvetica-Bold/)
+    expect(Number(/font-size:([\d.]+)px/.exec(tag)?.[1])).toBeGreaterThanOrEqual(10)
+    expect(at).toBeLessThan(html.indexOf('signed with a finger on screen'))
+  })
+
+  it('the filled-in notice follows on two pages of its own, every line bold and 10pt or more', () => {
+    expect(count('pdf-page')).toBe(2 * 3) // agreement + two notice copies (open + close tags)
+    expect(count('>Notice of Cancellation<')).toBe(2)
+    expect(count('Date of transaction: Monday, December 21, 2026')).toBe(2)
+    expect(count('NOT LATER THAN MIDNIGHT OF Thursday, December 24, 2026')).toBe(2)
+    expect(count('Clean Co LLC')).toBe(2)
+    expect(count('I HEREBY CANCEL THIS TRANSACTION.')).toBe(2)
+    const notice = html.slice(html.indexOf('>Notice of Cancellation<'))
+    for (const m of Array.from(notice.matchAll(/<pdf-text style="([^"]*)"/g))) {
+      expect(m[1]).toMatch(/font-family:Helvetica-Bold/)
+      expect(Number(/font-size:([\d.]+)px/.exec(m[1])?.[1])).toBeGreaterThanOrEqual(10)
+    }
+  })
+
+  it('signed on the rep\u2019s phone: says so, and names the representative', () => {
+    const ev = { version: 1, repUserId: 'u1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: null, readAloudAt: 'x', consentVersion: 'v1', consentAt: 'x', gps: null, ip: null, userAgent: null, codeVerifiedAt: '2026-12-21T15:00:00Z', codeSentTo: 'p•••@x.test', photoPath: null }
+    const h = renderToStaticMarkup(<QuoteApprovalPDF data={approvalPdfData({ ...base, snapshot: snap({ drawnSignature: PNG, doorSaleCancel: facts, inPerson: ev }) } as never, { name: 'Co' }, { name: '', address: '' })} />)
+    expect(h).toContain('Signed in person by Pat Doe')
+    expect(h).toContain('Riley Rep')
+    expect(h).toContain('a code sent to their own email')
+  })
+
+  it('every other approval has no statement and no notice pages', () => {
+    const plain = renderToStaticMarkup(<QuoteApprovalPDF data={approvalPdfData({ ...base, snapshot: snap({ drawnSignature: PNG }) } as never, { name: 'Co' }, { name: '', address: '' })} />)
+    expect(plain).not.toMatch(/may cancel this transaction|Notice of Cancellation/)
+    expect(plain.split('pdf-page').length - 1).toBe(2)
+  })
+})

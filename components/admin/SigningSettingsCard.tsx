@@ -29,7 +29,7 @@ function Row({ label, hint, checked, onChange }: { label: string; hint: string; 
 
 /** The values the card edits (what Save sends), for "did anything change". */
 function editable(v: SigningSettings, bulkDailyCap: number) {
-  return { consentStep: v.consentStep, declineEnabled: v.declineEnabled, autoFile: v.autoFile, customDocuments: v.customDocuments, bulkDailyCap, reminders: v.reminders, emails: v.emails }
+  return { consentStep: v.consentStep, declineEnabled: v.declineEnabled, autoFile: v.autoFile, customDocuments: v.customDocuments, inPersonCode: v.inPersonCode, bulkDailyCap, reminders: v.reminders, emails: v.emails }
 }
 
 export default function SigningSettingsCard() {
@@ -79,6 +79,7 @@ export default function SigningSettingsCard() {
           declineEnabled: s.declineEnabled,
           autoFile: s.autoFile,
           customDocuments: s.customDocuments,
+          inPersonCode: s.inPersonCode,
           bulkDailyCap: cap,
           extendDays: s.extendDays,
           reminders: { enabled: s.reminders.enabled, days: s.reminders.days },
@@ -117,6 +118,7 @@ export default function SigningSettingsCard() {
           </label>
         )}
 
+        <Row label="Require a code when signing in person" hint="When a customer signs on a rep’s phone, we send a 6-digit code to the customer’s own email (or text, if texting is on) and it is typed on the phone before the signature counts." checked={s.inPersonCode} onChange={(v) => change({ ...s, inPersonCode: v })} />
         <Row label="File signed copies on the customer" hint="The signed PDF and its certificate appear under the customer’s documents, protected." checked={s.autoFile} onChange={(v) => change({ ...s, autoFile: v })} />
 
         <Row label="Remind customers who haven’t signed" hint="One email each, daytime only, on the days after sending that you pick." checked={s.reminders.enabled} onChange={(v) => change({ ...s, reminders: { ...s.reminders, enabled: v } })} />

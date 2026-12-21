@@ -21,6 +21,7 @@ import { buildCertificatePdf } from '@/lib/signing/certificate'
 import { ensureEnvelope, documentTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
+import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import type { EnvelopeRow, SigningKind } from '@/lib/signing/types'
@@ -47,7 +48,16 @@ async function download(admin: SupabaseClient, path: string): Promise<Buffer | n
 
 export async function completeEnvelope(
   admin: SupabaseClient,
-  args: { kind: SigningKind; docId: string; orgId: string; /** Signed on the rep's own device (change order made in person). */ inPerson?: boolean }
+  args: {
+    kind: SigningKind
+    docId: string
+    orgId: string
+    /**
+     * Signed on the rep's own device. `true` = the change order made in person (as before). The evidence object from
+     * lib/signing/in-person.ts `checkInPerson` (who, where, consent, code) is printed on the certificate as "Signed in person".
+     */
+    inPerson?: boolean | InPersonEvidence
+  }
 ): Promise<CompleteResult> {
   try {
     const row = await loadDocRow(admin, args.kind, args.orgId, args.docId)
@@ -83,7 +93,7 @@ export async function completeEnvelope(
       user_agent: row.customer_user_agent ?? null,
       consent_version: row.consent_version ?? null,
       created_at: row.customer_signed_at,
-      meta: args.inPerson ? { inPerson: true } : {},
+      meta: args.inPerson ? { inPerson: true, ...(typeof args.inPerson === 'object' ? { repUserId: args.inPerson.repUserId, codeVerified: !!args.inPerson.codeVerifiedAt, gps: args.inPerson.gps } : {}) } : {},
     })
     await recordSigningEvent(admin, { ...base, event: 'completed', actor_type: 'system', created_at: row.customer_signed_at })
     if (env.status !== 'completed') {
@@ -133,6 +143,7 @@ export async function completeEnvelope(
         },
         events: events.map((e) => ({ event: e.event, actor_type: e.actor_type, actor_name: e.actor_name, ip: e.ip, created_at: e.created_at, meta: e.meta })),
         generatedAt: new Date().toISOString(),
+        inPerson: typeof args.inPerson === 'object' ? args.inPerson : null,
       })
       void customerSigner
       const certPath = `org/${args.orgId}/signing/${args.kind}/${args.docId}_certificate_${Date.now()}.pdf`
@@ -194,26 +205,60 @@ async function fileOnCustomer(
   if (!customerId) return // a deal with no customer yet: tried again by the next completion call
   const claimed = await patchEnvelope(admin, a.env, { filed_at: new Date().toISOString() }, { isNull: 'filed_at' })
   if (!claimed) return
-  const linkedRecordType = a.kind === 'contract' ? 'contract' : 'change_order'
-  const { data: existing } = await admin.from('documents').select('id, document_role, storage_path').eq('org_id', a.row.org_id).eq('linked_record_id', a.row.id)
-  const have = (existing ?? []) as Array<{ document_role: string | null; storage_path: string }>
-  const inserts: Array<Record<string, unknown>> = []
-  const base = { orgId: a.row.org_id as string, jobId: null, customerId, linkedRecordType: linkedRecordType as 'contract' | 'change_order', linkedRecordId: a.row.id as string, category: 'contract', uploadedBy: (a.row.created_by ?? null) as string, mimeType: 'application/pdf' }
-  if (!have.some((d) => d.document_role === 'signed_executed' && d.storage_path === a.path)) {
-    inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'signed_executed', storagePath: a.path, filename: `${a.title}.pdf`, title: `Signed — ${a.title}` }), is_protected: true })
-  }
-  if (a.certificatePath && !have.some((d) => d.storage_path === a.certificatePath)) {
-    inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'supporting_attachment', storagePath: a.certificatePath, filename: `${a.title} - certificate of completion.pdf`, title: `Certificate of completion — ${a.title}` }), is_protected: true })
-  }
-  if (inserts.length) {
-    const { error } = await admin.from('documents').insert(inserts)
-    if (error) {
-      console.error('[signing] could not file the signed copy on the customer', error.message)
-      await patchEnvelope(admin, a.env, { filed_at: null }) // released: the next completion call tries again
-      return
-    }
+  const filed = await fileSignedCopies(admin, { orgId: a.row.org_id as string, customerId, linkedRecordType: a.kind === 'contract' ? 'contract' : 'change_order', linkedRecordId: a.row.id as string, uploadedBy: (a.row.created_by ?? null) as string, path: a.path, certificatePath: a.certificatePath, title: a.title })
+  if (filed === 'failed') {
+    await patchEnvelope(admin, a.env, { filed_at: null }) // released: the next completion call tries again
+    return
   }
   await recordSigningEvent(admin, { org_id: a.env.org_id, envelope_id: a.env.id, doc_kind: a.kind, doc_id: a.env.doc_id, event: 'filed', actor_type: 'system', meta: { customerId } })
+}
+
+/**
+ * THE filing of a signed copy on the customer (protected): the signed PDF as `signed_executed` and the certificate as a
+ * supporting attachment, each skipped when the same storage object is already filed for this record or unlinked (so a retry files nothing twice). Used by
+ * `fileOnCustomer` (contracts / change orders) and `completeInPersonQuote` (a door-sold quote).
+ *
+ * The live `documents_linked_role_guard`: a row with no linked type must have no linked id AND no role (071 / 202611190010).
+ * A plan-only quote approval is linked as 'quote_approval' (allowed by migration 202612210040, NOT applied). Until then that
+ * insert is refused by the CHECK (23514) and the copies are filed in the guard-legal shape: no link, no role, still
+ * `is_protected` (found again by storage path). Returns how it was filed, or 'failed' (the caller tells the office).
+ */
+export type FiledAs = 'linked' | 'unlinked' | 'failed'
+export async function fileSignedCopies(
+  admin: SupabaseClient,
+  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | 'quote_approval'; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
+): Promise<FiledAs> {
+  const paths = [a.path, ...(a.certificatePath ? [a.certificatePath] : [])]
+  const { data: existing, error: readErr } = await admin.from('documents').select('id, storage_path').eq('org_id', a.orgId).in('storage_path', paths).or(`linked_record_id.eq.${a.linkedRecordId},linked_record_id.is.null`)
+  if (readErr) {
+    console.error('[signing] could not check filed copies', readErr.message)
+    return 'failed'
+  }
+  const have = new Set(((existing ?? []) as Array<{ storage_path: string }>).map((d) => d.storage_path))
+  const base = { orgId: a.orgId, jobId: null, customerId: a.customerId, linkedRecordType: null, linkedRecordId: null, category: 'contract', uploadedBy: a.uploadedBy, mimeType: 'application/pdf' }
+  const rows = [
+    { storagePath: a.path, role: 'signed_executed' as const, filename: `${a.title}.pdf`, title: `Signed — ${a.title}` },
+    ...(a.certificatePath ? [{ storagePath: a.certificatePath, role: 'supporting_attachment' as const, filename: `${a.title} - certificate of completion.pdf`, title: `Certificate of completion — ${a.title}` }] : []),
+  ].filter((r) => !have.has(r.storagePath))
+  if (rows.length === 0) return 'linked'
+  const shaped = (linked: boolean) =>
+    rows.map((r) => ({
+      ...newDocumentInsert({ ...base, documentRole: linked ? r.role : undefined, storagePath: r.storagePath, filename: r.filename, title: r.title }),
+      linked_record_type: linked ? a.linkedRecordType : null,
+      linked_record_id: linked ? a.linkedRecordId : null,
+      document_role: linked ? r.role : null,
+      is_protected: true,
+    }))
+  const { error } = await admin.from('documents').insert(shaped(true))
+  if (!error) return 'linked'
+  if (a.linkedRecordType === 'quote_approval' && error.code === '23514') {
+    const again = await admin.from('documents').insert(shaped(false))
+    if (!again.error) return 'unlinked'
+    console.error('[signing] could not file the signed copy on the customer', again.error.message)
+    return 'failed'
+  }
+  console.error('[signing] could not file the signed copy on the customer', error.message)
+  return 'failed'
 }
 
 async function partyEmails(admin: SupabaseClient, row: DocRow): Promise<string[]> {

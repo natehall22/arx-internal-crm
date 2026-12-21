@@ -2,7 +2,7 @@
 
 import CompanyMark from '@/components/CompanyMark'
 import { formatDate } from '@/lib/format'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
@@ -11,6 +11,9 @@ import { priceQuote } from '@/lib/quotes/pricing'
 import { depositCents } from '@/lib/quotes/settings'
 import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
 import type { QuoteView } from '@/lib/quotes/load'
+import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
+import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
+import { shrinkImage } from '@/lib/photo-shrink'
 
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
@@ -35,6 +38,18 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const [askOpen, setAskOpen] = useState(false)
   const [askText, setAskText] = useState('')
   const [askState, setAskState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  // Signing on the rep's phone (`?here=1`, opened from "Sign here on my phone"): what the rep entered rides in this tab's sessionStorage.
+  const [rep, setRep] = useState<RepStep | null>(null)
+  const [consent, setConsent] = useState(false)
+  const [code, setCode] = useState('')
+  const [codeState, setCodeState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [codeNote, setCodeNote] = useState<string | null>(null)
+  const [photo, setPhoto] = useState<string | null>(null)
+  useEffect(() => {
+    if (!view?.inPerson || !token) return
+    if (new URLSearchParams(window.location.search).get('here') === '1') setRep(readRepStep(token))
+  }, [view, token])
+  const here = !!(rep && view?.inPerson)
 
   const price = useMemo(
     () =>
@@ -60,14 +75,18 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
   async function approve() {
     setError(null)
+    if (view!.doorNotice === null) return setError('This agreement can’t be signed online yet. Please contact us.')
     if (name.trim().length < 2) return setError('Type your full name to approve')
     if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
+    if (view!.inPerson && !consent) return setError('Please tick the box to agree to sign electronically')
+    if (here && view!.inPerson!.codeRequired && code.replace(/\D/g, '').length !== 6) return setError('Type the 6-digit code from your email')
     if (!agree) return setError('Please tick the box to agree')
     setBusy('approve')
-    const res = await fetch(`/api/q/${token}/approve`, {
+    const common = { typedName: name, selectedIds: Array.from(picked), fingerprint: view!.fingerprint, agreed: true, ...(view!.drawnSignature ? { signature } : {}) }
+    const res = await fetch(here ? '/api/canvass/soft-wash/in-person' : `/api/q/${token}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ typedName: name, selectedIds: Array.from(picked), fingerprint: view!.fingerprint, agreed: true, ...(view!.drawnSignature ? { signature } : {}) }),
+      body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo } : { ...common, ...(view!.inPerson ? { consent: { accepted: consent, version: view!.inPerson.disclosure.version } } : {}) }),
     }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
     if (!res || !res.ok) {
@@ -80,7 +99,40 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       return setError(data.error || 'Something went wrong. Please try again.')
     }
     setDone(true)
+    if (here) {
+      clearRepStep(token)
+      window.location.replace(`/q/${token}`)
+      return
+    }
     window.location.reload()
+  }
+
+  function repBody() {
+    return { token, customerEmail: rep!.email, customerPhone: rep!.phone, readAloud: rep!.readAloud, gps: rep!.gps }
+  }
+
+  async function sendCode() {
+    setError(null)
+    setCodeState('sending')
+    const res = await fetch('/api/canvass/soft-wash/in-person', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...repBody(), action: 'code' }) }).catch(() => null)
+    const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; sentTo?: string }) : {}
+    if (!res || !res.ok) {
+      setCodeState('idle')
+      return setError(data.error || 'No connection. Try again.')
+    }
+    setCodeState('sent')
+    setCodeNote(`Code sent to ${data.sentTo ?? 'your email'}. It works for 10 minutes.`)
+  }
+
+  async function takePhoto(file: File | undefined) {
+    if (!file) return
+    try {
+      const blob = await shrinkImage(file)
+      const url = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsDataURL(blob) })
+      setPhoto(url)
+    } catch {
+      setError('That photo could not be used. Take it again or skip it.')
+    }
   }
 
   async function sendChanges() {
@@ -283,7 +335,39 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               <button type="button" onClick={() => setAskOpen(true)} className="min-h-[48px] w-full rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937]">Ask for changes</button>
             )}
           </section>
+          {view.doorNotice ? <DoorNotice n={view.doorNotice} /> : null}
+          {view.doorNotice === null ? <p role="alert" className="mt-5 rounded-ui border border-[#9b1c1c] p-3 text-base font-semibold text-[#9b1c1c]">This agreement can’t be signed online yet. Please contact us.</p> : null}
+          {view.inPerson ? (
+            <section className="mt-5 rounded-ui border-2 border-[#1f2937] p-4" aria-label="Sign electronically" data-testid="in-person">
+              {here ? <p className="text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
+              <h2 className="mt-1 text-lg font-bold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
+              {view.inPerson!.disclosure.paragraphs.map((p) => <p key={p} className="mt-2 text-base text-[#2c2c2a]">{p}</p>)}
+              <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
+                <span>{view.inPerson!.disclosure.checkboxLabel}</span>
+              </label>
+              {here && view.inPerson!.codeRequired ? (
+                <div className="mt-4">
+                  <p className="text-base text-[#2c2c2a]">We’ll email a 6-digit code to <span className="font-semibold">{rep!.sentTo}</span>. Type it here to sign.</p>
+                  <button type="button" onClick={() => void sendCode()} disabled={codeState === 'sending'} className="mt-2 min-h-[48px] w-full rounded-ui border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                    {codeState === 'sending' ? 'Sending…' : codeState === 'sent' ? 'Send a new code' : 'Send my code'}
+                  </button>
+                  {codeNote ? <p role="status" className="mt-2 text-base text-[#2c2c2a]">{codeNote}</p> : null}
+                  <label className="mt-3 block">
+                    <span className="text-base font-semibold text-[#2c2c2a]">Code</span>
+                    <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" className="mt-1 min-h-[48px] w-full rounded-ui border border-[#a8a69f] bg-white px-3 text-xl tracking-[0.3em] text-[#2c2c2a]" />
+                  </label>
+                </div>
+              ) : null}
+              {here ? <label className="mt-4 block">
+                <span className="text-base font-semibold text-[#2c2c2a]">Take a photo (optional)</span>
+                <input type="file" accept="image/*" capture="environment" onChange={(e) => void takePhoto(e.target.files?.[0])} className="mt-1 block min-h-[48px] w-full text-base text-[#2c2c2a]" />
+              </label> : null}
+              {here && photo ? <p className="mt-1 text-base text-[#2c2c2a]">Photo added.</p> : null}
+            </section>
+          ) : null}
           <section className="mt-5" aria-label="Approve">
+            {view.doorNotice ? <p className="mb-3 text-base font-bold text-[#2c2c2a]" data-testid="cancel-statement">{DOOR_SALE_CANCEL_STATEMENT}</p> : null}
             <label className="block">
               <span className="text-base font-semibold text-[#2c2c2a]">{view.drawnSignature ? 'Your full name' : 'Type your full name to approve'}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
@@ -318,6 +402,20 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         </div>
       ) : null}
     </Shell>
+  )
+}
+
+/** The door-sale Notice of Cancellation (16 CFR 429), filled in as if signed now: seller, transaction day, cancel-by day. */
+function DoorNotice({ n }: { n: NonNullable<QuoteView['doorNotice']> }) {
+  return (
+    <section className="mt-5 rounded-ui border border-[#2c2c2a] p-4" aria-label="Notice of cancellation" data-testid="door-notice">
+      <h2 className="text-lg font-bold uppercase text-[#2c2c2a]">{n.title}</h2>
+      <p className="mt-2 text-base font-bold text-[#2c2c2a]">Date of transaction: {n.transactionDate}</p>
+      {n.paragraphs.map((p) => <p key={p} className="mt-2 text-base font-bold text-[#2c2c2a]">{p}</p>)}
+      <p className="mt-2 whitespace-pre-line text-base font-bold text-[#2c2c2a]">{n.seller.join('\n')}</p>
+      <p className="mt-2 text-base font-bold text-[#2c2c2a]">{n.deadlineLine}.</p>
+      <p className="mt-2 text-base text-[#2c2c2a]">Two copies of this notice come with your signed agreement.</p>
+    </section>
   )
 }
 

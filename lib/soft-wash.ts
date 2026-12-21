@@ -13,6 +13,7 @@
  * lib/soft-wash-money.ts (Done → sub owed + pay link email) and lib/payroll-recurring-commission.ts (the rep's 25%, paid in full only).
  * The rep is credited as the deal's closer (`opportunities.owner_user_id`); the plan keeps `sold_by_user_id` + `quote_approval_id`.
  */
+import { longDayLabel } from '@/lib/door-sale-cancel'
 import { formatMoney } from '@/lib/format'
 import { addDaysYmd, isYmd, weekdayOfYmd } from '@/lib/service-plans'
 
@@ -217,10 +218,7 @@ export function dollars(cents: number): string {
 }
 
 /** "Tuesday, January 6, 2027" for a calendar day (no time zone shift: the day is a plain date). */
-export function washDayLabel(ymd: string): string {
-  const [y, m, d] = ymd.split('-').map(Number)
-  return new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d, 12)))
-}
+export const washDayLabel = longDayLabel
 
 /** The line detail the customer reads on `/q`, the PDF and the email: the day, the price, when it is due. */
 export function softWashDetail(ymd: string, priceCents: number): string {
