@@ -136,6 +136,7 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
   // Hand-out tapped again (e.g. the first answer was lost): finish it — the ledger row is keyed by the request, so the
   // points come off at most once — and answer as done.
   if (action === 'hand_out' && r.status === 'handed_out') {
+    if (r.points <= 0) return { ok: true, status: 'handed_out' } // a heat prize: no points to take off
     const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
     if (error && (error as { code?: string }).code !== '23505') return { ok: false, status: 500, error: 'The points could not be taken off. Try again.' }
     return { ok: true, status: 'handed_out' }
@@ -148,7 +149,8 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
   if (action === 'hand_out') Object.assign(patch, { handed_out_by: actor.id, handed_out_at: nowIso })
   const { data: flipped } = await db.from('sisu_prize_redemptions').update(patch).eq('id', id).eq('status', r.status).select('id')
   if (!(flipped?.length ?? 0)) return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
-  if (action === 'hand_out') {
+  // A heat prize (lib/sisu-heat-prize.ts) costs no points: handed out, nothing comes off the ledger.
+  if (action === 'hand_out' && r.points > 0) {
     const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
     if (error && (error as { code?: string }).code !== '23505') {
       await db.from('sisu_prize_redemptions').update({ status: r.status, handed_out_by: null, handed_out_at: null }).eq('id', id).eq('status', 'handed_out')

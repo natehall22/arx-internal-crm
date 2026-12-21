@@ -108,7 +108,7 @@ export const approvePrizeRequestTool = writeTool({
       const r = data as { id: string; item_name: string; points: number; status: string } | null
       if (!r) throw new ToolError('not_found')
       if (r.status !== 'requested') throw new ToolError('bad_input', `That request is ${r.status.replace('_', ' ')}.`, 'not_requested')
-      return { title: 'Approve a prize request', lines: [{ label: 'Prize', value: r.item_name }, { label: 'Points', value: String(r.points) }], links: [link('Prize store', '/sisu/store')], recordIds: [r.id] }
+      return { title: 'Approve a prize request', lines: [{ label: 'Prize', value: r.item_name }, { label: 'Points', value: r.points > 0 ? String(r.points) : 'None (won in a heat)' }], links: [link('Prize store', '/sisu/store')], recordIds: [r.id] }
     },
     async apply(ctx, a) {
       await sisuGate(ctx)

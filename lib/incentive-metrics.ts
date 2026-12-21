@@ -109,6 +109,8 @@ export function heatMetricLabel(metric: HeatTriggerMetric): string {
       return 'Close Rate (%)'
     case 'upgrade_attached':
       return 'Upgrades Attached'
+    case 'soft_wash_sales':
+      return 'Soft wash sales'
   }
 }
 
@@ -117,6 +119,8 @@ type RewardFields = Pick<Heat, 'reward_type' | 'reward_amount' | 'reward_note'>
 /** Format a reward for display. */
 export function formatReward(spiff: RewardFields): string {
   if (spiff.reward_type === 'recognition') return 'Recognition'
+  // A prize is a thing handed out (store item or typed name), never money: "Prize · Company hat".
+  if (spiff.reward_type === 'prize') return spiff.reward_note ? `Prize · ${spiff.reward_note}` : 'Prize'
   const formatted =
     spiff.reward_amount != null
       ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(spiff.reward_amount)

@@ -16,6 +16,7 @@ import {
   fetchPeriodMetricRows,
   getContactDispositionIdSet,
   periodRowsBefore,
+  salesInScope,
   summarizePeriodRows,
   type PeriodMetricRows,
   type PeriodStats,
@@ -254,7 +255,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     closers: board('closers'),
     ...(args.entrantIds ? { all: board(null) } : {}),
     sitOpportunities: rows.sits.length,
-    saleOpportunities: new Set(rows.sales.filter((r) => ids.has(r.closer_user_id ?? '') || ids.has(r.setter_user_id ?? '')).map((r) => r.opportunity_id)).size,
+    saleOpportunities: salesInScope(rows, ids).length,
   }
 }
 
