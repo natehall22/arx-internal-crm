@@ -201,5 +201,11 @@ describe('mobileLook (iPhone app colors)', () => {
 
 test('the request look never embeds orgs from users (ambiguous: users.org_id and orgs.install_scheduling_user_id)', () => {
   const src = read('lib/company-look-server.ts')
-  expect(src).not.toMatch(/from\('users'\)\.select\('[^']*orgs\(/)
+  expect(src).not.toMatch(/orgs\s*\(/)
+})
+
+test('customer and signing routes are always Plain', () => {
+  for (const d of ['q', 'sign', 'm', 'pay', 'portal', 'contracts/sign', 'change-orders/sign', 'comp-agreements']) {
+    expect(read(`app/${d}/layout.tsx`)).toContain('@/components/look/PlainLookLayout')
+  }
 })

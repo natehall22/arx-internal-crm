@@ -15,7 +15,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 export async function loadOrgLookStyle(admin: ReturnType<typeof createServiceClient>, orgId: string | null): Promise<Record<string, string>> {
   if (!orgId) return {}
   try {
-    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    if (error) console.error('[company-look] company settings not readable; plain look', error.message)
     return lookStyle(readCompanyLook((data as { settings?: unknown } | null)?.settings))
   } catch (e) {
     console.error('[company-look] not readable; plain look', e)
@@ -48,7 +49,8 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
     // org-scope-ok: finds the signed-in person's own company (by their user id) to pick its colors; returns colors only.
     // Two steps on purpose: embedding orgs from users is ambiguous (users.org_id AND orgs.install_scheduling_user_id), and
     // PostgREST refuses an ambiguous embed, which silently left every company Plain on hosts without a company address.
-    const { data } = await admin.from('users').select('org_id').eq('id', userId).maybeSingle()
+    const { data, error } = await admin.from('users').select('org_id').eq('id', userId).maybeSingle()
+    if (error) console.error('[company-look] user company not readable; plain look', error.message)
     return await loadOrgLookStyle(admin, (data as { org_id?: string | null } | null)?.org_id ?? null)
   } catch (e) {
     console.error('[company-look] not readable; plain look', e)
