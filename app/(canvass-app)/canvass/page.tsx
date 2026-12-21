@@ -927,6 +927,8 @@ export default function CanvassPage() {
           isOnline={isOnline}
           dispositions={dispositions}
           weatherContext={weatherContext}
+          currentUserId={profile?.id ?? null}
+          orgId={profile?.org_id ?? null}
         />
       )}
     </div>

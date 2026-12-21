@@ -7,7 +7,20 @@ import { lookupPinStorm, type WeatherContext } from '../lib/weather-overlay'
 import StormCard from './StormCard'
 import SoftWashSell from './SoftWashSell'
 import { useBackToClose } from '../lib/useBackToClose'
-import { timeZoneLabel } from '@/lib/timezone'
+import { timeZoneLabel, ymdInZone } from '@/lib/timezone'
+import {
+  addDaysYmd,
+  buildQuickTimes,
+  missingBookingFields,
+  pickDefaultAssignee,
+  pinDefaultAssigneeKey,
+  type PinBookingField,
+  type QuickTime,
+} from '@/lib/canvass-pin-scheduling'
+
+/** Days of "next open times" to look through (one availability call per day, in order, stops once enough are found). */
+const QUICK_TIME_DAYS = 4
+const QUICK_TIME_COUNT = 6
 
 /** Outcome date in the company's time zone (the API sends it), never the phone's. */
 function outcomeDay(iso: string, zone: string | null | undefined): string {
@@ -43,6 +56,9 @@ interface Props {
   isOnline?: boolean
   dispositions?: DispositionConfig[]
   weatherContext?: WeatherContext | null
+  /** Signed-in rep + company: key for the rep's remembered "Assign To" default. */
+  currentUserId?: string | null
+  orgId?: string | null
 }
 
 // Default dispositions (fallback if no admin settings)
@@ -85,6 +101,8 @@ export default function LeadModal({
   isOnline = true,
   dispositions: dispositionsProp = [],
   weatherContext = null,
+  currentUserId = null,
+  orgId = null,
 }: Props) {
   useBackToClose(true, onClose)
   const pinLat = pin?.lat ?? location?.lat
@@ -134,6 +152,100 @@ export default function LeadModal({
   const [slotsError, setSlotsError] = useState<string | null>(null)
   const [calendarNotice, setCalendarNotice] = useState<'reconnect' | 'unknown' | null>(null)
   const [closerTimezone, setCloserTimezone] = useState('America/New_York')
+  const [quickTimes, setQuickTimes] = useState<QuickTime[]>([])
+  const [quickLoading, setQuickLoading] = useState(false)
+  const [savedDefault, setSavedDefault] = useState('')
+  const [fieldError, setFieldError] = useState<{ field: PinBookingField; message: string } | null>(null)
+  const defaultAppliedRef = useRef(false)
+  const closerRef = useRef<HTMLSelectElement>(null)
+  const timeBoxRef = useRef<HTMLDivElement>(null)
+  const firstRef = useRef<HTMLInputElement>(null)
+  const lastRef = useRef<HTMLInputElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
+  const addressRef = useRef<HTMLInputElement>(null)
+  const defaultKey = pinDefaultAssigneeKey(orgId, currentUserId)
+
+  // The rep's remembered default (this phone only; no database column needed).
+  useEffect(() => {
+    if (!defaultKey) return
+    try {
+      setSavedDefault(window.localStorage.getItem(defaultKey) || '')
+    } catch {
+      /* private mode / blocked storage: no saved default */
+    }
+  }, [defaultKey])
+
+  // First time scheduling opens: pre-pick the rep's default, else the team. The rep can still change it.
+  useEffect(() => {
+    if (!showScheduling || defaultAppliedRef.current || selectedCloser) return
+    if (teams.length === 0 && users.length === 0) return
+    defaultAppliedRef.current = true
+    const pick = pickDefaultAssignee({ saved: savedDefault, teams, users })
+    if (pick) setSelectedCloser(pick)
+  }, [showScheduling, selectedCloser, savedDefault, teams, users])
+
+  const makeMyDefault = () => {
+    if (!defaultKey || !selectedCloser) return
+    try {
+      window.localStorage.setItem(defaultKey, selectedCloser)
+    } catch {
+      /* ignore */
+    }
+    setSavedDefault(selectedCloser)
+  }
+
+  // "Next open times": look through the next days (in order) for the chosen closer/team and offer a few one-tap chips.
+  useEffect(() => {
+    if (!showScheduling || !selectedCloser || !isOnline) {
+      setQuickTimes([])
+      setQuickLoading(false)
+      return
+    }
+    let cancelled = false
+    setQuickLoading(true)
+    setQuickTimes([])
+    ;(async () => {
+      const days: Array<{ ymd: string; slots: TimeSlot[] }> = []
+      let zone = closerTimezone
+      let todayYmd = ymdInZone(new Date(), zone)
+      for (let i = 0; i < QUICK_TIME_DAYS; i++) {
+        const ymd = addDaysYmd(todayYmd, i)
+        try {
+          const url = selectedCloser.startsWith('team:')
+            ? `/api/canvass/team-availability?team_id=${selectedCloser.replace('team:', '')}&date=${ymd}&duration=${inspectionDuration}&slot_kind=inspection`
+            : `/api/canvass/availability?closer_id=${selectedCloser}&date=${ymd}&duration=${inspectionDuration}&slot_kind=inspection`
+          const res = await fetch(url)
+          if (cancelled) return
+          if (!res.ok) break
+          const data = await res.json()
+          if (cancelled) return
+          if (data.timezone && data.timezone !== zone) {
+            zone = data.timezone
+            todayYmd = ymdInZone(new Date(), zone)
+            setCloserTimezone(zone)
+          }
+          days.push({ ymd, slots: data.slots || [] })
+        } catch {
+          break
+        }
+        if (buildQuickTimes(days, todayYmd, QUICK_TIME_COUNT).length >= QUICK_TIME_COUNT) break
+      }
+      if (cancelled) return
+      setQuickTimes(buildQuickTimes(days, todayYmd, QUICK_TIME_COUNT))
+      setQuickLoading(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+    // closerTimezone is only the starting guess; re-running on it would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showScheduling, selectedCloser, isOnline, inspectionDuration])
+
+  const pickQuickTime = (q: QuickTime) => {
+    setSelectedDate(q.ymd)
+    setSelectedTime(q.time)
+    setFieldError(null)
+  }
 
   useEffect(() => {
     if (pin) {
@@ -249,7 +361,29 @@ export default function LeadModal({
       notes: formData.notes,
     }
 
-    if (showScheduling && selectedTime && selectedCloser) {
+    if (showScheduling) {
+      const missing = missingBookingFields({
+        closer: selectedCloser,
+        time: selectedTime,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        phone: formData.phone,
+        address: formData.address_text,
+      })
+      if (missing.length > 0) {
+        const first = missing[0]
+        setFieldError(first)
+        const target =
+          first.field === 'closer' ? closerRef.current
+          : first.field === 'time' ? timeBoxRef.current
+          : first.field === 'first_name' ? firstRef.current
+          : first.field === 'last_name' ? lastRef.current
+          : first.field === 'phone' ? phoneRef.current
+          : addressRef.current
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        if (first.field !== 'time') target?.focus({ preventScroll: true })
+        return
+      }
       const remaining = getInspectionSubmitCooldownRemainingMs()
       if (remaining > 0) {
         const secs = Math.max(1, Math.ceil(remaining / 1000))
@@ -315,12 +449,21 @@ export default function LeadModal({
     return dates
   }
 
-  const hasRequiredName = !!(formData.first_name?.trim() && formData.last_name?.trim())
-  const canSchedule = hasRequiredName && formData.phone?.trim() && formData.address_text?.trim()
-  // Scheduling requires closer/team + time; otherwise allow drop pin without those fields
-  const canSubmit =
-    !showScheduling ||
-    (canSchedule && Boolean(selectedCloser?.trim()) && Boolean(selectedTime?.trim()))
+  /** Red line under the first thing a booking still needs (only after the rep tried to book). */
+  const missingNow = showScheduling
+    ? missingBookingFields({
+        closer: selectedCloser,
+        time: selectedTime,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        phone: formData.phone,
+        address: formData.address_text,
+      })
+    : []
+  const errorFor = (f: PinBookingField) =>
+    fieldError && fieldError.field === f && missingNow.some((m) => m.field === f) ? (
+      <p className="mt-1 text-sm font-semibold text-red-700" role="alert">{fieldError.message}</p>
+    ) : null
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-end justify-center">
@@ -370,17 +513,17 @@ export default function LeadModal({
                 </p>
               )}
               </div>
-              {/* Quick save up top (owner, 2026-12-21). Always here; while scheduling it books once a closer and time are picked, and the bottom button says what is still missing. */}
+              {/* Quick save up top (owner, 2026-12-21). While scheduling it is the Book button; if something is missing, tapping it jumps to that field. */}
               <button
-                  type="submit"
-                  form="lead-pin-form"
-                  disabled={!canSubmit || isSaving}
-                  className={`shrink-0 min-h-[44px] min-w-[88px] px-4 rounded-xl font-semibold text-base ${
-                    !canSubmit || isSaving ? 'bg-gray-300 text-gray-900 cursor-not-allowed' : 'bg-indigo-600 text-white active:bg-indigo-700'
-                  }`}
-                >
-                  {isSaving ? 'Saving…' : showScheduling && canSubmit ? 'Book' : pin ? 'Update' : 'Save'}
-                </button>
+                type="submit"
+                form="lead-pin-form"
+                disabled={isSaving}
+                className={`shrink-0 min-h-[44px] min-w-[88px] px-4 rounded-xl font-semibold text-base ${
+                  isSaving ? 'bg-gray-300 text-gray-900 cursor-not-allowed' : showScheduling ? 'bg-green-600 text-white active:bg-green-700' : 'bg-indigo-600 text-white active:bg-indigo-700'
+                }`}
+              >
+                {isSaving ? 'Saving…' : showScheduling ? 'Book' : pin ? 'Update' : 'Save'}
+              </button>
             </div>
           )
         })()}
@@ -516,12 +659,6 @@ export default function LeadModal({
                     <div className={`w-5 h-5 bg-white rounded-full mt-1 transition-transform ${showScheduling ? 'translate-x-6' : 'translate-x-1'}`} />
                   </div>
                 </button>
-                
-                {showScheduling && (
-                  <p className="text-sm text-gray-600 mt-2">
-                    Pick the open slot first, then add the customer details before saving.
-                  </p>
-                )}
               </div>
             )}
 
@@ -534,8 +671,9 @@ export default function LeadModal({
                     Assign To
                   </label>
                   <select
+                    ref={closerRef}
                     value={selectedCloser}
-                    onChange={(e) => setSelectedCloser(e.target.value)}
+                    onChange={(e) => { setSelectedCloser(e.target.value); setFieldError(null) }}
                     className="w-full px-4 py-3 border rounded-xl bg-white text-gray-900 focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="">Select closer or team...</option>
@@ -558,13 +696,64 @@ export default function LeadModal({
                       </optgroup>
                     )}
                   </select>
+                  {errorFor('closer')}
+                  {defaultKey && selectedCloser && (
+                    savedDefault === selectedCloser ? (
+                      <p className="mt-1 min-h-[44px] flex items-center text-sm font-medium text-gray-900">✓ This is your default</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={makeMyDefault}
+                        className="mt-1 min-h-[44px] text-sm font-semibold text-indigo-700 underline"
+                      >
+                        Make this my default
+                      </button>
+                    )
+                  )}
                 </div>
+
+                {/* Next open times: one tap sets day + time */}
+                {selectedCloser && (
+                  <div ref={timeBoxRef} tabIndex={-1} className="outline-none">
+                    <label className="block text-sm font-medium text-gray-900 mb-2">
+                      Next open times ({timeZoneLabel(closerTimezone)})
+                    </label>
+                    <div className="h-40 overflow-y-auto">
+                      {quickLoading ? (
+                        <div className="flex h-full items-center justify-center">
+                          <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                          <span className="ml-2 text-sm text-gray-900">Finding open times...</span>
+                        </div>
+                      ) : quickTimes.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          {quickTimes.map((q) => (
+                            <button
+                              key={q.time}
+                              type="button"
+                              onClick={() => pickQuickTime(q)}
+                              className={`min-h-[44px] px-2 rounded-lg text-sm font-semibold ${
+                                selectedTime === q.time
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-white border border-gray-300 text-gray-900 active:border-indigo-400'
+                              }`}
+                            >
+                              {q.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-gray-900 py-2">No open times in the next few days. Pick another day below.</p>
+                      )}
+                    </div>
+                    {errorFor('time')}
+                  </div>
+                )}
 
                 {/* Date Selection */}
                 {selectedCloser && (
                   <div>
                     <label className="block text-sm font-medium text-gray-900 mb-2">
-                      Date
+                      Other day / time
                     </label>
                     <div className="flex gap-2 overflow-x-auto pb-2">
                       {getDateOptions().map(date => (
@@ -655,10 +844,6 @@ export default function LeadModal({
                       </p>
                     )}
                     </div>
-                    <p className="mt-2 text-xs text-gray-700">
-                      Buffer times are editable in <strong>Settings → Calendar</strong> (personal) or
-                      <strong> Admin → Teams → Closer Queue</strong> (team round-robin).
-                    </p>
                   </div>
                 )}
 
@@ -668,7 +853,7 @@ export default function LeadModal({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                     </svg>
                     <span className="text-sm text-green-800">
-                      Time selected — add customer details below, then tap Schedule Inspection to save.
+                      Time selected. Add the customer details below, then tap Book.
                     </span>
                   </div>
                 )}
@@ -682,6 +867,7 @@ export default function LeadModal({
                   First Name {showScheduling && <span className="text-red-500">*</span>}
                 </label>
                 <input
+                  ref={firstRef}
                   type="text"
                   autoComplete="off"
                   value={formData.first_name}
@@ -689,12 +875,14 @@ export default function LeadModal({
                   className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                   placeholder="John"
                 />
+                {errorFor('first_name')}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-900 mb-1">
                   Last Name {showScheduling && <span className="text-red-500">*</span>}
                 </label>
                 <input
+                  ref={lastRef}
                   type="text"
                   autoComplete="off"
                   value={formData.last_name}
@@ -702,6 +890,7 @@ export default function LeadModal({
                   className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                   placeholder="Smith"
                 />
+                {errorFor('last_name')}
               </div>
             </div>
 
@@ -710,6 +899,7 @@ export default function LeadModal({
                 Phone {showScheduling && <span className="text-red-500">*</span>}
               </label>
               <input
+                ref={phoneRef}
                 type="tel"
                 autoComplete="off"
                 inputMode="tel"
@@ -718,6 +908,7 @@ export default function LeadModal({
                 className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 placeholder="(555) 123-4567"
               />
+              {errorFor('phone')}
             </div>
 
             <div>
@@ -740,12 +931,14 @@ export default function LeadModal({
                 Address {showScheduling && <span className="text-red-500">*</span>}
               </label>
               <input
+                ref={addressRef}
                 type="text"
                 value={formData.address_text}
                 onChange={(e) => setFormData(prev => ({ ...prev, address_text: e.target.value }))}
                 className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 placeholder="123 Main St, City, ST 12345"
               />
+              {errorFor('address')}
             </div>
           </div>
 
@@ -768,22 +961,12 @@ export default function LeadModal({
             {showScheduling && (
             <button
               type="submit"
-              disabled={!canSubmit || isSaving}
+              disabled={isSaving}
               className={`w-full py-4 rounded-xl font-semibold text-lg ${
-                !canSubmit || isSaving
-                  ? 'bg-gray-300 text-gray-900 cursor-not-allowed'
-                  : 'bg-green-600 text-white active:bg-green-700'
+                isSaving ? 'bg-gray-300 text-gray-900 cursor-not-allowed' : 'bg-green-600 text-white active:bg-green-700'
               }`}
             >
-              {isSaving
-                ? 'Saving...'
-                : !canSchedule
-                ? 'Add name, phone & address'
-                : !selectedCloser
-                ? 'Select closer or team'
-                : !selectedTime
-                ? 'Select a time'
-                : 'Schedule Inspection'}
+              {isSaving ? 'Saving...' : 'Schedule Inspection'}
             </button>
             )}
             
