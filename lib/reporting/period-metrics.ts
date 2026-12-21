@@ -4,6 +4,7 @@ import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-me
 import { doorRepeatMinutes, loadBoardDoors, type DoorTimeBasis } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadTestAccountIds } from '@/lib/test-accounts'
+import { orgDb } from '@/lib/supabase/org-db'
 
 /**
  * The dashboard's weekly numbers (doors, contacts, inspections set, sits, sales, calendar appointments) — the one
@@ -43,10 +44,11 @@ const s = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 export const SOFT_WASH_SALE_TYPE = 'soft_wash'
 const isSoftWashSaleRow = (r: Row): boolean => r.agreement_type === SOFT_WASH_SALE_TYPE
 /** What makes an `rpt_sales` row one sale: the approval for a soft wash, else the opportunity (falling back to the agreement). */
+const SOFT_WASH_KEY_PREFIX = 'soft_wash:'
 export function saleKeyOf(r: Row): string | null {
   if (isSoftWashSaleRow(r)) {
     const id = s(r.contract_id)
-    return id ? `soft_wash:${id}` : null
+    return id ? `${SOFT_WASH_KEY_PREFIX}${id}` : null
   }
   return s(r.opportunity_id) ?? s(r.contract_id)
 }
@@ -198,11 +200,31 @@ export function salesInScope(rows: PeriodMetricRows, scope: ReadonlySet<string> 
 }
 
 /**
- * The deals behind `summarizePeriodRows(...).sales` (one id per opportunity, the same filter). Contests keep these for a
- * placed result so a later cancel can be flagged for the owner (KR-97); a sale's leaving `rpt_sales` is the signal.
+ * The sales behind `summarizePeriodRows(...).sales` (the same filter): the deal id for an agreement, the APPROVAL id for a
+ * door soft wash (so a cancelled wash is caught even when the deal also has a roof sale, or has no deal at all). Contests and
+ * heats keep these for a placed result so a later cancel can be flagged for the owner (KR-97, `cancelledSaleIds`); a sale's
+ * leaving `rpt_sales` is the signal.
  */
 export function saleOpportunityIds(rows: PeriodMetricRows, scope: ReadonlySet<string> | null): string[] {
-  return Array.from(new Set(salesInScope(rows, scope).map((r) => r.opportunity_id)))
+  return Array.from(new Set(salesInScope(rows, scope).map((r) => (r.soft_wash && r.key?.startsWith(SOFT_WASH_KEY_PREFIX) ? r.key.slice(SOFT_WASH_KEY_PREFIX.length) : r.opportunity_id))))
+}
+
+/**
+ * The rows a contest / heat that does NOT count soft wash sees: door soft wash sales taken out. A contest or heat already
+ * running when migration 202612210100 landed keeps the definition it started with (`counts_soft_wash = false`).
+ */
+export function withoutSoftWashSales(rows: PeriodMetricRows): PeriodMetricRows {
+  return { ...rows, sales: rows.sales.filter((r) => !r.soft_wash) }
+}
+
+/**
+ * Does this heat / contest count door soft wash sales? `counts_soft_wash` (migration 202612210100: true for new ones, false for
+ * those already started when it ran). Any read error (column not there yet = no soft wash rows exist) = false: the old definition.
+ */
+export async function loadCountsSoftWash(admin: SupabaseClient, orgId: string, table: 'spiff_programs' | 'sisu_contests', id: string): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from(table).select('counts_soft_wash').eq('id', id).maybeSingle()
+  if (error || !data) return false
+  return (data as { counts_soft_wash?: unknown }).counts_soft_wash === true
 }
 
 /**

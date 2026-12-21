@@ -16,18 +16,29 @@ ALTER TABLE public.sisu_prize_redemptions ADD CONSTRAINT sisu_prize_redemptions_
 CREATE UNIQUE INDEX IF NOT EXISTS sisu_prize_redemptions_source_key_uniq
   ON public.sisu_prize_redemptions (org_id, source_key) WHERE source_key IS NOT NULL;
 
--- 3. rpt_sales: the ONE definition of a sale. Signed installation / repair agreements (unchanged, word for word from
---    202610220010 and the live pg_get_viewdef of 2026-12-20) PLUS door soft wash sales: one row per approval of a
+-- 2b. Contests and heats keep the sales definition they started with: one already started when this runs does NOT count
+--     door soft wash sales (counts_soft_wash = false); every one made after counts them (default true). The app reads
+--     the flag; before this runs (no column) it counts no soft wash, which is also what the view had.
+ALTER TABLE public.spiff_programs ADD COLUMN IF NOT EXISTS counts_soft_wash boolean NOT NULL DEFAULT true;
+ALTER TABLE public.sisu_contests ADD COLUMN IF NOT EXISTS counts_soft_wash boolean NOT NULL DEFAULT true;
+UPDATE public.spiff_programs SET counts_soft_wash = false WHERE starts_at <= now() AND trigger_metric::text <> 'soft_wash_sales';
+UPDATE public.sisu_contests SET counts_soft_wash = false WHERE starts_at <= now();
+
+-- 3. rpt_sales: the ONE definition of a sale. Signed installation / repair agreements (as in
+--    202610220010 / the live pg_get_viewdef of 2026-12-20, except the signed-time fallback below) PLUS door soft wash sales: one row per approval of a
 --    'softwash:' quote, at approval time, at the plan's price (before tax), credited to the deal's closer (the soft wash
 --    sale credit, lib/deal-sale-credit.ts; the plan's seller when there is no deal); no setter (no setter share).
---    A soft wash sale is off the board when its one visit was cancelled, or its plan ended before any visit was made.
+--    A soft wash sale is off the board when its one visit was cancelled or skipped, its plan ended before any visit was
+--    made, it was refunded (the pay clawback's event), or the approval made a signed agreement (that agreement counts).
+--    A completed agreement with no customer signature time (one row on 2026-12-21) stays a sale, dated by the rep signature
+--    or its creation. Rows show whether or not the company's softWash switch is on (a sale made stays a sale).
 --    agreement_type 'soft_wash' tells the two apart (lib/reporting/period-metrics.ts keys sales by it), and the new last
 --    column `is_soft_wash` is the ONE field reports filter / group / export on (All, Soft wash, Everything but soft wash).
 CREATE OR REPLACE VIEW public.rpt_sales WITH (security_invoker = true) AS
 SELECT c.org_id,
        c.id                       AS contract_id,
        c.agreement_type,
-       c.customer_signed_at       AS signed_at,
+       COALESCE(c.customer_signed_at, c.rep_signed_at, c.created_at) AS signed_at,
        c.project_address          AS address,
        COALESCE(c.project_cost, 0) AS amount,
        c.payment_method,
@@ -43,7 +54,7 @@ FROM public.order_form_contracts c
 LEFT JOIN public.opportunities o ON o.id = c.opportunity_id
 LEFT JOIN public.users cl ON cl.id = o.owner_user_id
 LEFT JOIN public.users st ON st.id = o.setter_user_id
-WHERE c.status = 'completed' AND c.agreement_type IN ('installation', 'repair') AND c.customer_signed_at IS NOT NULL
+WHERE c.status = 'completed' AND c.agreement_type IN ('installation', 'repair')
 UNION ALL
 SELECT a.org_id,
        a.id                       AS contract_id,
@@ -74,8 +85,32 @@ LEFT JOIN public.users cl ON cl.id = COALESCE(o.owner_user_id, sp.sold_by_user_i
 WHERE p.estimate_source_key LIKE 'softwash:%'
   AND a.approved_at IS NOT NULL
   AND (
-    EXISTS (SELECT 1 FROM public.work_orders w WHERE w.service_plan_id = sp.id AND w.org_id = a.org_id AND w.status IS DISTINCT FROM 'cancelled')
+    EXISTS (SELECT 1 FROM public.work_orders w WHERE w.service_plan_id = sp.id AND w.org_id = a.org_id AND COALESCE(w.status, '') NOT IN ('cancelled', 'skipped'))
     OR (NOT EXISTS (SELECT 1 FROM public.work_orders w WHERE w.service_plan_id = sp.id AND w.org_id = a.org_id) AND sp.status <> 'ended')
+  )
+  -- Counted once: an edited soft wash quote that made a signed installation / repair agreement is that agreement's sale.
+  AND NOT EXISTS (
+    SELECT 1 FROM public.order_form_contracts c2
+    WHERE c2.id = a.contract_id AND c2.org_id = a.org_id AND c2.status = 'completed' AND c2.agreement_type IN ('installation', 'repair')
+  )
+  -- Refunded = no sale, the same event that claws back the rep's soft wash pay (lib/payroll-recurring-commission.ts
+  -- invoicePaidState: refunds are negative applications on the plan's job-less invoice, pending payments ignored): an
+  -- invoice for this plan with a refund on it that is no longer paid in full.
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.job_invoice_items ii
+    JOIN public.job_invoices ji ON ji.id = ii.invoice_id AND ji.org_id = a.org_id AND ji.job_id IS NULL
+    WHERE ii.service_plan_id = sp.id
+      AND EXISTS (
+        SELECT 1 FROM public.invoice_payments ip
+        JOIN public.job_payments jp ON jp.id = ip.job_payment_id AND jp.funding_status IS DISTINCT FROM 'pending'
+        WHERE ip.invoice_id = ji.id AND ip.applied_cents < 0
+      )
+      AND COALESCE((
+        SELECT SUM(ip.applied_cents) FROM public.invoice_payments ip
+        JOIN public.job_payments jp ON jp.id = ip.job_payment_id AND jp.funding_status IS DISTINCT FROM 'pending'
+        WHERE ip.invoice_id = ji.id
+      ), 0) < COALESCE(ji.total_cents, 0)
   );
 
 COMMENT ON VIEW public.rpt_sales IS 'Sales: signed installation / repair agreements plus door soft wash sales (agreement_type soft_wash, one per approval). Credited to the deal''s closer (and setter for agreements). is_soft_wash splits them.';

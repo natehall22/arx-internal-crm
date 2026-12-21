@@ -7,7 +7,8 @@ import { join } from 'path'
 import { formatReward } from '@/lib/incentive-metrics'
 import { fetchSignedContractsInPeriod, summarizeSignedContracts } from '@/lib/morning-update-metrics'
 import { DATASETS } from '@/lib/reporting/catalog'
-import { fetchPeriodMetricRows, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, saleOpportunityIds, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { cancelledSaleIds } from '@/lib/sisu-contests-db'
 import { runReport, type ReportContext } from '@/lib/reporting/run'
 import { cleanHeatInput, heatCarriesMoney, heatMetricsFor, heatRewardTypesFor, heatWindow, HEAT_EXTRAS_NOT_READY } from '@/lib/sisu-heat-input'
 import { awardHeatPrize, heatPrizeKey } from '@/lib/sisu-heat-prize'
@@ -58,14 +59,63 @@ describe('a door soft wash sale is a full sale (rpt_sales, the ONE definition)',
     expect(summarizePeriodRows(rows, null, opts)).toMatchObject({ sales: 1, softWashSales: 0 })
   })
 
-  it('the view excludes a cancelled wash (visit cancelled, or plan ended before any visit) and keeps agreements word for word', () => {
+  it('the view excludes a cancelled / skipped / refunded wash and one that became an agreement; agreements keep their rows', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612210100_heat_metric_prize.sql'), 'utf8')
-    expect(sql).toMatch(/w\.status IS DISTINCT FROM 'cancelled'/)
+    expect(sql).toMatch(/COALESCE\(w\.status, ''\) NOT IN \('cancelled', 'skipped'\)/)
     expect(sql).toMatch(/NOT EXISTS \(SELECT 1 FROM public\.work_orders w WHERE w\.service_plan_id = sp\.id AND w\.org_id = a\.org_id\) AND sp\.status <> 'ended'/)
-    expect(sql).toMatch(/WHERE c\.status = 'completed' AND c\.agreement_type IN \('installation', 'repair'\) AND c\.customer_signed_at IS NOT NULL/)
+    // Every completed installation / repair agreement stays sold; a missing customer time falls back (one live row).
+    expect(sql).toMatch(/WHERE c\.status = 'completed' AND c\.agreement_type IN \('installation', 'repair'\)\n/)
+    expect(sql).toMatch(/COALESCE\(c\.customer_signed_at, c\.rep_signed_at, c\.created_at\) AS signed_at/)
     expect(sql).toMatch(/p\.estimate_source_key LIKE 'softwash:%'/)
-    // Counted once: the soft wash leaves the recurring estimate.
+    // Refunded (the pay clawback's event): a refund on the plan's job-less invoice and no longer paid in full.
+    expect(sql).toMatch(/ip\.applied_cents < 0/)
+    expect(sql).toMatch(/jp\.funding_status IS DISTINCT FROM 'pending'/)
+    expect(sql).toMatch(/\), 0\) < COALESCE\(ji\.total_cents, 0\)/)
+    // Counted once: an approval that made a signed agreement is that agreement's sale; and it leaves the recurring estimate.
+    expect(sql).toMatch(/WHERE c2\.id = a\.contract_id AND c2\.org_id = a\.org_id AND c2\.status = 'completed'/)
     expect(sql).toMatch(/COALESCE\(p\.estimate_source_key, ''\) NOT LIKE 'softwash:%'/)
+  })
+
+  it('running contests and heats keep the definition they started with (counts_soft_wash)', () => {
+    const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612210100_heat_metric_prize.sql'), 'utf8')
+    expect(sql).toMatch(/ALTER TABLE public\.spiff_programs ADD COLUMN IF NOT EXISTS counts_soft_wash boolean NOT NULL DEFAULT true/)
+    expect(sql).toMatch(/ALTER TABLE public\.sisu_contests ADD COLUMN IF NOT EXISTS counts_soft_wash boolean NOT NULL DEFAULT true/)
+    expect(sql).toMatch(/UPDATE public\.spiff_programs SET counts_soft_wash = false WHERE starts_at <= now\(\)/)
+    expect(sql).toMatch(/UPDATE public\.sisu_contests SET counts_soft_wash = false WHERE starts_at <= now\(\)/)
+  })
+})
+
+describe('a sales heat started before soft wash counted', () => {
+  const salesHeat = (counts: boolean | undefined) => ({ id: 'hs', org_id: ORG, name: 'Sales', trigger_metric: 'closed_sales', threshold: 5, reward_type: 'recognition', reward_amount: null, reward_note: null, eligible_roles: [], status: 'active', ...(counts === undefined ? {} : { counts_soft_wash: counts }), ...heatWindow('2026-12-15', '2026-12-21', ZONE) })
+  const person = { id: REP, full_name: REP, role: 'sales_rep', manager_user_id: null, show_in_reports: true, active: true, custom_role_id: null }
+  const seed = (counts: boolean | undefined) => createFakeDb({
+    orgs: [{ id: ORG, settings: {} }],
+    spiff_programs: [salesHeat(counts)],
+    rpt_sales: [agreement('c1', 'opp-1', '2026-12-16T15:00:00.000Z'), softWash('a1', 'opp-2', '2026-12-17T15:00:00.000Z')],
+  })
+  it('counts soft wash only when the heat says so; no flag (before the migration) = the old definition', async () => {
+    expect((await computeHeatValues(seed(true).client, salesHeat(true) as never, [person] as never))?.get(REP)).toBe(2)
+    expect((await computeHeatValues(seed(false).client, salesHeat(false) as never, [person] as never))?.get(REP)).toBe(1)
+    expect((await computeHeatValues(seed(undefined).client, salesHeat(undefined) as never, [person] as never))?.get(REP)).toBe(1)
+  })
+})
+
+describe('KR-97 flag: a soft wash sale is traced by its approval', () => {
+  it('a soft wash (deal or no deal) still in rpt_sales is not flagged; one that left is, even when the deal keeps a roof sale', async () => {
+    const db = createFakeDb({
+      orgs: [{ id: ORG, settings: {} }],
+      rpt_sales: [agreement('c1', 'opp-1', '2026-12-16T15:00:00.000Z'), { ...softWash('a-nodeal', 'x', '2026-12-16T16:00:00.000Z'), opportunity_id: null }],
+      projects: [],
+      production_jobs: [],
+    })
+    // 'a-gone' was a soft wash on opp-1 (opp-1 still has its roof sale) that was refunded and left the view.
+    const out = await cancelledSaleIds(db.client, ORG, ['opp-1', 'a-nodeal', 'a-gone'])
+    expect(out && Array.from(out).sort()).toEqual(['a-gone'])
+  })
+  it('a soft wash sale is kept by its approval id (deal or not)', async () => {
+    const db = createFakeDb({ orgs: [{ id: ORG, settings: {} }], rpt_sales: [agreement('c1', 'opp-1', '2026-12-16T15:00:00.000Z'), softWash('a1', 'opp-1', '2026-12-16T16:00:00.000Z'), { ...softWash('a2', 'x', '2026-12-16T17:00:00.000Z'), opportunity_id: null }] })
+    const rows = await fetchPeriodMetricRows(db.client, { orgId: ORG, startIso: '2026-12-15T05:00:00.000Z', endIso: '2026-12-22T05:00:00.000Z' })
+    expect(saleOpportunityIds(rows, new Set([REP])).sort()).toEqual(['a1', 'a2', 'opp-1'])
   })
 })
 

@@ -19,7 +19,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { placeLines, type PlaceableLine } from '@/lib/crew-incentives-db'
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
-import { fetchPeriodMetricRows, saleOpportunityIds } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
 import { laneForPerson, rankReps, type RankMetric } from '@/lib/reporting/rankings'
 import {
   CONTEST_FORMAT_LABELS,
@@ -280,7 +280,12 @@ export async function computeStandings(admin: SupabaseClient, contest: ContestRo
   const end = new Date(contest.ends_at)
   const base = entrants.map((e) => ({ userId: e.user_id, name: names.get(e.user_id) ?? 'Unknown', value: 0, teamManagerId: e.team_manager_id, saleIds: [] as string[] }))
   if (now.getTime() < start.getTime() || !entrants.length) return base
-  const rows = await fetchPeriodMetricRows(admin, { orgId: contest.org_id, startIso: start.toISOString(), endIso: end.toISOString(), timeBasis: 'receipt' })
+  const [allRows, countsSoftWash] = await Promise.all([
+    fetchPeriodMetricRows(admin, { orgId: contest.org_id, startIso: start.toISOString(), endIso: end.toISOString(), timeBasis: 'receipt' }),
+    loadCountsSoftWash(admin, contest.org_id, 'sisu_contests', contest.id),
+  ])
+  // A contest already running when soft wash became a sale keeps the count it started with (migration 202612210100).
+  const rows = countsSoftWash ? allRows : withoutSoftWashSales(allRows)
   const zone = await loadOrgTimeZone(admin, contest.org_id)
   const ranked = await rankReps(admin, {
     orgId: contest.org_id,
@@ -778,9 +783,15 @@ export async function cancelledSaleIds(admin: SupabaseClient, orgId: string, ids
   const out = new Set<string>()
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200)
-    const [live, projects] = await Promise.all([db.from('rpt_sales').select('opportunity_id').in('opportunity_id', chunk), db.from('projects').select('id, opportunity_id').in('opportunity_id', chunk)])
-    if (live.error || projects.error) return null
+    // An id is a deal (agreements) or a soft wash APPROVAL (`rpt_sales.contract_id` of a soft wash row; saleOpportunityIds).
+    const [live, liveSoftWash, projects] = await Promise.all([
+      db.from('rpt_sales').select('opportunity_id').in('opportunity_id', chunk),
+      db.from('rpt_sales').select('contract_id').in('contract_id', chunk),
+      db.from('projects').select('id, opportunity_id').in('opportunity_id', chunk),
+    ])
+    if (live.error || liveSoftWash.error || projects.error) return null
     const stillSold = new Set(((live.data ?? []) as Array<{ opportunity_id: string }>).map((r) => r.opportunity_id))
+    for (const r of (liveSoftWash.data ?? []) as Array<{ contract_id: string }>) stillSold.add(r.contract_id)
     for (const id of chunk) if (!stillSold.has(id)) out.add(id)
     const projectOpp = new Map(((projects.data ?? []) as Array<{ id: string; opportunity_id: string }>).map((p) => [p.id, p.opportunity_id]))
     if (projectOpp.size) {

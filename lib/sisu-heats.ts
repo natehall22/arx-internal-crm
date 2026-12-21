@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { formatReward } from '@/lib/incentive-metrics'
-import { fetchPeriodMetricRows, getContactDispositionIdSet, saleOpportunityIds, summarizePeriodRows, type PeriodStats } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, getContactDispositionIdSet, loadCountsSoftWash, saleOpportunityIds, summarizePeriodRows, withoutSoftWashSales, type PeriodStats } from '@/lib/reporting/period-metrics'
 import { laneForPerson } from '@/lib/reporting/rankings'
 import { isHeatMetric, type HeatMetric } from '@/lib/sisu-heat-input'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -68,10 +68,13 @@ export async function computeHeatValues(admin: SupabaseClient, heat: HeatLite, p
 async function computeHeat(admin: SupabaseClient, heat: HeatLite, people: OrgPerson[]): Promise<{ values: Map<string, number>; saleIds: Map<string, string[]> } | null> {
   if (!isHeatMetric(heat.trigger_metric)) return null
   const { startIso, endIso } = heatWindowExclusive(heat)
-  const [rows, orgRow] = await Promise.all([
+  const [allRows, orgRow, countsSoftWash] = await Promise.all([
     fetchPeriodMetricRows(admin, { orgId: heat.org_id, startIso, endIso, timeBasis: 'receipt' }),
     admin.from('orgs').select('settings').eq('id', heat.org_id).maybeSingle(),
+    loadCountsSoftWash(admin, heat.org_id, 'spiff_programs', heat.id),
   ])
+  // A heat already running when soft wash became a sale keeps the count it started with (migration 202612210100).
+  const rows = countsSoftWash || heat.trigger_metric === 'soft_wash_sales' ? allRows : withoutSoftWashSales(allRows)
   const contactDispositionIdSet = getContactDispositionIdSet(
     ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
   )
