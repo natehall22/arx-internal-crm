@@ -36,16 +36,18 @@ describe('quick times', () => {
     expect(quickDayLabel('2026-12-22', '2026-12-21')).toBe('Tomorrow')
     expect(quickDayLabel('2026-12-23', '2026-12-21')).toBe('Wed, Dec 23')
   })
-  it('takes at most 2 open slots per day, up to 6, skipping busy ones', () => {
+  it('takes at most 2 open slots per day, 2+ hours apart, up to 6, skipping busy ones', () => {
+    const t = (d: string, h: number, m = 0) => `${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`
+    const d1 = '2026-12-21', d2 = '2026-12-22', d3 = '2026-12-23', d4 = '2026-12-24'
     const days = [
-      { ymd: '2026-12-21', slots: [slot('a', '4:00 PM', false), slot('b', '4:15 PM'), slot('c', '5:00 PM'), slot('d', '5:15 PM')] },
-      { ymd: '2026-12-22', slots: [slot('e', '10:00 AM'), slot('f', '11:00 AM'), slot('g', '12:00 PM')] },
-      { ymd: '2026-12-23', slots: [slot('h', '9:00 AM'), slot('i', '9:15 AM')] },
-      { ymd: '2026-12-24', slots: [slot('j', '9:00 AM')] },
+      { ymd: d1, slots: [slot(t(d1, 20), '3:00 PM', false), slot(t(d1, 21), '4:00 PM'), slot(t(d1, 21, 15), '4:15 PM'), slot(t(d1, 22, 30), '5:30 PM'), slot(t(d1, 23), '6:00 PM'), slot(t(d1, 23, 30), '6:30 PM')] },
+      { ymd: d2, slots: [slot(t(d2, 15), '10:00 AM'), slot(t(d2, 16), '11:00 AM'), slot(t(d2, 17), '12:00 PM'), slot(t(d2, 18), '1:00 PM')] },
+      { ymd: d3, slots: [slot(t(d3, 14), '9:00 AM'), slot(t(d3, 14, 15), '9:15 AM'), slot(t(d3, 18), '1:00 PM')] },
+      { ymd: d4, slots: [slot(t(d4, 14), '9:00 AM')] },
     ]
-    const q = buildQuickTimes(days, '2026-12-21')
-    expect(q.map((x) => x.time)).toEqual(['b', 'c', 'e', 'f', 'h', 'i'])
-    expect(q[0].label).toBe('Today 4:15 PM')
+    const q = buildQuickTimes(days, d1)
+    expect(q.map((x) => x.display)).toEqual(['4:00 PM', '6:00 PM', '10:00 AM', '12:00 PM', '9:00 AM', '1:00 PM'])
+    expect(q[0].label).toBe('Today 4:00 PM')
     expect(q[2].label).toBe('Tomorrow 10:00 AM')
   })
   it('returns nothing when no day has an open slot', () => {

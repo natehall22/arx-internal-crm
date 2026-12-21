@@ -14,6 +14,7 @@ import {
   missingBookingFields,
   pickDefaultAssignee,
   pinDefaultAssigneeKey,
+  quickDayLabel,
   type PinBookingField,
   type QuickTime,
 } from '@/lib/canvass-pin-scheduling'
@@ -154,6 +155,10 @@ export default function LeadModal({
   const [closerTimezone, setCloserTimezone] = useState('America/New_York')
   const [quickTimes, setQuickTimes] = useState<QuickTime[]>([])
   const [quickLoading, setQuickLoading] = useState(false)
+  const [quickError, setQuickError] = useState(false)
+  const [quickRetry, setQuickRetry] = useState(0)
+  /** Newest picker request wins; an older answer landing late is dropped (closer or day changed mid-load). */
+  const slotsReqRef = useRef(0)
   const [savedDefault, setSavedDefault] = useState('')
   const [fieldError, setFieldError] = useState<{ field: PinBookingField; message: string } | null>(null)
   const defaultAppliedRef = useRef(false)
@@ -199,15 +204,18 @@ export default function LeadModal({
     if (!showScheduling || !selectedCloser || !isOnline) {
       setQuickTimes([])
       setQuickLoading(false)
+      setQuickError(false)
       return
     }
     let cancelled = false
     setQuickLoading(true)
+    setQuickError(false)
     setQuickTimes([])
     ;(async () => {
       const days: Array<{ ymd: string; slots: TimeSlot[] }> = []
       let zone = closerTimezone
       let todayYmd = ymdInZone(new Date(), zone)
+      let failed = false
       for (let i = 0; i < QUICK_TIME_DAYS; i++) {
         const ymd = addDaysYmd(todayYmd, i)
         try {
@@ -216,7 +224,7 @@ export default function LeadModal({
             : `/api/canvass/availability?closer_id=${selectedCloser}&date=${ymd}&duration=${inspectionDuration}&slot_kind=inspection`
           const res = await fetch(url)
           if (cancelled) return
-          if (!res.ok) break
+          if (!res.ok) { failed = true; break }
           const data = await res.json()
           if (cancelled) return
           if (data.timezone && data.timezone !== zone) {
@@ -226,12 +234,15 @@ export default function LeadModal({
           }
           days.push({ ymd, slots: data.slots || [] })
         } catch {
+          failed = true
           break
         }
         if (buildQuickTimes(days, todayYmd, QUICK_TIME_COUNT).length >= QUICK_TIME_COUNT) break
       }
       if (cancelled) return
-      setQuickTimes(buildQuickTimes(days, todayYmd, QUICK_TIME_COUNT))
+      const found = buildQuickTimes(days, todayYmd, QUICK_TIME_COUNT)
+      setQuickTimes(found)
+      setQuickError(failed && found.length === 0)
       setQuickLoading(false)
     })()
     return () => {
@@ -239,7 +250,7 @@ export default function LeadModal({
     }
     // closerTimezone is only the starting guess; re-running on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showScheduling, selectedCloser, isOnline, inspectionDuration])
+  }, [showScheduling, selectedCloser, isOnline, inspectionDuration, quickRetry])
 
   const pickQuickTime = (q: QuickTime) => {
     setSelectedDate(q.ymd)
@@ -295,8 +306,13 @@ export default function LeadModal({
       setSlotsError(null)
       loadTimeSlots(selectedCloser, selectedDate)
     } else {
+      slotsReqRef.current++
+      setLoadingSlots(false)
       setTimeSlots([])
       setSlotsError(null)
+    }
+    return () => {
+      slotsReqRef.current++
     }
   }, [selectedCloser, selectedDate, isOnline])
 
@@ -307,7 +323,9 @@ export default function LeadModal({
     setTimeSlots([])
   }, [selectedCloser])
 
-  const loadTimeSlots = async (closerOrTeamId: string, date: string, isRetry = false) => {
+  const loadTimeSlots = async (closerOrTeamId: string, date: string, isRetry = false, reqId?: number) => {
+    const myReq = reqId ?? ++slotsReqRef.current
+    const stale = () => slotsReqRef.current !== myReq
     setLoadingSlots(true)
     setSlotsError(null)
     setCalendarNotice(null)
@@ -321,8 +339,10 @@ export default function LeadModal({
         res = await fetch(`/api/canvass/availability?closer_id=${closerOrTeamId}&date=${date}&duration=${inspectionDuration}&slot_kind=inspection`)
       }
       
+      if (stale()) return
       if (res.ok) {
         const data = await res.json()
+        if (stale()) return
         const slots = data.slots || []
         setTimeSlots(slots)
         setCalendarNotice(data.calendarNeedsReconnect ? 'reconnect' : data.calendarUnknown ? 'unknown' : null)
@@ -330,20 +350,23 @@ export default function LeadModal({
         if (slots.length === 0 && !isRetry && data.hasCalendar !== false) {
           // First attempt returned empty - retry once after short delay (fixes cold-start / auth race)
           await new Promise(r => setTimeout(r, 800))
-          await loadTimeSlots(closerOrTeamId, date, true)
+          await loadTimeSlots(closerOrTeamId, date, true, myReq)
+          return
         }
       } else {
         const errData = await res.json().catch(() => ({}))
+        if (stale()) return
         const msg = errData.error || `Failed to load (${res.status})`
         setSlotsError(msg)
         setTimeSlots([])
       }
     } catch (error) {
+      if (stale()) return
       console.error('Failed to load time slots:', error)
       setSlotsError('Network error. Tap Refresh to retry.')
       setTimeSlots([])
     } finally {
-      setLoadingSlots(false)
+      if (!stale()) setLoadingSlots(false)
     }
   }
 
@@ -426,27 +449,13 @@ export default function LeadModal({
     }
   }
 
-  // Generate next 7 days for date selection
+  // Next 7 days in the closer's / company zone (never the phone clock), so the chip's day lines up with a button here.
   const getDateOptions = () => {
-    const formatLocalYmd = (date: Date) => {
-      const y = date.getFullYear()
-      const m = String(date.getMonth() + 1).padStart(2, '0')
-      const d = String(date.getDate()).padStart(2, '0')
-      return `${y}-${m}-${d}`
-    }
-
-    const dates = []
-    const today = new Date()
-    for (let i = 0; i < 7; i++) {
-      const date = new Date(today)
-      date.setDate(today.getDate() + i)
-      dates.push({
-        // Use local date components, not UTC ISO conversion, to avoid day-shift near midnight.
-        value: formatLocalYmd(date),
-        label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-      })
-    }
-    return dates
+    const todayYmd = ymdInZone(new Date(), closerTimezone)
+    return Array.from({ length: 7 }, (_, i) => {
+      const value = addDaysYmd(todayYmd, i)
+      return { value, label: quickDayLabel(value, todayYmd) }
+    })
   }
 
   /** Red line under the first thing a booking still needs (only after the rep tried to book). */
@@ -713,7 +722,7 @@ export default function LeadModal({
                 </div>
 
                 {/* Next open times: one tap sets day + time */}
-                {selectedCloser && (
+                {selectedCloser && isOnline && (
                   <div ref={timeBoxRef} tabIndex={-1} className="outline-none">
                     <label className="block text-sm font-medium text-gray-900 mb-2">
                       Next open times ({timeZoneLabel(closerTimezone)})
@@ -741,6 +750,13 @@ export default function LeadModal({
                             </button>
                           ))}
                         </div>
+                      ) : quickError ? (
+                        <div className="py-2">
+                          <p className="text-sm text-gray-900">Couldn&apos;t load times.</p>
+                          <button type="button" onClick={() => setQuickRetry((n) => n + 1)} className="mt-1 min-h-[44px] text-sm font-semibold text-indigo-700 underline">
+                            Tap to retry
+                          </button>
+                        </div>
                       ) : (
                         <p className="text-sm text-gray-900 py-2">No open times in the next few days. Pick another day below.</p>
                       )}
@@ -760,7 +776,7 @@ export default function LeadModal({
                         <button
                           key={date.value}
                           type="button"
-                          onClick={() => setSelectedDate(date.value)}
+                          onClick={() => { if (date.value !== selectedDate) setSelectedTime(''); setSelectedDate(date.value) }}
                           className={`flex-shrink-0 px-4 py-2 rounded-lg border text-sm font-medium ${
                             selectedDate === date.value
                               ? 'border-indigo-500 bg-indigo-50 text-indigo-700'

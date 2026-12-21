@@ -46,16 +46,23 @@ export function quickDayLabel(ymd: string, todayYmd: string): string {
 export type QuickDay = { ymd: string; slots: Array<{ time: string; display: string; available: boolean }> }
 export type QuickTime = { ymd: string; time: string; display: string; label: string }
 
-/** Up to `max` open times, at most `perDay` per day, in day order. `todayYmd` is today in the closer's zone. */
+/** Open times on one day must be at least this far apart, so chips are not 4:00 and 4:15. */
+export const QUICK_TIME_MIN_GAP_MS = 2 * 60 * 60 * 1000
+
+/** Up to `max` open times, at most `perDay` per day (each >= 2 hours after the last), in day order. `todayYmd` is today in the closer's zone. */
 export function buildQuickTimes(days: QuickDay[], todayYmd: string, max = 6, perDay = 2): QuickTime[] {
   const out: QuickTime[] = []
   for (const day of days) {
     let taken = 0
+    let lastMs: number | null = null
     for (const s of day.slots) {
       if (out.length >= max || taken >= perDay) break
       if (!s.available) continue
+      const ms = Date.parse(s.time)
+      if (lastMs != null && Number.isFinite(ms) && ms - lastMs < QUICK_TIME_MIN_GAP_MS) continue
       out.push({ ymd: day.ymd, time: s.time, display: s.display, label: `${quickDayLabel(day.ymd, todayYmd)} ${s.display}` })
       taken++
+      if (Number.isFinite(ms)) lastMs = ms
     }
     if (out.length >= max) break
   }
