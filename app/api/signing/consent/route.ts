@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
  * shown in person, plus `codeRequired` (company setting "Require a code when signing in person"). Every answer also carries
  * `codeRequired` (additive: the iPhone app ignores it).
  */
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   let auth: Awaited<ReturnType<typeof requireAuthApi>>
   try {
     auth = await requireAuthApi()
