@@ -21,6 +21,7 @@ jest.mock('@/lib/company-links', () => ({ tryOrgAppUrl: async () => 'https://acm
 jest.mock('@/lib/org-brand', () => ({ getDocumentBrand: async () => ({ name: 'Acme', casualName: 'Acme', legalName: 'Acme LLC', legalNameUpper: 'ACME LLC', addressLine: '1 Main', website: 'a.test', phone: '555', email: 'a@acme.test' }) }))
 jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () => ({ kind: 'open' }) }))
 process.env.SIGNING_TOKEN_SECRET = 'test-secret'
+jest.mock('@/lib/signing/requests/store', () => ({ ...jest.requireActual('@/lib/signing/requests/store'), adoptUploadedPdf: async () => ({ ok: true, path: 'org/org-a/signing/uploads/u.pdf', sha256: 'b'.repeat(64), info: { pageCount: 1 } }) }))
 
 import { GET as listRaw } from '@/app/api/signing/requests/route'
 import { GET as detailRaw } from '@/app/api/signing/requests/[id]/route'
@@ -28,6 +29,7 @@ import { GET as fileRaw } from '@/app/api/signing/requests/[id]/file/route'
 import { POST as bulkRaw } from '@/app/api/signing/templates/[id]/bulk/route'
 import { POST as sendRaw } from '@/app/api/signing/requests/route'
 import { GET as tplGetRaw, PATCH as tplPatchRaw } from '@/app/api/signing/templates/[id]/route'
+import { POST as tplCreateRaw } from '@/app/api/signing/templates/route'
 
 type H = (r: NextRequest, c?: any) => Promise<Response>
 const list = listRaw as unknown as H
@@ -37,6 +39,7 @@ const bulk = bulkRaw as unknown as H
 const send = sendRaw as unknown as H
 const tplGet = tplGetRaw as unknown as H
 const tplPatch = tplPatchRaw as unknown as H
+const tplCreate = tplCreateRaw as unknown as H
 const FUTURE = '2999-01-01T00:00:00.000Z'
 const req = (url = 'http://x/y', body?: unknown) => new NextRequest(url, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : undefined)
 function seed(settings: Record<string, unknown>, extra: Record<string, any[]> = {}) {
@@ -149,5 +152,26 @@ describe('Sign in order from a saved form (2026-12-21)', () => {
     expect(db.tables.signature_templates.find((t: any) => t.id === 't2')?.name).toBe('Lease 2')
     expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ name: 'Renamed', signingOrder: 'parallel' }) }), p)).status).toBe(200)
     expect(db.tables.signature_templates.find((t: any) => t.id === 't2')?.name).toBe('Renamed')
+  })
+  it('creating a saved form: the order rides in the one insert; before the migration "Sign in order" saves nothing', async () => {
+    const body = (signingOrder: string) => ({ name: 'New lease', uploadPath: 'org/org-a/signing/uploads/u.pdf', signingOrder, ...two })
+    const before = db.tables.signature_templates.length
+    const ok = await tplCreate(req('http://x/y', body('serial')))
+    expect(ok.status).toBe(201)
+    expect(db.tables.signature_templates.find((t: any) => t.name === 'New lease')?.signing_order).toBe('serial')
+    expect(db.tables.signature_templates.length).toBe(before + 1)
+    // no column yet: any insert carrying signing_order fails, like Postgres would
+    const realFrom = (db.client as any).from.bind(db.client)
+    ;(db.client as any).from = (t: string) => {
+      const q = realFrom(t)
+      if (t !== 'signature_templates') return q
+      const realInsert = q.insert.bind(q)
+      q.insert = (v: Record<string, unknown>) => ('signing_order' in v ? { select: () => ({ single: async () => ({ data: null, error: { message: 'column "signing_order" does not exist' } }) }) } : realInsert(v))
+      return q
+    }
+    expect((await tplCreate(req('http://x/y', body('serial')))).status).toBe(503)
+    expect(db.tables.signature_templates.length).toBe(before + 1)
+    expect((await tplCreate(req('http://x/y', body('parallel')))).status).toBe(201)
+    expect(db.tables.signature_templates.length).toBe(before + 2)
   })
 })

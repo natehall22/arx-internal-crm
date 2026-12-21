@@ -2,11 +2,11 @@
 -- Additive and nullable only. NOT applied by the builder.
 --
 --   signing_order  'serial' = the form opens with "Sign in order" switched on; 'parallel' or NULL = everyone at once (as before)
--- Written only by saveTemplateOrder (lib/signing/requests/db.ts); read by GET /api/signing/templates/<id> and POST /api/signing/requests.
+-- Written only by the saved-form routes (POST /api/signing/templates, PATCH /api/signing/templates/<id>), in the same write as the form; read by GET /api/signing/templates/<id> and POST /api/signing/requests.
 -- The order a request was actually sent with stays on signature_requests.signing_order (already there since 202611200020).
 --
 -- Deploy: apply any time (before or after the code). Before it is applied a saved form keeps saving and sending as everyone at once;
--- only switching "Sign in order" on for a saved form answers "could not be saved yet".
+-- saving a form with "Sign in order" on is refused with nothing written.
 -- Rollback: ALTER TABLE public.signature_templates DROP COLUMN signing_order;
 
 BEGIN;

@@ -111,8 +111,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
         const res = await post('/api/signing/templates', { name: title.trim(), roles, fields, uploadPath, signingOrder: inOrder ? 'serial' : 'parallel' })
         const d = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(d.error || 'Could not save the form')
-        if (d.warning) toast.error(d.warning)
-        else toast.success('Form saved')
+        toast.success('Form saved')
         router.push('/signing#templates')
         return
       }
