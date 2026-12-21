@@ -348,7 +348,8 @@ export default function LeadModal({
           const rest = comma === -1 ? '' : full.slice(comma + 1).trim()
           const m = street.match(/^(\d+\S*)\s+(.+)$/)
           return (
-            <div className="px-4 py-2 border-b bg-white text-gray-900">
+            <div className="px-4 py-2 border-b bg-white text-gray-900 flex items-center gap-3">
+              <div className="min-w-0 flex-1">
               {street ? (
                 <>
                   <p className="leading-tight break-words">
@@ -368,12 +369,26 @@ export default function LeadModal({
                   {pin || geocodeFailed ? 'No address' : 'Finding address…'}
                 </p>
               )}
+              </div>
+              {/* Quick save up top (owner, 2026-12-21). While scheduling, the bottom button books the inspection instead. */}
+              {!showScheduling && (
+                <button
+                  type="submit"
+                  form="lead-pin-form"
+                  disabled={!canSubmit || isSaving}
+                  className={`shrink-0 min-h-[44px] min-w-[88px] px-4 rounded-xl font-semibold text-base ${
+                    !canSubmit || isSaving ? 'bg-gray-300 text-gray-900 cursor-not-allowed' : 'bg-indigo-600 text-white active:bg-indigo-700'
+                  }`}
+                >
+                  {isSaving ? 'Saving…' : pin ? 'Update' : 'Save'}
+                </button>
+              )}
             </div>
           )
         })()}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
+        <form id="lead-pin-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-4">
             {stormSummary && stormSummary.kind !== 'none' && (
               <StormCard summary={stormSummary} />
@@ -751,6 +766,7 @@ export default function LeadModal({
 
           {/* Footer */}
           <div className="px-4 pt-4 pb-safe border-t bg-gray-50 space-y-3">
+            {showScheduling && (
             <button
               type="submit"
               disabled={!canSubmit || isSaving}
@@ -776,6 +792,7 @@ export default function LeadModal({
                 ? 'Update Pin'
                 : 'Drop Pin'}
             </button>
+            )}
             
             {/* Delete button - only show for existing pins */}
             {pin && onDelete && !showDeleteConfirm && (
