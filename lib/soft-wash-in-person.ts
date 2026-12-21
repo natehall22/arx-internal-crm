@@ -12,11 +12,14 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { doorSaleCancelNotice, DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { approveQuote, loadApproval } from '@/lib/quotes/approve'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
-import type { QuoteContext } from '@/lib/quotes/load'
-import { checkInPerson, refuseStaffContact, sendInPersonCode } from '@/lib/signing/in-person'
+import { buildQuoteView, companyForQuote, priceForSelection, type QuoteContext } from '@/lib/quotes/load'
+import { softWashCancelFacts } from '@/lib/soft-wash-notice'
+import { esignDisclosure } from '@/lib/signing/consent'
+import { checkInPerson, inPersonConsentFor, refuseStaffContact, sendInPersonCode } from '@/lib/signing/in-person'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { maskEmail, readInPersonInput, type InPersonInput } from '@/lib/signing/in-person-rules'
 import { softWashGate, type SoftWashActor } from '@/lib/soft-wash-db'
@@ -99,4 +102,51 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
   if (!result.ok) return { status: result.status, body: { error: result.error, changed: result.changed === true } }
   // The certificate and the filing are made inside finalizeApproval, right after the PDF (lib/signing/in-person.ts `completeInPersonQuote`).
   return { status: 200, body: { ok: true, already: result.already, finalized: result.finalized } }
+}
+
+/**
+ * What the rep's phone shows the customer before they sign (the iPhone app; the web reads the same facts from the `/q` page):
+ * the agreement summary, the cancellation statement and notice, the e-sign notice, the code setting, and what the sign step must
+ * send back (`fingerprint`, `selectedIds`). Same gate as the sign step; nothing here that the customer's own `/q` page does not show.
+ * Already approved = `{ ok: true, already: true }` (treated as success by the app).
+ */
+export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashActor, token: unknown): Promise<InPersonAnswer> {
+  const opened = await openForRep(admin, who, token)
+  if ('status' in opened) return opened
+  const { ctx } = opened
+  const p = ctx.proposal
+  if (await loadApproval(admin, who.org_id, p.id)) return { status: 200, body: { ok: true, already: true } }
+  if ((p.expires_at && Date.parse(p.expires_at) < Date.now()) || !['draft', 'sent', 'viewed'].includes(String(p.status))) return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
+  const facts = await softWashCancelFacts(admin, who.org_id).catch(() => null)
+  const notice = facts ? doorSaleCancelNotice(facts) : null
+  if (!notice) return { status: 409, body: { error: 'This agreement can’t be signed yet. Ask the office.' } }
+  const company = await companyForQuote(admin, who.org_id)
+  const inPerson = await inPersonConsentFor(admin, who.org_id).catch(() => ({ disclosure: esignDisclosure({ name: company.name, phone: company.phone, email: company.email }), codeRequired: true }))
+  const view = buildQuoteView({ ctx, state: 'open', company, approval: null, doorNotice: notice, inPerson })
+  if (view.state !== 'open') return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
+  const selectedIds = [...view.options.filter((o) => o.defaultOn).map((o) => o.id), ...view.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id)]
+  const lineOf = (l: { id: string; name: string; description: string; cents?: number }) => ({ id: l.id, name: l.name, description: l.description, cents: l.cents ?? 0 })
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      already: false,
+      company: { name: view.company.name },
+      customerName: view.customerName,
+      address: view.address,
+      title: view.title,
+      number: view.number,
+      scope: view.scope,
+      lines: [...view.required.map(lineOf), ...view.options.filter((o) => selectedIds.includes(o.id)).map(lineOf)],
+      recurring: view.recurring.filter((r) => !r.optional || selectedIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description, detail: r.detail })),
+      recurringTerms: view.recurringTerms,
+      totalCents: priceForSelection(ctx, selectedIds).totalCents,
+      fingerprint: view.fingerprint,
+      selectedIds,
+      cancelStatement: DOOR_SALE_CANCEL_STATEMENT,
+      notice: { title: notice.title, transactionDate: notice.transactionDate, paragraphs: notice.paragraphs, seller: notice.seller, deadlineLine: notice.deadlineLine, cancelLine: notice.cancelLine },
+      disclosure: view.inPerson?.disclosure ?? null,
+      codeRequired: view.inPerson?.codeRequired ?? true,
+    },
+  }
 }

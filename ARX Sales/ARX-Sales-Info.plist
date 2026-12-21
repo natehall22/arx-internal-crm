@@ -5,7 +5,7 @@
 	<key>CRMBaseURL</key>
 	<string>$(CRM_BASE_URL)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>ARX uses your camera to scan roofs and siding with LiDAR for accurate measurements.</string>
+	<string>ARX uses your camera to scan roofs and siding with LiDAR for accurate measurements, and to take an optional photo when a customer signs.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ARX uses your location to place measurement pins on the map.</string>
 	<key>NSLocalNetworkUsageDescription</key>

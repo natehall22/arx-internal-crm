@@ -54,7 +54,7 @@ import { approveQuote, finalizeApproval } from '@/lib/quotes/approve'
 import { buildQuoteView, fingerprintOf, recurringLineSellable, type QuoteContext } from '@/lib/quotes/load'
 import { recurringFacts, recurringKey } from '@/lib/quotes/recurring'
 import { ESIGN_CONSENT_VERSION } from '@/lib/signing/consent'
-import { softWashInPerson } from '@/lib/soft-wash-in-person'
+import { softWashInPerson, softWashInPersonView } from '@/lib/soft-wash-in-person'
 import { completeInPersonQuote } from '@/lib/signing/in-person'
 
 process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
@@ -533,5 +533,20 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'signing_codes' ? { select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'missing' } }) }), gte: async () => ({ count: null, error: { code: '42P01', message: 'missing' } }) }) }) }) }) } : from(t))
     expect(await sign(db, { code: '123456' })).toMatchObject({ status: 503, body: { code: 'codes_not_ready' } })
     expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+  })
+  it('the app\u2019s view: summary, statement, notice, e-sign notice, fingerprint; 404 for another link, 403 when the gate refuses, 409 with no notice facts', async () => {
+    const { db } = repDb()
+    if (!db.tables.orgs) db.tables.orgs = [{ id: ORG, logo_url: null, settings: {} }]
+    const v = await softWashInPersonView(db.client, rep as never, 'tok')
+    expect(v.status).toBe(200)
+    expect(v.body).toMatchObject({ ok: true, already: false, fingerprint: fingerprintOf(ctxForTest as QuoteContext), selectedIds: [], codeRequired: false, notice: { deadlineLine: expect.stringContaining('MIDNIGHT') } })
+    expect(String(v.body.cancelStatement)).toContain('may cancel this transaction')
+    expect((v.body.disclosure as { version: string }).version).toBe(ESIGN_CONSENT_VERSION)
+    expect(await softWashInPersonView(db.client, rep as never, 'nope')).toMatchObject({ status: 404 })
+    gateOk = false
+    expect(await softWashInPersonView(db.client, rep as never, 'tok')).toMatchObject({ status: 403 })
+    gateOk = true
+    cancelFacts = null
+    expect(await softWashInPersonView(db.client, rep as never, 'tok')).toMatchObject({ status: 409 })
   })
 })

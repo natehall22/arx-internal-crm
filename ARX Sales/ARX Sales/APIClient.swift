@@ -847,6 +847,50 @@ struct APIClient {
         throw APIError.httpError(http.statusCode)
     }
 
+    // MARK: - "Sign here on my phone" for the door soft wash (GET/POST /api/canvass/soft-wash/in-person)
+
+    /// What the customer is shown before signing (agreement summary, cancellation statement + notice, e-sign notice, code setting).
+    /// `already == true` means the sale is already signed (treat as success).
+    static func softWashInPersonView(token: String) async throws -> SoftWashInPersonView {
+        guard let bearer = await bearerToken() else { throw APIError.unauthenticated }
+        var components = URLComponents(string: baseURL + "/api/canvass/soft-wash/in-person")!
+        components.queryItems = [URLQueryItem(name: "token", value: token)]
+        var req = URLRequest(url: components.url!)
+        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 20
+        let data = try await sendInPerson(req)
+        return try JSONDecoder().decode(SoftWashInPersonView.self, from: data)
+    }
+
+    /// One step of the in-person flow: `check` (contact + read-aloud), `code` (send the 6-digit code), `sign`.
+    /// Server refusals throw `SoftWashInPersonError` with the server's words (and its `code` / `changed` flags).
+    static func softWashInPerson(_ body: SoftWashInPersonRequest) async throws -> SoftWashInPersonResponse {
+        guard let bearer = await bearerToken() else { throw APIError.unauthenticated }
+        var req = URLRequest(url: URL(string: baseURL + "/api/canvass/soft-wash/in-person")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        req.timeoutInterval = body.action == "sign" ? 60 : 25
+        let data = try await sendInPerson(req)
+        return try JSONDecoder().decode(SoftWashInPersonResponse.self, from: data)
+    }
+
+    private static func sendInPerson(_ req: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode < 400 { return data }
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let msg = (obj?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        if http.statusCode == 401 { throw APIError.unauthenticated }
+        throw SoftWashInPersonError(
+            message: msg ?? "Something went wrong (\(http.statusCode)). Try again.",
+            code: obj?["code"] as? String,
+            changed: (obj?["changed"] as? Bool) == true
+        )
+    }
+
     static func delete(path: String, body: some Encodable) async throws {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
         var req = URLRequest(url: URL(string: baseURL + path)!)
@@ -1256,6 +1300,92 @@ struct SoftWashSaleResponse: Decodable {
     let dateLabel: String?
     let priceCents: Int
     let reused: Bool
+}
+
+/// A refusal from the in-person soft wash route: the server's own words, plus its machine `code` (e.g. `staff_contact`,
+/// `code_wrong`) and `changed` (the quote was edited while the customer read it: reload and look it over again).
+struct SoftWashInPersonError: Error, LocalizedError {
+    let message: String
+    let code: String?
+    let changed: Bool
+    var errorDescription: String? { message }
+}
+
+struct SoftWashInPersonRequest: Encodable {
+    struct Consent: Encodable {
+        let accepted: Bool
+        let version: String
+    }
+    let action: String          // "check" | "code" | "sign"
+    let token: String
+    let customerEmail: String
+    let customerPhone: String?
+    let readAloud: Bool
+    var consent: Consent? = nil
+    var code: String? = nil
+    /// data:image/jpeg;base64,… (already shrunk on the phone)
+    var photo: String? = nil
+    var typedName: String? = nil
+    var selectedIds: [String]? = nil
+    var fingerprint: String? = nil
+    var agreed: Bool? = nil
+    /// data:image/png;base64,…
+    var signature: String? = nil
+}
+
+struct SoftWashInPersonResponse: Decodable {
+    let ok: Bool?
+    let already: Bool?
+    let sentTo: String?
+    let codeRequired: Bool?
+}
+
+struct SoftWashInPersonView: Decodable {
+    struct Company: Decodable { let name: String? }
+    struct Line: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let description: String?
+        let cents: Int?
+    }
+    struct Recurring: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let description: String?
+        let detail: String?
+    }
+    struct Notice: Decodable {
+        let title: String?
+        let transactionDate: String?
+        let paragraphs: [String]?
+        let seller: [String]?
+        let deadlineLine: String?
+        let cancelLine: String?
+    }
+    struct Disclosure: Decodable {
+        let version: String
+        let heading: String?
+        let paragraphs: [String]?
+        let checkboxLabel: String?
+    }
+    let ok: Bool?
+    let already: Bool?
+    let company: Company?
+    let customerName: String?
+    let address: String?
+    let title: String?
+    let number: String?
+    let scope: String?
+    let lines: [Line]?
+    let recurring: [Recurring]?
+    let recurringTerms: [String]?
+    let totalCents: Int?
+    let fingerprint: String?
+    let selectedIds: [String]?
+    let cancelStatement: String?
+    let notice: Notice?
+    let disclosure: Disclosure?
+    let codeRequired: Bool?
 }
 
 enum APIError: Error, LocalizedError {
