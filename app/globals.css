@@ -396,8 +396,8 @@ select.bg-slate-950:-webkit-autofill {
 /* Sticky table cells inside a themed card follow the card, not white. */
 [data-look="themed"] :is(.look-card, .look-stat, .bg-white.rounded-xl) :is(th, td).sticky.bg-white { background-color: var(--theme-card); }
 /* The solid brand panel with white text (Estimated Pay This Week, the pay modal header): the themed panel gradient with gold edge. */
-[data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
-[data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain) :is(.text-brand-100, .text-white) { color: var(--theme-on-primary); }
+[data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain, [data-look="plain"] *) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
+[data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain, [data-look="plain"] *) :is(.text-brand-100, .text-white) { color: var(--theme-on-primary); }
 /* end company look */
 
 /* Crew phone pages (/crew/day/[token], /crew/[token]) printed: black on white, US Letter, no skin, no on-screen controls, a stop stays on one page. */

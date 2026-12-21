@@ -25,7 +25,7 @@ export async function loadOrgLookStyle(admin: ReturnType<typeof createServiceCli
 
 /**
  * The company look as CSS variables for <html> (root layout), once per request. Staff screens use the `theme-*`
- * classes and the themed CSS in app/globals.css; customer routes (/q, /sign, /signing, /portal, /m, /pay) sit in a `data-look="plain"` layout scope and /crew in its own wrapper, so they stay Plain. No session, Plain, or any failed read = {} (the Plain fallbacks).
+ * classes and the themed CSS in app/globals.css; customer routes (/q, /sign, /portal, /m, /pay) sit in a `data-look="plain"` layout scope and /crew in its own wrapper, so they stay Plain. No session, Plain, or any failed read = {} (the Plain fallbacks).
  *
  * The root layout stays static-friendly (no token check here): a company address names its company; otherwise the session
  * cookie's user id is read WITHOUT checking the signature (`unverifiedTokenSubject`). That is safe only because the answer
