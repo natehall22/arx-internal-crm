@@ -19,7 +19,7 @@ import {
   emailSigner, ensureRequestEnvelope, findSignerByToken, loadRequest, notifyNext, REQUEST_KIND, requestExpired, signerLinkToken, type FieldRow, type RequestRow, type SignerRow,
 } from '@/lib/signing/requests/db'
 import { stampSignedPdf } from '@/lib/signing/requests/pdf'
-import { canSignNow, missingFields, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
+import { canSignNow, missingFields, signingWave, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { orgTimeZone } from '@/lib/timezone'
 
@@ -205,7 +205,9 @@ export async function completeRequest(admin: SupabaseClient, orgId: string, requ
       const events = await listSigningEvents(admin, orgId, env.id)
       const pdf = buildCertificatePdf({
         brand, certificateId: env.id, documentTitle: request.title, documentSha256: sha as string, hashedAt: env.pdf_hashed_at ?? new Date().toISOString(), provider: env.provider, providerRef: env.provider_ref, sentAt: env.sent_at,
-        signers: signers.map((s) => ({ role: s.role_key, label: s.role_label, name: s.name, email: s.email, order: s.order_index, status: 'signed' as const, signedAt: s.signed_at })),
+        // On a "Sign in order" request the certificate numbers signers in the order they actually signed (waves: the company last).
+        signedInOrder: request.signing_order === 'serial',
+        signers: signers.map((s) => ({ role: s.role_key, label: s.role_label, name: s.name, email: s.email, order: request.signing_order === 'serial' ? signingWave(request.signing_order, s, signers) : s.order_index, status: 'signed' as const, signedAt: s.signed_at })),
         evidence: Object.fromEntries(signers.map((s) => [s.role_key, { ip: s.ip, userAgent: s.user_agent, consentVersion: s.consent_version, consentAt: s.consent_at }])),
         events: events.map((e) => ({ event: e.event, actor_type: e.actor_type, actor_name: e.actor_name, ip: e.ip, created_at: e.created_at, meta: e.meta })),
         generatedAt: new Date().toISOString(),

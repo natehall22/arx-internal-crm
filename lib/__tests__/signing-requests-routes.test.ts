@@ -144,6 +144,10 @@ describe('Sign in order from a saved form (2026-12-21)', () => {
       return q
     }
     expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ signingOrder: 'parallel' }) }), p)).status).toBe(200)
-    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ signingOrder: 'serial' }) }), p)).status).toBe(503)
+    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ name: 'Renamed', signingOrder: 'serial' }) }), p)).status).toBe(503)
+    // atomic: the refused save changed nothing, not even the name
+    expect(db.tables.signature_templates.find((t: any) => t.id === 't2')?.name).toBe('Lease 2')
+    expect((await tplPatch(new NextRequest('http://x/y', { method: 'PATCH', body: JSON.stringify({ name: 'Renamed', signingOrder: 'parallel' }) }), p)).status).toBe(200)
+    expect(db.tables.signature_templates.find((t: any) => t.id === 't2')?.name).toBe('Renamed')
   })
 })

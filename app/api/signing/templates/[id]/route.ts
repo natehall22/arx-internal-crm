@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
-import { saveTemplateOrder } from '@/lib/signing/requests/db'
 import { cleanFields, cleanRoles, cleanSigningOrder, LIMITS } from '@/lib/signing/requests/types'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 
@@ -45,9 +44,16 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     patch.roles = roles
     patch.fields = fields
   }
-  const { error } = await g.admin.from('signature_templates').update(patch).eq('id', params.id).eq('org_id', g.profile.org_id)
+  // ONE write: the order rides in the same update, so a form is never left half-saved. Before migration 202612210010 the column is
+  // missing: everyone at once (the default) saves without it; "Sign in order" is refused with nothing written.
+  const order = body.signingOrder === undefined ? undefined : cleanSigningOrder(body.signingOrder)
+  const write = (p: Record<string, unknown>) => g.admin.from('signature_templates').update(p).eq('id', params.id).eq('org_id', g.profile.org_id)
+  let { error } = await write(order === undefined ? patch : { ...patch, signing_order: order })
+  if (error && order !== undefined) {
+    if (order === 'serial') return json({ error: '"Sign in order" cannot be saved on a form yet. Nothing was changed.' }, 503)
+    ;({ error } = await write(patch))
+  }
   if (error) return json({ error: 'Could not save' }, 500)
-  if (!(await saveTemplateOrder(g.admin, g.profile.org_id, params.id, body.signingOrder))) return json({ error: '"Sign in order" could not be saved on the form yet.' }, 503)
   return json({ ok: true })
 }
 

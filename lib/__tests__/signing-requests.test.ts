@@ -19,7 +19,8 @@ jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () =>
 
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { readSigningSettings } from '@/lib/signing/settings'
-import { createRequest, findSignerByToken, loadRequest, sendInvitations } from '@/lib/signing/requests/db'
+import { createRequest, findSignerByToken, loadRequest, notifyNext, sendInvitations } from '@/lib/signing/requests/db'
+import { buildCertificatePdf } from '@/lib/signing/certificate'
 import { completeRequest, declineRequest, markSignerViewed, resendToSigner, submitSignature, voidRequest } from '@/lib/signing/requests/sign'
 
 const ORG = 'org-a'
@@ -499,6 +500,54 @@ describe('Sign in order (Nathan, 2026-12-21)', () => {
     await sign(by('owner'))
     expect(mailedTo()).toEqual(['tom@example.test', 'olive@example.test', 'rep@acme.test'])
     expect(await submitSignature(admin(), { token: by('company').token, signature: PNG, values: {}, ip: null, userAgent: null, actingUserId: 'u1' })).toMatchObject({ ok: true, state: 'completed' })
+  })
+
+  it('when the next turn comes, the link is pushed out to a full window from now and the email shows that date', async () => {
+    const { owner, id } = await serial3()
+    ;(db.tables.signature_requests[0] as any).expires_at = new Date(Date.now() + 2 * 86400000).toISOString()
+    sendMail.mockClear()
+    await sign(owner)
+    const exp = new Date((await loadRequest(admin(), ORG, id))!.request.expires_at).getTime()
+    expect(exp).toBeGreaterThan(Date.now() + 13.9 * 86400000)
+    const until = new Date(exp).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/New_York' })
+    expect(JSON.stringify(sendMail.mock.calls[0])).toContain(until)
+    // never shortened: a longer link stays as it was
+    const far = new Date(Date.now() + 40 * 86400000).toISOString()
+    ;(db.tables.signature_requests[0] as any).expires_at = far
+    const loaded = (await loadRequest(admin(), ORG, id))!
+    await notifyNext(admin(), loaded, loaded.signers.find((s) => s.role_key === 'tenant')!.id)
+    expect((await loadRequest(admin(), ORG, id))!.request.expires_at).toBe(far)
+  })
+
+  it('no invite goes out once the request was voided or declined between the signature and the next email', async () => {
+    const { owner, id } = await serial3()
+    sendMail.mockClear()
+    const stale = (await loadRequest(admin(), ORG, id))!
+    ;(db.tables.signature_requests[0] as any).status = 'voided'
+    await notifyNext(admin(), stale, owner.id)
+    ;(db.tables.signature_requests[0] as any).status = 'declined'
+    await notifyNext(admin(), stale, owner.id)
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('if the next signer cannot be emailed, the sender\'s bell says so', async () => {
+    const { owner, id } = await serial3()
+    ;(db.tables as any).notifications = []
+    sendMail.mockImplementationOnce(async () => { throw new Error('smtp down') })
+    await sign(owner)
+    expect((db.tables as any).notifications).toEqual([expect.objectContaining({ org_id: ORG, recipient_user_id: 'u1', type: 'signing_email_failed', title: "Couldn't email Tom Tenant — Resend", link_url: `/signing?open=${id}` })])
+  })
+
+  it('the certificate says "Signed in order" and numbers the signers; everyone-at-once does not', () => {
+    const base = { brand: { name: 'Acme', legalName: 'Acme LLC', addressLine: '1 Main', phone: '1', email: 'a@acme.test' }, certificateId: 'e1', documentTitle: 'Lease', documentSha256: 'a'.repeat(64), hashedAt: '2026-12-21T12:00:00.000Z', provider: 'native', sentAt: '2026-12-20T12:00:00.000Z', evidence: {}, events: [], generatedAt: '2026-12-21T12:01:00.000Z',
+      signers: [{ role: 'b', name: 'Tom Tenant', email: null, order: 1, status: 'signed' as const, signedAt: null }, { role: 'a', name: 'Olive Owner', email: null, order: 0, status: 'signed' as const, signedAt: null }] } as any
+    const serialPdf = buildCertificatePdf({ ...base, signedInOrder: true }).toString('latin1')
+    expect(serialPdf).toContain('Signed in order')
+    expect(serialPdf).toContain('1. Olive Owner')
+    expect(serialPdf).toContain('2. Tom Tenant')
+    const par = buildCertificatePdf(base).toString('latin1')
+    expect(par).not.toContain('Signed in order')
+    expect(par).not.toContain('1. Olive Owner')
   })
 
   it('everyone at once is unchanged: all emailed together, no place in line, the company still waits', async () => {
