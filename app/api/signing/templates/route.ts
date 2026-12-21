@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
+import { canManageTemplates, canSendDocuments, mayManageSavedForms } from '@/lib/signing/access'
+import { loadOrgProfile } from '@/lib/org-profile'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
-import { adoptUploadedPdf } from '@/lib/signing/requests/store'
-import { cleanFields, cleanRoles, cleanSigningOrder, LIMITS } from '@/lib/signing/requests/types'
-import { loadSigningSettings } from '@/lib/signing/settings-server'
+import { getDocumentBrand } from '@/lib/org-brand'
+import { createSavedForm, savedFormRefusal, type SavedFormInput } from '@/lib/signing/saved-forms'
+import { filledStarter, findStarter, missingBrand, missingBrandMessage, starterSummaries } from '@/lib/signing/starter-forms'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 
 export const dynamic = 'force-dynamic'
@@ -19,37 +20,42 @@ export async function GET() {
   if (!(await canSendDocuments(g.admin, me))) return json({ error: 'Forbidden' }, 403)
   const { data, error } = await g.admin.from('signature_templates').select('id, name, page_count, roles, created_at, updated_at').eq('org_id', g.profile.org_id).is('archived_at', null).order('name', { ascending: true })
   if (error) return json({ ready: false, templates: [] })
-  return json({ ready: true, canManage: await canManageTemplates(g.admin, me), saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [] })
+  const canManage = await canManageTemplates(g.admin, me)
+  // Starter forms are offered to the people who may create saved forms (the list only; the wording opens in the editor).
+  return json({ ready: true, canManage, saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [], starters: canManage && (await mayManageSavedForms(g.admin, me)) ? starterSummaries() : [] })
 }
 
-/** POST /api/signing/templates — JSON { name, roles, fields, uploadPath, signingOrder? } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
+/**
+ * POST /api/signing/templates — managers and admins only, through the ONE writer `createSavedForm`. Either JSON { name, roles, fields,
+ * uploadPath, signingOrder? } (the PDF was uploaded to a slot from /api/signing/uploads), or { starter, name, sections } (a starter form the owner
+ * edited: its signers and layout come from the starter on the server, the wording and which blanks the sender fills
+ * (`senderBlanks`) from the editor; the door-sale notice's wording is locked to the starter's).
+ */
 export async function POST(request: NextRequest) {
   const g = await staffSigningGate(request)
   if ('error' in g) return g.error
   const me = { id: g.userId, role: g.profile.role, custom_role_id: g.profile.custom_role_id }
-  if (!(await canManageTemplates(g.admin, me))) return json({ error: 'Forbidden' }, 403)
   const orgId = g.profile.org_id as string
-  if (!(await loadSigningSettings(g.admin, orgId)).customDocuments) return json({ error: 'Sending your own documents is turned off for your company.' }, 403)
+  // Permission before reading the body (createSavedForm checks again: it is the writer's own guard).
+  const refused = await savedFormRefusal(g.admin, orgId, me)
+  if (refused) return json({ error: refused.error }, refused.status)
   let payload: Record<string, any>
   try { payload = await request.json() } catch { return json({ error: 'Bad request' }, 400) }
-  const name = String(payload.name ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.maxTitle)
-  if (!name) return json({ error: 'Give the form a name' }, 400)
-  const stored = await adoptUploadedPdf(g.admin, orgId, payload.uploadPath)
-  if (!stored.ok) return json({ error: stored.error }, stored.status)
-  const roles = cleanRoles(payload.roles)
-  if ('error' in roles) return json({ error: roles.error }, 400)
-  const fields = cleanFields(payload.fields, roles, stored.info.pageCount)
-  if ('error' in fields) return json({ error: fields.error }, 400)
-  // ONE write: the order rides in the insert. Before migration 202612210010 the column is missing: everyone at once (the default)
-  // saves without it; "Sign in order" is refused with nothing saved (same rule as PATCH).
-  const order = payload.signingOrder === undefined ? undefined : cleanSigningOrder(payload.signingOrder)
-  const row = { org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles, fields, created_by: g.userId }
-  const insert = (r: Record<string, unknown>) => g.admin.from('signature_templates').insert(r).select('id').single()
-  let { data, error } = await insert(order === undefined ? row : { ...row, signing_order: order })
-  if (error && order !== undefined) {
-    if (order === 'serial') return json({ error: '"Sign in order" cannot be saved on a form yet. Nothing was saved; turn it off to save the form.' }, 503)
-    ;({ data, error } = await insert(row))
+  let input: SavedFormInput
+  if (payload.starter !== undefined) {
+    const starter = findStarter(payload.starter, (await loadOrgProfile(g.admin, orgId)).id)
+    if (!starter) return json({ error: 'That starter form is not available' }, 400)
+    const d = await getDocumentBrand(g.admin, orgId)
+    const brand = { name: d.legalName || d.name, addressLine: d.addressLine, phone: d.phone }
+    const missing = missingBrand(starter, brand)
+    if (missing.length) return json({ error: missingBrandMessage(missing) }, 400)
+    // The notice's legal wording is locked: its sections always come from the starter, never the browser.
+    const sections = starter.notice ? filledStarter(starter, brand).sections : payload.sections
+    input = { kind: 'text', doc: { title: payload.name, sections, signers: starter.signers, notice: starter.notice === true, senderBlanks: payload.senderBlanks } }
+  } else {
+    input = { kind: 'upload', name: payload.name, roles: payload.roles, fields: payload.fields, uploadPath: payload.uploadPath, signingOrder: payload.signingOrder }
   }
-  if (error || !data) return json({ error: 'Could not save the form' }, 500)
-  return json({ id: (data as { id: string }).id }, 201)
+  const made = await createSavedForm(g.admin, { orgId, me }, input)
+  if (!made.ok) return json({ error: made.error }, made.status)
+  return json({ id: made.id }, 201)
 }

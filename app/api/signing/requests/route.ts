@@ -6,6 +6,7 @@ import { firstForeignRef } from '@/lib/supabase/org-db'
 import { canSendDocuments, signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
+import { applySenderValues } from '@/lib/signing/requests/prefill'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { cleanSigningOrder, firstWave, reorderRoles, type SigningOrder } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/signing/requests — multipart: `file` (a PDF; or none when `payload.templateId` is given) + `payload` JSON
- * { title, templateId?, roleOrder?, roles, fields, signers: [{roleKey, name, email}], signingOrder?, message?, expiresInDays?, customerId?, opportunityId?, jobId? }.
+ * { title, templateId?, senderValues? ({ [blank label]: value }, for a saved form with sender blanks), roleOrder?, roles, fields, signers: [{roleKey, name, email}], signingOrder?, message?, expiresInDays?, customerId?, opportunityId?, jobId? }.
  * signingOrder 'serial' = "Sign in order" (left out: a saved form's own default, else everyone at once); roleOrder = a saved form's role keys in the sender's order.
  * Stores the PDF, checks the plan, creates the request and emails the signers (all at once, or the first in line).
  */
@@ -74,15 +75,20 @@ export async function POST(request: NextRequest) {
   let roles = payload.roles
   let fields = payload.fields
   let templateId: string | null = null
+  let stampedFrom: string | null = null
   let order: SigningOrder = cleanSigningOrder(payload.signingOrder)
   if (payload.templateId) {
     const { data: t } = await g.admin.from('signature_templates').select('*').eq('org_id', orgId).eq('id', String(payload.templateId)).is('archived_at', null).maybeSingle()
     if (!t) return json({ error: 'Template not found' }, 404)
-    source = { path: t.source_path, sha256: t.source_sha256, pageCount: t.page_count }
+    // Blanks for the sender's side are stamped into a copy first (the ONE prefill: lib/signing/requests/prefill.ts).
+    const prepared = await applySenderValues(g.admin, orgId, t, payload.senderValues)
+    if (!prepared.ok) return json({ error: prepared.error }, prepared.status)
+    source = { path: prepared.path, sha256: prepared.sha256, pageCount: prepared.pageCount }
     order = cleanSigningOrder(payload.signingOrder, cleanSigningOrder(t.signing_order))
     roles = order === 'serial' ? reorderRoles(Array.isArray(t.roles) ? t.roles : [], payload.roleOrder) : t.roles
-    fields = t.fields
+    fields = prepared.fields
     templateId = t.id
+    stampedFrom = t.source_path
   } else {
     const stored = await adoptUploadedPdf(g.admin, orgId, payload.uploadPath)
     if (!stored.ok) return json({ error: stored.error }, stored.status)
@@ -95,7 +101,11 @@ export async function POST(request: NextRequest) {
     message: payload.message, expiresInDays: payload.expiresInDays, roles, fields,
     signers: (Array.isArray(payload.signers) ? payload.signers : []) as NewSigner[], customerId: payload.customerId ?? null, opportunityId: payload.opportunityId ?? null, jobId: payload.jobId ?? null,
   })
-  if (!made.ok) return json({ error: made.error }, made.status)
+  if (!made.ok) {
+    // A stamped copy made for this send only is removed again (never the saved form's own file or an upload).
+    if (templateId && source.path !== stampedFrom) await g.admin.storage.from('files').remove([source.path])
+    return json({ error: made.error }, made.status)
+  }
   const { request: row, signers } = made.created
   if (development) {
     // Nothing has been emailed yet: if the link cannot be saved, the request is voided so no unlinked agreement goes out.

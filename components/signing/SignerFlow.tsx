@@ -9,6 +9,8 @@ import PdfPages from '@/components/signing/PdfPages'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import { byReadingOrder, FIELD_LABELS, missingFields, type FieldKind, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
+import { previewAutoDate } from '@/lib/signing/requests/auto-dates'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 export type SignerField = PlacedField & { mine: boolean; roleLabel: string }
 type Sheet = null | { kind: 'signature' | 'initials' } | { kind: 'text'; id: string } | { kind: 'finish' }
@@ -23,8 +25,10 @@ const ghost = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 te
  * is made ONCE and reused on every field of that kind, then "Finish". No account, no app. Everything is checked again on the server.
  */
 export default function SignerFlow({
-  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor,
+  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor, timeZone = DEFAULT_TIMEZONE,
 }: {
+  /** The company's zone: automatic notice dates preview exactly what the server saves. */
+  timeZone?: string
   token: string; title: string; companyName: string; signerName: string; roleLabel: string; fields: SignerField[]
   consent: ConsentDisclosure | null; declineEnabled: boolean; alreadySigned: boolean; completed: boolean; waitingFor: string | null
 }) {
@@ -129,7 +133,7 @@ export default function SignerFlow({
               // Someone else's field: shown, never a tap target.
               return (
                 <div key={f.id} aria-label={`${FIELD_LABELS[f.kind]} for ${f.roleLabel}`} className="absolute flex items-center overflow-hidden rounded-sm border-2 border-dashed border-gray-500 bg-gray-100/70 px-1 text-sm font-semibold leading-none text-black" style={box}>
-                  <FieldFace f={f} isMine={false} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} />
+                  <FieldFace f={f} isMine={false} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} timeZone={timeZone} />
                 </div>
               )
             }
@@ -144,7 +148,7 @@ export default function SignerFlow({
                 className={`absolute flex items-center overflow-hidden rounded-sm border-2 px-1 text-left text-sm font-semibold leading-none text-black ${ok ? 'border-green-700 bg-green-100/60' : 'border-amber-600 bg-amber-100/80'} ${current === f.id ? 'ring-4 ring-black' : ''}`}
                 style={{ ...box, minHeight: 44, minWidth: 44 }}
               >
-                <FieldFace f={f} isMine={isMine} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} />
+                <FieldFace f={f} isMine={isMine} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} timeZone={timeZone} />
               </button>
             )
           })}
@@ -179,7 +183,7 @@ export default function SignerFlow({
   )
 }
 
-function FieldFace({ f, isMine, signature, initials, value, printName, today }: { f: SignerField; isMine: boolean; signature: string | null; initials: string | null; value: FieldValue; printName: string; today: string }) {
+function FieldFace({ f, isMine, signature, initials, value, printName, today, timeZone }: { f: SignerField; isMine: boolean; signature: string | null; initials: string | null; value: FieldValue; printName: string; today: string; timeZone: string }) {
   const kind: FieldKind = f.kind
   if (!isMine) return <span className="truncate">{f.roleLabel}: {FIELD_LABELS[kind].toLowerCase()}</span>
   const mark = kind === 'signature' ? signature : kind === 'initials' ? initials : null
@@ -188,6 +192,8 @@ function FieldFace({ f, isMine, signature, initials, value, printName, today }: 
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={mark} alt="" className="h-full w-full object-contain" />
   }
+  // An automatic notice date: the value the server saves if they sign now (company zone, the same rule as `submitSignature`).
+  if (kind === 'date' && f.auto) return <span className="truncate font-bold">{previewAutoDate(f.auto, timeZone)}</span>
   if (kind === 'date') return <span>{today}</span>
   if (kind === 'name') return <span className="truncate">{printName}</span>
   if (kind === 'checkbox') return <span aria-hidden className="mx-auto text-lg">{value === true ? '✔' : ''}</span>

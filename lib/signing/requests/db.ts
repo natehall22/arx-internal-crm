@@ -17,6 +17,7 @@ import { hashSigningToken, openSigningToken, sealSigningToken } from '@/lib/sign
 import { emailCompanyFromBrand } from '@/lib/signing/complete'
 import { recordSigningEvent } from '@/lib/signing/events'
 import { sendSigningEmail } from '@/lib/signing/mail'
+import { autoValueMarker } from '@/lib/signing/requests/auto-dates'
 import { cleanFields, cleanRoles, firstWave, LIMITS, nextToNotify, type PlacedField, type RoleDef, type SigningOrder } from '@/lib/signing/requests/types'
 import type { EnvelopeRow } from '@/lib/signing/types'
 
@@ -74,6 +75,8 @@ export async function createRequest(admin: SupabaseClient, a: NewRequest): Promi
   if ('error' in roles) return { ok: false, error: roles.error, status: 400 }
   const fields = cleanFields(a.fields, roles, a.pageCount)
   if ('error' in fields) return { ok: false, error: fields.error, status: 400 }
+  // Sender blanks are stamped into the PDF first (`applySenderValues`, lib/signing/requests/prefill.ts); a signer never gets one.
+  if (fields.some((f) => f.sender)) return { ok: false, error: 'Fill in the blanks for your side before sending', status: 400 }
   const order: SigningOrder = a.signingOrder === 'serial' ? 'serial' : 'parallel'
   const days = Math.min(LIMITS.maxExpiryDays, Math.max(LIMITS.minExpiryDays, Math.round(Number(a.expiresInDays ?? LIMITS.defaultExpiryDays)) || LIMITS.defaultExpiryDays))
 
@@ -122,7 +125,7 @@ export async function createRequest(admin: SupabaseClient, a: NewRequest): Promi
   if (signerErr || !signerData) { await undo(); return { ok: false, error: 'Could not add the signers', status: 500 } }
   const { data: fieldData, error: fieldErr } = await admin
     .from('signature_fields')
-    .insert(fields.map((f: PlacedField) => ({ org_id: a.orgId, request_id: request.id, role_key: f.roleKey, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? null })))
+    .insert(fields.map((f: PlacedField) => ({ org_id: a.orgId, request_id: request.id, role_key: f.roleKey, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? null, ...(f.kind === 'date' && f.auto ? { value: autoValueMarker(f.auto) } : {}) })))
     .select('*')
   if (fieldErr || !fieldData) { await undo(); return { ok: false, error: 'Could not save the fields', status: 500 } }
 

@@ -88,6 +88,7 @@ export async function stampSignedPdf(source: Uint8Array, fields: readonly StampF
   const doc = await PDFDocument.load(source, { updateMetadata: false })
   const sans = await doc.embedFont(StandardFonts.Helvetica)
   const script = await doc.embedFont(StandardFonts.TimesRomanItalic)
+  let bold: PDFFont | undefined
   const pages = doc.getPages()
   const bySigner = new Map(signers.map((s) => [s.role_key, s]))
   for (const f of fields) {
@@ -117,8 +118,14 @@ export async function stampSignedPdf(source: Uint8Array, fields: readonly StampF
     if (!raw.trim()) continue
     const text = safeText(sans, raw.trim())
     let size = Math.min(geo.height * 0.72, 12)
-    while (size > 5 && sans.widthOfTextAtSize(text, size) > geo.width) size -= 0.5
-    page.drawText(text, { x: geo.x, y: geo.y + geo.height * 0.25, size, font: sans, color: INK, rotate: geo.rotate })
+    // An automatic date (a door-sale notice's transaction / cancel-by day) prints bold and never below 10 pt (16 CFR 429.1).
+    const strong = f.kind === 'date' && !!f.auto
+    const font = strong ? (bold ??= await doc.embedFont(StandardFonts.HelveticaBold)) : sans
+    const shown = strong ? safeText(font, raw.trim()) : text
+    if (strong) size = Math.max(size, 10)
+    const floor = strong ? 10 : 5
+    while (size > floor && font.widthOfTextAtSize(shown, size) > geo.width) size -= 0.5
+    page.drawText(shown, { x: geo.x, y: geo.y + geo.height * 0.25, size, font, color: INK, rotate: geo.rotate })
   }
   doc.setProducer('Signed copy')
   return doc.save({ useObjectStreams: false })

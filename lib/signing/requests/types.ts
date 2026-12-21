@@ -41,8 +41,24 @@ export const LIMITS = {
 
 /** `company: true` = the company's own countersignature. It always signs LAST, after every other signer (see `signingWave`). */
 export type RoleDef = { key: string; label: string; order: number; company?: boolean }
-export type PlacedField = { id: string; roleKey: string; kind: FieldKind; page: number; x: number; y: number; w: number; h: number; required: boolean; label?: string }
+/** A value the sender's side fills before sending (`sender: true`, text only): stamped into the PDF at send time, never a signer's box. */
+export const SENDER_AUTO = ['today', 'cancelBy'] as const
+export type SenderAuto = (typeof SENDER_AUTO)[number]
+export type PlacedField = { id: string; roleKey: string; kind: FieldKind; page: number; x: number; y: number; w: number; h: number; required: boolean; label?: string; sender?: true; auto?: SenderAuto }
 export type SigningOrder = 'parallel' | 'serial'
+
+export type SenderBlank = { label: string; auto?: SenderAuto }
+
+/** The distinct blanks the sender fills (by label, in order of first appearance). */
+export function senderBlanks(fields: readonly Pick<PlacedField, 'sender' | 'label' | 'auto'>[]): SenderBlank[] {
+  const out: SenderBlank[] = []
+  for (const f of fields) {
+    if (!f.sender || !f.label) continue
+    if (out.some((b) => b.label === f.label)) continue
+    out.push({ label: f.label, ...(f.auto ? { auto: f.auto } : {}) })
+  }
+  return out
+}
 
 const KEY_RE = /^[a-z][a-z0-9_]{0,23}$/
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -100,7 +116,11 @@ export function cleanFields(input: unknown, roles: readonly RoleDef[], pageCount
     if (fw < 0.01 || fh < 0.01 || fw > 1 || fh > 1) return { error: 'A field is the wrong size' }
     if (fx < 0 || fy < 0 || fx + fw > 1.0001 || fy + fh > 1.0001) return { error: 'A field hangs off the page' }
     const label = clean(f.label, 60)
-    out.push({ id, roleKey: String(f.roleKey), kind: f.kind as FieldKind, page: f.page as number, x: fx, y: fy, w: fw, h: fh, required: f.required !== false, ...(label ? { label } : {}) })
+    const sender = f.sender === true && f.kind === 'text'
+    if (sender && !label) return { error: 'A field filled before sending needs a label' }
+    // `auto` = an automatic notice date: a sender blank of a starter, or (after send) that signer's date field. Never from a label.
+    const auto = (sender || f.kind === 'date') && SENDER_AUTO.includes(f.auto as SenderAuto) ? (f.auto as SenderAuto) : undefined
+    out.push({ id, roleKey: String(f.roleKey), kind: f.kind as FieldKind, page: f.page as number, x: fx, y: fy, w: fw, h: fh, required: f.required !== false, ...(label ? { label } : {}), ...(sender ? { sender: true as const } : {}), ...(auto ? { auto } : {}) })
   }
   for (const r of roles) {
     if (!out.some((f) => f.roleKey === r.key && f.kind === 'signature')) return { error: `${r.label} needs a signature field` }
