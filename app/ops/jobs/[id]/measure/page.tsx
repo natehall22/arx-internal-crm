@@ -9,6 +9,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveJobMeasureContext } from '@/lib/exterior-measure-api'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
+import { loadAreaMeasureSettings } from '@/lib/area-measure-db'
 import ExteriorMeasureClient from './ExteriorMeasureClient'
 
 export default async function ExteriorMeasurePage({ params }: { params: { id: string } }) {
@@ -34,6 +35,8 @@ export default async function ExteriorMeasurePage({ params }: { params: { id: st
     ? `/tools/roof-measure?opportunity_id=${measureContext.opportunityId}&address=${encodeURIComponent(job.address_text || '')}`
     : null
 
+  const storyHeightFt = (await loadAreaMeasureSettings(admin, profile.org_id)).storyHeightFt
+
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
@@ -45,6 +48,7 @@ export default async function ExteriorMeasurePage({ params }: { params: { id: st
         backLabel="Back to job"
         printHref={`/ops/jobs/${params.id}/measure/print`}
         roofMeasureHref={roofMeasureHref}
+        storyHeightFt={storyHeightFt}
       />
     </div>
   )

@@ -4,6 +4,9 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { calculateElevationMeasure, calculateExteriorMeasureTotals } from '@/lib/exterior-measure'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import WallBuilder from '@/components/measure/WallBuilder'
+import { DEFAULT_STORY_HEIGHT_FT, splitWallWidths } from '@/lib/siding-walls'
+import { parseReference, stripReference, type SidingReference } from '@/lib/siding-order-reference'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,6 +40,10 @@ type Elevation = {
   outside_corners: number
   notes?: string | null
   openings: Opening[]
+  /** Read-only provenance from the server (sent back harmlessly; the server ignores it on save). */
+  scan_source?: string | null
+  lidar_ingested_at?: string | null
+  hand_edited_at?: string | null
   // UI-only — not persisted to DB
   scaleReferenceLabel?: string
   scaleReferenceFt?: number
@@ -70,6 +77,8 @@ type ExteriorMeasureClientProps = {
   printHref: string
   roofMeasureHref?: string | null
   title?: string
+  /** Company feet of wall per story (Measure yard setting); fills a wall's height in the wall builder. */
+  storyHeightFt?: number
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -137,6 +146,9 @@ function mapElevation(el: any): Elevation {
     inside_corners:   cleanNumber(el.inside_corners),
     outside_corners:  cleanNumber(el.outside_corners),
     notes: el.notes || '',
+    scan_source: el.scan_source ?? null,
+    lidar_ingested_at: el.lidar_ingested_at ?? null,
+    hand_edited_at: el.hand_edited_at ?? null,
     openings: (el.openings || []).map((o: any) => ({
       id: o.id,
       opening_type: o.opening_type || 'window',
@@ -175,7 +187,7 @@ function Field({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function ExteriorMeasureClient({
-  subject, apiBase, photoApiBase, backHref, backLabel, printHref, roofMeasureHref, title = 'Exterior Measure',
+  subject, apiBase, photoApiBase, backHref, backLabel, printHref, roofMeasureHref, title = 'Exterior Measure', storyHeightFt = DEFAULT_STORY_HEIGHT_FT,
 }: ExteriorMeasureClientProps) {
   const [loading, setLoading]       = useState(true)
   const [saving, setSaving]         = useState(false)
@@ -193,6 +205,8 @@ export default function ExteriorMeasureClient({
   // Walls the person removed on this page (saved walls only): the only walls a save may delete.
   const [removedIds, setRemovedIds] = useState<string[]>([])
   const [conflict, setConflict] = useState(false)
+  // "Measured X sq · Ordered Y sq": written by the supplier order (lib/siding-order-reference), shown here, never typed.
+  const [reference, setReference] = useState<SidingReference | null>(null)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const pendingElevId = useRef<string>('general')
@@ -227,8 +241,9 @@ export default function ExteriorMeasureClient({
           status:        data.report.status        || 'draft',
           report_title:  data.report.report_title  || defaultReport.report_title,
           waste_percent: cleanNumber(data.report.waste_percent || 10),
-          notes:         data.report.notes         || '',
+          notes:         stripReference(data.report.notes),
         })
+        setReference(parseReference(data.report.notes))
         setSides((data.elevations || []).map(mapElevation))
         setIsNewMeasure(false)
       } else {
@@ -292,8 +307,9 @@ export default function ExteriorMeasureClient({
         status:        data.report.status        || 'draft',
         report_title:  data.report.report_title  || defaultReport.report_title,
         waste_percent: cleanNumber(data.report.waste_percent || 10),
-        notes:         data.report.notes         || '',
+        notes:         stripReference(data.report.notes),
       })
+      setReference(parseReference(data.report.notes))
       setSides((data.elevations || []).map(mapElevation))
       setPhotos(data.photos || [])
       return true
@@ -440,6 +456,11 @@ export default function ExteriorMeasureClient({
           </Link>
           <h1 className="text-2xl font-bold text-gray-950">{title}</h1>
           <p className="text-sm text-gray-700">{customerName}{addressText ? ` · ${addressText}` : ''}</p>
+          {reference && (
+            <p className="mt-1 inline-block rounded-ui bg-gray-100 px-3 py-1.5 text-sm font-semibold text-gray-950" data-testid="order-reference">
+              Measured {fmt(reference.measuredSq)} sq · Ordered {fmt(reference.orderedSq)} sq
+            </p>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
@@ -478,6 +499,48 @@ export default function ExteriorMeasureClient({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <section className="space-y-4 lg:col-span-2">
 
+            <WallBuilder
+              walls={sides}
+              reportWastePercent={report.waste_percent}
+              storyHeightFt={storyHeightFt}
+              totalSquares={totals.siding_squares}
+              scannedIds={scannedIds}
+              onPatch={(idx, patch) => patchSide(idx, patch as Partial<Elevation>)}
+              onAdd={() => {
+                setSides((curr) => [...curr, newSide(`Wall ${curr.length + 1}`, report.waste_percent)])
+              }}
+              onRemove={(idx) => {
+                const gone = sides[idx]
+                if (gone?.id) setRemovedIds((ids) => [...ids, gone.id as string])
+                setSides((curr) => curr.filter((_, i) => i !== idx))
+                setActiveSideIdx((i) => Math.max(0, Math.min(i, sides.length - 2)))
+              }}
+              onSplit={(idx) => {
+                const w = sides[idx]
+                if (!w) return
+                const [nameA, nameB, widthA, widthB] = splitWallWidths(w)
+                setSides((curr) => {
+                  const second: Elevation = { ...newSide(nameB, report.waste_percent), wall_height_ft: w.wall_height_ft, waste_percent: w.waste_percent, wall_width_ft: widthB }
+                  const next = curr.map((x, i) => (i === idx ? { ...x, elevation_name: nameA, wall_width_ft: widthA } : x))
+                  next.splice(idx + 1, 0, second)
+                  return next
+                })
+              }}
+              onMakeFront={(idx) => {
+                setSides((curr) => {
+                  const target = curr[idx]
+                  if (!target) return curr
+                  const frontIdx = curr.findIndex((x, i) => i !== idx && x.elevation_name.trim().toLowerCase() === 'front')
+                  return curr.map((x, i) => (i === idx ? { ...x, elevation_name: 'Front' } : i === frontIdx ? { ...x, elevation_name: target.elevation_name } : x))
+                })
+              }}
+              onEditOpenings={(idx) => {
+                setActiveSideIdx(idx)
+                const id = sides[idx]?.id
+                if (id) setDetailOpen((prev) => new Set(prev).add(id))
+              }}
+            />
+
             {/* ── Side tabs ── */}
             <div className="rounded-xl border bg-white p-3 shadow-sm">
               <div className="flex flex-wrap gap-2">
@@ -489,7 +552,7 @@ export default function ExteriorMeasureClient({
                       key={side.id || idx}
                       type="button"
                       onClick={() => setActiveSideIdx(idx)}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      className={`flex min-h-tap items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                         isActive
                           ? 'bg-gray-900 text-white'
                           : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
@@ -508,7 +571,7 @@ export default function ExteriorMeasureClient({
                     setSides((curr) => [...curr, newSide(`Side ${curr.length + 1}`, report.waste_percent)])
                     setActiveSideIdx(sides.length)
                   }}
-                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-600 hover:text-brand-700"
+                  className="min-h-tap rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-600 hover:text-brand-700"
                 >
                   + Add side
                 </button>
@@ -535,7 +598,7 @@ export default function ExteriorMeasureClient({
                         setSides((curr) => curr.filter((_, i) => i !== activeSideIdx))
                         setActiveSideIdx((i) => Math.max(0, i - 1))
                       }}
-                      className="min-h-[40px] rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                      className="min-h-tap rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
                     >Remove</button>
                   )}
                 </div>
@@ -556,7 +619,7 @@ export default function ExteriorMeasureClient({
                         type="button"
                         disabled={uploading}
                         onClick={() => openCamera(activeSide.id || 'general')}
-                        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                        className="mt-5 inline-flex min-h-tap items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         {uploading && pendingElevId.current === (activeSide.id || 'general')
                           ? 'Uploading…'
@@ -565,7 +628,7 @@ export default function ExteriorMeasureClient({
                       <button
                         type="button"
                         onClick={() => activeSide.id && toggleDetail(activeSide.id)}
-                        className="mt-3 text-xs text-gray-600 underline underline-offset-2 hover:text-gray-900"
+                        className="mt-1 inline-flex min-h-tap items-center px-3 text-sm text-gray-800 underline underline-offset-2 hover:text-gray-900"
                       >
                         I'll type the numbers in myself
                       </button>
@@ -956,7 +1019,7 @@ export default function ExteriorMeasureClient({
                   return (
                     <button key={side.id || idx} type="button"
                       onClick={() => setActiveSideIdx(idx)}
-                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50 ${activeSideIdx === idx ? 'bg-gray-100 font-semibold' : ''}`}
+                      className={`flex min-h-tap w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50 ${activeSideIdx === idx ? 'bg-gray-100 font-semibold' : ''}`}
                     >
                       <span className="text-gray-700">{side.elevation_name}</span>
                       <span className={st === 'scanned' ? 'text-emerald-600' : st === 'ready' ? 'text-amber-500' : 'text-gray-600'}>

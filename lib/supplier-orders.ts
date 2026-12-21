@@ -874,6 +874,11 @@ export type SendDeps = {
   unmarkMaterialsOrdered?: (args: { orgId: string; jobId: string }) => Promise<unknown>
   now?: () => Date
   /**
+   * Runs after a real (non-cancel) order went out: records measured-vs-ordered siding squares for accuracy testing
+   * (lib/siding-order-reference.ts). Its failure never un-sends or warns.
+   */
+  recordOrderReference?: (args: { orgId: string; jobId: string; poLabel: string; lines: LineSnapshot[]; sentAt: string; cancelled?: boolean }) => Promise<unknown>
+  /**
    * Runs after the double-send checks and BEFORE a send row exists, only for real (non-manual) orders.
    * The supplier-API second-approver rule lives here; a refusal places nothing and leaves no send behind.
    */
@@ -1147,6 +1152,9 @@ export async function executeSupplierOrderSend(
           ? `PO ${preview.poLabel} sent again to ${via} by ${who}.`
           : `PO ${preview.poLabel} sent to ${via} by ${who}.`
   await deps.store.insertJobNote(ctx.jobId, actor.id, `${what} ${rollup.summary}.`).catch(() => undefined)
+  if (deps.recordOrderReference) {
+    await Promise.resolve(deps.recordOrderReference({ orgId: ctx.orgId, jobId: ctx.jobId, poLabel: preview.poLabel, lines: preview.lines, sentAt, cancelled: isCancel })).catch(() => undefined)
+  }
 
   return { ok: true, sentAt, poLabel: preview.poLabel, kind: preview.kind, to: input.manual ? 'sent by hand' : preview.email.to, rollup, materialsMarkedOrdered, warning }
 }

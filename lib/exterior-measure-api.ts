@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, safeUploadFilename } from '@/lib/files/storage'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { SCAN_VALUE_KEYS, rowHasContent } from '@/lib/lidar-measure-ingest'
+import { keepStoredReference } from '@/lib/siding-order-reference'
 
 export type MeasureContext = {
   orgId: string
@@ -303,7 +304,7 @@ export async function saveExteriorMeasure(args: {
 
   const { data: existingReport, error: existingError } = await supabase
     .from('job_measure_reports')
-    .select('id, updated_at')
+    .select('id, updated_at, notes')
     .eq('org_id', context.orgId)
     .eq('opportunity_id', context.opportunityId)
     .maybeSingle()
@@ -344,7 +345,8 @@ export async function saveExteriorMeasure(args: {
     status: ['draft', 'reviewed', 'final'].includes(incomingReport.status) ? incomingReport.status : 'draft',
     report_title: String(incomingReport.report_title || 'Exterior Measure Report').slice(0, 160),
     waste_percent: numberOrZero(incomingReport.waste_percent ?? 10),
-    notes: typeof incomingReport.notes === 'string' ? incomingReport.notes : null,
+    // The measured-vs-ordered line (siding-order-reference) is written by the order, never typed: a save keeps it.
+    notes: keepStoredReference(typeof incomingReport.notes === 'string' ? incomingReport.notes : null, existingReport?.notes),
     updated_by: authUserId,
     updated_at: now,
     ...(existingReport ? {} : { created_by: authUserId }),
@@ -433,7 +435,7 @@ export async function saveExteriorMeasure(args: {
     // A person changed this wall (or typed a new one): a later scan must wait for their decision (see lidar-measure-ingest).
     const previousOpenings = (existingOpenings || []).filter((o: any) => o.elevation_id === elevationId)
     const changed = previous
-      ? ['elevation_name', 'waste_percent', 'notes', ...SCAN_VALUE_KEYS].some((k) => !sameVal(previous[k], (elevationPayload as any)[k])) ||
+      ? ['waste_percent', 'notes', ...SCAN_VALUE_KEYS].some((k) => !sameVal(previous[k], (elevationPayload as any)[k])) ||
         previousOpenings.length !== openingPayloads.length ||
         openingPayloads.some((o) => {
           const old = existingOpeningById.get(o.id)
@@ -441,12 +443,15 @@ export async function saveExteriorMeasure(args: {
         })
       : rowHasContent(elevationPayload, openingPayloads.length)
     if (changed) elevationPayload.hand_edited_at = now
+    // A rename alone keeps the badge (numbers untouched) but a later scan must still ask before taking the wall.
+    if (previous && String(previous.elevation_name ?? '') !== String(elevationPayload.elevation_name)) elevationPayload.renamed_at = now
 
     let elevationError: { code?: string; message?: string } | null = null
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       ;({ error: elevationError } = await supabase.from('job_measure_elevations').upsert(elevationPayload, { onConflict: 'id' }))
-      if (!(elevationError && 'hand_edited_at' in elevationPayload && isMissingColumn(elevationError, 'hand_edited_at'))) break
-      delete elevationPayload.hand_edited_at // migration not applied yet: save without the mark
+      const missing = (['hand_edited_at', 'renamed_at'] as const).find((c) => c in elevationPayload && isMissingColumn(elevationError, c))
+      if (!elevationError || !missing) break
+      delete elevationPayload[missing] // migration not applied yet: save without the mark
     }
     if (elevationError) throw elevationError
     keptElevationIds.add(elevationId)

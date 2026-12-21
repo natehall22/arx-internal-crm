@@ -21,6 +21,8 @@
  *
  * Matching and protection rules (siding scan PR0)
  * ───────────────────────────────────────────────
+ * - Fields are additive and optional: a field the phone does not send (gables, openings, source) never clears what is
+ *   stored. Gables of 0 and an empty openings list both mean "not sent". Nothing about HOW a wall is measured lives here.
  * - A wall is matched by `client_face_id` (a stable id the phone may send), else by name ONLY when exactly one
  *   row and exactly one incoming wall carry that name. Anything ambiguous becomes a NEW wall with a numbered
  *   label ("Front 2"); a scan never overwrites one wall with another.
@@ -70,6 +72,8 @@ export type LidarElevationMeasurement = {
   gable_width_ft?: number
   /** Gable triangle height */
   gable_height_ft?: number
+  /** true = the rep removed this wall's gable on the phone: the 0 gable values then mean "remove", not "unknown". */
+  clear_gable?: boolean
   /** Soffit depth (eave overhang) — LiDAR accurate from ground */
   soffit_depth_ft?: number
   /** Soffit run length — typically equals fascia / gutter lf */
@@ -83,6 +87,8 @@ export type LidarElevationMeasurement = {
   openings?: LidarOpeningMeasurement[]
   /** ARKit session confidence for this elevation overall */
   lidar_confidence?: number
+  /** Where this wall's numbers came from: 'lidar' (ARKit depth) or 'scan' (camera only). Optional; stored for the web's badge. */
+  source?: 'lidar' | 'scan'
   /** ISO 8601 timestamp of the ARKit session */
   captured_at?: string
 }
@@ -130,6 +136,11 @@ export const SCAN_VALUE_KEYS = [
   'fascia_lf', 'gutter_lf', 'starter_strip_lf', 'j_channel_lf', 'inside_corners', 'outside_corners',
 ] as const
 const INT_KEYS = new Set<string>(['inside_corners', 'outside_corners'])
+/**
+ * A gable of 0 means "this build does not know the gable" (old app builds, or a phone with nothing typed), never "no gable":
+ * it must not wipe a gable that is already stored. Gables are cleared on the web only.
+ */
+const ZERO_MEANS_UNKNOWN_KEYS = new Set<string>(['gable_width_ft', 'gable_height_ft'])
 const OPENING_TYPES = ['window', 'door', 'garage_door', 'other']
 
 function clampNum(value: unknown, min = 0, max = 9999): number | undefined {
@@ -142,7 +153,9 @@ export function incomingValues(e: LidarElevationMeasurement): Record<string, num
   const out: Record<string, number> = {}
   for (const k of SCAN_VALUE_KEYS) {
     const n = clampNum((e as Record<string, unknown>)[k])
-    if (n !== undefined) out[k] = INT_KEYS.has(k) ? Math.round(n) : n
+    const clearing = e.clear_gable === true && ZERO_MEANS_UNKNOWN_KEYS.has(k)
+    if (clearing) { out[k] = 0; continue }
+    if (n !== undefined && !(n === 0 && ZERO_MEANS_UNKNOWN_KEYS.has(k))) out[k] = INT_KEYS.has(k) ? Math.round(n) : n
   }
   return out
 }
@@ -161,6 +174,17 @@ function cleanOpenings(list: unknown): Array<Record<string, unknown>> {
 /** A wall with no usable number and no opening carries nothing (the app's empty "Front" row). */
 export function faceHasData(e: LidarElevationMeasurement): boolean {
   return Object.values(incomingValues(e)).some((n) => n > 0) || cleanOpenings(e.openings).length > 0
+}
+
+const SCAN_SOURCES = ['lidar', 'scan']
+
+/** The scan-source / confidence columns for a wall (only what the phone sent; empty for an old build). */
+export function scanProvenance(e: LidarElevationMeasurement): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (SCAN_SOURCES.includes(String(e.source))) out.scan_source = e.source
+  const c = clampNum(e.lidar_confidence, 0, 1)
+  if (c !== undefined) out.scan_confidence = c
+  return out
 }
 
 const normName = (s: unknown) => String(s ?? '').trim().toLowerCase()
@@ -231,6 +255,8 @@ export function planFaceMatches(
 export type ProtectionReason = 'report_reviewed' | 'hand_edited' | 'has_values'
 
 export type ProtectionRow = {
+  /** A person renamed the wall after its last scan (numbers untouched): the badge stays, the safety question returns. */
+  renamed_at?: string | null
   hand_edited_at?: string | null
   lidar_ingested_at?: string | null
   hasContent: boolean
@@ -245,6 +271,8 @@ export function protectionReason(
   const ingested = row.lidar_ingested_at ? new Date(row.lidar_ingested_at).getTime() : null
   const edited = row.hand_edited_at ? new Date(row.hand_edited_at).getTime() : null
   if (edited !== null && (ingested === null || edited > ingested)) return 'hand_edited'
+  const renamed = row.renamed_at ? new Date(row.renamed_at).getTime() : null
+  if (renamed !== null && (ingested === null || renamed > ingested)) return 'hand_edited'
   // Never written by a scan (or scans were not tracked yet) and already holds numbers: a person typed them.
   if (ingested === null && row.hasContent) return 'has_values'
   return null
@@ -261,7 +289,7 @@ export function rowHasContent(row: Record<string, unknown>, openingCount: number
 
 // ─── Ingestion logic ──────────────────────────────────────────────────────────
 
-const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at'] as const
+const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at', 'renamed_at', 'scan_source', 'scan_confidence'] as const
 
 /**
  * Runs a write; if it fails only because an optional scan-safety column is missing (migration not applied yet), drops
@@ -395,6 +423,7 @@ export async function ingestLidarPayload(
     const row = existing.find((r) => r.id === plan.existingId)!
     return protectionReason(report!.status, {
       hand_edited_at: row.hand_edited_at as string | null | undefined,
+      renamed_at: row.renamed_at as string | null | undefined,
       lidar_ingested_at: row.lidar_ingested_at as string | null | undefined,
       hasContent: rowHasContent(row, openingCount.get(row.id) ?? 0),
     })
@@ -426,7 +455,7 @@ export async function ingestLidarPayload(
       const q = supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
       return (row.updated_at ? q.eq('updated_at', row.updated_at as string) : q.is('updated_at', null)).select('id')
     }
-    const { error, data } = await withOptionalColumns({ ...incomingValues(e), lidar_ingested_at: now, updated_at: now }, (p) => update(p))
+    const { error, data } = await withOptionalColumns({ ...incomingValues(e), ...scanProvenance(e), lidar_ingested_at: now, updated_at: now }, (p) => update(p))
     if (error) throw error
     if (!Array.isArray(data) || data.length === 0) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
     await replaceOpenings(supabase, ctx, row.id, cleanOpenings(e.openings))
@@ -491,6 +520,7 @@ export async function ingestLidarPayload(
         elevation_name: plan.name,
         sort_order: nextSort,
         ...incomingValues(e),
+        ...scanProvenance(e),
         client_face_id: plan.clientFaceId,
         lidar_ingested_at: now,
         updated_at: now,
