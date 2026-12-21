@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { dollars, washDayLabel } from '@/lib/soft-wash'
+import { dollars, subOwedTotals, washDayLabel } from '@/lib/soft-wash'
 
-type Row = { visitId: string; washDay: string | null; subName: string | null; customerName: string | null; owedCents: number; customerPaid: boolean; paidAt: string | null }
+type Row = { visitId: string; washDay: string | null; subId: string | null; subName: string | null; customerName: string | null; owedCents: number; customerPaid: boolean; paidAt: string | null }
 type View = { on: boolean; notReady?: boolean; rows: Row[] }
 
 /**
@@ -47,7 +47,14 @@ export default function SoftWashSubOwedCard() {
         {owed.length ? <Badge tone="warning">{dollars(total)} owed</Badge> : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-[#2c2c2a]">
-        <p className="text-base">Your soft wash sub earns 50% of each wash, worked out when they tap Done. Mark it paid once you pay them.</p>
+        <p className="text-base">The sub a wash is scheduled to earns 50% of it, worked out when it is marked Done. Washes done by your own crew owe nothing. Mark it paid once you pay them.</p>
+        {subOwedTotals(view.rows).length > 0 ? (
+          <ul className="flex flex-col gap-1">
+            {subOwedTotals(view.rows).map((t) => (
+              <li key={t.subId ?? 'none'} className="text-base font-semibold">{t.subName}: {dollars(t.owedCents)} owed ({t.washes} {t.washes === 1 ? 'wash' : 'washes'})</li>
+            ))}
+          </ul>
+        ) : null}
         {view.notReady ? <p className="text-base">Not ready yet: a database update is waiting to be applied.</p> : null}
         {!view.notReady && view.rows.length === 0 ? <p className="text-base">Nothing owed yet.</p> : null}
         <ul className="divide-y divide-gray-200">

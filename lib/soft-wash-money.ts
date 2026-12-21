@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { writeAudit } from '@/lib/ai-connector/audit'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { isSoftWashKey, readSoftWashSettings, softWashShareCents } from '@/lib/soft-wash'
+import { isSoftWashKey, softWashShareCents } from '@/lib/soft-wash'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
 
@@ -75,16 +75,20 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
   const customerId = (plan as { customer_id?: string | null } | null)?.customer_id ?? null
 
-  // Who is owed the 50% (owner, 2026-12-20). A sub picked in the setup: 50% as before. No sub picked (the office assigns these visits by
-  // hand): 50% only when the visit's crew is an OUTSIDE sub (`sub_contractors.tracks_time` false); unassigned or one of our own clocking
-  // crews → 0. The claim still runs either way: it is the one-bill-one-email gate.
-  const { data: orgRow, error: orgErr } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
-  if (orgErr) throw new Error(`soft wash: read setup: ${orgErr.message}`)
-  let owesSub = !!readSoftWashSettings((orgRow as { settings?: unknown } | null)?.settings).subId
-  if (!owesSub && visit.assigned_sub_id) {
-    const { data: crew, error: crewErr } = await db.from('sub_contractors').select('tracks_time').eq('id', visit.assigned_sub_id).maybeSingle()
-    if (crewErr) throw new Error(`soft wash: read crew: ${crewErr.message}`)
-    owesSub = !!crew && (crew as { tracks_time?: boolean | null }).tracks_time !== true
+  // Pay follows the calendar (owner, 2026-12-20): the crew the visit is assigned to when it is Done is owed the 50% if it is an OUTSIDE sub
+  // (`ownCrewState` false), with or without a sub picked in the setup (that sub is only the default assignee). Our own clocking crew or no
+  // crew → 0. The crew cannot be read → the share is left NULL (logged) and the customer is still billed and emailed.
+  let share: 'sub' | 'none' | 'unknown' = 'none'
+  if (visit.assigned_sub_id) {
+    try {
+      const { ownCrewState } = await import('@/lib/crew-flow-db')
+      const own = await ownCrewState(admin, orgId, visit.assigned_sub_id)
+      share = own === null ? 'unknown' : own ? 'none' : 'sub'
+    } catch (e) {
+      console.error('[soft wash] crew read failed', { orgId, visitId, error: e })
+      share = 'unknown'
+    }
+    if (share === 'unknown') console.error('[soft wash] crew unreadable: sub share left blank, set it by hand', { orgId, visitId })
   }
 
   // 1. Claim: the sub's share, written once. The request that writes it is the only one that bills and emails.
@@ -100,19 +104,29 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   const priceCents = charge?.price == null ? 0 : Math.round(Number(charge.price) * 100)
   if (!(priceCents > 0)) return { done: false, reason: 'no_price' }
   const billing = await import('@/lib/service-billing-db')
-  if (charge?.sub_cost_cents == null) {
+  const shareCents = share === 'sub' ? softWashShareCents(priceCents, 'sub') : 0
+  if (charge?.sub_cost_cents == null && share !== 'unknown') {
     const { data: claimed, error: claimErr } = await db
       .from('service_visit_charges')
-      .update({ sub_cost_cents: owesSub ? softWashShareCents(priceCents, 'sub') : 0 })
+      .update({ sub_cost_cents: shareCents })
       .eq('work_order_id', visitId)
       .is('sub_cost_cents', null)
       .select('work_order_id')
     if (claimErr) throw new Error(`soft wash: write sub cost: ${claimErr.message}`)
     if (!claimed || (claimed as unknown[]).length !== 1) return { done: false, reason: 'already' }
+  } else if (charge?.sub_cost_cents == null) {
+    // Crew unreadable: no claim. Billing below is still once only: a visit whose invoice is past draft is never sent again.
+    const prior = await billing.visitLiveInvoice(admin, orgId, visitId)
+    if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
   } else {
+    // Done again after a reopen (maybe on another crew): the share follows the crew it is done on now, while it is not yet paid
+    // (conditional on the value read, so a Mark paid in between wins).
+    if (share !== 'unknown' && charge.sub_cost_cents !== shareCents) {
+      const { error: reErr } = await db.from('service_visit_charges').update({ sub_cost_cents: shareCents }).eq('work_order_id', visitId).eq('sub_cost_cents', charge.sub_cost_cents).is('sub_paid_at', null)
+      if (reErr) console.error('[soft wash] sub share not updated after re-Done', { orgId, visitId, error: reErr })
+    }
     // Claimed before (a double tap, or done → reopened → done again). Bill again only when the visit has NO live invoice (its draft was
-    // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. The sub's share stays
-    // as first written. A live invoice that is only a draft is still sent below. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
+    // voided by the reopen, or the first try failed); a visit that still has one is never billed or emailed twice. A live invoice that is only a draft is still sent below. Two Done taps cannot both get here: applyVisitAction's done is a conditional update (one wins per reopen).
     // A live DRAFT is still sent (the owner's auto draft runs first after a reopen and makes one); past draft = sent or settled already.
     const prior = await billing.visitLiveInvoice(admin, orgId, visitId)
     if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
@@ -171,6 +185,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
 export type SubOwedRow = {
   visitId: string
   washDay: string | null
+  subId: string | null
   subName: string | null
   customerName: string | null
   owedCents: number
@@ -179,7 +194,7 @@ export type SubOwedRow = {
   paidAt: string | null
 }
 
-/** Done soft washes with the sub's share (above $0: with no sub picked, a wash done unassigned or by our own crew owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
+/** Done soft washes with the sub's share (above $0: a wash done by our own crew owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
 export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
   const db = orgDb(admin, orgId)
   const cols = 'work_order_id, sub_cost_cents, sub_paid_at'
@@ -223,6 +238,7 @@ export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string):
     rows.push({
       visitId: w.id,
       washDay: w.scheduled_date,
+      subId: w.assigned_sub_id,
       subName: w.assigned_sub_id ? subName.get(w.assigned_sub_id) ?? null : null,
       customerName: custId ? custName.get(custId) ?? null : null,
       owedCents: Number(c.sub_cost_cents) || 0,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 
 type S = { templateId: string | null; subId: string | null; weekdays: number[]; maxPerDay: number; priceCents: number; terms: string }
 type Choice = { id: string; name: string }
@@ -22,9 +23,11 @@ export default function SoftWashSettingsCard() {
   const [price, setPrice] = useState('300')
   const [max, setMax] = useState('3')
   const [terms, setTerms] = useState('')
+  const [unassigned, setUnassigned] = useState<number | null>(null)
 
-  function fill(d: { settings?: S; templates?: Choice[]; subs?: Choice[] }) {
+  function fill(d: { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null }) {
     if (!d.settings) return
+    setUnassigned(d.unassignedUpcoming ?? null)
     setS(d.settings)
     if (d.templates) setTemplates(d.templates)
     if (d.subs) setSubs(d.subs)
@@ -42,11 +45,17 @@ export default function SoftWashSettingsCard() {
   async function save(patch: Record<string, unknown>) {
     setBusy(true)
     const res = await fetch('/api/admin/soft-wash', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ softWash: patch }) }).catch(() => null)
-    const data = res ? ((await res.json().catch(() => ({}))) as { settings?: S; templates?: Choice[]; subs?: Choice[]; error?: string }) : null
+    const data = res ? ((await res.json().catch(() => ({}))) as { settings?: S; templates?: Choice[]; subs?: Choice[]; unassignedUpcoming?: number | null; assigned?: number | null; error?: string }) : null
     setBusy(false)
     if (!res?.ok || !data?.settings) return toast.error(data?.error || 'Could not save')
     fill(data)
-    toast.success('Saved')
+    toast.success(data.assigned ? `Saved · ${data.assigned} upcoming ${data.assigned === 1 ? 'wash' : 'washes'} moved to the sub` : 'Saved')
+  }
+
+  async function pickSub(id: string | null) {
+    const name = subs.find((c) => c.id === id)?.name ?? 'the sub'
+    if (id && unassigned && !(await confirmDialog({ title: `${unassigned} upcoming ${unassigned === 1 ? 'wash' : 'washes'} will go to ${name}`, description: 'Washes with no crew yet move to their crew list now. Washes already on a crew stay where they are.', confirmLabel: 'Pick this sub' }))) return
+    await save({ subId: id })
   }
 
   if (!s) return null
@@ -66,12 +75,12 @@ export default function SoftWashSettingsCard() {
         </label>
         {templates.length === 0 ? <p className="text-sm">Add a plan type named “Soft wash” under Service plans first, used for nothing else (billed per visit, “allow a custom price” on).</p> : null}
         <label className="text-sm">Soft wash sub (optional)
-          <select className={input} value={s.subId ?? ''} disabled={busy} onChange={(e) => void save({ subId: e.target.value || null })}>
+          <select className={input} value={s.subId ?? ''} disabled={busy} onChange={(e) => void pickSub(e.target.value || null)}>
             <option value="">No sub yet</option>
             {subs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        {s.subId ? null : <p className="text-sm">No sub yet — visits stay unassigned and the office assigns them.</p>}
+        {s.subId ? null : <p className="text-sm">No sub yet — visits stay unassigned and the office assigns them.{unassigned ? ` ${unassigned} upcoming ${unassigned === 1 ? 'wash is' : 'washes are'} waiting for a crew.` : ''}</p>}
         <fieldset>
           <legend className="text-sm">Wash days (reps can only book these days)</legend>
           <div className="mt-1 flex flex-wrap gap-2">

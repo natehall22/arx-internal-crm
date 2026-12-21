@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
+import { chunks } from '@/lib/id-chunks'
 import { resolveIsCrewFieldRole } from '@/lib/effective-permissions'
 import { softWashBookedCounts } from '@/lib/soft-wash-capacity'
 import { insertOpportunityRow } from '@/lib/new-deal'
@@ -254,4 +255,38 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
   await db.from('activities').insert({ org_id: orgId, lead_id: lead.id, customer_id: customerId, opportunity_id: opportunityId, user_id: actor.id, type: 'status_change', body: `Soft wash sold at the door for ${washDayLabel(input.date)}${proposal.proposal_number ? ` (quote ${proposal.proposal_number})` : ''}. Waiting for the customer to sign.` })
 
   return { ok: true, url, proposalId: proposal.id, proposalNumber: proposal.proposal_number ?? null, date: input.date, priceCents, reused: false }
+}
+
+/** How far ahead "upcoming" soft wash visits are looked for when a sub is picked (the visit window plus moves). */
+const UPCOMING_DAYS = 90
+
+/** Upcoming (today on) soft wash visits still on no crew: what picking a sub would hand them. Read errors throw. */
+export async function loadUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Array<{ id: string; day: string }>> {
+  const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
+  const { softWashPlanVisits } = await import('@/lib/soft-wash-capacity')
+  return (await softWashPlanVisits(admin, orgId, today, addDaysYmd(today, UPCOMING_DAYS), { onlyUnassigned: true })).filter((v) => v.status === 'scheduled')
+}
+
+/**
+ * A sub was just picked in the setup (owner, 2026-12-20): every upcoming soft wash visit still on no crew goes to them, in one
+ * conditional write (only rows still unassigned and scheduled, so a visit the office assigned in between keeps its crew), with an audit row.
+ * Their crew-day link then lists them (it reads the visit's crew live). Returns how many moved.
+ */
+export async function assignUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, subId: string, userId: string, now = new Date()): Promise<number> {
+  const ids = (await loadUnassignedSoftWashVisits(admin, orgId, now)).map((v) => v.id)
+  if (ids.length === 0) return 0
+  const db = orgDb(admin, orgId)
+  let moved: string[] = []
+  for (const part of chunks(ids)) {
+    const { data, error } = await db.from('work_orders').update({ assigned_sub_id: subId, stop_order: null }).in('id', part).is('assigned_sub_id', null).eq('status', 'scheduled').select('id')
+    if (error) throw new Error(`soft wash: assign visits: ${error.message}`)
+    moved = moved.concat(((data ?? []) as Array<{ id: string }>).map((r) => r.id))
+  }
+  if (moved.length) {
+    const { writeAudit } = await import('@/lib/ai-connector/audit')
+    await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.assign_to_sub', recordIds: moved, result: 'ok', detail: `${moved.length} upcoming soft wash visit(s) assigned to the soft wash sub` }).catch((e) =>
+      console.error('[soft wash] audit row not written for assign', { orgId, error: e })
+    )
+  }
+  return moved.length
 }

@@ -11,6 +11,7 @@ import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
+import { assignUnassignedSoftWashVisits, loadUnassignedSoftWashVisits } from '@/lib/soft-wash-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +25,7 @@ async function owner(request: Request | null) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
   }
   if (!isSuperAdmin(profile as never)) return { error: NextResponse.json({ error: 'Only owners can change the soft wash setup' }, { status: 403 }) } as const
-  return { admin: createServiceClient(), orgId: profile.org_id as string } as const
+  return { admin: createServiceClient(), orgId: profile.org_id as string, userId: profile.id as string } as const
 }
 
 /** The plan types a soft wash can be sold on: active, billed per visit, takes a typed price. */
@@ -59,7 +60,9 @@ async function templateUsedElsewhere(admin: ReturnType<typeof createServiceClien
 async function view(admin: ReturnType<typeof createServiceClient>, orgId: string) {
   const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   if (error) throw new Error(`soft wash: read settings: ${error.message}`)
-  return { settings: readSoftWashSettings((data as { settings?: unknown } | null)?.settings), ...(await choices(admin, orgId)) }
+  // Upcoming soft wash visits on no crew: the card says "N upcoming washes will go to <sub>" before a sub is picked. Unreadable = null.
+  const unassignedUpcoming = await loadUnassignedSoftWashVisits(admin, orgId).then((v) => v.length).catch((e) => (console.error('soft wash: unassigned count failed', e), null))
+  return { settings: readSoftWashSettings((data as { settings?: unknown } | null)?.settings), unassignedUpcoming, ...(await choices(admin, orgId)) }
 }
 
 export async function GET() {
@@ -99,8 +102,17 @@ export async function PATCH(request: Request) {
   }
   const { error } = await mergeOrgSettings(o.admin, o.orgId, parsed.set, { path: [SOFT_WASH_SETTINGS_KEY], remove: parsed.remove })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
+  // A sub picked (first time or a change): upcoming soft wash visits on no crew go to them now. The setting stands even if this fails.
+  let assigned: number | null = null
+  if (typeof parsed.set.subId === 'string') {
+    try {
+      assigned = await assignUnassignedSoftWashVisits(o.admin, o.orgId, parsed.set.subId, o.userId)
+    } catch (e) {
+      console.error('soft wash: assigning upcoming visits failed', e)
+    }
+  }
   try {
-    return NextResponse.json({ ok: true, ...(await view(o.admin, o.orgId)) })
+    return NextResponse.json({ ok: true, assigned, ...(await view(o.admin, o.orgId)) })
   } catch {
     return NextResponse.json({ ok: true })
   }

@@ -23,10 +23,13 @@ jest.mock('@/lib/online-payments/autopay', () => ({
 const audits: unknown[] = []
 jest.mock('@/lib/ai-connector/audit', () => ({ writeAudit: async (_a: unknown, e: unknown) => void audits.push(e) }))
 
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { applyVisitAction } from '@/lib/service-plans-db'
+import { PICK_CREW_FOR_DONE, applyVisitAction, loadVisits } from '@/lib/service-plans-db'
 import { loadSoftWashSubOwed, markSoftWashSubPaid, onSoftWashVisitDone } from '@/lib/soft-wash-money'
-import { softWashShareCents } from '@/lib/soft-wash'
+import { softWashShareCents, subOwedTotals } from '@/lib/soft-wash'
 
 const ORG = 'org-a'
 const OTHER = 'org-b'
@@ -141,23 +144,103 @@ describe('sub taps Done', () => {
     expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [] })
   })
 
-  it('a sub picked in the setup: 50% even when the visit is on one of our own crews (unchanged)', async () => {
+  it('pay follows the calendar: a sub picked in the setup is NOT owed a wash done by our own crew', async () => {
     const d = seed()
     d.tables.sub_contractors[0].tracks_time = true
     await done(d, 'v1')
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
+  })
+
+  it('pay follows the calendar: a sub picked in the setup, wash scheduled to ANOTHER outside sub -> that sub is owed', async () => {
+    const d = seed()
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = 'sub2'
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: null, subId: 'sub2' }, { now: NOW, onlySubId: 'sub2' })).ok).toBe(true)
+    expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', owedCents: 15_000, subId: 'sub2', subName: 'Other Sub' })] })
+  })
+
+  it('office Done on an UNASSIGNED soft wash: refused until who did it is picked; then assigned + done in one save, share on that crew', async () => {
+    const d = seed({ noSub: true })
+    d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = null
+    const office = (a: Record<string, unknown>) => applyVisitAction(d.client, ORG, 'v1', { action: 'done', ...a } as never, { userId: 'u1', subId: null }, { now: NOW })
+    expect(await office({})).toMatchObject({ ok: false, status: 409, error: PICK_CREW_FOR_DONE })
+    expect(d.tables.work_orders.find((w) => w.id === 'v1')!.status).toBe('scheduled')
+    expect(sent).toHaveLength(0)
+    expect(await office({ subId: 'nope' })).toMatchObject({ ok: false, status: 400 })
+    expect((await office({ subId: 'sub1' })).ok).toBe(true)
+    expect(d.tables.work_orders.find((w) => w.id === 'v1')).toMatchObject({ status: 'completed', assigned_sub_id: 'sub1' })
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('an unassigned ORDINARY visit may still be done by the office with no crew (only soft wash asks)', async () => {
+    const d = seed()
+    d.tables.work_orders.find((w) => w.id === 'm1')!.assigned_sub_id = null
+    expect((await applyVisitAction(d.client, ORG, 'm1', { action: 'done' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+  })
+
+  it('done on our own crew -> reopen -> moved to an outside sub -> done: the share follows the crew (0 -> 50%)', async () => {
+    const d = seed({ email: null })
+    d.tables.sub_contractors[0].tracks_time = true
+    await done(d, 'v1')
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'reopen' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'assign', subId: 'sub2' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
   })
 
-  it('no soft wash sub picked, visit left UNASSIGNED (office Done): billed and emailed once as usual, but nothing is owed to a sub', async () => {
-    const d = seed({ noSub: true })
-    d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = null
-    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
-    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
+  it('crew unreadable: the share is left blank (logged) but the customer is still billed and emailed once', async () => {
+    const d = seed()
+    const client = d.client as unknown as { from: (t: string) => unknown }
+    const realFrom = client.from.bind(client)
+    const broken = { maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }
+    client.from = (t: string) => (t === 'sub_contractors' ? { select: () => ({ eq: () => ({ ...broken, eq: () => broken }) }) } : realFrom(t))
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBeNull()
     expect(sent).toHaveLength(1)
     expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })
     expect(sent).toHaveLength(1)
-    expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [] })
-    expect(await markSoftWashSubPaid(d.client, ORG, 'v1', 'u-owner', NOW)).toMatchObject({ ok: false, status: 409 })
+  })
+
+  it('reassigning a wash moves it between crew-day lists (the only calendar a sub sees: it reads the crew live)', async () => {
+    const d = seed()
+    d.tables.sub_contractors.push({ id: 'sub2', org_id: ORG, name: 'Other Sub' })
+    const listOf = async (subId: string) => (await loadVisits(d.client, ORG, { from: '2026-12-19', to: '2026-12-19', subId, accessNotes: true })).map((v) => v.id)
+    expect(await listOf('sub1')).toContain('v1')
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'assign', subId: 'sub2' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    expect(await listOf('sub1')).not.toContain('v1')
+    expect(await listOf('sub2')).toContain('v1')
+    // The old crew's link can no longer act on it either.
+    expect(await done(d, 'v1')).toMatchObject({ ok: false, status: 404 })
+  })
+
+  it('moving a wash takes it off the old day; taking the crew off takes it off the sub\u2019s list', async () => {
+    const d = seed()
+    d.tables.service_plans.find((p) => p.id === 'sw')!.status = 'active'
+    const listOf = async (day: string) => (await loadVisits(d.client, ORG, { from: day, to: day, subId: 'sub1', accessNotes: true })).map((v) => v.id)
+    const moved = await applyVisitAction(d.client, ORG, 'v1', { action: 'move', date: '2026-12-21' }, { userId: 'u1', subId: null }, { now: NOW })
+    expect(moved).toEqual({ ok: true })
+    expect(await listOf('2026-12-19')).not.toContain('v1')
+    expect(await listOf('2026-12-21')).toContain('v1')
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'assign', subId: null }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    expect(await listOf('2026-12-21')).not.toContain('v1')
+  })
+
+  it('service visits put nothing on Google / Outlook: no calendar sync in the visit writer (so there is no stale event to remove)', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/service-plans-db.ts'), 'utf8')
+    expect(src).not.toMatch(/google-calendar|install-calendar|job-trade-calendar|appointment-calendar-sync|outlook/i)
+  })
+
+  it('sub owed totals: per sub, unpaid only, biggest first', () => {
+    expect(subOwedTotals([
+      { subId: 'a', subName: 'A', owedCents: 15_000, paidAt: null },
+      { subId: 'b', subName: 'B', owedCents: 22_500, paidAt: null },
+      { subId: 'a', subName: 'A', owedCents: 15_000, paidAt: null },
+      { subId: 'a', subName: 'A', owedCents: 15_000, paidAt: '2026-12-01T00:00:00Z' },
+      { subId: 'c', subName: 'C', owedCents: 0, paidAt: null },
+    ])).toEqual([{ subId: 'a', subName: 'A', owedCents: 30_000, washes: 2 }, { subId: 'b', subName: 'B', owedCents: 22_500, washes: 1 }])
   })
 
   it('custom price: sub owed is 50% of it', async () => {
