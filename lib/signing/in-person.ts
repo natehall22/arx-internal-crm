@@ -25,7 +25,7 @@ import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
-import { emailCompanyFromBrand, fileSignedCopies } from '@/lib/signing/complete'
+import { emailCompanyFromBrand, fileSignedCopies, type FiledAs } from '@/lib/signing/complete'
 import { consentCheck, esignDisclosure, type ConsentDisclosure } from '@/lib/signing/consent'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
@@ -212,12 +212,17 @@ export async function verifyInPersonCode(
   return { ok: true, verifiedAt, sentTo: row.sent_to }
 }
 
-async function storePhoto(admin: SupabaseClient, orgId: string, subject: InPersonSubject, dataUrl: string): Promise<string | null> {
+/**
+ * The optional photo, in the private files bucket beside the signed documents (`org/<org>/signing/<kind>/…`). Named by the
+ * attempt key when there is one, so a retry of the same attempt finds the stored photo instead of storing a second.
+ */
+async function storePhoto(admin: SupabaseClient, orgId: string, subject: InPersonSubject, dataUrl: string, attemptKey: string | null): Promise<string | null> {
   const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl)
   if (!m) return null
-  const path = `org/${orgId}/signing/in-person/${subject.kind}-${subject.id}-${Date.now()}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1]
+  const path = `org/${orgId}/signing/${subject.kind}/${subject.id}_photo_${attemptKey ?? Date.now()}.${ext}`
   const { error } = await admin.storage.from('files').upload(path, Buffer.from(m[2], 'base64'), { contentType: `image/${m[1]}`, upsert: false })
-  if (error) {
+  if (error && !/already exists|duplicate|resource already/i.test(`${error.message} ${(error as { statusCode?: string }).statusCode ?? ''}`)) {
     console.error('[in-person] photo upload failed', error.message)
     return null
   }
@@ -260,7 +265,7 @@ export async function checkInPerson(
     codeVerifiedAt = v.verifiedAt
     codeSentTo = v.sentTo
   }
-  const photoPath = a.input.photo ? await storePhoto(admin, a.orgId, a.subject, a.input.photo) : null
+  const photoPath = a.input.photo ? await storePhoto(admin, a.orgId, a.subject, a.input.photo, a.input.attemptKey) : null
   return {
     ok: true,
     evidence: {
@@ -307,26 +312,46 @@ async function recordQuoteEvent(admin: SupabaseClient, orgId: string, proposalId
 }
 
 /**
- * After a door-sold quote signed in person is approved: the signed/consent/completed events and the certificate (its own PDF at
- * `org/<org>/quotes/<approval>_certificate.pdf`, made once: the bucket refuses a second write and the stored one is kept).
+ * After a door-sold quote signed in person is approved and its PDF is STORED (called from finalizeApproval right after the PDF,
+ * so it follows the one runner that holds the finalize lease): the signed/consent/completed events, the certificate (its own PDF
+ * at `org/<org>/quotes/<approval>_certificate.pdf`, made once: the bucket refuses a second write and the stored one is kept;
+ * never made without the signed PDF's hash), and the filing on the customer (claimed on the envelope's `filed_at` first).
+ * Any failure rings the office; it never undoes the sale.
  */
 export async function completeInPersonQuote(
   admin: SupabaseClient,
-  a: { orgId: string; proposalId: string; approvalId: string; evidence: InPersonEvidence; signerName: string; signedAt: string; pdfPath: string | null; documentTitle: string; documentNumber: string | null; /** The deal's customer (filing target); null = not filed. */ customerId: string | null }
-): Promise<{ ok: true; certificatePath: string } | { ok: false; error: string }> {
+  a: {
+    orgId: string
+    proposalId: string
+    approvalId: string
+    /** The approval's contract (a quote with one-time work), else null (plan-only: filed as 'quote_approval'). */
+    contractId: string | null
+    evidence: InPersonEvidence
+    signerName: string
+    signedAt: string
+    pdfPath: string
+    documentTitle: string
+    documentNumber: string | null
+    customerId: string | null
+    /** Where the office bell points. */
+    link: string
+  }
+): Promise<{ ok: true; certificatePath: string; filed: FiledAs | 'no_customer' } | { ok: false; error: string }> {
+  const bell = (title: string, body: string) => ringOffice(admin, a.orgId, { type: 'signed_copy_not_filed', title, body, link: a.link, data: { approval_id: a.approvalId } })
   try {
+    const ev = a.evidence
+    const { data: pdfBlob } = await admin.storage.from('files').download(a.pdfPath)
+    if (!pdfBlob) {
+      await bell('Certificate not made', `The signed soft wash PDF for ${a.signerName} could not be read back, so its certificate was not made. The sale stands; ask support to make the certificate again.`)
+      return { ok: false, error: 'signed PDF unreadable' }
+    }
+    const sha = sha256Hex(Buffer.from(await (pdfBlob as Blob).arrayBuffer()))
     const env = await quoteEnvelope(admin, a.orgId, a.proposalId)
     const base = env ? { org_id: a.orgId, envelope_id: env.id, doc_kind: 'quote' as const, doc_id: a.proposalId } : null
-    const ev = a.evidence
     if (base) {
       await recordSigningEvent(admin, { ...base, event: 'consent_given', signer_key: 'customer', actor_type: 'signer', actor_name: a.signerName, ip: ev.ip, user_agent: ev.userAgent, consent_version: ev.consentVersion, created_at: ev.consentAt })
       await recordSigningEvent(admin, { ...base, event: 'signed', signer_key: 'customer', actor_type: 'staff', actor_user_id: ev.repUserId, actor_name: a.signerName, actor_email: ev.customerEmail, ip: ev.ip, user_agent: ev.userAgent, consent_version: ev.consentVersion, created_at: a.signedAt, meta: { inPerson: true, repUserId: ev.repUserId, codeVerified: !!ev.codeVerifiedAt, gps: ev.gps } })
       await recordSigningEvent(admin, { ...base, event: 'completed', actor_type: 'system', created_at: a.signedAt })
-    }
-    let sha = ''
-    if (a.pdfPath) {
-      const { data } = await admin.storage.from('files').download(a.pdfPath)
-      if (data) sha = sha256Hex(Buffer.from(await (data as Blob).arrayBuffer()))
     }
     const events = base
       ? (await listSigningEvents(admin, a.orgId, base.envelope_id)).map((e) => ({ event: e.event, actor_type: e.actor_type, actor_name: e.actor_name, ip: e.ip, created_at: e.created_at, meta: e.meta }))
@@ -337,37 +362,65 @@ export async function completeInPersonQuote(
           { event: 'completed' as const, actor_type: 'system' as const, actor_name: null, ip: null, created_at: a.signedAt },
         ]
     const brand = await getDocumentBrand(admin, a.orgId)
+    const hashedAt = new Date().toISOString()
     const pdf = buildCertificatePdf({
       brand,
       certificateId: env?.id || a.approvalId,
       documentTitle: a.documentTitle,
       documentNumber: a.documentNumber,
-      documentSha256: sha || '(the signed PDF was not stored)',
-      hashedAt: new Date().toISOString(),
+      documentSha256: sha,
+      hashedAt,
       provider: 'native',
       sentAt: null,
       signers: [{ role: 'customer', name: a.signerName, email: ev.customerEmail, order: 0, status: 'signed', signedAt: a.signedAt }],
       evidence: { customer: { ip: ev.ip, userAgent: ev.userAgent, consentVersion: ev.consentVersion, consentAt: ev.consentAt } },
       events,
-      generatedAt: new Date().toISOString(),
+      generatedAt: hashedAt,
       inPerson: ev,
     })
     const certificatePath = `org/${a.orgId}/quotes/${a.approvalId}_certificate.pdf`
     const { error } = await admin.storage.from('files').upload(certificatePath, pdf, { contentType: 'application/pdf', upsert: false })
     const exists = !!error && /already exists|duplicate|resource already/i.test(`${error.message} ${(error as { statusCode?: string }).statusCode ?? ''}`)
-    if (error && !exists) return { ok: false, error: `certificate upload: ${error.message}` }
+    if (error && !exists) {
+      await bell('Certificate not made', `The certificate for ${a.signerName}'s soft wash signature could not be stored. The sale stands; ask support to make the certificate again.`)
+      return { ok: false, error: `certificate upload: ${error.message}` }
+    }
+    const db = orgDb(admin, a.orgId)
     if (!exists && base && env) {
-      await orgDb(admin, a.orgId).from('signing_envelopes').update({ status: 'completed', completed_at: a.signedAt, consent_version: ev.consentVersion, pdf_sha256: sha || null, pdf_hashed_at: sha ? new Date().toISOString() : null, certificate_path: certificatePath, certificate_sha256: sha256Hex(pdf), signers: [{ role: 'customer', name: a.signerName, email: ev.customerEmail, order: 0, status: 'signed', signedAt: a.signedAt }] }).eq('id', env.id).is('certificate_path', null)
+      await db.from('signing_envelopes').update({ status: 'completed', completed_at: a.signedAt, consent_version: ev.consentVersion, pdf_sha256: sha, pdf_hashed_at: hashedAt, certificate_path: certificatePath, certificate_sha256: sha256Hex(pdf), documents: [{ role: 'agreement', title: a.documentTitle, storagePath: a.pdfPath, sha256: sha }, { role: 'certificate', title: `Certificate of completion — ${a.documentTitle}`, storagePath: certificatePath, sha256: sha256Hex(pdf) }], signers: [{ role: 'customer', name: a.signerName, email: ev.customerEmail, order: 0, status: 'signed', signedAt: a.signedAt }] }).eq('id', env.id).is('certificate_path', null)
       await recordSigningEvent(admin, { ...base, event: 'certificate_issued', actor_type: 'system', meta: { sha256: sha256Hex(pdf) } })
     }
-    // Filed on the customer (protected), like a signed contract: the signed PDF (agreement + two notices) and the certificate.
-    if (a.pdfPath && a.customerId) {
-      const filed = await fileSignedCopies(admin, { orgId: a.orgId, customerId: a.customerId, linkedRecordType: null, linkedRecordId: a.approvalId, uploadedBy: ev.repUserId, path: a.pdfPath, certificatePath, title: a.documentTitle })
-      if (filed && base) await recordSigningEvent(admin, { ...base, event: 'filed', actor_type: 'system', meta: { customerId: a.customerId } })
+
+    // Filed on the customer (protected): the signed PDF (agreement + two notices) and the certificate. Claimed first on the
+    // envelope (two devices cannot both file); without the migration there is no envelope and the storage-path check stands alone.
+    if (!a.customerId) {
+      await bell('Signed copy couldn’t be filed', `${a.signerName}'s signed soft wash agreement has no customer to file it on. File it by hand.`)
+      return { ok: true, certificatePath, filed: 'no_customer' }
     }
-    return { ok: true, certificatePath }
+    if (env) {
+      const { data: claimed } = await db.from('signing_envelopes').update({ filed_at: new Date().toISOString() }).eq('id', env.id).is('filed_at', null).select('id')
+      if ((claimed ?? []).length !== 1) return { ok: true, certificatePath, filed: 'linked' }
+    }
+    const filed = await fileSignedCopies(admin, {
+      orgId: a.orgId,
+      customerId: a.customerId,
+      linkedRecordType: a.contractId ? 'contract' : 'quote_approval',
+      linkedRecordId: a.contractId ?? a.approvalId,
+      uploadedBy: ev.repUserId,
+      path: a.pdfPath,
+      certificatePath,
+      title: a.documentTitle,
+    })
+    if (filed === 'failed') {
+      if (env) await db.from('signing_envelopes').update({ filed_at: null }).eq('id', env.id)
+      await bell('Signed copy couldn’t be filed', `${a.signerName}'s signed soft wash agreement and certificate could not be filed on the customer. File them by hand.`)
+    } else if (base) {
+      await recordSigningEvent(admin, { ...base, event: 'filed', actor_type: 'system', meta: { customerId: a.customerId, filedAs: filed } })
+    }
+    return { ok: true, certificatePath, filed }
   } catch (e) {
     console.error('[in-person] quote completion failed', e)
+    await bell('Certificate not made', `Finishing ${a.signerName}'s soft wash signature failed. The sale stands; ask support to make the certificate again.`)
     return { ok: false, error: e instanceof Error ? e.message : 'unknown' }
   }
 }

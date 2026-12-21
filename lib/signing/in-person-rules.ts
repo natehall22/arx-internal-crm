@@ -47,6 +47,8 @@ export type InPersonInput = {
   gps: InPersonGps | null
   code: string | null
   photo: string | null
+  /** One per signing attempt on the phone (made when the page opens): a retry of the same attempt stores the photo once. */
+  attemptKey: string | null
 }
 
 const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/
@@ -91,6 +93,7 @@ export function readInPersonInput(body: unknown): InPersonInput | { error: strin
     gps,
     code,
     photo,
+    attemptKey: typeof b.attemptKey === 'string' && /^[a-z0-9-]{8,64}$/i.test(b.attemptKey) ? b.attemptKey : null,
   }
 }
 

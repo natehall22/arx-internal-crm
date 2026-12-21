@@ -45,6 +45,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const [codeState, setCodeState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const [codeNote, setCodeNote] = useState<string | null>(null)
   const [photo, setPhoto] = useState<string | null>(null)
+  // One key per signing attempt (this page load): a retried submit stores the photo once.
+  const [attemptKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`))
   useEffect(() => {
     if (!view?.inPerson || !token) return
     if (new URLSearchParams(window.location.search).get('here') === '1') setRep(readRepStep(token))
@@ -78,7 +80,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     if (view!.doorNotice === null) return setError('This agreement can’t be signed online yet. Please contact us.')
     if (name.trim().length < 2) return setError('Type your full name to approve')
     if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
-    if (here && !consent) return setError('Please tick the box to agree to sign electronically')
+    if (view!.inPerson && !consent) return setError('Please tick the box to agree to sign electronically')
     if (here && view!.inPerson!.codeRequired && code.replace(/\D/g, '').length !== 6) return setError('Type the 6-digit code from your email')
     if (!agree) return setError('Please tick the box to agree')
     setBusy('approve')
@@ -86,7 +88,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     const res = await fetch(here ? '/api/canvass/soft-wash/in-person' : `/api/q/${token}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo } : common),
+      body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo, attemptKey } : { ...common, ...(view!.inPerson ? { consent: { accepted: consent, version: view!.inPerson.disclosure.version } } : {}) }),
     }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
     if (!res || !res.ok) {
@@ -337,16 +339,16 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           </section>
           {view.doorNotice ? <DoorNotice n={view.doorNotice} /> : null}
           {view.doorNotice === null ? <p role="alert" className="mt-5 rounded-ui border border-[#9b1c1c] p-3 text-base font-semibold text-[#9b1c1c]">This agreement can’t be signed online yet. Please contact us.</p> : null}
-          {here ? (
+          {view.inPerson ? (
             <section className="mt-5 rounded-ui border-2 border-[#1f2937] p-4" aria-label="Sign electronically" data-testid="in-person">
-              <p className="text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Signing on our representative’s phone</p>
+              {here ? <p className="text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
               <h2 className="mt-1 text-lg font-bold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
               {view.inPerson!.disclosure.paragraphs.map((p) => <p key={p} className="mt-2 text-base text-[#2c2c2a]">{p}</p>)}
               <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
                 <span>{view.inPerson!.disclosure.checkboxLabel}</span>
               </label>
-              {view.inPerson!.codeRequired ? (
+              {here && view.inPerson!.codeRequired ? (
                 <div className="mt-4">
                   <p className="text-base text-[#2c2c2a]">We’ll email a 6-digit code to <span className="font-semibold">{rep!.sentTo}</span>. Type it here to sign.</p>
                   <button type="button" onClick={() => void sendCode()} disabled={codeState === 'sending'} className="mt-2 min-h-[48px] w-full rounded-ui border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
@@ -359,11 +361,11 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                   </label>
                 </div>
               ) : null}
-              <label className="mt-4 block">
+              {here ? <label className="mt-4 block">
                 <span className="text-base font-semibold text-[#2c2c2a]">Take a photo (optional)</span>
                 <input type="file" accept="image/*" capture="environment" onChange={(e) => void takePhoto(e.target.files?.[0])} className="mt-1 block min-h-[48px] w-full text-base text-[#2c2c2a]" />
-              </label>
-              {photo ? <p className="mt-1 text-base text-[#2c2c2a]">Photo added.</p> : null}
+              </label> : null}
+              {here && photo ? <p className="mt-1 text-base text-[#2c2c2a]">Photo added.</p> : null}
             </section>
           ) : null}
           <section className="mt-5" aria-label="Approve">

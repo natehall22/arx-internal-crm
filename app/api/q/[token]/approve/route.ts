@@ -35,6 +35,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
       userAgent: request.headers.get('user-agent'),
       pageUrl,
       signature: body.signature,
+      consent: body.consent,
     })
     if (!result.ok) return NextResponse.json({ error: result.error, changed: result.changed === true }, { status: result.status })
     return NextResponse.json({ ok: true, already: result.already, finalized: result.finalized })

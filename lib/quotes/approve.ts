@@ -48,6 +48,7 @@ import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
 import type { DoorSaleCancelFacts } from '@/lib/contracts/terms'
+import { consentCheck } from '@/lib/signing/consent'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
 import { softWashCancelFacts } from '@/lib/soft-wash-notice'
@@ -136,6 +137,8 @@ export type ApprovalSnapshot = {
   doorSaleCancel?: DoorSaleCancelFacts
   /** Signed in person on the rep's phone (lib/signing/in-person.ts `checkInPerson`): rep, consent, GPS, code, photo. Absent = signed on the link. */
   inPerson?: InPersonEvidence
+  /** E-sign consent given on the link (door sale): the notice version and when. The rep-phone path keeps it in `inPerson`. */
+  consent?: { version: string; at: string }
 }
 
 const APPROVAL_COLS =
@@ -185,6 +188,8 @@ export async function approveQuote(
     signature?: unknown
     /** Signed on the rep's phone: the evidence `checkInPerson` returned (the route ran the gate first). Same function, same plan path. */
     inPerson?: InPersonEvidence
+    /** The e-sign consent the page sent ({ accepted, version }): required on a door sale signed on the link (notices delivered electronically). */
+    consent?: unknown
   },
   now: Date = new Date()
 ): Promise<ApproveResult> {
@@ -210,6 +215,10 @@ export async function approveQuote(
   // A door soft wash is signed by drawing with a finger (owner decision 2026-12-19); every other quote keeps the typed name only.
   const drawn = ctx.softWash ? cleanSignatureImage(input.signature) : null
   if (ctx.softWash && !drawn) return { ok: false, status: 400, error: 'Sign with your finger in the box to approve' }
+  // A door sale's agreement and cancellation notices are delivered electronically: e-sign consent always (the rep-phone path
+  // carries it in its evidence; the link path sends it here), whatever the company's general consent switch says.
+  const linkConsent = ctx.softWash && !input.inPerson ? consentCheck(true, input.consent) : null
+  if (linkConsent && !linkConsent.ok) return { ok: false, status: 400, error: linkConsent.error }
   if (!p.opportunity_id || !(p.customer_name ?? '').trim() || !(p.customer_address ?? '').trim()) return { ok: false, status: 409, error: 'This quote is not ready to approve. Please contact us.' }
   // Who gets credit for the sale is confirmed by the office when the link is sent (see the quote-link route). The signing
   // pipeline falls back to the contract's creator for an opportunity with no closer; never let that be whoever sent the link.
@@ -307,6 +316,7 @@ export async function approveQuote(
     ...(drawn ? { drawnSignature: drawn } : {}),
     ...(doorSaleCancel ? { doorSaleCancel } : {}),
     ...(input.inPerson ? { inPerson: input.inPerson } : {}),
+    ...(linkConsent?.ok && linkConsent.version ? { consent: { version: linkConsent.version, at: now.toISOString() } } : {}),
   }
   const { data: row, error } = await orgDb(admin, orgId)
     .from('quote_approvals')
@@ -623,6 +633,33 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
     } catch (e) {
       console.error('quote approval PDF failed', approvalId, e)
       note = `${note ? `${note} ` : ''}The approval PDF could not be made — the approval record itself is saved.`
+    }
+    // 3c. Signed on the rep's phone: certificate (needs the stored PDF's hash) + filing on the customer, by the runner that stored the PDF.
+    if (snap.inPerson && pdfPath && !approval.finalized_at) {
+      try {
+        const { completeInPersonQuote } = await import('@/lib/signing/in-person')
+        const { data: o } = approval.opportunity_id ? await db.from('opportunities').select('customer_id').eq('id', approval.opportunity_id).maybeSingle() : { data: null }
+        const done = await completeInPersonQuote(admin, {
+          orgId,
+          proposalId: proposal.id,
+          approvalId,
+          contractId,
+          evidence: snap.inPerson,
+          signerName: approval.typed_name,
+          signedAt: approval.approved_at,
+          pdfPath,
+          documentTitle: `Signed agreement${proposal.proposal_number ? ` ${proposal.proposal_number}` : ''}`,
+          documentNumber: proposal.proposal_number,
+          customerId: (o as { customer_id?: string | null } | null)?.customer_id ?? null,
+          link: approval.opportunity_id ? `/opportunities/${approval.opportunity_id}` : `/proposals/${proposal.id}`,
+        })
+        if (!done.ok) note = `${note ? `${note} ` : ''}The in-person signing certificate could not be made.`
+      } catch (e) {
+        console.error('in-person completion failed (the sale stands)', approvalId, e)
+        note = `${note ? `${note} ` : ''}The in-person signing certificate could not be made.`
+      }
+    } else if (snap.inPerson && !pdfPath) {
+      note = `${note ? `${note} ` : ''}No PDF yet, so the in-person signing certificate was not made.`
     }
     await setApproval(admin, orgId, approvalId, announced ? { finalized_at: now.toISOString(), finalize_error: note } : { finalize_error: note }) // unfinished: the lease stays, so a rerun backs off FINALIZE_LEASE_MS
 

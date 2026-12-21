@@ -115,8 +115,8 @@ function setup(lines: L[], withPlans = true) {
 }
 const link = { id: 'ql1', org_id: ORG, proposal_id: 'p1' } as never
 const PNG = `data:image/png;base64,iVBORw0KGgo${'A'.repeat(400)}`
-const approve = (db: ReturnType<typeof createFakeDb>, signature?: unknown) =>
-  approveQuote(db.client, link, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: 'https://crm.example.test/q/t', signature }, NOW)
+const approve = (db: ReturnType<typeof createFakeDb>, signature?: unknown, consent: unknown = { accepted: true, version: ESIGN_CONSENT_VERSION }) =>
+  approveQuote(db.client, link, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: 'https://crm.example.test/q/t', signature, consent }, NOW)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -288,6 +288,15 @@ describe('door sale cancellation notice (16 CFR 429) on the approval', () => {
     expect(db.tables.quote_approvals ?? []).toHaveLength(0)
   })
 
+  it('on the link, a door sale needs the e-sign consent (notices are delivered electronically), whatever the company switch', async () => {
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG, null)).toMatchObject({ ok: false, status: 400 })
+    expect(await approve(db, PNG, { accepted: true, version: 'old' })).toMatchObject({ ok: false, status: 400 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    expect(await approve(db, PNG)).toMatchObject({ ok: true })
+    expect((db.tables.quote_approvals[0].snapshot as { consent?: { version: string } }).consent?.version).toBe(ESIGN_CONSENT_VERSION)
+  })
+
   it('every other quote has no notice', async () => {
     softWashCtx = null
     const plain = { ...template, oneVisit: undefined }
@@ -299,6 +308,30 @@ describe('door sale cancellation notice (16 CFR 429) on the approval', () => {
   })
 })
 
+/**
+ * The live documents CHECKs (071 + 202611190010; widened by 202612210040 when `migrated`): a row with no linked type has no
+ * linked id and no role; a linked row has a type the column allows and an id; signed_executed is always protected.
+ */
+let migrated = false
+let pdfReadable = true
+function guardDocuments(db: ReturnType<typeof createFakeDb>) {
+  const from = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from
+  ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+    const b = from(t)
+    if (t !== 'documents') return b
+    const insert = b.insert as (rows: unknown) => unknown
+    return { ...b, insert: (rows: Record<string, unknown> | Record<string, unknown>[]) => {
+      const types = migrated ? ['contract', 'change_order', 'quote_approval'] : ['contract', 'change_order']
+      const ok = (r: Record<string, unknown>) =>
+        (r.document_role !== 'signed_executed' || r.is_protected === true) &&
+        ((r.linked_record_type == null && r.linked_record_id == null && (r.document_role == null || r.import_source != null)) ||
+          (types.includes(String(r.linked_record_type)) && r.linked_record_id != null))
+      if (!(Array.isArray(rows) ? rows : [rows]).every(ok)) return Promise.resolve({ data: null, error: { code: '23514', message: 'violates check constraint "documents_linked_role_guard"' } })
+      return insert(rows)
+    } }
+  }
+}
+
 describe('signed on the rep\u2019s phone (light version): the same approve path', () => {
   const rep = { id: 'rep1', org_id: ORG, role: 'canvasser' }
   const req = { ip: '9.9.9.9', userAgent: 'Mozilla/5.0 (iPhone)', pageUrl: 'https://crm.example.test/q/tok' }
@@ -308,7 +341,13 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     db.tables.users.push({ id: 'own1', org_id: ORG, full_name: 'Olive Owner', email: 'olive@clean.test', phone: null, role: 'owner', active: true })
     db.tables.notifications = []
     const uploads: string[] = []
-    ;(db.client as unknown as { storage: unknown }).storage = { from: () => ({ upload: async (path: string) => { uploads.push(path); return { error: null } }, download: async () => ({ data: null, error: { message: 'none' } }) }) }
+    const stored = new Set<string>()
+    ;(db.client as unknown as { storage: unknown }).storage = { from: () => ({
+      upload: async (path: string) => { uploads.push(path); if (stored.has(path)) return { error: { message: 'The resource already exists' } }; stored.add(path); return { error: null } },
+      download: async (path: string) => (pdfReadable && path.endsWith('a.pdf') ? { data: new Blob(['%PDF-1.4 signed']), error: null } : { data: null, error: { message: 'none' } }),
+    }) }
+    guardDocuments(db)
+    db.tables.documents = []
     return { db, uploads }
   }
   const sign = (db: ReturnType<typeof createFakeDb>, extra: Record<string, unknown> = {}) =>
@@ -318,9 +357,19 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
       typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, signature: PNG, ...extra,
     }, req)
 
+  beforeEach(() => {
+    migrated = false
+    pdfReadable = true
+  })
+  const pdfLands = (db: ReturnType<typeof createFakeDb>) =>
+    storeApprovalPdf.mockImplementationOnce(async (_a: unknown, _o: string, approval: { id: string }) => {
+      const row = db.tables.quote_approvals.find((x) => x.id === approval.id) as Record<string, unknown>
+      row.pdf_path = 'org/org-1/quotes/a.pdf'
+      return 'org/org-1/quotes/a.pdf'
+    })
+
   it('end to end: approval through approveQuote with the evidence, ONE plan, certificate stored; a double submit changes nothing', async () => {
     const { db, uploads } = repDb()
-    db.tables.documents = []
     storeApprovalPdf.mockImplementationOnce(async (_a: unknown, _o: string, approval: { id: string }) => {
       const row = db.tables.quote_approvals.find((x) => x.id === approval.id) as Record<string, unknown>
       row.pdf_path = 'org/org-1/quotes/a.pdf'
@@ -336,15 +385,63 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     expect(snap.inPerson?.readAloudAt).toEqual(expect.any(String))
     expect(createServicePlan).toHaveBeenCalledTimes(1)
     expect(uploads.filter((p) => p.endsWith('_certificate.pdf'))).toHaveLength(1)
-    // Filed on the customer, protected: the signed PDF (agreement + two notices) and the certificate.
+    // Before migration 202612210040: filed in the guard-legal shape (no link, no role) and still protected.
     expect(db.tables.documents).toHaveLength(2)
-    expect(db.tables.documents.map((d) => d.document_role).sort()).toEqual(['signed_executed', 'supporting_attachment'])
+    expect(db.tables.documents.every((d) => d.linked_record_type == null && d.linked_record_id == null && d.document_role == null)).toBe(true)
     expect(db.tables.documents.every((d) => d.is_protected === true && d.customer_id === 'c1' && d.org_id === ORG && d.uploaded_by === 'rep1')).toBe(true)
-    // Double submit: the first approval back, still one plan, nothing filed twice.
-    expect(await sign(db)).toMatchObject({ status: 200, body: { ok: true, already: true } })
+    expect(db.tables.signing_envelopes[0]).toMatchObject({ pdf_sha256: expect.stringMatching(/^[0-9a-f]{64}$/), certificate_path: expect.stringMatching(/_certificate\.pdf$/) })
+    expect(db.tables.signing_envelopes[0].filed_at).toEqual(expect.any(String))
+    // Double submit: the first approval back, still one plan, nothing filed, uploaded or recorded twice, no new photo.
+    const eventsBefore = db.tables.signing_events.length
+    const uploadsBefore = uploads.length
+    expect(await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })).toMatchObject({ status: 200, body: { ok: true, already: true } })
     expect(db.tables.quote_approvals).toHaveLength(1)
     expect(createServicePlan).toHaveBeenCalledTimes(1)
     expect(db.tables.documents).toHaveLength(2)
+    expect(db.tables.signing_events.length).toBe(eventsBefore)
+    expect(uploads.length).toBe(uploadsBefore)
+  })
+
+  it('after migration 202612210040: a plan-only approval is filed LINKED as quote_approval with roles', async () => {
+    migrated = true
+    const { db } = repDb()
+    pdfLands(db)
+    await sign(db)
+    expect(db.tables.documents).toHaveLength(2)
+    expect(db.tables.documents.every((d) => d.linked_record_type === 'quote_approval' && d.linked_record_id === db.tables.quote_approvals[0].id && d.is_protected === true)).toBe(true)
+    expect(db.tables.documents.map((d) => d.document_role).sort()).toEqual(['signed_executed', 'supporting_attachment'])
+  })
+
+  it('a filing the database refuses is never silent: the office is told', async () => {
+    const { db } = repDb()
+    pdfLands(db)
+    const from = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'documents' ? { ...from(t), insert: async () => ({ data: null, error: { code: '42501', message: 'denied' } }) } : from(t))
+    expect(await sign(db)).toMatchObject({ status: 200 })
+    expect(db.tables.notifications.some((n) => n.type === 'signed_copy_not_filed')).toBe(true)
+    expect(db.tables.signing_envelopes[0].filed_at).toBeNull() // released: a later run may file
+  })
+
+  it('no stored PDF to hash: no certificate is made (never one without the fingerprint); the office is told', async () => {
+    pdfReadable = false
+    const { db, uploads } = repDb()
+    pdfLands(db)
+    expect(await sign(db)).toMatchObject({ status: 200 })
+    expect(uploads.filter((p) => p.endsWith('_certificate.pdf'))).toHaveLength(0)
+    expect(db.tables.notifications.some((n) => n.type === 'signed_copy_not_filed')).toBe(true)
+    expect(db.tables.documents).toHaveLength(0)
+  })
+
+  it('the photo is stored once per attempt (a retry of the same attempt reuses it) beside the signed documents', async () => {
+    const { db, uploads } = repDb()
+    cancelFacts = null // the first try is refused after the checks ran
+    await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })
+    cancelFacts = FACTS
+    pdfLands(db)
+    await sign(db, { photo: 'data:image/jpeg;base64,AAAA', attemptKey: 'attempt-1234' })
+    const photos = uploads.filter((p) => p.includes('_photo_'))
+    expect(photos).toEqual(['org/org-1/signing/quote/p1_photo_attempt-1234.jpg', 'org/org-1/signing/quote/p1_photo_attempt-1234.jpg'])
+    expect((db.tables.quote_approvals[0].snapshot as { inPerson: { photoPath: string } }).inPerson.photoPath).toBe('org/org-1/signing/quote/p1_photo_attempt-1234.jpg')
   })
 
   it('a staff email or phone as the "customer\u2019s" is refused, rings the office, and nothing is signed', async () => {

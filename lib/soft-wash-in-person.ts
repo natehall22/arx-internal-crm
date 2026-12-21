@@ -5,7 +5,7 @@
  *
  *   check  the customer's own email (+ mobile) is not a staff member's (office bell on a match) and is saved on the quote
  *   code   (company setting "Require a code when signing in person") a 6-digit code to the customer
- *   sign   checkInPerson → approveQuote(..., { inPerson: evidence }) → certificate + events (completeInPersonQuote)
+ *   sign   checkInPerson → approveQuote(..., { inPerson: evidence }); its finalize makes the certificate, events and filing
  *
  * Who: the signed-in rep, through `softWashGate` (crew refused; field roles may sell), and only a soft wash quote of THEIR
  * company opened through the one customer-quote door. Nothing about money is returned beyond what the rep already typed.
@@ -13,11 +13,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { approveQuote, loadApproval } from '@/lib/quotes/approve'
-import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import type { QuoteContext } from '@/lib/quotes/load'
-import { checkInPerson, completeInPersonQuote, refuseStaffContact, sendInPersonCode } from '@/lib/signing/in-person'
+import { checkInPerson, refuseStaffContact, sendInPersonCode } from '@/lib/signing/in-person'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { maskEmail, readInPersonInput, type InPersonInput } from '@/lib/signing/in-person-rules'
 import { softWashGate, type SoftWashActor } from '@/lib/soft-wash-db'
@@ -75,6 +74,13 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
   }
 
   if (body.action !== 'sign') return { status: 400, body: { error: 'Unknown step' } }
+  // Already signed (a double tap, a retry, or the link path won): the first approval back through the same function, and no
+  // second set of checks, code tries, photos or events.
+  if (await loadApproval(admin, who.org_id, ctx.proposal.id)) {
+    const again = await approveQuote(admin, link, { typedName: body.typedName, selectedIds: body.selectedIds, fingerprint: body.fingerprint, agreed: body.agreed, ip: req.ip, userAgent: req.userAgent, pageUrl: req.pageUrl, signature: body.signature })
+    if (!again.ok) return { status: again.status, body: { error: again.error } }
+    return { status: 200, body: { ok: true, already: true, finalized: again.finalized } }
+  }
   const check = await checkInPerson(admin, { orgId: who.org_id, actor: { id: who.id, name }, input, subject, documentTitle: TITLE, readAloudRequired: true, ip: req.ip, userAgent: req.userAgent, link: dealLink })
   if (!check.ok) return { status: check.status, body: { error: check.error, code: check.code } }
   await saveContact(admin, ctx, input)
@@ -91,15 +97,6 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
     inPerson: check.evidence,
   })
   if (!result.ok) return { status: result.status, body: { error: result.error, changed: result.changed === true } }
-  // The certificate belongs to the approval as recorded (a second tap completes the FIRST signature's evidence, never its own).
-  const approval = await loadApproval(admin, who.org_id, ctx.proposal.id)
-  const evidence = approval?.snapshot.inPerson
-  if (approval && evidence) {
-    const pdfPath = await approvalPdfPath(admin, who.org_id, approval)
-    const { data: opp } = approval.opportunity_id ? await orgDb(admin, who.org_id).from('opportunities').select('customer_id').eq('id', approval.opportunity_id).maybeSingle() : { data: null }
-    const customerId = (opp as { customer_id?: string | null } | null)?.customer_id ?? ctx.customerId ?? null
-    const done = await completeInPersonQuote(admin, { orgId: who.org_id, proposalId: ctx.proposal.id, approvalId: approval.id, evidence, signerName: approval.typed_name, signedAt: approval.approved_at, pdfPath, documentTitle: `Soft wash agreement${ctx.proposal.proposal_number ? ` ${ctx.proposal.proposal_number}` : ''}`, documentNumber: ctx.proposal.proposal_number, customerId })
-    if (!done.ok) console.error('[soft wash in person] certificate not made (the sale stands)', approval.id, done.error)
-  }
+  // The certificate and the filing are made inside finalizeApproval, right after the PDF (lib/signing/in-person.ts `completeInPersonQuote`).
   return { status: 200, body: { ok: true, already: result.already, finalized: result.finalized } }
 }

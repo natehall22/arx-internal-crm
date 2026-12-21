@@ -206,7 +206,7 @@ async function fileOnCustomer(
   const claimed = await patchEnvelope(admin, a.env, { filed_at: new Date().toISOString() }, { isNull: 'filed_at' })
   if (!claimed) return
   const filed = await fileSignedCopies(admin, { orgId: a.row.org_id as string, customerId, linkedRecordType: a.kind === 'contract' ? 'contract' : 'change_order', linkedRecordId: a.row.id as string, uploadedBy: (a.row.created_by ?? null) as string, path: a.path, certificatePath: a.certificatePath, title: a.title })
-  if (!filed) {
+  if (filed === 'failed') {
     await patchEnvelope(admin, a.env, { filed_at: null }) // released: the next completion call tries again
     return
   }
@@ -215,30 +215,50 @@ async function fileOnCustomer(
 
 /**
  * THE filing of a signed copy on the customer (protected): the signed PDF as `signed_executed` and the certificate as a
- * supporting attachment, each skipped when the same storage object is already filed (so a retry files nothing twice). Used by
- * `fileOnCustomer` (contracts / change orders) and `completeInPersonQuote` (a door-sold quote: no linked record type). False = not filed.
+ * supporting attachment, each skipped when the same storage object is already filed for this record or unlinked (so a retry files nothing twice). Used by
+ * `fileOnCustomer` (contracts / change orders) and `completeInPersonQuote` (a door-sold quote).
+ *
+ * The live `documents_linked_role_guard`: a row with no linked type must have no linked id AND no role (071 / 202611190010).
+ * A plan-only quote approval is linked as 'quote_approval' (allowed by migration 202612210040, NOT applied). Until then that
+ * insert is refused by the CHECK (23514) and the copies are filed in the guard-legal shape: no link, no role, still
+ * `is_protected` (found again by storage path). Returns how it was filed, or 'failed' (the caller tells the office).
  */
+export type FiledAs = 'linked' | 'unlinked' | 'failed'
 export async function fileSignedCopies(
   admin: SupabaseClient,
-  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | null; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
-): Promise<boolean> {
-  const { data: existing } = await admin.from('documents').select('id, document_role, storage_path').eq('org_id', a.orgId).eq('linked_record_id', a.linkedRecordId)
-  const have = (existing ?? []) as Array<{ document_role: string | null; storage_path: string }>
-  const inserts: Array<Record<string, unknown>> = []
-  const base = { orgId: a.orgId, jobId: null, customerId: a.customerId, linkedRecordType: a.linkedRecordType, linkedRecordId: a.linkedRecordId, category: 'contract', uploadedBy: a.uploadedBy, mimeType: 'application/pdf' }
-  if (!have.some((d) => d.document_role === 'signed_executed' && d.storage_path === a.path)) {
-    inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'signed_executed', storagePath: a.path, filename: `${a.title}.pdf`, title: `Signed — ${a.title}` }), is_protected: true })
+  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | 'quote_approval'; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
+): Promise<FiledAs> {
+  const paths = [a.path, ...(a.certificatePath ? [a.certificatePath] : [])]
+  const { data: existing, error: readErr } = await admin.from('documents').select('id, storage_path').eq('org_id', a.orgId).in('storage_path', paths).or(`linked_record_id.eq.${a.linkedRecordId},linked_record_id.is.null`)
+  if (readErr) {
+    console.error('[signing] could not check filed copies', readErr.message)
+    return 'failed'
   }
-  if (a.certificatePath && !have.some((d) => d.storage_path === a.certificatePath)) {
-    inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'supporting_attachment', storagePath: a.certificatePath, filename: `${a.title} - certificate of completion.pdf`, title: `Certificate of completion — ${a.title}` }), is_protected: true })
+  const have = new Set(((existing ?? []) as Array<{ storage_path: string }>).map((d) => d.storage_path))
+  const base = { orgId: a.orgId, jobId: null, customerId: a.customerId, linkedRecordType: null, linkedRecordId: null, category: 'contract', uploadedBy: a.uploadedBy, mimeType: 'application/pdf' }
+  const rows = [
+    { storagePath: a.path, role: 'signed_executed' as const, filename: `${a.title}.pdf`, title: `Signed — ${a.title}` },
+    ...(a.certificatePath ? [{ storagePath: a.certificatePath, role: 'supporting_attachment' as const, filename: `${a.title} - certificate of completion.pdf`, title: `Certificate of completion — ${a.title}` }] : []),
+  ].filter((r) => !have.has(r.storagePath))
+  if (rows.length === 0) return 'linked'
+  const shaped = (linked: boolean) =>
+    rows.map((r) => ({
+      ...newDocumentInsert({ ...base, documentRole: linked ? r.role : undefined, storagePath: r.storagePath, filename: r.filename, title: r.title }),
+      linked_record_type: linked ? a.linkedRecordType : null,
+      linked_record_id: linked ? a.linkedRecordId : null,
+      document_role: linked ? r.role : null,
+      is_protected: true,
+    }))
+  const { error } = await admin.from('documents').insert(shaped(true))
+  if (!error) return 'linked'
+  if (a.linkedRecordType === 'quote_approval' && error.code === '23514') {
+    const again = await admin.from('documents').insert(shaped(false))
+    if (!again.error) return 'unlinked'
+    console.error('[signing] could not file the signed copy on the customer', again.error.message)
+    return 'failed'
   }
-  if (inserts.length === 0) return true
-  const { error } = await admin.from('documents').insert(inserts)
-  if (error) {
-    console.error('[signing] could not file the signed copy on the customer', error.message)
-    return false
-  }
-  return true
+  console.error('[signing] could not file the signed copy on the customer', error.message)
+  return 'failed'
 }
 
 async function partyEmails(admin: SupabaseClient, row: DocRow): Promise<string[]> {

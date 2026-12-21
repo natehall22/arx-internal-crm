@@ -228,6 +228,14 @@ function SignChoice({ done, email: soldEmail, phone: soldPhone }: { done: Done; 
             I read the cancellation rights aloud
           </label>
         </div>
+        {/* 16 CFR 429.1: the notice must be in the language of the sale. No checked Spanish text yet (owner to supply): off. */}
+        <label className="flex min-h-[44px] items-start gap-3 text-base text-gray-900">
+          <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" disabled checked={false} readOnly aria-describedby="sw-spanish-note" />
+          <span>
+            Sale made in Spanish
+            <span id="sw-spanish-note" className="block text-sm text-gray-900">Not available yet: the Spanish notice has to be checked first. If you sold in Spanish, call the office before the homeowner signs.</span>
+          </span>
+        </label>
         {error ? <p role="alert" className="text-base font-semibold text-red-800">{error}</p> : null}
         <button type="button" onClick={() => void handOver()} disabled={busy} className="min-h-[56px] w-full rounded-xl bg-sky-800 px-4 text-lg font-bold text-white active:bg-sky-900 disabled:bg-gray-200 disabled:text-gray-900">
           {busy ? 'Checking…' : 'Hand the phone to the homeowner'}
