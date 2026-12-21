@@ -6,7 +6,9 @@
  *  - an event on someone else's calendar (assignee changed) or no longer wanted is deleted; a wanted one is updated in place,
  *    or created (a stale / other-provider id is replaced).
  * Unscheduled tasks never get an event (they behave exactly as before times existed).
- * Private: title "Private task", no body. Never a customer's name, phone or address (a reminder stores none anyway).
+ * Private: title "Private task", no body. Never a customer's name or phone. The ONE address exception (owner, 2026-12-21): a canvass
+ * pin follow-up (`lead_id` set, made by lib/pin-follow-up.ts) is titled with its own text, "Follow up: <address> — <note>", on the
+ * rep's own calendar only. A private task is still only "Private task".
  * No guests, `sendUpdates: 'none'`: nobody is emailed. Calendar failures never fail the task's own save.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -21,13 +23,14 @@ import { orgDb } from '@/lib/supabase/org-db'
 const CALENDAR = 'primary'
 const SUMMARY_MAX = 200
 
-export type TaskEventInput = { body: string; isPrivate: boolean; dueOn: string; dueTime: string; durationMinutes: number | null }
+export type TaskEventInput = { body: string; isPrivate: boolean; dueOn: string; dueTime: string; durationMinutes: number | null; leadId?: string | null }
 
 /** The event for a timed task. Instants are UTC (Z) with the company zone as the event's zone. */
 export function buildTaskEvent(t: TaskEventInput, timeZone: string): CalendarEvent {
   const { start, end } = taskWindow(t.dueOn, t.dueTime, t.durationMinutes, timeZone)
   return {
-    summary: t.isPrivate ? 'Private task' : `Task: ${t.body}`.slice(0, SUMMARY_MAX),
+    // A pin follow-up's text already reads "Follow up: <address> — <note>"; any other task is "Task: <text>".
+    summary: (t.isPrivate ? 'Private task' : t.leadId ? t.body : `Task: ${t.body}`).slice(0, SUMMARY_MAX),
     start: { dateTime: start.toISOString(), timeZone },
     end: { dateTime: end.toISOString(), timeZone },
     reminders: { useDefault: true },
@@ -45,6 +48,7 @@ type Row = {
   duration_minutes?: number | null
   calendar_event_id?: string | null
   calendar_event_user_id?: string | null
+  lead_id?: string | null
 }
 
 export type SyncOutcome = 'none' | 'created' | 'updated' | 'deleted' | 'failed'
@@ -102,7 +106,7 @@ export async function syncReminderCalendar(admin: SupabaseClient, orgId: string,
   // 2. Wanted: update the event in place, or create one.
   const client = await getCalendarClient(admin, r.assignee_user_id)
   if (!client) return outcome
-  const event = buildTaskEvent({ body: r.body, isPrivate: r.is_private === true, dueOn: r.due_on, dueTime: dueTime as string, durationMinutes: r.duration_minutes ?? null }, await loadOrgTimeZone(admin, orgId))
+  const event = buildTaskEvent({ body: r.body, isPrivate: r.is_private === true, dueOn: r.due_on, dueTime: dueTime as string, durationMinutes: r.duration_minutes ?? null, leadId: r.lead_id ?? null }, await loadOrgTimeZone(admin, orgId))
   const keep = existingId && existingUser === r.assignee_user_id ? existingId : null
   if (keep) {
     try {

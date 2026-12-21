@@ -407,6 +407,16 @@ export default function CanvassPage() {
     }
   }, [getPinDetails])
 
+  // `/canvass?lead=<id>` (a pin follow-up task's link): open that pin once the map is ready. The details route applies the
+  // person's own pin rules; a pin they can't see simply doesn't open.
+  const leadParam = searchParams.get('lead')
+  const openedLeadParam = useRef<string | null>(null)
+  useEffect(() => {
+    if (loading || !leadParam || !/^[0-9a-f-]{36}$/i.test(leadParam) || openedLeadParam.current === leadParam) return
+    openedLeadParam.current = leadParam
+    void handlePinClick({ id: leadParam, d: '' } as unknown as DisplayPin)
+  }, [loading, leadParam, handlePinClick])
+
   const handleSaveLead = async (leadData: Partial<CanvassPin> & {
     schedule_inspection?: boolean
     closer_user_id?: string
