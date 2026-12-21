@@ -552,7 +552,7 @@ export default function ExteriorMeasureClient({
                       key={side.id || idx}
                       type="button"
                       onClick={() => setActiveSideIdx(idx)}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      className={`flex min-h-tap items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                         isActive
                           ? 'bg-gray-900 text-white'
                           : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
@@ -571,7 +571,7 @@ export default function ExteriorMeasureClient({
                     setSides((curr) => [...curr, newSide(`Side ${curr.length + 1}`, report.waste_percent)])
                     setActiveSideIdx(sides.length)
                   }}
-                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-600 hover:text-brand-700"
+                  className="min-h-tap rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-600 hover:text-brand-700"
                 >
                   + Add side
                 </button>
@@ -598,7 +598,7 @@ export default function ExteriorMeasureClient({
                         setSides((curr) => curr.filter((_, i) => i !== activeSideIdx))
                         setActiveSideIdx((i) => Math.max(0, i - 1))
                       }}
-                      className="min-h-[40px] rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                      className="min-h-tap rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
                     >Remove</button>
                   )}
                 </div>
@@ -619,7 +619,7 @@ export default function ExteriorMeasureClient({
                         type="button"
                         disabled={uploading}
                         onClick={() => openCamera(activeSide.id || 'general')}
-                        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                        className="mt-5 inline-flex min-h-tap items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         {uploading && pendingElevId.current === (activeSide.id || 'general')
                           ? 'Uploading…'
@@ -628,7 +628,7 @@ export default function ExteriorMeasureClient({
                       <button
                         type="button"
                         onClick={() => activeSide.id && toggleDetail(activeSide.id)}
-                        className="mt-3 text-xs text-gray-600 underline underline-offset-2 hover:text-gray-900"
+                        className="mt-1 inline-flex min-h-tap items-center px-3 text-sm text-gray-800 underline underline-offset-2 hover:text-gray-900"
                       >
                         I'll type the numbers in myself
                       </button>
@@ -1019,7 +1019,7 @@ export default function ExteriorMeasureClient({
                   return (
                     <button key={side.id || idx} type="button"
                       onClick={() => setActiveSideIdx(idx)}
-                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50 ${activeSideIdx === idx ? 'bg-gray-100 font-semibold' : ''}`}
+                      className={`flex min-h-tap w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50 ${activeSideIdx === idx ? 'bg-gray-100 font-semibold' : ''}`}
                     >
                       <span className="text-gray-700">{side.elevation_name}</span>
                       <span className={st === 'scanned' ? 'text-emerald-600' : st === 'ready' ? 'text-amber-500' : 'text-gray-600'}>

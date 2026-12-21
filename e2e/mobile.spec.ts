@@ -182,7 +182,7 @@ async function captureYardSave(page: Page) {
 
 const SIDING_WALLS_REPORT = {
   id: 'rep-1', updated_at: '2026-12-21T10:00:00Z', measure_kind: 'siding', status: 'draft', report_title: 'Exterior Measure Report', waste_percent: 10,
-  notes: 'Field note\n[Order reference] Measured 18.3 sq · Ordered 20 sq · PO 26-0141-A · 2026-12-21',
+  notes: 'Field note\n[Order reference] Measured 18.3 sq · Ordered 20 sq · POs 26-0141-A=20 · 2026-12-21',
 }
 const sidingWall = (id: string, name: string, over: Record<string, unknown>) => ({
   id, updated_at: '2026-12-21T10:00:00Z', elevation_name: name, wall_width_ft: 0, wall_height_ft: 0, gable_width_ft: 0, gable_height_ft: 0, waste_percent: null,
