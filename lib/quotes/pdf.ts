@@ -9,6 +9,7 @@ import { renderToBuffer } from '@react-pdf/renderer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { QuoteApprovalPDF, type QuoteApprovalPdfData } from '@/components/QuoteApprovalPDF'
+import { doorSaleCancelNotice } from '@/lib/contracts/terms'
 import { getOrgBrand } from '@/lib/org-brand'
 import type { ApprovalRow } from '@/lib/quotes/approve'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
@@ -40,6 +41,8 @@ export function approvalPdfData(
       ? { recurring: s.recurring.map((r) => ({ name: r.name, description: r.description ?? '', detail: r.detail, termsLine: r.termsLine, optional: r.optional, chosen: r.chosen, firstSeasonCents: r.firstSeasonCents, priceCents: r.priceCents, ...(r.package ? { package: r.package } : {}), ...(r.oneVisit ? { oneVisit: true } : {}) })) }
       : {}),
     ...(s.drawnSignature ? { drawnSignature: s.drawnSignature } : {}),
+    ...(s.doorSaleCancel ? { doorNotice: doorSaleCancelNotice(s.doorSaleCancel) } : {}),
+    ...(s.inPerson ? { inPerson: { repName: s.inPerson.repName, codeVerified: !!s.inPerson.codeVerifiedAt } } : {}),
     approval: { typedName: approval.typed_name, approvedAt: approval.approved_at, ip: approval.approved_ip },
   }
 }

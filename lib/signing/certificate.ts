@@ -9,6 +9,7 @@
 import { jsPDF } from 'jspdf'
 
 import type { DocumentBrand } from '@/lib/org-brand'
+import { inPersonCertificateLines, type InPersonEvidence } from '@/lib/signing/in-person-rules'
 import type { EnvelopeSigner, SigningEventRow } from '@/lib/signing/types'
 
 export type CertificateInput = {
@@ -29,6 +30,8 @@ export type CertificateInput = {
   evidence: Record<string, { ip?: string | null; userAgent?: string | null; consentVersion?: string | null; consentAt?: string | null }>
   events: Array<Pick<SigningEventRow, 'event' | 'actor_type' | 'actor_name' | 'ip' | 'created_at'> & { meta?: Record<string, unknown> }>
   generatedAt: string
+  /** Signed in person on a staff member's phone (lib/signing/in-person.ts): who, where, consent, code, photo. Absent = unchanged. */
+  inPerson?: InPersonEvidence | null
 }
 
 const INK: [number, number, number] = [31, 41, 55]
@@ -48,6 +51,8 @@ export const EVENT_LABELS: Record<string, string> = {
   certificate_issued: 'Certificate issued',
   copy_sent: 'Signed copy emailed',
   filed: 'Filed on the customer',
+  code_sent: 'Signing code sent to the customer',
+  code_verified: 'Signing code verified',
 }
 
 /** UTC, written out, so a reader anywhere reads the same moment: "2026-11-11 14:03:22 UTC". */
@@ -123,6 +128,13 @@ export function buildCertificatePdf(input: CertificateInput): Buffer {
     y += 4
   }
   rule()
+
+  if (input.inPerson) {
+    text('Signed in person', { size: 12, bold: true, gap: 2 })
+    for (const line of inPersonCertificateLines(input.inPerson, utcStamp)) text(line, { size: 9.5, indent: 10, bold: line.startsWith('Signing code: verified') })
+    y += 4
+    rule()
+  }
 
   text('Record of events', { size: 12, bold: true, gap: 2 })
   const events = [...input.events].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))

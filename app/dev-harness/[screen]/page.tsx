@@ -69,7 +69,7 @@ import { HARNESS_PUBLIC_SELECTION } from '@/e2e/fixtures'
 import MovedHostNotice, { type HandoffDeps } from '@/app/(canvass-app)/canvass/components/MovedHostNotice'
 import { HARNESS_CONTRACT } from '@/e2e/fixtures'
 import { DEFAULT_DOCUMENT_BRAND } from '@/lib/org-brand'
-import { noticeOfCancellation } from '@/lib/contracts/terms'
+import { doorSaleCancelNotice, noticeOfCancellation } from '@/lib/contracts/terms'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
@@ -205,6 +205,7 @@ import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import FastStartSheet from '@/components/proposals/FastStartSheet'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
 import type { QuoteView } from '@/lib/quotes/load'
+import { saveRepStep } from '@/lib/soft-wash-rep-step'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
 import type { PayPageView } from '@/lib/online-payments/public'
 import CrewDayList, { type CrewDayVisit } from '@/app/crew/day/[token]/CrewDayList'
@@ -447,6 +448,31 @@ const HARNESS_QUOTE_RECURRING_VIEW: QuoteView = {
   ],
   recurringTerms: ['Billed after each visit. Cancel anytime.'],
   lines: [...HARNESS_QUOTE_VIEW.lines, { id: 'p1', line_total: 0, unit_price: 45, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-1' }, { id: 'p2', line_total: 0, unit_price: 60, unit: 'visit', price_type: null, taxable: null, is_optional: true, optional_default_on: false, service_plan_template_id: 'tpl-2' }],
+}
+
+/** Door soft wash (16 CFR 429 notice, finger signature); `here` = signed on the rep's phone with the code setting on. */
+const HARNESS_SOFTWASH_VIEW: QuoteView = {
+  ...HARNESS_QUOTE_VIEW,
+  title: 'Siding soft wash',
+  number: 'P-00077',
+  scope: '',
+  required: [],
+  options: [],
+  hasOneTime: false,
+  drawnSignature: true,
+  recurring: [{ id: 'sw1', name: 'Siding soft wash', description: '', detail: '$300 · one wash on Tuesday, January 5, 2027 · due after the wash', optional: false, defaultOn: false }],
+  recurringTerms: ['Due after the wash.'],
+  lines: [{ id: 'sw1', line_total: 0, unit_price: 300, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-sw' }],
+  terms: 'Payment is due after the wash.',
+  doorNotice: doorSaleCancelNotice({ transactionDate: '2026-12-21', cancelBy: '2026-12-24', sellerName: 'Harness Exteriors LLC', sellerAddress: ['1484 Main St', 'Concord, NC 28025'] }),
+  inPerson: { disclosure: esignDisclosure({ name: 'Harness Exteriors', phone: '(704) 555-0100', email: 'office@harness.test' }), codeRequired: true },
+}
+
+/** Puts the rep's step in this tab before the quote page mounts (what "Sign here on my phone" does in the real sheet). */
+function SoftWashHere() {
+  const token = 'harness-quote-token-harness-quote-token-ab'
+  if (typeof window !== 'undefined') saveRepStep(token, { email: 'pat@example.test', phone: '7045559999', readAloud: true, gps: null, sentTo: 'p•••@example.test' })
+  return <QuoteClient token={token} view={HARNESS_SOFTWASH_VIEW} />
 }
 
 export default function Harness({ params }: { params: { screen: string } }) {
@@ -1267,6 +1293,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={HARNESS_QUOTE_RECURRING_VIEW} />
     case 'quote-page-recurring-only':
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_RECURRING_VIEW, required: [], options: [], hasOneTime: false, lines: HARNESS_QUOTE_RECURRING_VIEW.lines.filter((l) => l.service_plan_template_id) }} />
+    case 'quote-page-softwash':
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={HARNESS_SOFTWASH_VIEW} />
+    case 'quote-page-softwash-here':
+      return <SoftWashHere />
     case 'quote-page-approved':
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
     case 'price-approval':

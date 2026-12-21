@@ -32,6 +32,20 @@ jest.mock('@/lib/service-plans-db', () => ({
   findOrCreateProperty: (...a: unknown[]) => findOrCreateProperty(...a),
   loadServicePlan: (...a: unknown[]) => loadServicePlan(...a),
 }))
+const FACTS = { transactionDate: '2027-03-20', cancelBy: '2027-03-24', sellerName: 'Clean Co LLC', sellerAddress: ['1 Main St', 'Concord, NC 28025'] }
+let cancelFacts: unknown = FACTS
+jest.mock('@/lib/soft-wash-notice', () => ({ softWashCancelFacts: async () => cancelFacts }))
+// Signing on the rep's phone (lib/soft-wash-in-person.ts): gate, the one quote door, company switches, mail, brand, bell push.
+let gateOk = true
+jest.mock('@/lib/soft-wash-db', () => ({ softWashGate: async () => (gateOk ? { ok: true, settings: {} } : { ok: false, status: 403, error: 'Ask the office to sell this one' }) }))
+jest.mock('@/lib/quotes/customer-quote', () => ({ openCustomerQuote: async (_a: unknown, token: string) => (token === 'tok' ? { link: { id: 'ql1', org_id: 'org-1', proposal_id: 'p1' }, ctx: ctxForTest } : null) }))
+let codeSetting = false
+jest.mock('@/lib/signing/settings-server', () => ({ loadSigningSettings: async () => ({ inPersonCode: codeSetting, consentStep: false, emails: {}, autoFile: false }) }))
+const sendSigningEmail = jest.fn()
+jest.mock('@/lib/signing/mail', () => ({ sendSigningEmail: (...a: unknown[]) => sendSigningEmail(...a) }))
+jest.mock('@/lib/org-brand', () => ({ getDocumentBrand: async () => ({ name: 'Clean Co', legalName: 'Clean Co LLC', phone: '', email: 'office@clean.test', website: '', addressLine: '1 Main St', addressLines: ['1 Main St'] }) }))
+jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
+jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: async () => ({ texting: false }) }))
 let ctxForTest: unknown
 jest.mock('@/lib/quotes/load', () => ({ ...jest.requireActual('@/lib/quotes/load'), loadQuoteContext: async () => ctxForTest }))
 
@@ -39,6 +53,8 @@ import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { approveQuote, finalizeApproval } from '@/lib/quotes/approve'
 import { buildQuoteView, fingerprintOf, recurringLineSellable, type QuoteContext } from '@/lib/quotes/load'
 import { recurringFacts, recurringKey } from '@/lib/quotes/recurring'
+import { ESIGN_CONSENT_VERSION } from '@/lib/signing/consent'
+import { softWashInPerson } from '@/lib/soft-wash-in-person'
 
 process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
 const ORG = 'org-1'
@@ -120,6 +136,10 @@ beforeEach(() => {
 
 
 beforeEach(() => {
+  cancelFacts = FACTS
+  gateOk = true
+  codeSetting = false
+  sendSigningEmail.mockResolvedValue(true)
   softWashCtx = { subId: 'sub-wash', maxPerDay: 2 }
   extraProposals = []
   extraVisits = []
@@ -250,5 +270,143 @@ describe('door soft wash: switch turned off later', () => {
     expect(recurringLineSellable(ctx, ctx.lines[0])).toBe(false)
     expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
     expect(createServicePlan).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('door sale cancellation notice (16 CFR 429) on the approval', () => {
+  it('the seller, transaction day and cancel-by day are frozen on the snapshot (what the PDF prints)', async () => {
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: true })
+    expect((db.tables.quote_approvals[0].snapshot as { doorSaleCancel?: unknown }).doorSaleCancel).toEqual(FACTS)
+  })
+
+  it('no company name / office address = no notice = refused, nothing recorded', async () => {
+    cancelFacts = null
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+  })
+
+  it('every other quote has no notice', async () => {
+    softWashCtx = null
+    const plain = { ...template, oneVisit: undefined }
+    const db = setup([recurring('r1', 45)])
+    const ctx = ctxForTest as QuoteContext
+    ctx.recurring.r1 = { template: plain, facts: recurringFacts(plain, ctx.lines[0] as never) }
+    await approve(db)
+    expect((db.tables.quote_approvals[0].snapshot as { doorSaleCancel?: unknown }).doorSaleCancel).toBeUndefined()
+  })
+})
+
+describe('signed on the rep\u2019s phone (light version): the same approve path', () => {
+  const rep = { id: 'rep1', org_id: ORG, role: 'canvasser' }
+  const req = { ip: '9.9.9.9', userAgent: 'Mozilla/5.0 (iPhone)', pageUrl: 'https://crm.example.test/q/tok' }
+  function repDb() {
+    const db = setup([recurring('r1', 300)])
+    db.tables.users.push({ id: 'rep1', org_id: ORG, full_name: 'Riley Rep', email: 'riley@clean.test', phone: '(704) 555-0101', role: 'canvasser', active: true })
+    db.tables.users.push({ id: 'own1', org_id: ORG, full_name: 'Olive Owner', email: 'olive@clean.test', phone: null, role: 'owner', active: true })
+    db.tables.notifications = []
+    const uploads: string[] = []
+    ;(db.client as unknown as { storage: unknown }).storage = { from: () => ({ upload: async (path: string) => { uploads.push(path); return { error: null } }, download: async () => ({ data: null, error: { message: 'none' } }) }) }
+    return { db, uploads }
+  }
+  const sign = (db: ReturnType<typeof createFakeDb>, extra: Record<string, unknown> = {}) =>
+    softWashInPerson(db.client, rep as never, {
+      action: 'sign', token: 'tok', customerEmail: 'pat@x.test', customerPhone: '704 555 9999', readAloud: true, gps: { lat: 35.4, lng: -80.6, accuracyM: 12 },
+      consent: { accepted: true, version: ESIGN_CONSENT_VERSION },
+      typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctxForTest as QuoteContext), agreed: true, signature: PNG, ...extra,
+    }, req)
+
+  it('end to end: approval through approveQuote with the evidence, ONE plan, certificate stored; a double submit changes nothing', async () => {
+    const { db, uploads } = repDb()
+    const r = await sign(db)
+    expect(r).toMatchObject({ status: 200, body: { ok: true, already: false } })
+    expect(db.tables.quote_approvals).toHaveLength(1)
+    const snap = db.tables.quote_approvals[0].snapshot as { inPerson?: Record<string, unknown>; doorSaleCancel?: unknown; drawnSignature?: string }
+    expect(snap.doorSaleCancel).toEqual(FACTS)
+    expect(snap.drawnSignature).toBe(PNG)
+    expect(snap.inPerson).toMatchObject({ repUserId: 'rep1', repName: 'Riley Rep', customerEmail: 'pat@x.test', customerPhone: '7045559999', consentVersion: ESIGN_CONSENT_VERSION, gps: { lat: 35.4, lng: -80.6, accuracyM: 12 }, ip: '9.9.9.9', userAgent: 'Mozilla/5.0 (iPhone)', codeVerifiedAt: null })
+    expect(snap.inPerson?.readAloudAt).toEqual(expect.any(String))
+    expect(createServicePlan).toHaveBeenCalledTimes(1)
+    expect(uploads.filter((p) => p.endsWith('_certificate.pdf'))).toHaveLength(1)
+    // Double submit: the first approval back, still one plan.
+    expect(await sign(db)).toMatchObject({ status: 200, body: { ok: true, already: true } })
+    expect(db.tables.quote_approvals).toHaveLength(1)
+    expect(createServicePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('a staff email or phone as the "customer\u2019s" is refused, rings the office, and nothing is signed', async () => {
+    const { db } = repDb()
+    expect(await sign(db, { customerEmail: 'OLIVE@clean.test' })).toMatchObject({ status: 409, body: { code: 'staff_contact' } })
+    expect(await sign(db, { customerPhone: '+1 704-555-0101' })).toMatchObject({ status: 409, body: { code: 'staff_contact' } })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    expect(db.tables.notifications.length).toBeGreaterThan(0)
+    expect(db.tables.notifications.every((n) => n.recipient_user_id !== 'rep1')).toBe(true)
+    // The "check" step refuses the same way, before the phone is handed over.
+    expect(await softWashInPerson(db.client, rep as never, { action: 'check', token: 'tok', customerEmail: 'riley@clean.test' }, req)).toMatchObject({ status: 409 })
+  })
+
+  it('read-aloud tick and e-sign consent are required', async () => {
+    const { db } = repDb()
+    expect(await sign(db, { readAloud: false })).toMatchObject({ status: 400, body: { code: 'read_aloud' } })
+    expect(await sign(db, { consent: { accepted: false } })).toMatchObject({ status: 400, body: { code: 'consent_required' } })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+  })
+
+  it('another company\u2019s link, or a rep the gate refuses: no signing', async () => {
+    const { db } = repDb()
+    expect(await sign(db, { token: 'other' })).toMatchObject({ status: 404 })
+    gateOk = false
+    expect(await sign(db)).toMatchObject({ status: 403 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+  })
+
+  it('code setting OFF (default): no code asked; ON: no code = refused, the emailed code (hashed at rest) signs, and it is on the evidence', async () => {
+    const { db } = repDb()
+    codeSetting = true
+    db.tables.signing_codes = []
+    expect(await sign(db)).toMatchObject({ status: 400, body: { code: 'code_required' } })
+    const sent = await softWashInPerson(db.client, rep as never, { action: 'code', token: 'tok', customerEmail: 'pat@x.test' }, req)
+    expect(sent).toMatchObject({ status: 200, body: { ok: true, sentTo: 'p•••@x.test', channels: ['email'] } })
+    expect(sendSigningEmail).toHaveBeenCalledTimes(1)
+    expect(sendSigningEmail.mock.calls[0][0].to).toBe('pat@x.test')
+    const code = /Your signing code: (\d{6})/.exec(String(sendSigningEmail.mock.calls[0][0].html))?.[1] as string
+    expect(code).toMatch(/^\d{6}$/)
+    expect(JSON.stringify(db.tables.signing_codes)).not.toContain(code)
+    const wrong = code === '000000' ? '111111' : '000000'
+    expect(await sign(db, { code: wrong })).toMatchObject({ status: 400, body: { code: 'code_wrong' } })
+    expect(db.tables.signing_codes[0].attempts).toBe(1)
+    expect(await sign(db, { code })).toMatchObject({ status: 200, body: { ok: true } })
+    const ev = (db.tables.quote_approvals[0].snapshot as { inPerson: { codeVerifiedAt: string | null; codeSentTo: string | null } }).inPerson
+    expect(ev.codeVerifiedAt).toEqual(expect.any(String))
+    expect(ev.codeSentTo).toBe('p•••@x.test')
+  })
+
+  it('code: 5 wrong tries ends it, an expired code is refused, and sends are rate-limited', async () => {
+    const { db } = repDb()
+    codeSetting = true
+    db.tables.signing_codes = []
+    await softWashInPerson(db.client, rep as never, { action: 'code', token: 'tok', customerEmail: 'pat@x.test' }, req)
+    const code = /Your signing code: (\d{6})/.exec(String(sendSigningEmail.mock.calls[0][0].html))?.[1] as string
+    const wrong = code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 5; i++) await sign(db, { code: wrong })
+    expect(await sign(db, { code })).toMatchObject({ status: 429, body: { code: 'code_locked' } })
+    db.tables.signing_codes[0].attempts = 0
+    db.tables.signing_codes[0].expires_at = '2000-01-01T00:00:00Z'
+    expect(await sign(db, { code })).toMatchObject({ status: 400, body: { code: 'code_expired' } })
+    await softWashInPerson(db.client, rep as never, { action: 'code', token: 'tok', customerEmail: 'pat@x.test' }, req)
+    await softWashInPerson(db.client, rep as never, { action: 'code', token: 'tok', customerEmail: 'pat@x.test' }, req)
+    expect(await softWashInPerson(db.client, rep as never, { action: 'code', token: 'tok', customerEmail: 'pat@x.test' }, req)).toMatchObject({ status: 429 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+  })
+
+  it('code setting ON but the code table is not there yet (migration not applied): refused, never signed without the code', async () => {
+    const { db } = repDb()
+    codeSetting = true
+    const from = (db.client as unknown as { from: (t: string) => unknown }).from
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'signing_codes' ? { select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'missing' } }) }), gte: async () => ({ count: null, error: { code: '42P01', message: 'missing' } }) }) }) }) }) } : from(t))
+    expect(await sign(db, { code: '123456' })).toMatchObject({ status: 503, body: { code: 'codes_not_ready' } })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
   })
 })

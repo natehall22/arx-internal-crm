@@ -45,6 +45,8 @@ export type SendOptions = {
   unsubscribePostUrl: string | null
   /** Texts: the company's own number (E.164) the message goes out from. */
   smsFrom?: string | null
+  /** Email only: files sent with a one-off message (a door sale's signed copy). Never on automatic messages. */
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>
 }
 
 export type ChannelRecipient = { email: string | null; phone: string | null }
@@ -103,6 +105,7 @@ export const emailChannel: MessageChannelSender = {
         subject: m.subject,
         html: m.html,
         text: m.text,
+        ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
         ...(opts.unsubscribeUrl
           ? {
               headers: {

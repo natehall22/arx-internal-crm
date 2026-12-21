@@ -13,13 +13,16 @@ import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import { emailChannel, normalizeEmail } from '@/lib/customer-message-channels'
 import { BLOCK_REASON_TEXT, companyIdentity } from '@/lib/customer-messages-db'
 import { formatCents } from '@/lib/format'
+import { longDayLabel } from '@/lib/door-sale-cancel'
 import type { ApprovalRow } from '@/lib/quotes/approve'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { saveCardLinkFor, type QuotePlanResult } from '@/lib/quotes/recurring-plans'
 
 export type SendResult = { ok: true } | { ok: false; error: string }
 
-async function send(admin: SupabaseClient, orgId: string, to: string, build: (company: ReturnType<typeof companyIdentity>['company']) => { subject: string; heading: string; paragraphs: string[]; rows?: Array<{ label: string; value: string }>; button?: { label: string; href: string } | null; footnote?: string }): Promise<SendResult> {
+type Attachment = { filename: string; content: Buffer; contentType: string }
+
+async function send(admin: SupabaseClient, orgId: string, to: string, build: (company: ReturnType<typeof companyIdentity>['company']) => { subject: string; heading: string; paragraphs: string[]; rows?: Array<{ label: string; value: string }>; button?: { label: string; href: string } | null; footnote?: string }, attachments: Attachment[] = []): Promise<SendResult> {
   const addr = normalizeEmail(to)
   if (!addr) return { ok: false, error: 'This customer has no usable email address.' }
   if (!emailChannel.available()) return { ok: false, error: 'Email is not set up on this server.' }
@@ -31,7 +34,7 @@ async function send(admin: SupabaseClient, orgId: string, to: string, build: (co
   const m = build(id.company)
   const { html, text } = renderCustomerEmail({ company: id.company, heading: m.heading, paragraphs: m.paragraphs, rows: m.rows, button: m.button, footnote: m.footnote, preheader: m.paragraphs[0] })
   const domain = id.from.address.split('@')[1] ?? 'localhost'
-  const out = await emailChannel.send(addr, { subject: m.subject, html, text, sms: '' }, { orgId, from: id.from, replyTo: id.company.email || null, messageId: `<quote-${randomUUID()}@${domain}>`, unsubscribeUrl: null, unsubscribePostUrl: null })
+  const out = await emailChannel.send(addr, { subject: m.subject, html, text, sms: '' }, { orgId, from: id.from, replyTo: id.company.email || null, messageId: `<quote-${randomUUID()}@${domain}>`, unsubscribeUrl: null, unsubscribePostUrl: null, ...(attachments.length ? { attachments } : {}) })
   return out.ok ? { ok: true } : { ok: false, error: out.error }
 }
 
@@ -55,7 +58,7 @@ export async function sendQuoteLinkEmail(
   }))
 }
 
-export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: string, approval: ApprovalRow, to: string, pageUrl: string | null, copyUrl: string | null = null, plans: QuotePlanResult[] = []): Promise<boolean> {
+export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: string, approval: ApprovalRow, to: string, pageUrl: string | null, copyUrl: string | null = null, plans: QuotePlanResult[] = [], attachments: Attachment[] = []): Promise<boolean> {
   const dep = approval.deposit_cents
   const oneTime = approvalOneTimeCents(approval)
   const chosen = approval.snapshot.lines.filter((l) => l.chosen).map((l) => l.name)
@@ -69,6 +72,8 @@ export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: str
     paragraphs: [
       `Thank you! ${c.name} has your approval and will be in touch to schedule the work.`,
       dep > 0 ? `A deposit of ${formatCents(dep)} is due. You can pay it by card from your quote page.` : oneTime > 0 ? 'No deposit is due now.' : 'Nothing is due now.',
+      // A door sale: where the signed copy is, and the cancel-by day (16 CFR 429), from what was signed.
+      ...(approval.snapshot.doorSaleCancel ? [`${attachments.length ? 'Your signed agreement and two copies of the Notice of Cancellation are attached.' : 'Your signed agreement and the Notice of Cancellation are in your copy.'} You may cancel until midnight of ${longDayLabel(approval.snapshot.doorSaleCancel.cancelBy)}.`] : []),
       ...(recurring.length > 0 ? [`Your recurring service is set up${firstVisit ? `, with the first visit planned for ${formatDate(firstVisit)}` : ''}. ${terms.join(' ')}`] : []),
     ],
     rows: [
@@ -84,7 +89,7 @@ export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: str
       copyUrl && pageUrl ? `You can also open your quote page: ${pageUrl}` : '',
       cardUrl ? `Optional: save a card so your service invoices are paid automatically. You enter it yourself on a secure page and can say no: ${cardUrl}` : '',
     ].filter(Boolean).join('\n\n') || undefined,
-  }))
+  }), attachments)
   if (!r.ok) console.error('quote approval confirmation not sent:', r.error)
   return r.ok
 }

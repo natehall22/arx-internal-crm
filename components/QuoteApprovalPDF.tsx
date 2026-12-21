@@ -8,6 +8,7 @@
 import React from 'react'
 import { Document, Image, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
 
+import { DOOR_SALE_CANCEL_STATEMENT, type DoorSaleCancelNotice } from '@/lib/contracts/terms'
 import { formatCents, formatDateTime } from '@/lib/format'
 import { quantityWithUnit } from '@/lib/price-list'
 import { recurringValueLines } from '@/lib/quotes/recurring'
@@ -31,6 +32,13 @@ export type QuoteApprovalPdfData = {
   approval: { typedName: string; approvedAt: string; ip: string | null }
   /** A door soft wash: the signature the customer drew with a finger (PNG data URL). Absent = typed name only, as before. */
   drawnSignature?: string
+  /**
+   * A door sale (16 CFR 429): the cancel statement is printed in bold beside the signature and the filled-in Notice of Cancellation
+   * follows TWICE (the buyer's two copies), all in bold type of 10 points or more. Absent = every other approval, unchanged.
+   */
+  doorNotice?: DoorSaleCancelNotice
+  /** Signed on the rep's phone: who the rep was and whether a code was verified (the certificate has the rest). */
+  inPerson?: { repName: string; codeVerified: boolean }
 }
 
 const ink = '#2c2c2a'
@@ -45,7 +53,29 @@ const styles = StyleSheet.create({
   desc: { fontSize: 9, marginTop: 1 },
   total: { fontSize: 12, fontWeight: 'bold' },
   box: { marginTop: 18, padding: 10, borderWidth: 1, borderColor: ink },
+  /** 16 CFR 429.1(a)/(b): bold face, at least 10 points. Named so a test can hold the rule. */
+  cancelStatement: { fontFamily: 'Helvetica-Bold', fontSize: 11, marginBottom: 8 },
+  noticeTitle: { fontFamily: 'Helvetica-Bold', fontSize: 16, marginBottom: 10, textTransform: 'uppercase' },
+  noticeText: { fontFamily: 'Helvetica-Bold', fontSize: 10.5, marginBottom: 8, lineHeight: 1.35 },
 })
+
+/** One copy of the Notice of Cancellation (the PDF prints two). */
+function NoticeCopy({ n }: { n: DoorSaleCancelNotice }) {
+  return (
+    <Page size="LETTER" style={styles.page}>
+      <View>
+        <Text style={styles.noticeTitle}>{n.title}</Text>
+        <Text style={styles.noticeText}>Date of transaction: {n.transactionDate}</Text>
+        {n.paragraphs.map((p, i) => <Text key={i} style={styles.noticeText}>{p}</Text>)}
+        {n.seller.map((l, i) => <Text key={`s${i}`} style={{ ...styles.noticeText, marginBottom: 1 }}>{l}</Text>)}
+        <Text style={{ ...styles.noticeText, marginTop: 8 }}>{n.deadlineLine}.</Text>
+        <Text style={{ ...styles.noticeText, marginTop: 16 }}>{n.cancelLine}</Text>
+        <Text style={{ ...styles.noticeText, marginTop: 24 }}>________________________          ______________________________________</Text>
+        <Text style={styles.noticeText}>(Date)                                            (Buyer’s signature)</Text>
+      </View>
+    </Page>
+  )
+}
 
 export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
   const chosen = data.lines.filter((l) => l.chosen)
@@ -120,7 +150,8 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
         ) : null}
 
         <View style={styles.box} wrap={false}>
-          <Text style={{ fontWeight: 'bold' }}>Approved online by {data.approval.typedName}</Text>
+          {data.doorNotice ? <Text style={styles.cancelStatement}>{DOOR_SALE_CANCEL_STATEMENT}</Text> : null}
+          <Text style={{ fontWeight: 'bold' }}>{data.inPerson ? `Signed in person by ${data.approval.typedName}` : `Approved online by ${data.approval.typedName}`}</Text>
           <Text>{formatDateTime(data.approval.approvedAt)}{data.approval.ip ? `  |  IP ${data.approval.ip}` : ''}</Text>
           {data.drawnSignature ? (
             <>
@@ -131,8 +162,11 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
           ) : (
             <Text style={styles.small}>The customer typed their name and agreed to the terms above.</Text>
           )}
+          {data.inPerson ? <Text style={styles.small}>Signed on the phone of {data.inPerson.repName}, a company representative{data.inPerson.codeVerified ? ', after the customer typed in a code sent to their own email' : ''}. See the certificate of completion.</Text> : null}
         </View>
       </Page>
+      {data.doorNotice ? <NoticeCopy n={data.doorNotice} /> : null}
+      {data.doorNotice ? <NoticeCopy n={data.doorNotice} /> : null}
     </Document>
   )
 }

@@ -47,7 +47,10 @@ import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine }
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
+import type { DoorSaleCancelFacts } from '@/lib/contracts/terms'
+import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
+import { softWashCancelFacts } from '@/lib/soft-wash-notice'
 
 export const FINALIZE_LEASE_MS = 2 * 60_000
 const OPEN_STATUSES = ['draft', 'sent', 'viewed']
@@ -126,6 +129,13 @@ export type ApprovalSnapshot = {
   }>
   /** A door soft wash: the customer's signature drawn with a finger (PNG data URL, lib/signing-input.ts rule), printed on the PDF. */
   drawnSignature?: string
+  /**
+   * A door sale (16 CFR 429): the seller, transaction day and cancel-by day as they stood at signing (lib/soft-wash-notice.ts). The PDF
+   * prints the cancel statement by the signature and the Notice of Cancellation twice from THIS, never from today's brand or clock.
+   */
+  doorSaleCancel?: DoorSaleCancelFacts
+  /** Signed in person on the rep's phone (lib/signing/in-person.ts `checkInPerson`): rep, consent, GPS, code, photo. Absent = signed on the link. */
+  inPerson?: InPersonEvidence
 }
 
 const APPROVAL_COLS =
@@ -164,7 +174,18 @@ export type ApproveResult =
 export async function approveQuote(
   admin: SupabaseClient,
   link: QuoteLinkRow,
-  input: { typedName: unknown; selectedIds: unknown; fingerprint: unknown; agreed: unknown; ip: string; userAgent: string | null; pageUrl: string | null; signature?: unknown },
+  input: {
+    typedName: unknown
+    selectedIds: unknown
+    fingerprint: unknown
+    agreed: unknown
+    ip: string
+    userAgent: string | null
+    pageUrl: string | null
+    signature?: unknown
+    /** Signed on the rep's phone: the evidence `checkInPerson` returned (the route ran the gate first). Same function, same plan path. */
+    inPerson?: InPersonEvidence
+  },
   now: Date = new Date()
 ): Promise<ApproveResult> {
   const orgId = link.org_id
@@ -231,6 +252,12 @@ export async function approveQuote(
       if (!room) return { ok: false, status: 409, error: 'That wash day just filled up. Please contact us to pick another day.' }
     }
   }
+  // A door sale names its seller and cancel-by day (16 CFR 429). No brand / office address = no notice = not signed (the page says so too).
+  let doorSaleCancel: DoorSaleCancelFacts | null = null
+  if (ctx.softWash) {
+    doorSaleCancel = await softWashCancelFacts(admin, orgId, now).catch(() => null)
+    if (!doorSaleCancel) return { ok: false, status: 409, error: 'This agreement can’t be signed online yet. Please contact us.' }
+  }
   const estimateCents = rec.chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0)
   const planOnly = price.totalCents <= 0 && rec.chosen.length > 0
   if (price.totalCents <= 0 && estimateCents <= 0) return { ok: false, status: 400, error: 'The total must be more than $0' }
@@ -278,6 +305,8 @@ export async function approveQuote(
     ...(recurringSnap.length > 0 ? { recurring: recurringSnap, recurringEstimateCents: estimateCents } : {}),
     ...(planOnly ? { planOnly: true } : {}),
     ...(drawn ? { drawnSignature: drawn } : {}),
+    ...(doorSaleCancel ? { doorSaleCancel } : {}),
+    ...(input.inPerson ? { inPerson: input.inPerson } : {}),
   }
   const { data: row, error } = await orgDb(admin, orgId)
     .from('quote_approvals')
@@ -602,17 +631,36 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
       const { sendApprovalConfirmation } = await import('@/lib/quotes/send')
       // The customer's copy goes through the signing-token download route (never a bucket URL), like a signed contract's.
       const copyUrl = pdfPath && contractToken ? customerSignedDocUrl('contract', contractToken, await tryOrgAppUrl(orgId, 'quote approval copy')) : null
-      const sent = await sendApprovalConfirmation(admin, orgId, approval, proposal.customer_email, opts.pageUrl ?? null, copyUrl, plans).catch((e) => {
+      // A door sale: the signed copy (agreement + the two cancellation notices) goes WITH the email, so the buyer holds it at once.
+      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, proposal.proposal_number) : []
+      const sent = await sendApprovalConfirmation(admin, orgId, approval, proposal.customer_email, opts.pageUrl ?? null, copyUrl, plans, attachments).catch((e) => {
         console.error('quote approval confirmation failed', e)
         return false
       })
       if (sent) await setApproval(admin, orgId, approvalId, { confirmation_sent_at: new Date().toISOString() })
+      else if (snap.doorSaleCancel) {
+        // The buyer must get the signed copy and notices: the office follows up by hand.
+        const { ringOffice } = await import('@/lib/signing/in-person')
+        await ringOffice(admin, orgId, { type: 'signed_copy_not_delivered', title: 'Signed copy not delivered', body: `The signed soft wash copy for ${proposal.customer_name || 'a customer'} could not be emailed. Send it by hand.`, link: approval.opportunity_id ? `/opportunities/${approval.opportunity_id}` : '/proposals', data: { proposal_id: proposal.id } })
+      }
     }
     return announced
   } catch (e) {
     console.error('finalizeApproval failed (will be retried)', approvalId, e)
     await orgDb(admin, orgId).from('quote_approvals').update({ finalize_error: (e instanceof Error ? e.message : 'unknown').slice(0, 300), finalize_claimed_at: null }).eq('id', approvalId)
     return false
+  }
+}
+
+/** The stored signed PDF as an email attachment ([] when it cannot be read: the email still goes, with the download link). */
+async function signedCopyAttachment(admin: SupabaseClient, path: string, number: string | null): Promise<Array<{ filename: string; content: Buffer; contentType: string }>> {
+  try {
+    const { data, error } = await admin.storage.from('files').download(path)
+    if (error || !data) return []
+    return [{ filename: `Signed agreement${number ? ` ${number}` : ''}.pdf`, content: Buffer.from(await (data as Blob).arrayBuffer()), contentType: 'application/pdf' }]
+  } catch (e) {
+    console.error('signed copy could not be attached (the email still goes)', e)
+    return []
   }
 }
 

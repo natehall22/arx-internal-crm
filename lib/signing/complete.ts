@@ -21,6 +21,7 @@ import { buildCertificatePdf } from '@/lib/signing/certificate'
 import { ensureEnvelope, documentTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
+import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import type { EnvelopeRow, SigningKind } from '@/lib/signing/types'
@@ -47,7 +48,16 @@ async function download(admin: SupabaseClient, path: string): Promise<Buffer | n
 
 export async function completeEnvelope(
   admin: SupabaseClient,
-  args: { kind: SigningKind; docId: string; orgId: string; /** Signed on the rep's own device (change order made in person). */ inPerson?: boolean }
+  args: {
+    kind: SigningKind
+    docId: string
+    orgId: string
+    /**
+     * Signed on the rep's own device. `true` = the change order made in person (as before). The evidence object from
+     * lib/signing/in-person.ts `checkInPerson` (who, where, consent, code) is printed on the certificate as "Signed in person".
+     */
+    inPerson?: boolean | InPersonEvidence
+  }
 ): Promise<CompleteResult> {
   try {
     const row = await loadDocRow(admin, args.kind, args.orgId, args.docId)
@@ -83,7 +93,7 @@ export async function completeEnvelope(
       user_agent: row.customer_user_agent ?? null,
       consent_version: row.consent_version ?? null,
       created_at: row.customer_signed_at,
-      meta: args.inPerson ? { inPerson: true } : {},
+      meta: args.inPerson ? { inPerson: true, ...(typeof args.inPerson === 'object' ? { repUserId: args.inPerson.repUserId, codeVerified: !!args.inPerson.codeVerifiedAt, gps: args.inPerson.gps } : {}) } : {},
     })
     await recordSigningEvent(admin, { ...base, event: 'completed', actor_type: 'system', created_at: row.customer_signed_at })
     if (env.status !== 'completed') {
@@ -133,6 +143,7 @@ export async function completeEnvelope(
         },
         events: events.map((e) => ({ event: e.event, actor_type: e.actor_type, actor_name: e.actor_name, ip: e.ip, created_at: e.created_at, meta: e.meta })),
         generatedAt: new Date().toISOString(),
+        inPerson: typeof args.inPerson === 'object' ? args.inPerson : null,
       })
       void customerSigner
       const certPath = `org/${args.orgId}/signing/${args.kind}/${args.docId}_certificate_${Date.now()}.pdf`

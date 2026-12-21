@@ -9,6 +9,9 @@ import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
 import { buildQuoteView, companyForQuote, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
+import { doorSaleCancelNotice } from '@/lib/contracts/terms'
+import { inPersonConsentFor } from '@/lib/signing/in-person'
+import { softWashCancelFacts } from '@/lib/soft-wash-notice'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import QuoteClient from '@/components/quotes/QuoteClient'
@@ -67,5 +70,13 @@ export default async function QuotePage({ params }: { params: { token: string } 
     }
   } else if (p.expires_at && Date.parse(p.expires_at) < Date.now()) state = 'expired'
   else if (!['draft', 'sent', 'viewed'].includes(String(p.status))) state = 'unavailable'
-  return <QuoteClient token={params.token} view={buildQuoteView({ ctx, state, company, approval: approvalView, photos: await loadQuotePhotos(admin, orgId, ctx) })} />
+  // A door sale still open: the cancellation notice as if signed now, and what signing on the rep's phone needs.
+  let doorNotice: ReturnType<typeof doorSaleCancelNotice> | null | undefined
+  let inPerson: Awaited<ReturnType<typeof inPersonConsentFor>> | undefined
+  if (ctx.softWash && state === 'open') {
+    const facts = await softWashCancelFacts(admin, orgId).catch(() => null)
+    doorNotice = facts ? doorSaleCancelNotice(facts) : null
+    inPerson = await inPersonConsentFor(admin, orgId).catch(() => undefined)
+  }
+  return <QuoteClient token={params.token} view={buildQuoteView({ ctx, state, company, approval: approvalView, photos: await loadQuotePhotos(admin, orgId, ctx), doorNotice, inPerson })} />
 }

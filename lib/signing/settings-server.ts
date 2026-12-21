@@ -10,8 +10,8 @@ import { defaultSigningSettings, readSigningSettings, SIGNING_SETTINGS_KEY, type
 export async function loadSigningSettings(admin: SupabaseClient, orgId: string): Promise<SigningSettings> {
   const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   if (error) {
-    console.error('[signing] could not read the company signing settings; consent treated as required', error.message)
-    return { ...defaultSigningSettings(false), consentStep: true }
+    console.error('[signing] could not read the company signing settings; consent and the in-person code treated as required', error.message)
+    return { ...defaultSigningSettings(false), consentStep: true, inPersonCode: true }
   }
   return readSigningSettings((data as { settings?: unknown } | null)?.settings ?? {})
 }
