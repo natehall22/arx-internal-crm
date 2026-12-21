@@ -46,9 +46,9 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
     if (fence.kind === 'org') return await loadOrgLookStyle(admin, fence.orgId)
     const userId = unverifiedTokenSubject(token)
     if (!userId) return {}
-    // org-scope-ok: finds the signed-in person's own company (by their user id) to pick its colors; returns colors only.
     // Two steps on purpose: embedding orgs from users is ambiguous (users.org_id AND orgs.install_scheduling_user_id), and
     // PostgREST refuses an ambiguous embed, which silently left every company Plain on hosts without a company address.
+    // org-scope-ok: finds the signed-in person's own company (by their user id) to pick its colors; returns colors only.
     const { data, error } = await admin.from('users').select('org_id').eq('id', userId).maybeSingle()
     if (error) console.error('[company-look] user company not readable; plain look', error.message)
     return await loadOrgLookStyle(admin, (data as { org_id?: string | null } | null)?.org_id ?? null)
