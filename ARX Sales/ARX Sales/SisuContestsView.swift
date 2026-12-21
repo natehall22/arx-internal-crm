@@ -150,6 +150,9 @@ final class SisuContestsModel: ObservableObject {
     @Published var hasLoaded = false
     /// One prize request at a time: set before the network call, so a second tap does nothing.
     @Published var requestingItemId: String?
+    /// One key per prize item per attempt: kept after a timeout / lost connection so a re-tap is the SAME request to the
+    /// server; dropped once the request is confirmed or the server definitely refused it.
+    private var pendingKeys: [String: String] = [:]
 
     private let decoder = JSONDecoder()
 
@@ -260,10 +263,12 @@ final class SisuContestsModel: ObservableObject {
         guard requestingItemId == nil else { return nil }
         requestingItemId = item.id
         defer { requestingItemId = nil }
-        let key = UUID().uuidString
+        let key = pendingKeys[item.id] ?? UUID().uuidString
+        pendingKeys[item.id] = key
         let before = openCount(for: item.name)
         do {
             try await APIClient.sisuRequestPrize(itemId: item.id, requestKey: key)
+            pendingKeys[item.id] = nil
             await load(userId: userId)
             return "Requested \(item.name). You will get a notification when it is approved."
         } catch let urlError as URLError {
@@ -271,6 +276,7 @@ final class SisuContestsModel: ObservableObject {
                 // The answer may have been lost after the server saved it: look before saying anything.
                 await load(userId: userId)
                 if !isOffline, openCount(for: item.name) > before {
+                    pendingKeys[item.id] = nil
                     return "Requested \(item.name). You will get a notification when it is approved."
                 }
                 return "Checking… could not confirm that the request went through. Look under My prize requests before trying again."
@@ -280,6 +286,8 @@ final class SisuContestsModel: ObservableObject {
             }
             return "Could not send the request. Try again."
         } catch {
+            // The server answered with a refusal (not enough points, prize gone): this attempt is over.
+            pendingKeys[item.id] = nil
             return error.localizedDescription
         }
     }

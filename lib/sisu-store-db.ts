@@ -114,11 +114,21 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
   const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   const status = initialRedemptionStatus((org as { settings?: { sisu?: unknown } } | null)?.settings?.sisu)
   const nowIso = new Date().toISOString()
-  const { data: made, error } = await db
-    .from('sisu_prize_redemptions')
-    .insert({ user_id: actor.id, item_id: it.id, item_name: it.name, points: it.points, status, ...(status === 'approved' ? { decided_at: nowIso } : {}) })
-    .select('id')
-    .single()
+  const base = { user_id: actor.id, item_id: it.id, item_name: it.name, points: it.points, status, ...(status === 'approved' ? { decided_at: nowIso } : {}) }
+  const insertRow = (row: Record<string, unknown>) => db.from('sisu_prize_redemptions').insert(row).select('id').single()
+  // With the request_key column (migration 202612210060) the database itself closes the in-flight race: a second insert
+  // with the same key is a unique violation and answers with the request the first one made. Before the migration is
+  // applied the column is missing (42703 / PGRST204): insert without it (the audit-row lookup above is the fallback).
+  let { data: made, error } = requestKey ? await insertRow({ ...base, request_key: requestKey }) : await insertRow(base)
+  if (requestKey && error) {
+    const code = (error as { code?: string }).code
+    if (code === '23505') {
+      const { data: same } = await db.from('sisu_prize_redemptions').select('id, status').eq('user_id', actor.id).eq('request_key', requestKey).maybeSingle()
+      if (same) return { ok: true, id: (same as { id: string }).id, status: (same as { status: RedemptionStatus }).status }
+    } else if (code === '42703' || code === 'PGRST204') {
+      ;({ data: made, error } = await insertRow(base))
+    }
+  }
   if (error || !made) return { ok: false, status: 500, error: 'Not sent. Try again.' }
   const id = (made as { id: string }).id
   const after = await loadPoints(admin, orgId, actor.id)

@@ -459,6 +459,26 @@ describe('prize store: request, owner approves, handed out takes the points off 
     // Someone else's key never returns my request.
     expect(await requestRedemption(db.client, ORG, actor(R2, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')).toMatchObject({ ok: false })
   })
+  it('without the request_key column (migration not applied) the insert falls back and still works', async () => {
+    const db = store()
+    const real = db.client.from.bind(db.client)
+    let first = true
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      const q = real(t) as { insert: (r: Record<string, unknown>) => unknown }
+      if (t !== 'sisu_prize_redemptions') return q
+      const ins = q.insert.bind(q)
+      q.insert = (r: Record<string, unknown>) => {
+        if ('request_key' in r && first) {
+          first = false
+          return { select: () => ({ single: async () => ({ data: null, error: { code: '42703', message: 'column does not exist' } }) }) }
+        }
+        return ins(r)
+      }
+      return q
+    }
+    expect(await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-cccccccc-3')).toMatchObject({ ok: true, status: 'requested' })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
+  })
   it('the rep cancels their own request (not someone else\'s); held points come back', async () => {
     const db = store()
     const { id } = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)) as { id: string }
