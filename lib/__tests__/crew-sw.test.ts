@@ -89,11 +89,11 @@ describe('crew-sw.js', () => {
     expect(r.intercepted).toBe(false)
   })
   it('activating deletes only its OWN old caches (never the canvass worker’s)', async () => {
-    const { handlers, stores } = load({ 'crew-pages-v0': {}, [CREW_PAGE_CACHE]: {}, 'canvass-v4': {}, 'canvass-runtime-v4': {} })
+    const { handlers, stores } = load({ 'crew-pages-v0': {}, [CREW_PAGE_CACHE]: {}, 'canvass-v5': {}, 'canvass-runtime-v5': {} })
     const waits: Promise<unknown>[] = []
     handlers.activate({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
-    expect(Object.keys(stores).sort()).toEqual([CREW_PAGE_CACHE, 'canvass-runtime-v4', 'canvass-v4'].sort())
+    expect(Object.keys(stores).sort()).toEqual([CREW_PAGE_CACHE, 'canvass-runtime-v5', 'canvass-v5'].sort())
   })
   it('never touches page storage (the outbox and the photo queue live there)', () => {
     expect(SRC).not.toMatch(/deleteDatabase|indexedDB|localStorage/)
@@ -127,12 +127,12 @@ describe('crew-sw.js — My day per person, kill switch', () => {
     expect((nobody.answer as { status: number }).status).toBe(503) // nobody known on this phone (signed out): nothing opens
   })
   it('kill switch: { off: true } unregisters the worker and deletes every crew- cache (never the canvass ones)', async () => {
-    const { handlers, stores, sandbox } = load({ [CREW_PAGE_CACHE]: { x: 1 }, [`${CREW_MY_CACHE_PREFIX}u1`]: { x: 1 }, 'canvass-v4': {} })
+    const { handlers, stores, sandbox } = load({ [CREW_PAGE_CACHE]: { x: 1 }, [`${CREW_MY_CACHE_PREFIX}u1`]: { x: 1 }, 'canvass-v5': {} })
     ;(sandbox.fetch as jest.Mock).mockImplementation(async (u: string) => (u === CREW_SW_KILL_URL ? { ok: true, json: async () => ({ off: true }) } : resp()))
     const waits: Promise<unknown>[] = []
     handlers.activate({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
     await Promise.all(waits)
-    expect(Object.keys(stores)).toEqual(['canvass-v4'])
+    expect(Object.keys(stores)).toEqual(['canvass-v5'])
     expect((sandbox.self as { registration: { unregister: jest.Mock } }).registration.unregister).toHaveBeenCalled()
   })
   it('kill switch off (or no signal): nothing changes', async () => {

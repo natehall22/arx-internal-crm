@@ -83,6 +83,11 @@ describe('canvass-sw.js caching rules', () => {
     await done
     expect(Object.keys(stores).sort()).toEqual(['canvass-runtime-v5', 'canvass-v5', 'crew-meta', 'crew-my-u1', 'crew-pages-v1', 'crew-static-v1', 'other-app'])
   })
+  it('the canvass settings "Clear cache" button deletes only canvass- caches (never the crew page caches)', () => {
+    const src = readFileSync(join(process.cwd(), 'app/(canvass-app)/canvass/settings/page.tsx'), 'utf8')
+    expect(src).toMatch(/cacheNames\.filter\(\(name\) => name\.startsWith\('canvass-'\)\)\.map\(\(name\) => caches\.delete\(name\)\)/)
+    expect(src).not.toMatch(/cacheNames\.map\(name => caches\.delete\(name\)\)/)
+  })
   it('does not skipWaiting or claim by itself', () => {
     const src = readFileSync(join(process.cwd(), 'public/canvass-sw.js'), 'utf8')
     expect(src.replace(/\/\/.*$/gm, '')).not.toMatch(/clients\.claim\(\)/)

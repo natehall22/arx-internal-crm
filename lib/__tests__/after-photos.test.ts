@@ -193,3 +193,13 @@ describe('service visit Done (crew phone)', () => {
     expect((await visitAction(req({ action: 'done', result: 'green' }), visitP('v2'))).status).toBe(200)
   })
 })
+
+describe('the settings card saves only what the owner changed', () => {
+  it('an untouched box is never sent, so saving the card never pins the company default', async () => {
+    const { changedRules } = await import('@/components/service-plans/AfterPhotosSettingsCard')
+    const loaded = { lot: true, visits: true, startAway: true }
+    expect(changedRules(loaded, { lot: false, visits: true, startAway: true })).toEqual({ lot: false })
+    expect(changedRules(loaded, { ...loaded })).toBeNull()
+    expect(changedRules(loaded, { lot: true, visits: true, startAway: false })).toEqual({ startAway: false })
+  })
+})
