@@ -86,7 +86,8 @@ export default function CanvassSettingsPage() {
       localStorage.removeItem('canvass-offline-store')
       if ('caches' in window) {
         const cacheNames = await caches.keys()
-        await Promise.all(cacheNames.map(name => caches.delete(name)))
+        // Only the canvass app's own caches: never the crew page's crew-* caches (same origin, same Cache Storage).
+        await Promise.all(cacheNames.filter((name) => name.startsWith('canvass-')).map((name) => caches.delete(name)))
       }
       alert('Cache cleared')
     }

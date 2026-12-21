@@ -7,19 +7,28 @@ import { StarterFormList } from '@/components/signing/StarterForms'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { toast } from '@/components/ui/toast'
 import { computeSigningStats, signingMatches, signingTiles, type SigningShow } from '@/lib/signing-tiles'
+import { canSignNow, cleanSigningOrder, waitingOn, type SignerLite } from '@/lib/signing/requests/types'
 import type { PlacedField } from '@/lib/signing/requests/types'
 import type { StarterSummary } from '@/lib/signing/starter-forms'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
-type Signer = { role_label?: string; role?: string; name: string; status: string; order_index?: number; order?: number }
-type Item = { id: string; title: string; status: string; created_at: string; completed_at?: string | null; expires_at: string; signers: Signer[] }
+type Signer = { id?: string; role_label?: string; role?: string; name: string; status: string; order_index?: number; order?: number; is_company?: boolean }
+type Item = { id: string; title: string; status: string; signing_order?: string; created_at: string; completed_at?: string | null; expires_at: string; signers: Signer[] }
 type Template = { id: string; name: string; page_count: number; roles: Array<{ key: string; label: string }> }
-type Detail = { id: string; title: string; status: string; statusLabel: string; signers: Array<{ id: string; role: string; name: string; email: string | null; status: string; signedAt: string | null }>; events: Array<{ event: string; at: string; actor: string; signer: string | null }>; hasSigned: boolean; hasCertificate: boolean; pdfSha256: string | null; voidReason: string | null; declineReason: string | null }
+type Detail = { id: string; title: string; status: string; statusLabel: string; signingOrder?: string; signers: Array<{ id: string; role: string; name: string; email: string | null; order?: number; isCompany?: boolean; status: string; signedAt: string | null }>; events: Array<{ event: string; at: string; actor: string; signer: string | null }>; hasSigned: boolean; hasCertificate: boolean; pdfSha256: string | null; voidReason: string | null; declineReason: string | null }
 
 const CHIP: Record<string, string> = { pending: 'bg-amber-100 text-amber-900', sent: 'bg-amber-100 text-amber-900', viewed: 'bg-blue-100 text-blue-900', completed: 'bg-green-100 text-green-900', declined: 'bg-red-100 text-red-900', voided: 'bg-gray-200 text-gray-900', expired: 'bg-gray-200 text-gray-900' }
 const LABEL: Record<string, string> = { pending: 'Waiting', sent: 'Sent', viewed: 'Opened', completed: 'Signed', declined: 'Declined', voided: 'Voided', expired: 'Expired', signed: 'Signed' }
 const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '')
+
+/** "Waiting on: Pat Lee (2 of 3)" on a "Sign in order" request; "Waiting on: Pat Lee, Sam Roe" when everyone signs at once. */
+function waitingLine(order: string | undefined, signers: Array<SignerLite & { name: string }>): string | null {
+  const w = waitingOn(cleanSigningOrder(order), signers)
+  if (!w) return null
+  return `Waiting on: ${w.names.join(', ')}${w.position ? ` (${w.position} of ${w.total})` : ''}`
+}
+const listSigners = (r: Item) => r.signers.map((s, i) => ({ id: String(s.id ?? i), role_key: String(s.role_label ?? i), order_index: Number(s.order_index ?? i), status: s.status, is_company: s.is_company === true, name: s.name }))
 
 const SHOW_LABEL: Record<SigningShow, string> = { waiting: 'Waiting for a signature', sent_week: 'Sent this week', signed_week: 'Signed this week', stuck: 'Declined or expired' }
 
@@ -91,15 +100,18 @@ export default function SigningList({ show: initialShow = null, openId = null }:
         {items?.length === 0 && <p className="text-base">Nothing sent yet.</p>}
         {items && items.length > 0 && listed.length === 0 && <p className="text-base">Nothing matches.</p>}
         <ul className="space-y-2">
-          {listed.map((r) => (
+          {listed.map((r) => {
+            const waiting = r.status === 'pending' && new Date(r.expires_at).getTime() > now ? waitingLine(r.signing_order, listSigners(r)) : null
+            return (
             <li key={r.id} ref={r.id === openId ? openRow : undefined} className="scroll-mt-20 rounded-lg border-2 border-gray-300 bg-white">
               <button type="button" className="flex min-h-[56px] w-full items-center justify-between gap-2 p-3 text-left" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
-                <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span></span>
+                <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span>{waiting && <span className="block text-base font-semibold">{waiting}</span>}</span>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${CHIP[r.status] ?? CHIP.pending}`}>{LABEL[r.status] ?? r.status}</span>
               </button>
               {open === r.id && <RequestDetail id={r.id} onChanged={load} onReady={r.id === openId ? scrollToOpen : undefined} />}
             </li>
-          ))}
+            )
+          })}
         </ul>
       </section>
       {bulk && <BulkDialog template={bulk} onClose={() => setBulk(null)} onDone={() => { setBulk(null); void load() }} />}
@@ -125,13 +137,19 @@ function RequestDetail({ id, onChanged, onReady }: { id: string; onChanged: () =
   }
   if (!d) return <p className="p-3 text-base">Loading…</p>
   const open = d.status === 'pending' || d.status === 'sent' || d.status === 'viewed' || d.status === 'expired'
+  const order = cleanSigningOrder(d.signingOrder)
+  const lite = d.signers.map((s, i) => ({ id: s.id, role_key: s.role, order_index: Number(s.order ?? i), status: s.status, is_company: s.isCompany === true, name: s.name }))
+  const waiting = open && d.status !== 'expired' ? waitingLine(order, lite) : null
   return (
     <div className="border-t border-gray-300 p-3 text-base">
+      {order === 'serial' && <p className="mb-2">Signed in order: each person gets the email when the one before them finishes.</p>}
+      {waiting && <p className="mb-2 font-semibold">{waiting}</p>}
       <ul className="space-y-2">
         {d.signers.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-            <span><strong>{s.role}:</strong> {s.name} {s.email ? `· ${s.email}` : ''} · {LABEL[s.status] ?? s.status}{s.signedAt ? ` ${day(s.signedAt)}` : ''}</span>
-            {open && s.status !== 'signed' && (
+            <span>{order === 'serial' && <span className="mr-1 font-semibold">{lite.findIndex((x) => x.id === s.id) + 1}.</span>}<strong>{s.role}:</strong> {s.name} {s.email ? `· ${s.email}` : ''} · {LABEL[s.status] ?? s.status}{s.signedAt ? ` ${day(s.signedAt)}` : ''}</span>
+            {open && s.status !== 'signed' && !canSignNow(order, lite, s.id) && s.status !== 'declined' && <span>Waits their turn</span>}
+            {open && s.status !== 'signed' && canSignNow(order, lite, s.id) && (
               <span className="flex gap-2">
                 <button type="button" className={btn} disabled={!!busy} onClick={() => act('resend', { signerId: s.id }, 'Sent again')}>Resend</button>
                 <button type="button" className={btn} disabled={!!busy} onClick={() => act('remind', { signerId: s.id }, 'Reminder sent')}>Remind</button>

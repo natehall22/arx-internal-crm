@@ -8,7 +8,7 @@ import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
 import { applySenderValues } from '@/lib/signing/requests/prefill'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
-import { firstWave } from '@/lib/signing/requests/types'
+import { cleanSigningOrder, firstWave, reorderRoles, type SigningOrder } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 import { tryOrgAppUrl } from '@/lib/company-links'
@@ -39,7 +39,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/signing/requests — multipart: `file` (a PDF; or none when `payload.templateId` is given) + `payload` JSON
- * { title, templateId?, senderValues? ({ [blank label]: value }, for a saved form with sender blanks), roles, fields, signers: [{roleKey, name, email}], signingOrder?, message?, expiresInDays?, customerId?, opportunityId?, jobId? }.
+ * { title, templateId?, senderValues? ({ [blank label]: value }, for a saved form with sender blanks), roleOrder?, roles, fields, signers: [{roleKey, name, email}], signingOrder?, message?, expiresInDays?, customerId?, opportunityId?, jobId? }.
+ * signingOrder 'serial' = "Sign in order" (left out: a saved form's own default, else everyone at once); roleOrder = a saved form's role keys in the sender's order.
  * Stores the PDF, checks the plan, creates the request and emails the signers (all at once, or the first in line).
  */
 export async function POST(request: NextRequest) {
@@ -75,6 +76,7 @@ export async function POST(request: NextRequest) {
   let fields = payload.fields
   let templateId: string | null = null
   let stampedFrom: string | null = null
+  let order: SigningOrder = cleanSigningOrder(payload.signingOrder)
   if (payload.templateId) {
     const { data: t } = await g.admin.from('signature_templates').select('*').eq('org_id', orgId).eq('id', String(payload.templateId)).is('archived_at', null).maybeSingle()
     if (!t) return json({ error: 'Template not found' }, 404)
@@ -82,7 +84,8 @@ export async function POST(request: NextRequest) {
     const prepared = await applySenderValues(g.admin, orgId, t, payload.senderValues)
     if (!prepared.ok) return json({ error: prepared.error }, prepared.status)
     source = { path: prepared.path, sha256: prepared.sha256, pageCount: prepared.pageCount }
-    roles = t.roles
+    order = cleanSigningOrder(payload.signingOrder, cleanSigningOrder(t.signing_order))
+    roles = order === 'serial' ? reorderRoles(Array.isArray(t.roles) ? t.roles : [], payload.roleOrder) : t.roles
     fields = prepared.fields
     templateId = t.id
     stampedFrom = t.source_path
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
 
   const made = await createRequest(g.admin, {
     orgId, createdBy: g.userId, title: payload.title, sourcePath: source.path, sourceSha256: source.sha256, pageCount: source.pageCount, templateId,
-    signingOrder: 'parallel', // everyone at once (Nathan); only the company's countersignature waits, automatically
+    signingOrder: order, // everyone at once unless the sender switched on "Sign in order" (Nathan, 2026-12-21); the company's countersignature always waits
     message: payload.message, expiresInDays: payload.expiresInDays, roles, fields,
     signers: (Array.isArray(payload.signers) ? payload.signers : []) as NewSigner[], customerId: payload.customerId ?? null, opportunityId: payload.opportunityId ?? null, jobId: payload.jobId ?? null,
   })

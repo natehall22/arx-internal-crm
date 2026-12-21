@@ -8,14 +8,15 @@ import { AFTER_PHOTOS_SETTINGS_KEY, readAfterPhotosSettings } from '@/lib/after-
 import { loadOrgFeatures } from '@/lib/org-features'
 
 /**
- * OFF unless the owner ticked it (owner decision 2026-12-19: OFF for every company by default). Also OFF while the service plans module is
- * off: its checkbox lives on the Jobs & plans card under that module, so it could not be turned off there. Unreadable = OFF.
+ * ON for every company unless the owner turned it off (owner decision 2026-12-21, reversing 2026-12-19's OFF default; an explicit false
+ * wins). Still OFF while the service plans module is off: its checkbox lives on the Jobs & plans card under that module, so it could not be
+ * turned off there. Unreadable = OFF.
  */
 export async function loadStartAwayOn(admin: SupabaseClient, orgId: string): Promise<boolean> {
   try {
     const { data, error } = await admin.from('orgs').select(`ap:settings->${AFTER_PHOTOS_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
     if (error) throw error
-    if (readAfterPhotosSettings((data as { ap?: unknown } | null)?.ap ?? {}).startAway !== true) return false
+    if (readAfterPhotosSettings((data as { ap?: unknown } | null)?.ap ?? {}).startAway === false) return false
     return (await loadOrgFeatures(admin, orgId)).servicePlans === true
   } catch (e) {
     console.error('[after-photos] start check setting not readable, treating as off', orgId, e)

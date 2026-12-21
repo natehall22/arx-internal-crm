@@ -768,12 +768,14 @@ struct APIClient {
         return data
     }
 
-    static func post(path: String, body: some Encodable, timeout: TimeInterval = 15) async throws -> Data {
+    /// `surfaceServerError`: on a 4xx/5xx with `{ "error": "..." }`, throw `APIError.serverMessage` with the server's words
+    /// instead of `httpError(code)` (opt-in: existing callers match on `httpError`).
+    static func post(path: String, body: some Encodable, timeout: TimeInterval = 15, surfaceServerError: Bool = false) async throws -> Data {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        return try await post(path: path, body: body, accessToken: token, timeout: timeout)
+        return try await post(path: path, body: body, accessToken: token, timeout: timeout, surfaceServerError: surfaceServerError)
     }
 
-    static func post(path: String, body: some Encodable, accessToken: String, timeout: TimeInterval = 15) async throws -> Data {
+    static func post(path: String, body: some Encodable, accessToken: String, timeout: TimeInterval = 15, surfaceServerError: Bool = false) async throws -> Data {
         var req = URLRequest(url: URL(string: baseURL + path)!)
         req.httpMethod = "POST"
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -785,6 +787,11 @@ struct APIClient {
             throw APIError.invalidResponse
         }
         guard http.statusCode < 400 else {
+            if surfaceServerError,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let msg = obj["error"] as? String, !msg.isEmpty {
+                throw APIError.serverMessage(msg)
+            }
             throw APIError.httpError(http.statusCode)
         }
         return data
@@ -1290,6 +1297,8 @@ struct MobileAppCapabilities: Decodable, Equatable {
     let solarLayer: Bool
     /// Referred By decides who is paid on a deal; only payroll-attribution roles may set it.
     let referredByEdit: Bool
+    /// Company look colors (Settings → Company look). Nil / null colors = Plain. Older servers omit it.
+    let look: CompanyLookPayload?
 
     enum CodingKeys: String, CodingKey {
         case appAccess = "app_access"
@@ -1299,9 +1308,10 @@ struct MobileAppCapabilities: Decodable, Equatable {
         case roofAgeLayer = "roof_age_layer"
         case solarLayer = "solar_layer"
         case referredByEdit = "referred_by_edit"
+        case look
     }
 
-    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, roofAgeLayer: Bool = false, solarLayer: Bool = false, referredByEdit: Bool = false) {
+    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, roofAgeLayer: Bool = false, solarLayer: Bool = false, referredByEdit: Bool = false, look: CompanyLookPayload? = nil) {
         self.appAccess = appAccess
         self.opportunitiesTab = opportunitiesTab
         self.measureTab = measureTab
@@ -1309,6 +1319,7 @@ struct MobileAppCapabilities: Decodable, Equatable {
         self.roofAgeLayer = roofAgeLayer
         self.solarLayer = solarLayer
         self.referredByEdit = referredByEdit
+        self.look = look
     }
 
     init(from decoder: Decoder) throws {
@@ -1320,6 +1331,7 @@ struct MobileAppCapabilities: Decodable, Equatable {
         roofAgeLayer = try c.decodeIfPresent(Bool.self, forKey: .roofAgeLayer) ?? false
         solarLayer = try c.decodeIfPresent(Bool.self, forKey: .solarLayer) ?? false
         referredByEdit = try c.decodeIfPresent(Bool.self, forKey: .referredByEdit) ?? false
+        look = try? c.decodeIfPresent(CompanyLookPayload.self, forKey: .look)
     }
 }
 

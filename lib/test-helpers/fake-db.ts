@@ -116,6 +116,10 @@ export function createFakeDb(
         }
         out[m[1]] = v ?? null
       }
+      // Plain column alias: `id:contract_id` (rows keep every column besides; only when the row has the source column).
+      for (const m of Array.from(selectCols.matchAll(/(?:^|,)\s*([a-z_]+)\s*:\s*([a-z_]+)\s*(?=,|$)/g))) {
+        if (m[2] in r) out[m[1]] = r[m[2]]
+      }
       return out
     }
     const embeddedValue = (r: Row, path: string): unknown => {

@@ -143,9 +143,14 @@ export async function loadCrewLotScope(admin: SupabaseClient, orgId: string, sto
  * (open owner decision, 2026-12-19: hidden and refused for subs until the owner says otherwise). A read error = not ours (fails closed).
  */
 export async function crewIsOwnCrew(admin: SupabaseClient, crew: Crew): Promise<boolean> {
-  const { data, error } = await orgDb(admin, crew.orgId).from('sub_contractors').select('tracks_time').eq('id', crew.subId).maybeSingle()
-  if (error) return false
-  return (data as { tracks_time?: boolean | null } | null)?.tracks_time === true
+  return (await ownCrewState(admin, crew.orgId, crew.subId)) === true
+}
+
+/** THE "is this crew ours" read (`sub_contractors.tracks_time`): true = our own clocking crew, false = an outside sub, null = unreadable / not this company's crew. */
+export async function ownCrewState(admin: SupabaseClient, orgId: string, subId: string): Promise<boolean | null> {
+  const { data, error } = await orgDb(admin, orgId).from('sub_contractors').select('tracks_time').eq('id', subId).maybeSingle()
+  if (error || !data) return null
+  return (data as { tracks_time?: boolean | null }).tracks_time === true
 }
 
 export type CrewDayLoad = { ready: boolean; palletsLoaded: number | null }

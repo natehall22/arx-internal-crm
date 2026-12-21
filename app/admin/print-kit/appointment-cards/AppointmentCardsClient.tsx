@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Nav from '@/components/Nav'
 import { formatPhone } from '@/lib/format'
-import type { PrintKitBrand } from '@/lib/print-kit'
+import { appointmentKinds, type PrintKitBrand } from '@/lib/print-kit'
 
 type MarketerInfo = {
   name: string
@@ -19,14 +19,22 @@ const BLANK_MARKETER: MarketerInfo = { name: '', phone: '' }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-function AppointmentCard({ marketer, brand }: { marketer: MarketerInfo; brand: PrintKitBrand }) {
+function AppointmentCard({ marketer, brand, softWash }: { marketer: MarketerInfo; brand: PrintKitBrand; softWash: boolean }) {
   return (
     <div className="appointment-card">
       <div className="card-brand">
         {brand.useShield ? <img src="/brand/arx-shield.png" alt="" /> : brand.logoHref ? <img src={brand.logoHref} alt="" /> : null}
         <div>
           <strong>{brand.companyName}</strong>
-          <span>{brand.cardTagline}</span>
+        </div>
+      </div>
+
+      <div className="kind-block">
+        {softWash ? <p className="kind-note">Circle one</p> : null}
+        <div className="kind-row">
+          {appointmentKinds(brand, softWash).map((kind) => (
+            <span key={kind}>{kind}</span>
+          ))}
         </div>
       </div>
 
@@ -57,7 +65,7 @@ function AppointmentCard({ marketer, brand }: { marketer: MarketerInfo; brand: P
   )
 }
 
-export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand }) {
+export default function AppointmentCardsClient({ brand, softWash = false }: { brand: PrintKitBrand; softWash?: boolean }) {
   const DEFAULT_MARKETER = brand.useShield ? ROOFING_MARKETER : BLANK_MARKETER
   const [draft, setDraft] = useState<MarketerInfo>(DEFAULT_MARKETER)
   const [marketer, setMarketer] = useState<MarketerInfo>(DEFAULT_MARKETER)
@@ -131,7 +139,7 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
       <main className="appointment-card-kit mx-auto max-w-5xl px-4 pb-10">
         <section className="appointment-sheet bg-white shadow-lg">
           {Array.from({ length: 4 }).map((_, index) => (
-            <AppointmentCard key={index} marketer={marketer} brand={brand} />
+            <AppointmentCard key={index} marketer={marketer} brand={brand} softWash={softWash} />
           ))}
         </section>
       </main>
@@ -199,8 +207,7 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
           padding: 0.035in;
           width: 0.42in;
         }
-        .card-brand strong,
-        .card-brand span {
+        .card-brand strong {
           display: block;
         }
         .card-brand strong {
@@ -209,21 +216,13 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
           font-size: 0.17in;
           line-height: 1.05;
         }
-        .card-brand span {
-          color: #c9a84c;
-          font-size: 0.11in;
-          font-weight: 900;
-          letter-spacing: 0.04in;
-          margin-top: 0.04in;
-          text-transform: uppercase;
-        }
         .marketer-block {
           position: relative;
           text-align: center;
           z-index: 1;
         }
         .marketer-block p {
-          color: #c9a84c;
+          color: #8a6a1f;
           font-size: 0.12in;
           font-weight: 900;
           letter-spacing: 0.035in;
@@ -252,7 +251,7 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
           z-index: 1;
         }
         .write-row label span {
-          color: #c9a84c;
+          color: #8a6a1f;
           display: block;
           font-size: 0.14in;
           font-weight: 900;
@@ -265,8 +264,8 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
           height: 0.34in;
         }
         .day-note {
-          color: #64748b;
-          font-size: 0.095in;
+          color: #1b3a6b;
+          font-size: 0.115in;
           font-weight: 800;
           letter-spacing: 0.018in;
           margin-bottom: -0.03in;
@@ -274,6 +273,38 @@ export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand
           text-align: center;
           text-transform: uppercase;
           z-index: 1;
+        }
+        .kind-block {
+          position: relative;
+          z-index: 1;
+        }
+        .kind-note {
+          color: #1b3a6b;
+          font-size: 0.115in;
+          font-weight: 800;
+          letter-spacing: 0.018in;
+          margin-bottom: 0.05in;
+          text-align: center;
+          text-transform: uppercase;
+        }
+        .kind-row {
+          display: flex;
+          gap: 0.08in;
+          justify-content: center;
+        }
+        .kind-row span {
+          background: #fff;
+          border: 0.025in solid #1b3a6b;
+          border-radius: 999px;
+          color: #1b3a6b;
+          flex: 1 1 0;
+          font-size: 0.135in;
+          font-weight: 900;
+          letter-spacing: 0.01in;
+          padding: 0.08in 0.06in;
+          text-align: center;
+          text-transform: uppercase;
+          white-space: nowrap;
         }
         .day-row {
           display: grid;

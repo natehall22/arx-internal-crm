@@ -19,8 +19,9 @@ export type HeatTriggerMetric =
   | 'doors_knocked'
   | 'close_rate'
   | 'upgrade_attached'
+  | 'soft_wash_sales'
 
-export type HeatRewardType = 'cash' | 'gift_card' | 'recognition'
+export type HeatRewardType = 'cash' | 'gift_card' | 'recognition' | 'prize'
 
 export type HeatStatus = 'draft' | 'active' | 'completed' | 'cancelled'
 

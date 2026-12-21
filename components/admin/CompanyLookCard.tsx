@@ -48,6 +48,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-4">
+          <p data-testid="look-saved" className="text-ui-base font-semibold text-ink">Saved: {LOOK_PRESET_LABELS[saved.preset]}</p>
           <p className="text-ui-sm text-ink">Your company’s colors on the dashboard and the quote builder, for everyone in your company. Customers never see this; quotes keep their own accent color.</p>
           <div role="radiogroup" aria-label="Look" className="flex flex-wrap gap-2">
             {LOOK_PRESETS.map((p: LookPreset) => {
@@ -110,8 +111,9 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
           {adjusted?.card ? <p className="text-ui-sm text-ink">Your card color was lightened so text stays dark and easy to read.</p> : null}
           {adjusted?.chip ? <p className="text-ui-sm text-ink">Your main color was darkened so button text stays readable.</p> : null}
 
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button className="min-h-tap" loading={saving} disabled={!dirty} onClick={() => void save()}>Save look</Button>
+            {!dirty ? <span data-testid="look-no-changes" className="text-ui-sm font-semibold text-ink">No changes: this look is already saved.</span> : null}
           </div>
         </div>
       </CardContent>

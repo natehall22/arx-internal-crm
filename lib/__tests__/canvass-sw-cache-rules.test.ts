@@ -69,10 +69,24 @@ describe('canvass-sw.js caching rules', () => {
       await r
       await Promise.all(waits)
     }
-    const runtime = stores['canvass-runtime-v4']
+    const runtime = stores['canvass-runtime-v5']
     expect(runtime.size).toBe(60)
     expect(runtime.has('https://crm.test/page0')).toBe(false)
     expect(runtime.has('https://crm.test/page74')).toBe(true)
+  })
+  it('activate deletes only its own old canvass- caches, never the crew page caches or any other', async () => {
+    const { handlers, stores } = load()
+    for (const n of ['canvass-v4', 'canvass-runtime-v4', 'canvass-v5', 'canvass-runtime-v5', 'crew-pages-v1', 'crew-static-v1', 'crew-my-u1', 'crew-meta', 'other-app'])
+      stores[n] = new Map([['x', 1]])
+    let done: Promise<unknown> | null = null
+    handlers.activate({ waitUntil: (p: Promise<unknown>) => { done = p } })
+    await done
+    expect(Object.keys(stores).sort()).toEqual(['canvass-runtime-v5', 'canvass-v5', 'crew-meta', 'crew-my-u1', 'crew-pages-v1', 'crew-static-v1', 'other-app'])
+  })
+  it('the canvass settings "Clear cache" button deletes only canvass- caches (never the crew page caches)', () => {
+    const src = readFileSync(join(process.cwd(), 'app/(canvass-app)/canvass/settings/page.tsx'), 'utf8')
+    expect(src).toMatch(/cacheNames\.filter\(\(name\) => name\.startsWith\('canvass-'\)\)\.map\(\(name\) => caches\.delete\(name\)\)/)
+    expect(src).not.toMatch(/cacheNames\.map\(name => caches\.delete\(name\)\)/)
   })
   it('does not skipWaiting or claim by itself', () => {
     const src = readFileSync(join(process.cwd(), 'public/canvass-sw.js'), 'utf8')

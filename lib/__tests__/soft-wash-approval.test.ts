@@ -169,6 +169,38 @@ describe('door soft wash: signing and the one-off visit', () => {
     expect(db.tables.quote_approvals).toHaveLength(1)
   })
 
+  it('no sub picked (owner 2026-12-20): the one-off plan has NO crew, so its visit is made unassigned and goes to no crew link', async () => {
+    softWashCtx = { subId: null, maxPerDay: 2 }
+    const db = setup([recurring('r1', 300)])
+    expect(await approve(db, PNG)).toMatchObject({ ok: true, finalized: true })
+    expect(createServicePlan).toHaveBeenCalledTimes(1)
+    const body = createServicePlan.mock.calls[0][4] as Record<string, unknown>
+    expect(body).toMatchObject({ template_id: 't1', start_date: '2027-04-06', end_date: '2027-04-06', price: 300 })
+    expect('default_sub_id' in body).toBe(false) // visit generator copies default_sub_id → assigned_sub_id: none here
+    const snap = db.tables.quote_approvals[0].snapshot as { recurring: Array<{ oneVisit?: { subId: string | null } }> }
+    expect(snap.recurring[0].oneVisit).toEqual({ subId: null })
+  })
+
+  it('no sub: signing counts the day\u2019s soft wash visits (assigned or not) against the limit', async () => {
+    softWashCtx = { subId: null, maxPerDay: 2 }
+    extraProposals = [
+      { id: 'old1', org_id: ORG, status: 'accepted', created_at: '2027-03-01T00:00:00Z', estimate_source_key: 'softwash:old1' },
+      { id: 'old2', org_id: ORG, status: 'accepted', created_at: '2027-03-01T00:00:00Z', estimate_source_key: 'softwash:old2' },
+    ]
+    extraLines = [
+      { id: 'ol1', org_id: ORG, proposal_id: 'old1', service_plan_template_id: 't1', plan_start_date: '2027-04-06' },
+      { id: 'ol2', org_id: ORG, proposal_id: 'old2', service_plan_template_id: 't1', plan_start_date: '2027-04-06' },
+    ]
+    extraVisits = [
+      { id: 'w1', org_id: ORG, work_order_type: 'service_visit', service_plan_id: 'plan-ol1', assigned_sub_id: null, scheduled_date: '2027-04-06', status: 'scheduled' },
+      { id: 'w2', org_id: ORG, work_order_type: 'service_visit', service_plan_id: 'plan-ol2', assigned_sub_id: 'some-crew', scheduled_date: '2027-04-06', status: 'scheduled' },
+    ]
+    const db = setup([recurring('r1', 300)])
+    db.tables.service_plans = [{ id: 'plan-ol1', org_id: ORG, quote_line_id: 'ol1' }, { id: 'plan-ol2', org_id: ORG, quote_line_id: 'ol2' }]
+    expect(await approve(db, PNG)).toMatchObject({ ok: false, status: 409 })
+    expect(createServicePlan).not.toHaveBeenCalled()
+  })
+
   it('a wash day already past cannot be signed', () => {
     setup([recurring('r1', 300, { plan_start_date: '2027-03-19' })])
     const ctx = ctxForTest as QuoteContext

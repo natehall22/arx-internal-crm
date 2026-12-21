@@ -27,7 +27,7 @@ export async function GET() {
 
 /**
  * POST /api/signing/templates — managers and admins only, through the ONE writer `createSavedForm`. Either JSON { name, roles, fields,
- * uploadPath } (the PDF was uploaded to a slot from /api/signing/uploads), or { starter, name, sections } (a starter form the owner
+ * uploadPath, signingOrder? } (the PDF was uploaded to a slot from /api/signing/uploads), or { starter, name, sections } (a starter form the owner
  * edited: its signers and layout come from the starter on the server, the wording and which blanks the sender fills
  * (`senderBlanks`) from the editor; the door-sale notice's wording is locked to the starter's).
  */
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     const sections = starter.notice ? filledStarter(starter, brand).sections : payload.sections
     input = { kind: 'text', doc: { title: payload.name, sections, signers: starter.signers, notice: starter.notice === true, senderBlanks: payload.senderBlanks } }
   } else {
-    input = { kind: 'upload', name: payload.name, roles: payload.roles, fields: payload.fields, uploadPath: payload.uploadPath }
+    input = { kind: 'upload', name: payload.name, roles: payload.roles, fields: payload.fields, uploadPath: payload.uploadPath, signingOrder: payload.signingOrder }
   }
   const made = await createSavedForm(g.admin, { orgId, me }, input)
   if (!made.ok) return json({ error: made.error }, made.status)

@@ -161,6 +161,8 @@ export async function loadPlanTermEnds(admin: SupabaseClient, orgId: string, ids
 }
 
 export const INCLUDED_UNREADABLE = 'Could not read this plan’s included services — try again in a moment.'
+/** Office Done on an unassigned door soft wash: who did it must be picked (the 409 the Visits board answers with a crew picker). */
+export const PICK_CREW_FOR_DONE = 'Pick who did this soft wash before marking it done.'
 
 /** Is the packages migration applied? (a probe; only asked when someone tries to save a package). */
 export async function packagesReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
@@ -2084,7 +2086,7 @@ export async function applyVisitAction(
   const db = orgDb(admin, orgId)
   let q = db
     .from('work_orders')
-    .select('id, status, scheduled_date, updated_at, visit_step, service_plan_id, service_planned_date, visit_checklist')
+    .select('id, status, scheduled_date, updated_at, visit_step, service_plan_id, service_planned_date, visit_checklist, assigned_sub_id')
     .eq('id', visitId)
     .eq('work_order_type', SERVICE_VISIT_TYPE)
   if (opts.onlySubId) q = q.eq('assigned_sub_id', opts.onlySubId)
@@ -2099,10 +2101,31 @@ export async function applyVisitAction(
     service_plan_id: string
     service_planned_date: string
     visit_checklist: unknown
+    assigned_sub_id?: string | null
   }
   if (a.action === 'assign' && a.subId) {
     const { data: sub } = await db.from('sub_contractors').select('id').eq('id', a.subId).maybeSingle()
     if (!sub) return { ok: false, status: 400, error: 'Pick one of your crews' }
+  }
+  // Done on an UNASSIGNED visit (office only: crew links never see one) may name who did it; it is assigned in the same save. A door soft
+  // wash REQUIRES it (owner, 2026-12-20): the sub's 50% is decided on the crew the wash is done on, so it must never be done on nobody.
+  let doneCrew: string | null = null
+  if (a.action === 'done' && !r.assigned_sub_id && !opts.onlySubId) {
+    if (a.subId) {
+      const { data: sub } = await db.from('sub_contractors').select('id').eq('id', a.subId).maybeSingle()
+      if (!sub) return { ok: false, status: 400, error: 'Pick one of your crews' }
+      doneCrew = a.subId
+    } else {
+      let softWash = false
+      try {
+        const [{ loadOrgFeatures }, { isSoftWashPlan }] = await Promise.all([import('@/lib/org-features'), import('@/lib/soft-wash-money')])
+        softWash = (await loadOrgFeatures(admin, orgId)).softWash && (await isSoftWashPlan(admin, orgId, r.service_plan_id))
+      } catch (e) {
+        console.error('[service-plans] soft wash check failed', visitId, e)
+        return { ok: false, status: 503, error: 'Could not check this visit. Try again.' }
+      }
+      if (softWash) return { ok: false, status: 409, error: PICK_CREW_FOR_DONE }
+    }
   }
   // A billed visit stays done: reopening it would leave an invoice charging for a visit that isn't done.
   if (a.action === 'reopen' && r.status === 'completed') {
@@ -2125,6 +2148,7 @@ export async function applyVisitAction(
   }
   const patch = visitPatch({ ...r, results }, a, by, (a.action === 'done' || a.action === 'skip' ? opts.tappedAt : undefined) ?? opts.now ?? new Date())
   if ('error' in patch) return { ok: false, status: 400, error: patch.error as string }
+  if (doneCrew) (patch as Record<string, unknown>).assigned_sub_id = doneCrew
   // Done: keep the whole list as it stood (checked AND not), in the same save, so the office sees what was left undone and a
   // later plan edit cannot rewrite what this visit was.
   if (a.action === 'done' && (r.visit_step ?? SERVICE_STEP) === SERVICE_STEP) {

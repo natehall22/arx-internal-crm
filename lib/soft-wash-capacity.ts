@@ -2,7 +2,8 @@
  * How full a wash day is for the soft wash sub (server only). ONE counting rule, used for the days a rep may offer
  * (`softWashBookedCounts`) and for the re-check when the customer signs (`softWashDayHasRoom`).
  *
- * A day's load = the sub's live service visits that day (not cancelled / skipped), plus every soft wash quote line for that day that
+ * A day's load = the sub's live service visits that day (not cancelled / skipped) plus soft wash visits on no crew yet — or, with NO sub
+ * picked (owner, 2026-12-20), every live visit of a soft wash plan that day, assigned or not (`softWashPlanVisits`) — plus every soft wash quote line for that day that
  * has no plan yet and whose quote is still live: SIGNED (an approval row, or status accepted) or OPEN and
  * not past its hold (`proposals.expires_at`, set to sale time + 24 h by the sale; the link ends then too). A soft wash quote is known by
  * its key (`estimate_source_key` 'softwash:…'), never by its plan template.
@@ -25,6 +26,8 @@ export type SoftWashDayLoad = { visits: number; entries: SoftWashDayEntry[] }
 const LIVE_STATUSES = ['draft', 'sent', 'viewed', 'accepted']
 /** A wash day is at most 41 days after its sale; read quotes made a little earlier than that. */
 const SALE_LOOKBACK_DAYS = 45
+/** With no sub: soft wash plans sold up to this long before the window (room for a visit moved later than its first day). */
+const PLAN_LOOKBACK_DAYS = 120
 
 export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string, sub: { subId: string | null }, from: string, to: string, now = new Date()): Promise<Map<string, SoftWashDayLoad>> {
   const db = orgDb(admin, orgId)
@@ -80,7 +83,12 @@ export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string,
     for (const p of (part.data ?? []) as Array<{ quote_line_id: string | null }>) if (p.quote_line_id) planned.add(p.quote_line_id)
   }
   for (const v of Array.from(out.values())) v.entries = v.entries.filter((e) => !planned.has(e.lineId))
-  if (!sub.subId) return out
+  if (!sub.subId) {
+    for (const v of await softWashPlanVisits(admin, orgId, from, to)) day(v.day).visits++
+    return out
+  }
+  // With a sub: their visits, plus soft wash visits still on no crew (left over from before the sub was picked) — those are theirs to do.
+  for (const v of await softWashPlanVisits(admin, orgId, from, to, { crew: null })) day(v.day).visits++
   const { data: visits, error: vErr } = await db
     .from('work_orders')
     .select('scheduled_date, status')
@@ -91,6 +99,52 @@ export async function loadSoftWashDayLoads(admin: SupabaseClient, orgId: string,
   if (vErr) throw new Error(`soft wash: visits: ${vErr.message}`)
   for (const v of (visits ?? []) as Array<{ scheduled_date: string | null; status: string | null }>) {
     if (v.scheduled_date && v.status !== 'cancelled' && v.status !== 'skipped') day(v.scheduled_date.slice(0, 10)).visits++
+  }
+  return out
+}
+
+/** The plans made from a door soft wash quote (plan ← its quote line ← a 'softwash:' quote; the key, never the template), sold since `sinceYmd`. Read errors throw. */
+export async function softWashPlanIds(admin: SupabaseClient, orgId: string, sinceYmd: string): Promise<string[]> {
+  const db = orgDb(admin, orgId)
+  const { data: props, error } = await db
+    .from('proposals')
+    .select('id')
+    .like('estimate_source_key', `${SOFT_WASH_KEY_PREFIX}%`)
+    .gte('created_at', new Date(Date.parse(`${sinceYmd}T00:00:00Z`)).toISOString())
+  if (error) throw new Error(`soft wash: sold quotes: ${error.message}`)
+  const lineIds: string[] = []
+  for (const part of await Promise.all(chunks(((props ?? []) as Array<{ id: string }>).map((p) => p.id)).map((ids) => db.from('proposal_line_items').select('id').in('proposal_id', ids).not('service_plan_template_id', 'is', null)))) {
+    if (part.error) throw new Error(`soft wash: sold lines: ${part.error.message}`)
+    for (const l of (part.data ?? []) as Array<{ id: string }>) lineIds.push(l.id)
+  }
+  const planIds: string[] = []
+  for (const part of await Promise.all(chunks(lineIds).map((ids) => db.from('service_plans').select('id').in('quote_line_id', ids)))) {
+    if (part.error) throw new Error(`soft wash: sold plans: ${part.error.message}`)
+    for (const p of (part.data ?? []) as Array<{ id: string }>) planIds.push(p.id)
+  }
+  return planIds
+}
+
+/**
+ * Live visits (not cancelled / skipped) of soft wash plans in the window: id, day, status. `crew`: null = only those on no crew yet,
+ * an id = only that crew's, left out = any crew. Read errors throw.
+ */
+export async function softWashPlanVisits(admin: SupabaseClient, orgId: string, from: string, to: string, opts: { crew?: string | null } = {}): Promise<Array<{ id: string; day: string; status: string }>> {
+  const db = orgDb(admin, orgId)
+  const planIds = await softWashPlanIds(admin, orgId, addDaysYmd(from, -PLAN_LOOKBACK_DAYS))
+  const out: Array<{ id: string; day: string; status: string }> = []
+  for (const part of await Promise.all(
+    chunks(planIds).map((ids) => {
+      let q = db.from('work_orders').select('id, scheduled_date, status').eq('work_order_type', SERVICE_VISIT_TYPE).in('service_plan_id', ids).gte('scheduled_date', from).lte('scheduled_date', to)
+      if (opts.crew === null) q = q.is('assigned_sub_id', null)
+      else if (typeof opts.crew === 'string') q = q.eq('assigned_sub_id', opts.crew)
+      return q
+    })
+  )) {
+    if (part.error) throw new Error(`soft wash: plan visits: ${part.error.message}`)
+    for (const v of (part.data ?? []) as Array<{ id: string; scheduled_date: string | null; status: string | null }>) {
+      if (v.scheduled_date && v.status !== 'cancelled' && v.status !== 'skipped') out.push({ id: v.id, day: v.scheduled_date.slice(0, 10), status: String(v.status) })
+    }
   }
   return out
 }

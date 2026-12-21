@@ -10,6 +10,7 @@ jest.mock('@/lib/reporting/period-metrics', () => {
   return { ...actual, fetchPeriodMetricRows: jest.fn() }
 })
 
+import { sendPushToUserBackground } from '@/lib/push-apns'
 import { fetchPeriodMetricRows, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
 import { RANK_METRICS } from '@/lib/reporting/rankings'
 import {
@@ -418,6 +419,7 @@ describe('prize store: request, owner approves, handed out takes the points off 
       sisu_points_ledger: [{ id: 'l1', org_id: ORG, user_id: R1, delta: 100, reason: '1st', source: 'contest_place', source_key: 'contest:x:r1', created_at: '2026-12-15T00:00:00Z' }],
     })
   it('the full flow, with refusals at every wrong step', async () => {
+    ;(sendPushToUserBackground as jest.Mock).mockClear()
     const db = store()
     const req = await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)
     expect(req).toMatchObject({ ok: true, status: 'requested' })
@@ -430,6 +432,10 @@ describe('prize store: request, owner approves, handed out takes the points off 
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: false, status: 409 })
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'approve')).toMatchObject({ ok: true, status: 'approved' })
     expect(db.tables.sisu_points_ledger).toHaveLength(1) // nothing comes off at approval
+    // The rep is pushed once, to the Sisu tab, when the owner approves.
+    const approvedPushes = (sendPushToUserBackground as jest.Mock).mock.calls.filter((c) => c[3]?.type === 'sisu_prize')
+    expect(approvedPushes).toHaveLength(1)
+    expect(approvedPushes[0][0]).toBe(R1)
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
     // A re-tap (the first answer lost) finishes as done without a second deduction.
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
@@ -441,6 +447,38 @@ describe('prize store: request, owner approves, handed out takes the points off 
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'decline')).toMatchObject({ ok: false, status: 409 })
     const view = await loadStore(db.client, ORG, actor(R1, 'sales_rep'))
     expect(view).toMatchObject({ available: true, points: { balance: 20, held: 0, available: 20 }, canRunStore: false, queue: [] })
+  })
+  it('a retry with the same request key returns the same request (no second one, no second hold)', async () => {
+    const db = store()
+    const a = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')) as { id: string }
+    const b = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')) as { id: string; ok: boolean }
+    expect(b).toMatchObject({ ok: true, id: a.id })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
+    // A different key is a new tap: refused only because 100 - 80 held cannot cover another.
+    expect(await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-bbbbbbbb-2')).toMatchObject({ ok: false, status: 409 })
+    // Someone else's key never returns my request.
+    expect(await requestRedemption(db.client, ORG, actor(R2, 'sales_rep'), ITEM, 'key-aaaaaaaa-1')).toMatchObject({ ok: false })
+  })
+  it('without the request_key column (migration not applied) the insert falls back and still works', async () => {
+    const db = store()
+    const anyClient = db.client as unknown as { from: (t: string) => unknown }
+    const real = anyClient.from.bind(db.client)
+    let first = true
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      const q = real(t) as { insert: (r: Record<string, unknown>) => unknown }
+      if (t !== 'sisu_prize_redemptions') return q
+      const ins = q.insert.bind(q)
+      q.insert = (r: Record<string, unknown>) => {
+        if ('request_key' in r && first) {
+          first = false
+          return { select: () => ({ single: async () => ({ data: null, error: { code: '42703', message: 'column does not exist' } }) }) }
+        }
+        return ins(r)
+      }
+      return q
+    }
+    expect(await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM, 'key-cccccccc-3')).toMatchObject({ ok: true, status: 'requested' })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
   })
   it('the rep cancels their own request (not someone else\'s); held points come back', async () => {
     const db = store()

@@ -79,6 +79,11 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-
  * Field UI for one crew's day: big targets, dark text on a light ground (readable in sun), one visit per card in stop
  * order. Done can carry photos; Skip needs a reason. Talks only to /api/crew/day/<token>/…
  */
+/** The one plain line before the first job start when the company flags starts away from the lot (the phone's location is sent with Start job). */
+export function startLocationNote(locateStarts: boolean | undefined, anyRunning: boolean): string | null {
+  return locateStarts && !anyRunning ? 'Your location is checked when you start a job.' : null
+}
+
 export default function CrewDayList({
   token,
   crewName,
@@ -726,6 +731,9 @@ export default function CrewDayList({
           </p>
         ) : null}
         {!on || !clockOn ? readBox(s.id) : null}
+        {!on && !inGroup && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
+          <p className="mt-3 text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
+        ) : null}
         {!on && !inGroup ? (
           <button type="button" data-testid="start-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob([s.id])}>
             Start job
@@ -1044,6 +1052,9 @@ export default function CrewDayList({
             <p className="text-lg font-bold">{`Side by side: ${group.map((g) => projectOf(g.id)?.lot ?? labelOf(g.id)).join(', ')}`}</p>
             <p className="text-base">One clock for the lots, split evenly. Each lot keeps its own pallets, photos and Done.</p>
             <ul className="flex flex-col gap-3">{group.map((g) => nextCard(g, true))}</ul>
+            {group.some((g) => !running.has(g.id)) && clockOn && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
+              <p className="text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
+            ) : null}
             {group.some((g) => !running.has(g.id)) && clockOn ? (
               <button type="button" data-testid="start-job" className={`${btn} look-btn-primary min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob(group.map((g) => g.id))}>
                 {`Start job (${group.length} lots)`}

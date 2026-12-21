@@ -13,7 +13,7 @@ import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { mayManageSavedForms } from '@/lib/signing/access'
 import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
-import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
+import { cleanFields, cleanRoles, cleanSigningOrder, LIMITS } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 
 type Me = { id: string; role: string; custom_role_id?: string | null }
@@ -38,7 +38,7 @@ export async function savedFormRefusal(admin: SupabaseClient, orgId: string, me:
 }
 
 export type SavedFormInput =
-  | { kind: 'upload'; name: unknown; roles: unknown; fields: unknown; uploadPath: unknown }
+  | { kind: 'upload'; name: unknown; roles: unknown; fields: unknown; uploadPath: unknown; signingOrder?: unknown }
   | { kind: 'text'; doc: Parameters<typeof cleanFormDoc>[0] }
 
 export type SavedFormResult = { ok: true; id: string; name: string } | ({ ok: false } & SavedFormRefusal)
@@ -91,11 +91,16 @@ export async function createSavedForm(admin: SupabaseClient, actor: { orgId: str
   if ('error' in cleanR) return fail(400, cleanR.error)
   const cleanF = cleanFields(fields, cleanR, stored.info.pageCount)
   if ('error' in cleanF) return fail(400, cleanF.error)
-  const { data, error } = await admin
-    .from('signature_templates')
-    .insert({ org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles: cleanR, fields: cleanF, created_by: me.id })
-    .select('id')
-    .single()
+  // "Sign in order" rides in the ONE insert. Before migration 202612210010 the column is missing: everyone at once (the default)
+  // saves without it; "Sign in order" is refused with nothing saved (same rule as the template PATCH).
+  const order = input.kind === 'upload' && input.signingOrder !== undefined ? cleanSigningOrder(input.signingOrder) : undefined
+  const row = { org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles: cleanR, fields: cleanF, created_by: me.id }
+  const insert = (r: Record<string, unknown>) => admin.from('signature_templates').insert(r).select('id').single()
+  let { data, error } = await insert(order === undefined ? row : { ...row, signing_order: order })
+  if (error && order !== undefined) {
+    if (order === 'serial') return fail(503, '"Sign in order" cannot be saved on a form yet. Nothing was saved; turn it off to save the form.')
+    ;({ data, error } = await insert(row))
+  }
   if (error || !data) return fail(500, 'Could not save the form')
   return { ok: true, id: (data as { id: string }).id, name }
 }

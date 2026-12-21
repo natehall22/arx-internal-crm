@@ -64,8 +64,8 @@ describe('summarizePeriodRows', () => {
   }
   const opts = { setterLane: false, contactDispositionIdSet: new Set(['talked']) }
   it('totals one person: setter lane vs closer lane, sale credited to setter AND closer once', () => {
-    expect(summarizePeriodRows(rows, new Set(['u1']), { ...opts, setterLane: true })).toEqual({ doors: 2, contacts: 1, inspectionsSet: 1, inspectionsReceived: 0, sits: 1, sales: 1, calendar: 0 })
-    expect(summarizePeriodRows(rows, new Set(['c1']), opts)).toEqual({ doors: 0, contacts: 0, inspectionsSet: 0, inspectionsReceived: 2, sits: 1, sales: 2, calendar: 2 })
+    expect(summarizePeriodRows(rows, new Set(['u1']), { ...opts, setterLane: true })).toEqual({ doors: 2, contacts: 1, inspectionsSet: 1, inspectionsReceived: 0, sits: 1, sales: 1, softWashSales: 0, calendar: 0 })
+    expect(summarizePeriodRows(rows, new Set(['c1']), opts)).toEqual({ doors: 0, contacts: 0, inspectionsSet: 0, inspectionsReceived: 2, sits: 1, sales: 2, softWashSales: 0, calendar: 2 })
     // a closer's sits are NOT counted in the setter lane
     expect(summarizePeriodRows(rows, new Set(['c1']), { ...opts, setterLane: true }).sits).toBe(0)
   })

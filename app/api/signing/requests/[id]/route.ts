@@ -28,7 +28,7 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
     expiresAt: r.expires_at, completedAt: r.completed_at, createdAt: r.created_at, pageCount: r.page_count, customerId: r.customer_id,
     pdfSha256: (env as EnvelopeRow | null)?.pdf_sha256 ?? null, hasCertificate: !!(env as EnvelopeRow | null)?.certificate_path,
     hasSigned: !!r.signed_path, declineReason: (env as EnvelopeRow | null)?.decline_reason ?? null, voidReason: (env as EnvelopeRow | null)?.void_reason ?? null,
-    signers: loaded.signers.map((s) => ({ id: s.id, role: s.role_label, name: s.name, email: s.email, order: s.order_index, status: s.status, signedAt: s.signed_at, viewedAt: s.viewed_at, declineReason: s.decline_reason })),
+    signers: loaded.signers.map((s) => ({ id: s.id, role: s.role_label, name: s.name, email: s.email, order: s.order_index, isCompany: s.is_company, status: s.status, signedAt: s.signed_at, viewedAt: s.viewed_at, declineReason: s.decline_reason })),
     events: events.map((e) => ({ event: e.event, at: e.created_at, actor: e.actor_name ?? e.actor_type, signer: e.signer_key || null, ip: e.ip ?? null })),
   })
 }

@@ -633,7 +633,7 @@ export function parsePlanStatusChange(body: unknown, todayYmd: string): PlanStat
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type VisitAction =
-  | { action: 'done'; result?: string; notes?: string }
+  | { action: 'done'; result?: string; notes?: string; /** Office Done on an UNASSIGNED visit: who did it (assigned in the same save). Required for a door soft wash. */ subId?: string }
   | { action: 'skip'; reason: SkipReason; notes?: string }
   | { action: 'reopen' }
   | { action: 'move'; date: string; reason?: RollReason }
@@ -652,7 +652,7 @@ export function parseVisitAction(body: unknown): VisitAction | { error: string }
   switch (b.action) {
     case 'done':
       if (b.result !== undefined && b.result !== null && (typeof b.result !== 'string' || !KEY_RE.test(b.result))) return { error: 'Pick a result' }
-      return { action: 'done', result: typeof b.result === 'string' ? b.result : undefined, notes }
+      return { action: 'done', result: typeof b.result === 'string' ? b.result : undefined, notes, ...(typeof b.subId === 'string' && b.subId ? { subId: b.subId } : {}) }
     case 'skip':
       if (!(SKIP_REASONS as readonly unknown[]).includes(b.reason)) return { error: 'Pick why it was skipped' }
       if (b.reason === 'other' && !notes) return { error: 'Say why it was skipped' }

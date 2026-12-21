@@ -20,6 +20,9 @@ jest.mock('@/lib/reporting/period-metrics', () => ({
     return { doors: [], sets: [], sales: [], sits: [], calendar: [] }
   }),
   periodRowsBefore: (r: unknown) => r,
+  salesInScope: (r: { sales: unknown[] }) => r.sales,
+  saleOpportunityIds: () => [],
+  withoutSoftWashSales: (r: unknown) => r,
   getContactDispositionIdSet: () => new Set(),
   summarizePeriodRows: () => ({ doors: 0, contacts: 0, inspectionsSet: 0, inspectionsReceived: 0, sits: 0, sales: 0, calendar: 0 }),
 }))
