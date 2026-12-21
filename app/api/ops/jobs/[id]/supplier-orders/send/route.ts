@@ -10,6 +10,9 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { formatInTimeZone } from 'date-fns-tz'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { recordSidingOrderReference } from '@/lib/siding-order-reference'
 import { markMaterialsOrdered, unmarkMaterialsOrdered } from '@/lib/job-status-events'
 import { createServiceClient } from '@/lib/supabase/service'
 import { makeAuditedTransmit } from '@/lib/suppliers/abc/audited-transmit'
@@ -74,6 +77,14 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         markMaterialsOrdered: ({ orgId, jobId }) =>
           markMaterialsOrdered(auth.admin, { orgId, jobId, source: 'one_tap' }),
         unmarkMaterialsOrdered: ({ orgId, jobId }) => unmarkMaterialsOrdered(auth.admin, { orgId, jobId }),
+        recordOrderReference: async ({ orgId, jobId, poLabel, lines, sentAt }) =>
+          recordSidingOrderReference(auth.admin, {
+            orgId,
+            jobId,
+            lines,
+            poLabel,
+            today: formatInTimeZone(new Date(sentAt), await loadOrgTimeZone(auth.admin, orgId), 'yyyy-MM-dd'),
+          }),
       }
     )
     if (!result.ok) {

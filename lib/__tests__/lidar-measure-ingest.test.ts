@@ -329,6 +329,40 @@ describe('ingestLidarPayload', () => {
     expect(ops).toEqual(['insert', 'delete'])
   })
 
+  it('an old app build (no gables, no openings, no source) keeps stored gables and openings', async () => {
+    const seed = {
+      job_measure_reports: [report()],
+      job_measure_elevations: [wall({ id: 'e1', lidar_ingested_at: '2026-12-01T09:00:00Z', wall_width_ft: 10, gable_width_ft: 24, gable_height_ft: 8 })],
+      job_measure_openings: [{ id: 'o1', org_id: ORG, report_id: 'rep-1', elevation_id: 'e1', quantity: 2, width_ft: 3, height_ft: 4 }],
+    }
+    // Old build: only width/height. A phone that sends gables of 0 is also "not known", never "no gable".
+    const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9, gable_width_ft: 0, gable_height_ft: 0 }])
+    await done
+    expect(db.tables.job_measure_elevations[0]).toMatchObject({ wall_width_ft: 30, gable_width_ft: 24, gable_height_ft: 8 })
+    expect(db.tables.job_measure_openings).toHaveLength(1)
+    expect(db.tables.job_measure_openings[0]).toMatchObject({ id: 'o1', quantity: 2 })
+  })
+
+  it('stores gables, openings and the source/confidence the new phone sends', async () => {
+    const { db, done } = run({ job_measure_reports: [report()] }, [
+      {
+        elevation_name: 'Front', client_face_id: FACE_A, wall_width_ft: 30, wall_height_ft: 9,
+        gable_width_ft: 20, gable_height_ft: 7, source: 'lidar', lidar_confidence: 0.8,
+        openings: [{ opening_type: 'window', quantity: 1, width_ft: 3, height_ft: 4 }, { opening_type: 'door', quantity: 1, width_ft: 3, height_ft: 6.8 }],
+      },
+    ])
+    await done
+    expect(db.tables.job_measure_elevations[0]).toMatchObject({ gable_width_ft: 20, gable_height_ft: 7, scan_source: 'lidar', scan_confidence: 0.8 })
+    expect(db.tables.job_measure_openings).toHaveLength(2)
+    expect(db.tables.job_measure_openings.map((o) => o.opening_type).sort()).toEqual(['door', 'window'])
+  })
+
+  it('ignores an unknown source value', async () => {
+    const { db, done } = run({ job_measure_reports: [report()] }, [{ elevation_name: 'Front', wall_width_ft: 30, wall_height_ft: 9, source: 'hacked' }])
+    await done
+    expect(db.tables.job_measure_elevations[0].scan_source).toBeUndefined()
+  })
+
   it('works before the migration: optional columns are dropped; numbers present still ask first', async () => {
     const base = createFakeDb({
       job_measure_reports: [report()],

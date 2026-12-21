@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, safeUploadFilename } from '@/lib/files/storage'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { SCAN_VALUE_KEYS, rowHasContent } from '@/lib/lidar-measure-ingest'
+import { keepStoredReference } from '@/lib/siding-order-reference'
 
 export type MeasureContext = {
   orgId: string
@@ -303,7 +304,7 @@ export async function saveExteriorMeasure(args: {
 
   const { data: existingReport, error: existingError } = await supabase
     .from('job_measure_reports')
-    .select('id, updated_at')
+    .select('id, updated_at, notes')
     .eq('org_id', context.orgId)
     .eq('opportunity_id', context.opportunityId)
     .maybeSingle()
@@ -344,7 +345,8 @@ export async function saveExteriorMeasure(args: {
     status: ['draft', 'reviewed', 'final'].includes(incomingReport.status) ? incomingReport.status : 'draft',
     report_title: String(incomingReport.report_title || 'Exterior Measure Report').slice(0, 160),
     waste_percent: numberOrZero(incomingReport.waste_percent ?? 10),
-    notes: typeof incomingReport.notes === 'string' ? incomingReport.notes : null,
+    // The measured-vs-ordered line (siding-order-reference) is written by the order, never typed: a save keeps it.
+    notes: keepStoredReference(typeof incomingReport.notes === 'string' ? incomingReport.notes : null, existingReport?.notes),
     updated_by: authUserId,
     updated_at: now,
     ...(existingReport ? {} : { created_by: authUserId }),

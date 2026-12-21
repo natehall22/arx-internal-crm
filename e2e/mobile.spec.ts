@@ -180,6 +180,23 @@ async function captureYardSave(page: Page) {
   return sent
 }
 
+const SIDING_WALLS_REPORT = {
+  id: 'rep-1', updated_at: '2026-12-21T10:00:00Z', measure_kind: 'siding', status: 'draft', report_title: 'Exterior Measure Report', waste_percent: 10,
+  notes: 'Field note\n[Order reference] Measured 18.3 sq · Ordered 20 sq · PO 26-0141-A · 2026-12-21',
+}
+const sidingWall = (id: string, name: string, over: Record<string, unknown>) => ({
+  id, updated_at: '2026-12-21T10:00:00Z', elevation_name: name, wall_width_ft: 0, wall_height_ft: 0, gable_width_ft: 0, gable_height_ft: 0, waste_percent: null,
+  soffit_depth_ft: 0, soffit_length_ft: 0, fascia_lf: 0, gutter_lf: 0, starter_strip_lf: 0, j_channel_lf: 0, inside_corners: 0, outside_corners: 0, notes: '', openings: [], ...over,
+})
+const SIDING_WALLS = [
+  sidingWall('w1', 'Front', { wall_width_ft: 40, wall_height_ft: 19, gable_width_ft: 20, gable_height_ft: 6, lidar_ingested_at: '2026-12-20T10:00:00Z', scan_source: 'lidar', openings: [{ id: 'o1', opening_type: 'window', label: '', quantity: 4, width_ft: 3, height_ft: 5 }] }),
+  sidingWall('w2', 'Right', { wall_width_ft: 30, wall_height_ft: 9.5, lidar_ingested_at: '2026-12-20T10:00:00Z', hand_edited_at: '2026-12-21T09:00:00Z' }),
+  sidingWall('w3', 'Rear', { wall_width_ft: 40, wall_height_ft: 12.34 }),
+]
+const sidingWallsMock = async (p: Page) => {
+  await p.route('**/api/ops/jobs/job-1/measure', (route) => route.fulfill(json({ report: SIDING_WALLS_REPORT, elevations: SIDING_WALLS, photos: [] })))
+}
+
 const yardScreenMock = async (p: Page) => {
   await mockYardMaps(p)
 }
@@ -1919,6 +1936,29 @@ const SCREENS: Screen[] = [
       { name: 'pay-sheets-in-page', run: async (p) => { await p.route('**/api/admin/payroll/pay-week/pay-sheet**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ companyName: 'Acme Exteriors', colors: { primary: '#222222', accent: '#555555', text: '#111111', light: '#F2F2F2' }, generatedOn: '2026-12-02', logoHref: null, entries: [{ userId: 'u-riley', filename: 'Riley_Moss_Pay_Sheet_2026-10-30.pdf', sheet: { person: 'Riley Moss', payDate: '2026-10-30', preview: true, showMath: false, carried: 0, total: 1400, rows: [{ customer: 'Ashley Gaines', address: '12 Elm St', payType: 'Sales Commission', amount: 1400, running: 1400 }] } }] }) })); await p.getByRole('button', { name: 'Preview pay sheets' }).click(); await p.waitForSelector('text=Preview made Dec 2, 2026'); await p.waitForSelector('text=Preview - not final'); await p.getByRole('link', { name: 'Download PDF' }).waitFor() } },
       { name: 'advances', run: async (p) => { await p.waitForSelector('text=still owed'); await p.getByRole('button', { name: 'Record an advance' }).click(); await p.waitForSelector('text=Take it back') } },
       { name: 'schedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'Change', exact: true }).first().click(); await p.getByLabel('Week starts on').selectOption('1'); await p.waitForSelector('text=First week on it') } },
+    ] },
+  { name: 'siding-walls', path: '/dev-harness/siding-walls', ready: '[data-testid=wall-builder]', mock: sidingWallsMock,
+    states: [
+      { name: 'stories-fill-height-and-total-follows', run: async (p) => {
+        await p.waitForSelector('[data-testid=wall-row]')
+        const rows = p.getByTestId('wall-row')
+        if ((await rows.count()) !== 3) throw new Error('expected one row per wall')
+        const before = await p.getByTestId('wall-total-squares').innerText()
+        await rows.nth(1).getByLabel('Stories').selectOption('2')
+        const h = await rows.nth(1).getByLabel('Height ft', { exact: true }).inputValue()
+        if (Number(h) !== 19) throw new Error(`2 stories should fill 19 ft, got ${h}`)
+        const after = await p.getByTestId('wall-total-squares').innerText()
+        if (before === after) throw new Error('the total did not move')
+        const src = await p.getByTestId('wall-source').allInnerTexts()
+        if (src.join(',') !== 'Lidar,Typed,Typed') throw new Error(`badges: ${src}`)
+        await p.waitForSelector('[data-testid=order-reference]')
+      } },
+      { name: 'split-and-add-wall', run: async (p) => {
+        await p.getByRole('button', { name: 'Split in two' }).first().click()
+        if ((await p.getByTestId('wall-row').count()) !== 4) throw new Error('split should add a row')
+        await p.getByRole('button', { name: '+ Add wall' }).click()
+        if ((await p.getByTestId('wall-row').count()) !== 5) throw new Error('add should add a row')
+      } },
     ] },
   { name: 'area-measure', path: '/dev-harness/area-measure', ready: '[data-testid=yard-map]', mock: yardScreenMock,
     states: [

@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
+import ExteriorMeasureClient from '@/app/ops/jobs/[id]/measure/ExteriorMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import { HARNESS_JOB_LAWN, HARNESS_YARD_ROWS } from '@/e2e/fixtures'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
@@ -1409,6 +1410,18 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <AddDormerButton pickerOpen onOpen={() => {}} onPick={() => {}} />
           <DormerDraftBanner kind="gable" onAddFace={() => {}} onDone={() => {}} />
         </div>
+      )
+    case 'siding-walls':
+      return (
+        <ExteriorMeasureClient
+          subject={{ job_number: '26-0141', address_text: '12 Harness Way, Concord, NC', customer: { name: 'Pat Lee' } }}
+          apiBase="/api/ops/jobs/job-1/measure"
+          photoApiBase="/api/ops/jobs/job-1/measure/photos"
+          backHref="/dev-harness/yard-card"
+          backLabel="Back to job"
+          printHref="/dev-harness/yard-card"
+          storyHeightFt={AREA_MEASURE_DEFAULTS.storyHeightFt}
+        />
       )
     case 'area-measure':
       return (

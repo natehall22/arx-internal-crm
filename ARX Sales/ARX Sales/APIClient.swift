@@ -573,10 +573,27 @@ struct Opportunity: Decodable, Identifiable {
 
 // MARK: - LiDAR measure payload (POST /api/opportunities/:id/measure/lidar)
 
+struct LidarOpeningPayload: Encodable {
+    /// window | door | garage_door | other (the server's names)
+    let opening_type: String
+    let quantity: Int
+    let width_ft: Double
+    let height_ft: Double
+}
+
 struct LidarElevationPayload: Encodable {
     let elevation_name: String
+    /// Stable wall id so a re-upload updates the same wall.
+    var client_face_id: String? = nil
     let wall_width_ft: Double?
     let wall_height_ft: Double?
+    /// Only sent when the rep typed a gable; nil is omitted, so the server keeps whatever gable it already has.
+    var gable_width_ft: Double? = nil
+    var gable_height_ft: Double? = nil
+    /// Windows / doors / garage doors entered on the phone. nil (no openings) is omitted, so stored openings stay.
+    var openings: [LidarOpeningPayload]? = nil
+    /// "lidar" when the phone had LiDAR depth, "scan" for camera only.
+    var source: String? = nil
     let lidar_confidence: Double?
     let captured_at: String?
 }
@@ -591,7 +608,7 @@ struct LidarMeasurePayload: Encodable {
     /// The wall names the rep was shown in the question; the server replaces only these.
     var confirmedWalls: [String]? = nil
 
-    static func from(wallFaces: [WallFace]) -> LidarMeasurePayload {
+    static func from(wallFaces: [WallFace], usedLiDAR: Bool = true) -> LidarMeasurePayload {
         let elevations = wallFaces.map { face -> LidarElevationPayload in
             let verts = face.vertices
             let ys = verts.map { Double($0.y) }.sorted()
@@ -600,10 +617,25 @@ struct LidarMeasurePayload: Encodable {
             let heightM = max(0, p95 - p5)
             let heightFt = heightM * 3.28084
             let widthFt = heightFt > 0.5 ? face.areaSqFt / heightFt : nil
+            let openings: [LidarOpeningPayload] = face.openings.map { o in
+                let kind: String
+                switch o.type {
+                case .window: kind = "window"
+                case .door:   kind = "door"
+                case .garage: kind = "garage_door"
+                case .other:  kind = "other"
+                }
+                return LidarOpeningPayload(opening_type: kind, quantity: 1, width_ft: o.widthFt, height_ft: o.heightFt)
+            }
             return LidarElevationPayload(
                 elevation_name: face.elevationName,
+                client_face_id: face.clientFaceId.uuidString.lowercased(),
                 wall_width_ft: widthFt.map { $0 > 0.5 ? $0 : nil } ?? nil,
                 wall_height_ft: heightFt > 0.5 ? heightFt : nil,
+                gable_width_ft: (face.gableBaseFt ?? 0) > 0 ? face.gableBaseFt : nil,
+                gable_height_ft: (face.gableHeightFt ?? 0) > 0 ? face.gableHeightFt : nil,
+                openings: openings.isEmpty ? nil : openings,
+                source: usedLiDAR ? "lidar" : "scan",
                 lidar_confidence: nil,
                 captured_at: nil
             )
@@ -1067,9 +1099,9 @@ struct APIClient {
     /// POST siding wall-face data to the opportunity's LiDAR measure endpoint.
     /// First call without `choice`; if the result is `.needsConfirm`, ask the rep and call again with their answer.
     /// Throws the server's plain message when nothing could be saved.
-    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace], choice: LidarConflictChoice? = nil) async throws -> LidarUploadResult {
+    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace], usedLiDAR: Bool = true, choice: LidarConflictChoice? = nil) async throws -> LidarUploadResult {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        var payload = LidarMeasurePayload.from(wallFaces: wallFaces)
+        var payload = LidarMeasurePayload.from(wallFaces: wallFaces, usedLiDAR: usedLiDAR)
         // Always send a key: a request with neither is treated by the server as an old app build (Keep old).
         payload.confirmReplace = false
         switch choice {

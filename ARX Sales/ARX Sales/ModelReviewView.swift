@@ -18,6 +18,8 @@ struct ModelReviewView: View {
     @State private var showSaveSheet = false
     @State private var showDeleteConfirm = false
     @State private var jobAddress: String
+    /// Which side of the house the street is on; "Front" is the wall facing it. Walls are renamed when the rep changes it.
+    @State private var streetSide: StreetSide = .north
     @Environment(\.dismiss) private var dismiss
 
     /// Designated init — seeds jobAddress from the caller's context (lead address or empty).
@@ -73,6 +75,20 @@ struct ModelReviewView: View {
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if scanType == .siding {
+                    HStack {
+                        Text("Street is on the").font(.subheadline).foregroundColor(.white)
+                        Picker("Street side", selection: $streetSide) {
+                            ForEach(StreetSide.allCases) { side in Text(side.rawValue).tag(side) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .onChange(of: streetSide) { side in
+                        for i in scanResult.wallFaces.indices { scanResult.wallFaces[i].relabel(for: side) }
+                    }
+                }
 
                 // Legend
                 legendBar
@@ -635,6 +651,7 @@ struct SaveScanSheet: View {
             if scanType == .siding, let oppId = opportunityId {
                 let outcome = try await APIClient.postLidarMeasure(opportunityId: oppId,
                                                                    wallFaces: result.wallFaces,
+                                                                   usedLiDAR: result.usedLiDAR,
                                                                    choice: choice)
                 if case .needsConfirm(let walls) = outcome {
                     // Nothing was written yet; wait for Replace / Keep old.
