@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
+import { chunks } from '@/lib/id-chunks'
 import { resolveIsCrewFieldRole } from '@/lib/effective-permissions'
 import { softWashBookedCounts } from '@/lib/soft-wash-capacity'
 import { insertOpportunityRow } from '@/lib/new-deal'
@@ -254,4 +255,53 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
   await db.from('activities').insert({ org_id: orgId, lead_id: lead.id, customer_id: customerId, opportunity_id: opportunityId, user_id: actor.id, type: 'status_change', body: `Soft wash sold at the door for ${washDayLabel(input.date)}${proposal.proposal_number ? ` (quote ${proposal.proposal_number})` : ''}. Waiting for the customer to sign.` })
 
   return { ok: true, url, proposalId: proposal.id, proposalNumber: proposal.proposal_number ?? null, date: input.date, priceCents, reused: false }
+}
+
+/** How far ahead "upcoming" soft wash visits are looked for when a sub is picked (the visit window plus moves). */
+const UPCOMING_DAYS = 90
+
+/** Upcoming (today on, scheduled) soft wash visits on `crew` (null = still on no crew): what picking / changing the sub would move. Read errors throw. */
+export async function loadUpcomingSoftWashVisits(admin: SupabaseClient, orgId: string, crew: string | null, now = new Date()): Promise<Array<{ id: string; day: string }>> {
+  const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
+  const { softWashPlanVisits } = await import('@/lib/soft-wash-capacity')
+  return (await softWashPlanVisits(admin, orgId, today, addDaysYmd(today, UPCOMING_DAYS), { crew })).filter((v) => v.status === 'scheduled')
+}
+
+/** Upcoming soft wash visits still on no crew. */
+export function loadUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Array<{ id: string; day: string }>> {
+  return loadUpcomingSoftWashVisits(admin, orgId, null, now)
+}
+
+/**
+ * The sub was just picked or changed in the setup (owner, 2026-12-20/21): upcoming soft wash visits on `fromCrew` (null = on no crew;
+ * an id = the previous sub's, only when the owner said yes) go to `toSub`, in one conditional write per chunk (only rows still on
+ * `fromCrew` and scheduled, so a visit the office moved in between keeps its crew), with an audit row. Their crew-day link then lists
+ * them (it reads the visit's crew live). Returns how many moved. Throws on a read / write error.
+ */
+export async function moveUpcomingSoftWashVisits(admin: SupabaseClient, orgId: string, toSub: string, userId: string, fromCrew: string | null, now = new Date()): Promise<number> {
+  if (fromCrew === toSub) return 0
+  const ids = (await loadUpcomingSoftWashVisits(admin, orgId, fromCrew, now)).map((v) => v.id)
+  if (ids.length === 0) return 0
+  const db = orgDb(admin, orgId)
+  let moved: string[] = []
+  for (const part of chunks(ids)) {
+    let q = db.from('work_orders').update({ assigned_sub_id: toSub, stop_order: null }).in('id', part).eq('status', 'scheduled')
+    q = fromCrew === null ? q.is('assigned_sub_id', null) : q.eq('assigned_sub_id', fromCrew)
+    const { data, error } = await q.select('id')
+    if (error) throw new Error(`soft wash: assign visits: ${error.message}`)
+    moved = moved.concat(((data ?? []) as Array<{ id: string }>).map((r) => r.id))
+  }
+  if (moved.length) {
+    const { writeAudit } = await import('@/lib/ai-connector/audit')
+    const what = fromCrew === null ? 'on no crew' : 'from the previous soft wash sub'
+    await writeAudit(admin, { orgId, userId, clientId: null, tool: 'soft_wash.assign_to_sub', recordIds: moved, result: 'ok', detail: `${moved.length} upcoming soft wash visit(s) ${what} assigned to the soft wash sub` }).catch((e) =>
+      console.error('[soft wash] audit row not written for assign', { orgId, error: e })
+    )
+  }
+  return moved.length
+}
+
+/** Upcoming soft wash visits on no crew go to the sub just picked. */
+export function assignUnassignedSoftWashVisits(admin: SupabaseClient, orgId: string, subId: string, userId: string, now = new Date()): Promise<number> {
+  return moveUpcomingSoftWashVisits(admin, orgId, subId, userId, null, now)
 }

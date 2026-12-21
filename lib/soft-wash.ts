@@ -2,7 +2,7 @@
  * Soft wash sold at the door (2026-12-19, Nathan; the original company first). Pure, client-safe rules. The sale is NOT a second sales system:
  * it is a ONE-VISIT service plan sold on a plan-only quote that the customer signs on the existing `/q/<token>` page
  * (lib/quotes/approve.ts). Approval makes a one-off plan (`service_plans.one_off`) through `ensureQuotePlans`, whose one visit
- * is assigned to the company's soft-wash sub and shows on that sub's existing crew-day link.
+ * is assigned to the company's soft-wash sub and shows on that sub's existing crew-day link (no sub picked = the visit stays unassigned).
  *
  * Company switch `softWash` (lib/org-features.ts, default OFF, requires `servicePlans`). The setup lives in
  * `orgs.settings.softWash` (no migration), written ONLY by `/api/admin/soft-wash` (owners) through `mergeOrgSettings` path
@@ -31,6 +31,20 @@ export function softWashShareCents(priceCents: number, who: keyof typeof SOFT_WA
   return Math.round((Math.round(priceCents) * SOFT_WASH_SPLIT_BP[who]) / 10_000)
 }
 
+/** Pure: what is still owed, per sub (the "Sub owed" card's totals), biggest first. Paid rows are left out. */
+export function subOwedTotals(rows: ReadonlyArray<{ subId: string | null; subName: string | null; owedCents: number; paidAt: string | null }>): Array<{ subId: string | null; subName: string; owedCents: number; washes: number }> {
+  const by = new Map<string, { subId: string | null; subName: string; owedCents: number; washes: number }>()
+  for (const r of rows) {
+    if (r.paidAt || !(r.owedCents > 0)) continue
+    const k = r.subId ?? ''
+    const t = by.get(k) ?? { subId: r.subId, subName: r.subName ?? 'Sub', owedCents: 0, washes: 0 }
+    t.owedCents += r.owedCents
+    t.washes += 1
+    by.set(k, t)
+  }
+  return Array.from(by.values()).sort((a, b) => b.owedCents - a.owedCents || a.subName.localeCompare(b.subName))
+}
+
 /** Pure: is this proposal key a door soft wash sale's (`softwash:<request key>`)? The ONE test of "this came from a soft wash sale". */
 export function isSoftWashKey(key: unknown): boolean {
   return typeof key === 'string' && key.startsWith(SOFT_WASH_KEY_PREFIX)
@@ -46,7 +60,7 @@ export const SOFT_WASH_DEFAULT_TERMS =
 export type SoftWashSettings = {
   /** The service plan template the quote line points at (per visit, allows a typed price). */
   templateId: string | null
-  /** The ONE soft-wash sub (`sub_contractors.id`): the visit is assigned to them. */
+  /** The ONE soft-wash sub (`sub_contractors.id`): the visit is assigned to them. Optional: null = the visit stays unassigned. */
   subId: string | null
   /** Days of the week the sub washes (0 = Sunday … 6 = Saturday). */
   weekdays: number[]
@@ -95,9 +109,13 @@ export function readSoftWashSettings(settings: unknown): SoftWashSettings {
   }
 }
 
-/** Is the setup complete enough to sell (a template and a sub picked)? */
+/**
+ * Is the setup complete enough to sell? A plan type is enough (owner, 2026-12-20): the sub is optional. With no sub picked, a signed
+ * wash's visit is made UNASSIGNED (nothing goes to any sub or crew; the office assigns it on the Visits board) and the day limit counts
+ * every soft wash visit that day (lib/soft-wash-capacity.ts).
+ */
 export function softWashReady(s: SoftWashSettings): boolean {
-  return !!s.templateId && !!s.subId
+  return !!s.templateId
 }
 
 /** Pure: an owner's PATCH body → what to set / remove at path ['softWash'], or why not. Ids are checked against the company by the route. */
