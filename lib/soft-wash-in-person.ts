@@ -96,7 +96,9 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
   const evidence = approval?.snapshot.inPerson
   if (approval && evidence) {
     const pdfPath = await approvalPdfPath(admin, who.org_id, approval)
-    const done = await completeInPersonQuote(admin, { orgId: who.org_id, proposalId: ctx.proposal.id, approvalId: approval.id, evidence, signerName: approval.typed_name, signedAt: approval.approved_at, pdfPath, documentTitle: `Soft wash agreement${ctx.proposal.proposal_number ? ` ${ctx.proposal.proposal_number}` : ''}`, documentNumber: ctx.proposal.proposal_number })
+    const { data: opp } = approval.opportunity_id ? await orgDb(admin, who.org_id).from('opportunities').select('customer_id').eq('id', approval.opportunity_id).maybeSingle() : { data: null }
+    const customerId = (opp as { customer_id?: string | null } | null)?.customer_id ?? ctx.customerId ?? null
+    const done = await completeInPersonQuote(admin, { orgId: who.org_id, proposalId: ctx.proposal.id, approvalId: approval.id, evidence, signerName: approval.typed_name, signedAt: approval.approved_at, pdfPath, documentTitle: `Soft wash agreement${ctx.proposal.proposal_number ? ` ${ctx.proposal.proposal_number}` : ''}`, documentNumber: ctx.proposal.proposal_number, customerId })
     if (!done.ok) console.error('[soft wash in person] certificate not made (the sale stands)', approval.id, done.error)
   }
   return { status: 200, body: { ok: true, already: result.already, finalized: result.finalized } }

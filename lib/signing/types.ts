@@ -8,7 +8,7 @@ import type { SigningDocKind } from '@/lib/signing-tokens'
 export type SigningKind = SigningDocKind
 
 /** What an envelope or an event can be about: the two native domain documents, a request to sign a document the company uploaded, and a
- *  door-sold quote signed in person ('quote', doc_id = the proposal id; migration 202612210010). */
+ *  door-sold quote signed in person ('quote', doc_id = the proposal id; migration 202612210040). */
 export type EnvelopeDocKind = SigningKind | 'signature-request' | 'quote'
 
 /** 'native' = our own signing pages. 'docusign' is the seam for companies that must use it (see lib/signing/provider.ts). */
@@ -21,7 +21,7 @@ export type EnvelopeStatus = 'sent' | 'viewed' | 'completed' | 'declined' | 'voi
 export const SIGNING_EVENT_TYPES = [
   'sent', 'resent', 'reminder_sent', 'viewed', 'consent_given', 'signed', 'declined', 'voided', 'extended',
   'completed', 'certificate_issued', 'copy_sent', 'filed',
-  // Signing in person with a code (lib/signing/in-person.ts; migration 202612210010, NOT applied: recorded once it is).
+  // Signing in person with a code (lib/signing/in-person.ts; migration 202612210040, NOT applied: recorded once it is).
   'code_sent', 'code_verified',
 ] as const
 export type SigningEventType = (typeof SIGNING_EVENT_TYPES)[number]

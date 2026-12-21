@@ -320,6 +320,12 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
 
   it('end to end: approval through approveQuote with the evidence, ONE plan, certificate stored; a double submit changes nothing', async () => {
     const { db, uploads } = repDb()
+    db.tables.documents = []
+    storeApprovalPdf.mockImplementationOnce(async (_a: unknown, _o: string, approval: { id: string }) => {
+      const row = db.tables.quote_approvals.find((x) => x.id === approval.id) as Record<string, unknown>
+      row.pdf_path = 'org/org-1/quotes/a.pdf'
+      return 'org/org-1/quotes/a.pdf'
+    })
     const r = await sign(db)
     expect(r).toMatchObject({ status: 200, body: { ok: true, already: false } })
     expect(db.tables.quote_approvals).toHaveLength(1)
@@ -330,10 +336,15 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     expect(snap.inPerson?.readAloudAt).toEqual(expect.any(String))
     expect(createServicePlan).toHaveBeenCalledTimes(1)
     expect(uploads.filter((p) => p.endsWith('_certificate.pdf'))).toHaveLength(1)
-    // Double submit: the first approval back, still one plan.
+    // Filed on the customer, protected: the signed PDF (agreement + two notices) and the certificate.
+    expect(db.tables.documents).toHaveLength(2)
+    expect(db.tables.documents.map((d) => d.document_role).sort()).toEqual(['signed_executed', 'supporting_attachment'])
+    expect(db.tables.documents.every((d) => d.is_protected === true && d.customer_id === 'c1' && d.org_id === ORG && d.uploaded_by === 'rep1')).toBe(true)
+    // Double submit: the first approval back, still one plan, nothing filed twice.
     expect(await sign(db)).toMatchObject({ status: 200, body: { ok: true, already: true } })
     expect(db.tables.quote_approvals).toHaveLength(1)
     expect(createServicePlan).toHaveBeenCalledTimes(1)
+    expect(db.tables.documents).toHaveLength(2)
   })
 
   it('a staff email or phone as the "customer\u2019s" is refused, rings the office, and nothing is signed', async () => {

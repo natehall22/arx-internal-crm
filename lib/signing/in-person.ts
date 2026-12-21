@@ -15,7 +15,7 @@
  * (2) the sign route calls `checkInPerson(admin, { orgId, actor, input: readInPersonInput(body), subject, ... })` BEFORE its own
  * signing function, refusing on `ok: false`; (3) it signs through its NORMAL function (soft wash: approveQuote; Forms: the
  * signature-request sign) with `evidence` stored on the record; (4) it completes: `completeEnvelope(..., { inPerson: evidence })`
- * for engine documents, `completeInPersonQuote` for a quote. Migration 202612210010 (NOT applied) adds the code table and the
+ * for engine documents, `completeInPersonQuote` for a quote. Migration 202612210040 (NOT applied) adds the code table and the
  * 'quote' / 'code_*' values; until then events for a quote are skipped and a company that requires a code cannot sign in person.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto'
@@ -25,7 +25,7 @@ import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
-import { emailCompanyFromBrand } from '@/lib/signing/complete'
+import { emailCompanyFromBrand, fileSignedCopies } from '@/lib/signing/complete'
 import { consentCheck, esignDisclosure, type ConsentDisclosure } from '@/lib/signing/consent'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
@@ -283,7 +283,7 @@ export async function checkInPerson(
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ *
- * A door-sold quote's envelope + evidence (doc_kind 'quote', doc_id = proposal id). Needs migration 202612210010; before it
+ * A door-sold quote's envelope + evidence (doc_kind 'quote', doc_id = proposal id). Needs migration 202612210040; before it
  * every call here quietly does nothing (the certificate is still made from the evidence on the approval).
  * ------------------------------------------------------------------------------------------------------------------ */
 
@@ -312,7 +312,7 @@ async function recordQuoteEvent(admin: SupabaseClient, orgId: string, proposalId
  */
 export async function completeInPersonQuote(
   admin: SupabaseClient,
-  a: { orgId: string; proposalId: string; approvalId: string; evidence: InPersonEvidence; signerName: string; signedAt: string; pdfPath: string | null; documentTitle: string; documentNumber: string | null }
+  a: { orgId: string; proposalId: string; approvalId: string; evidence: InPersonEvidence; signerName: string; signedAt: string; pdfPath: string | null; documentTitle: string; documentNumber: string | null; /** The deal's customer (filing target); null = not filed. */ customerId: string | null }
 ): Promise<{ ok: true; certificatePath: string } | { ok: false; error: string }> {
   try {
     const env = await quoteEnvelope(admin, a.orgId, a.proposalId)
@@ -359,6 +359,11 @@ export async function completeInPersonQuote(
     if (!exists && base && env) {
       await orgDb(admin, a.orgId).from('signing_envelopes').update({ status: 'completed', completed_at: a.signedAt, consent_version: ev.consentVersion, pdf_sha256: sha || null, pdf_hashed_at: sha ? new Date().toISOString() : null, certificate_path: certificatePath, certificate_sha256: sha256Hex(pdf), signers: [{ role: 'customer', name: a.signerName, email: ev.customerEmail, order: 0, status: 'signed', signedAt: a.signedAt }] }).eq('id', env.id).is('certificate_path', null)
       await recordSigningEvent(admin, { ...base, event: 'certificate_issued', actor_type: 'system', meta: { sha256: sha256Hex(pdf) } })
+    }
+    // Filed on the customer (protected), like a signed contract: the signed PDF (agreement + two notices) and the certificate.
+    if (a.pdfPath && a.customerId) {
+      const filed = await fileSignedCopies(admin, { orgId: a.orgId, customerId: a.customerId, linkedRecordType: null, linkedRecordId: a.approvalId, uploadedBy: ev.repUserId, path: a.pdfPath, certificatePath, title: a.documentTitle })
+      if (filed && base) await recordSigningEvent(admin, { ...base, event: 'filed', actor_type: 'system', meta: { customerId: a.customerId } })
     }
     return { ok: true, certificatePath }
   } catch (e) {

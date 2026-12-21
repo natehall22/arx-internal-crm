@@ -205,26 +205,40 @@ async function fileOnCustomer(
   if (!customerId) return // a deal with no customer yet: tried again by the next completion call
   const claimed = await patchEnvelope(admin, a.env, { filed_at: new Date().toISOString() }, { isNull: 'filed_at' })
   if (!claimed) return
-  const linkedRecordType = a.kind === 'contract' ? 'contract' : 'change_order'
-  const { data: existing } = await admin.from('documents').select('id, document_role, storage_path').eq('org_id', a.row.org_id).eq('linked_record_id', a.row.id)
+  const filed = await fileSignedCopies(admin, { orgId: a.row.org_id as string, customerId, linkedRecordType: a.kind === 'contract' ? 'contract' : 'change_order', linkedRecordId: a.row.id as string, uploadedBy: (a.row.created_by ?? null) as string, path: a.path, certificatePath: a.certificatePath, title: a.title })
+  if (!filed) {
+    await patchEnvelope(admin, a.env, { filed_at: null }) // released: the next completion call tries again
+    return
+  }
+  await recordSigningEvent(admin, { org_id: a.env.org_id, envelope_id: a.env.id, doc_kind: a.kind, doc_id: a.env.doc_id, event: 'filed', actor_type: 'system', meta: { customerId } })
+}
+
+/**
+ * THE filing of a signed copy on the customer (protected): the signed PDF as `signed_executed` and the certificate as a
+ * supporting attachment, each skipped when the same storage object is already filed (so a retry files nothing twice). Used by
+ * `fileOnCustomer` (contracts / change orders) and `completeInPersonQuote` (a door-sold quote: no linked record type). False = not filed.
+ */
+export async function fileSignedCopies(
+  admin: SupabaseClient,
+  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | null; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
+): Promise<boolean> {
+  const { data: existing } = await admin.from('documents').select('id, document_role, storage_path').eq('org_id', a.orgId).eq('linked_record_id', a.linkedRecordId)
   const have = (existing ?? []) as Array<{ document_role: string | null; storage_path: string }>
   const inserts: Array<Record<string, unknown>> = []
-  const base = { orgId: a.row.org_id as string, jobId: null, customerId, linkedRecordType: linkedRecordType as 'contract' | 'change_order', linkedRecordId: a.row.id as string, category: 'contract', uploadedBy: (a.row.created_by ?? null) as string, mimeType: 'application/pdf' }
+  const base = { orgId: a.orgId, jobId: null, customerId: a.customerId, linkedRecordType: a.linkedRecordType, linkedRecordId: a.linkedRecordId, category: 'contract', uploadedBy: a.uploadedBy, mimeType: 'application/pdf' }
   if (!have.some((d) => d.document_role === 'signed_executed' && d.storage_path === a.path)) {
     inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'signed_executed', storagePath: a.path, filename: `${a.title}.pdf`, title: `Signed — ${a.title}` }), is_protected: true })
   }
   if (a.certificatePath && !have.some((d) => d.storage_path === a.certificatePath)) {
     inserts.push({ ...newDocumentInsert({ ...base, documentRole: 'supporting_attachment', storagePath: a.certificatePath, filename: `${a.title} - certificate of completion.pdf`, title: `Certificate of completion — ${a.title}` }), is_protected: true })
   }
-  if (inserts.length) {
-    const { error } = await admin.from('documents').insert(inserts)
-    if (error) {
-      console.error('[signing] could not file the signed copy on the customer', error.message)
-      await patchEnvelope(admin, a.env, { filed_at: null }) // released: the next completion call tries again
-      return
-    }
+  if (inserts.length === 0) return true
+  const { error } = await admin.from('documents').insert(inserts)
+  if (error) {
+    console.error('[signing] could not file the signed copy on the customer', error.message)
+    return false
   }
-  await recordSigningEvent(admin, { org_id: a.env.org_id, envelope_id: a.env.id, doc_kind: a.kind, doc_id: a.env.doc_id, event: 'filed', actor_type: 'system', meta: { customerId } })
+  return true
 }
 
 async function partyEmails(admin: SupabaseClient, row: DocRow): Promise<string[]> {
