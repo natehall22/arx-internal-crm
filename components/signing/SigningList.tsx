@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { SenderValues, senderValuesComplete } from '@/components/signing/SenderValues'
 import { StarterFormList } from '@/components/signing/StarterForms'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { toast } from '@/components/ui/toast'
 import { computeSigningStats, signingMatches, signingTiles, type SigningShow } from '@/lib/signing-tiles'
+import type { PlacedField } from '@/lib/signing/requests/types'
 import type { StarterSummary } from '@/lib/signing/starter-forms'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
@@ -162,10 +164,13 @@ function BulkDialog({ template, onClose, onDone }: { template: Template; onClose
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState<Array<{ row: number; name: string; email: string; ok: boolean; error?: string }> | null>(null)
+  const [tplFields, setTplFields] = useState<PlacedField[]>([])
+  const [senderValues, setSenderValues] = useState<Record<string, string>>({})
+  useEffect(() => { fetch(`/api/signing/templates/${template.id}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => setTplFields(Array.isArray(d?.fields) ? d.fields : [])).catch(() => setTplFields([])) }, [template.id])
   const parse = () => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const [name, email] = l.split(/[,\t;]/).map((x) => x.trim()); return { name: name ?? '', email: email ?? '' } })
   async function send() {
     setBusy(true)
-    const res = await fetch(`/api/signing/templates/${template.id}/bulk`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipients: parse() }) })
+    const res = await fetch(`/api/signing/templates/${template.id}/bulk`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipients: parse(), senderValues }) })
     const d = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) return toast.error(d.error || 'Could not send')
@@ -181,7 +186,8 @@ function BulkDialog({ template, onClose, onDone }: { template: Template; onClose
             <p className="mt-1 text-base">One person per line: name, email. Each gets their own link.</p>
             <textarea aria-label="Recipients" rows={8} className="mt-2 w-full rounded-lg border-2 border-gray-400 p-2 text-base text-black" placeholder={'Pat Smith, pat@example.com\nLee Jones, lee@example.com'} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-base">{parse().length} people</p>
-            <div className="mt-3 flex gap-2"><button type="button" className="min-h-[52px] flex-1 rounded-lg bg-gray-900 text-lg font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || parse().length === 0} onClick={send}>{busy ? 'Sending…' : 'Send'}</button><button type="button" className={btn} onClick={onClose}>Cancel</button></div>
+            <div className="mt-3"><SenderValues fields={tplFields} values={senderValues} onChange={setSenderValues} /></div>
+            <div className="mt-3 flex gap-2"><button type="button" className="min-h-[52px] flex-1 rounded-lg bg-gray-900 text-lg font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400" disabled={busy || parse().length === 0 || !senderValuesComplete(tplFields, senderValues)} onClick={send}>{busy ? 'Sending…' : 'Send'}</button><button type="button" className={btn} onClick={onClose}>Cancel</button></div>
           </>
         ) : (
           <>

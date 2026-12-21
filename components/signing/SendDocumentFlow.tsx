@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
+import { SenderValues, senderValuesComplete } from '@/components/signing/SenderValues'
 import FieldEditor from '@/components/signing/FieldEditor'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { toast } from '@/components/ui/toast'
@@ -39,6 +40,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
   const [canManage, setCanManage] = useState(false)
   const [template, setTemplate] = useState<TemplateLite | null>(null)
   const [templateFields, setTemplateFields] = useState<PlacedField[]>([])
+  const [senderValues, setSenderValues] = useState<Record<string, string>>({})
   const [file, setFile] = useState<File | null>(null)
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null)
   const [title, setTitle] = useState(prefill.development ? `Development agreement: ${prefill.development}` : '')
@@ -78,13 +80,14 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
     if (!d) return toast.error('Could not open that saved form')
     setTemplate(t)
     setTemplateFields(d.fields)
+    setSenderValues({})
     setTitle(t.name)
     setRows(t.roles.map((r, i) => (r.company ? { key: r.key, label: r.label, name: me?.name ?? '', email: me?.email ?? '', company: true } : { key: r.key, label: r.label, name: i === 0 ? prefill.name ?? '' : '', email: i === 0 ? prefill.email ?? '' : '' })))
   }
 
   const sendable = mode === 'template'
     ? !!file && fields.length > 0 && title.trim().length > 0
-    : (template ? true : !!file && fields.length > 0) && title.trim().length > 0 && rows.every((r) => r.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email.trim()))
+    : (template ? senderValuesComplete(templateFields, senderValues) : !!file && fields.length > 0) && title.trim().length > 0 && rows.every((r) => r.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email.trim()))
 
   async function submit() {
     setBusy(true)
@@ -102,7 +105,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       }
       const signers = roles.map((r, i) => ({ roleKey: r.key, name: rows[i].name.trim(), email: rows[i].email.trim() }))
       const uploadPath = !template && file ? await uploadPdf(file) : undefined
-      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, roles, fields: template ? templateFields : fields, signers, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
+      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, senderValues: template ? senderValues : undefined, roles, fields: template ? templateFields : fields, signers, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not send')
       toast.success(d.failed?.length ? `Created, but we could not email ${d.failed.join(', ')}. Use the list to send it again.` : 'Sent for signature')
@@ -197,6 +200,8 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
               {fields.length === 0 && <p className="mt-1 text-base">Every signer needs at least a signature field.</p>}
             </section>
           )}
+
+          {mode === 'send' && template && <SenderValues fields={templateFields} values={senderValues} onChange={setSenderValues} />}
 
           {mode === 'send' && (
             <details className="rounded-lg border-2 border-gray-300 bg-white p-3">

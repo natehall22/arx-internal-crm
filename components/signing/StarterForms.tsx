@@ -7,7 +7,7 @@ import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input, Textarea } from '@/components/ui/field'
-import { blankLabels, type FormSection, type FormSigner, type StarterSummary } from '@/lib/signing/starter-forms'
+import { blankLabels, choosableBlanks, defaultSenderBlank, type FormSection, type FormSigner, type StarterSummary } from '@/lib/signing/starter-forms'
 
 /** The one line allowed under the list (owner, 2026-12-21). */
 export const STARTER_ATTORNEY_LINE = 'Starter wording is a starting point. Have your attorney review contracts before use.'
@@ -53,8 +53,11 @@ export function StarterFormList({ starters, collapsed = false }: { starters: Sta
 
 type Row = FormSection & { key: number }
 
-/** Edit a starter's wording (title + sections: change, reorder, delete, add), then save it as a saved form with its fields placed. */
-export function StarterFormEditor({ starterId, title: initialTitle, sections: initial, signers }: { starterId: string; title: string; sections: FormSection[]; signers: FormSigner[] }) {
+/**
+ * Edit a starter's wording (title + sections: change, reorder, delete, add) and choose who fills each blank (your side before
+ * sending, or the signer), then save it as a saved form with its fields placed. `locked` = legal wording that cannot change.
+ */
+export function StarterFormEditor({ starterId, title: initialTitle, sections: initial, signers, locked = false, senderBlanks: initialSender = [] }: { starterId: string; title: string; sections: FormSection[]; signers: FormSigner[]; locked?: boolean; senderBlanks?: string[] }) {
   const router = useRouter()
   const nextKey = useRef(initial.length)
   const [title, setTitle] = useState(initialTitle)
@@ -63,7 +66,14 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
   const [error, setError] = useState<string | null>(null)
   const saving = useRef(false)
   const primarySigner = (signers.find((s) => !s.company) ?? signers[0])?.label ?? 'The signer'
-  const blanks = useMemo(() => blankLabels(rows.map((r) => r.body).join('\n'), signers), [rows, signers])
+  const words = useMemo(() => rows.map((r) => r.body).join('\n'), [rows])
+  const choosable = useMemo(() => choosableBlanks(words, signers), [words, signers])
+  // A blank the owner adds later starts with the default rule (money, dates, rates, terms: our side).
+  const [startBlanks] = useState(() => new Set(choosableBlanks(initial.map((r) => r.body).join('\n'), signers)))
+  const [choice, setChoice] = useState<Record<string, boolean>>({})
+  const isMine = (label: string) => choice[label] ?? (startBlanks.has(label) ? initialSender.includes(label) : defaultSenderBlank(label))
+  const autoBlanks = useMemo(() => blankLabels(words, signers, new Set(), 'sender'), [words, signers])
+  const toggle = (label: string, mine: boolean) => setChoice((cur) => ({ ...cur, [label]: mine }))
 
   const move = (i: number, d: -1 | 1) => setRows((rs) => { const j = i + d; if (j < 0 || j >= rs.length) return rs; const c = [...rs]; [c[i], c[j]] = [c[j], c[i]]; return c })
   const edit = (i: number, patch: Partial<FormSection>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)))
@@ -74,7 +84,7 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
     setBusy(true)
     setError(null)
     try {
-      const res = await fetch('/api/signing/templates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ starter: starterId, name: title.trim(), sections: rows.map(({ heading, body }) => ({ heading, body })) }) })
+      const res = await fetch('/api/signing/templates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ starter: starterId, name: title.trim(), sections: rows.map(({ heading, body }) => ({ heading, body })), senderBlanks: choosable.filter(isMine) }) })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not save the form')
       router.push('/signing#templates')
@@ -99,8 +109,18 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
 
       <section aria-labelledby="words" className="space-y-3">
         <h2 id="words" className="text-lg font-semibold">Wording</h2>
-        <p className="text-base">Text in [brackets] is a blank. Replace it with your own words, or leave it for the {primarySigner.toLowerCase()} to fill in.</p>
-        {rows.map((r, i) => (
+        {locked ? (
+          <p className="text-base">This wording is set by law and cannot be changed here. The dates are filled in automatically when you send it.</p>
+        ) : (
+          <p className="text-base">Text in [brackets] is a blank. Type over it, or choose below who fills it in.</p>
+        )}
+        {locked && rows.map((r) => (
+          <Card key={r.key} className="whitespace-pre-line p-3 text-base">
+            {r.heading && <p className="font-semibold">{r.heading}</p>}
+            <p>{r.body}</p>
+          </Card>
+        ))}
+        {!locked && rows.map((r, i) => (
           <Card key={r.key} className="p-3">
             <label htmlFor={`h${r.key}`} className="mb-1 block text-base font-semibold">Section {i + 1} heading</label>
             <Input id={`h${r.key}`} className="text-base" value={r.heading} maxLength={120} onChange={(e) => edit(i, { heading: e.target.value })} />
@@ -113,13 +133,29 @@ export function StarterFormEditor({ starterId, title: initialTitle, sections: in
             </div>
           </Card>
         ))}
-        <Button type="button" variant="secondary" className="w-full" onClick={() => setRows((rs) => [...rs, { key: nextKey.current++, heading: '', body: '' }])}>+ Add a section</Button>
+        {!locked && <Button type="button" variant="secondary" className="w-full" onClick={() => setRows((rs) => [...rs, { key: nextKey.current++, heading: '', body: '' }])}>+ Add a section</Button>}
       </section>
 
-      {blanks.length > 0 && (
-        <Card className="p-3 text-base">
-          <span className="font-semibold">The {primarySigner.toLowerCase()} fills in:</span> {blanks.join(', ')}
-        </Card>
+      {(choosable.length > 0 || autoBlanks.length > 0) && (
+        <section aria-labelledby="blanks" className="space-y-2">
+          <h2 id="blanks" className="text-lg font-semibold">Who fills in each blank</h2>
+          <p className="text-base">&quot;We fill it in&quot; = you type it when you send the form, and the {primarySigner.toLowerCase()} cannot change it.</p>
+          {autoBlanks.map((label) => (
+            <Card key={label} className="p-3 text-base"><span className="font-semibold">{label}</span>: filled in automatically when sent</Card>
+          ))}
+          {choosable.map((label) => {
+            const mine = isMine(label)
+            return (
+              <Card key={label} className="p-3">
+                <p className="text-base font-semibold">{label}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label={`Who fills in ${label}`}>
+                  <Button type="button" variant={mine ? 'primary' : 'secondary'} aria-pressed={mine} onClick={() => toggle(label, true)}>We fill it in</Button>
+                  <Button type="button" variant={mine ? 'secondary' : 'primary'} aria-pressed={!mine} onClick={() => toggle(label, false)}>{primarySigner}</Button>
+                </div>
+              </Card>
+            )
+          })}
+        </section>
       )}
 
       {error && <Card role="alert" className="border-danger p-3 text-base font-medium text-danger">{error}</Card>}

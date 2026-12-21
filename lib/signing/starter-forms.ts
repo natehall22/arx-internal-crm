@@ -6,9 +6,13 @@
  *
  * Wording rules: plain and industry-neutral (no trade words: the roofing-words ratchet scans this file), the company's own brand
  * only (`{company}` / `{companyAddress}` / `{companyPhone}` are filled from the company's brand when the editor opens), blanks in
- * [Square brackets]. A blank left in the saved text becomes a box the first signer fills in, except [<Signer> name] (that
- * signer's name, filled for them) and [Date] (the date signed, filled for them). See `fieldForBlank` in form-pdf.ts.
+ * [Square brackets]. Every blank has an OWNER (`blankKind`): [<Signer> name] = that signer's name and [Date] = the date signed (both
+ * filled for the signer); [Transaction date] / [Cancel-by date] = computed when sent; a blank in the form's sender list = filled
+ * by the sender's side before sending (stamped into the PDF, read-only to signers: lib/signing/requests/prefill.ts); any other
+ * blank = a box the first signer fills in. Starters name their sender blanks (`sender`); other forms default by
+ * `defaultSenderBlank` (money, dates, rates, terms, descriptions of work). The editor lets the owner change each one.
  */
+import type { SenderAuto } from '@/lib/signing/requests/types'
 import { ROOFING_WARRANTY_SECTION } from '@/lib/signing/starter-forms-roofing'
 
 export type FormSection = { heading: string; body: string }
@@ -19,6 +23,8 @@ export type StarterForm = {
   summary: string
   signers: FormSigner[]
   sections: FormSection[]
+  /** Blank labels the sender's side fills before sending (others: the signer; see `blankKind`). Absent = `defaultSenderBlank`. */
+  sender?: string[]
   /** The door-sale Notice of Cancellation: all text bold and at least 10 pt, printed twice (two copies). */
   notice?: boolean
 }
@@ -49,7 +55,9 @@ function lien(id: string, title: string, conditional: boolean, kind: 'progress' 
       { heading: conditional ? 'Conditional waiver and release' : 'Unconditional waiver and release', body: release },
       { heading: kind === 'progress' ? 'What is not waived' : 'Payment of others', body: keep },
       { heading: 'Signer', body: 'Company or business name of signer: [Signer business name]\nThe person signing below is authorized to sign for the signer.' },
+      ...(conditional ? [] : [{ heading: '', body: '**NOTICE: DO NOT SIGN THIS WAIVER UNLESS YOU HAVE BEEN PAID THE AMOUNT ABOVE IN FULL.**' }]),
     ],
+    sender: ['Owner name', 'Property address', 'Through date', 'Amount'],
   }
 }
 
@@ -67,6 +75,7 @@ const STARTERS: readonly StarterForm[] = [
       { heading: 'Schedule', body: 'This change moves the expected completion date by: [Days or "no change"]' },
       { heading: 'Terms', body: 'All other terms of the original agreement stay the same. This change order becomes part of that agreement once signed by the customer and {company}.' },
     ],
+    sender: ['Address', 'Agreement date', 'Description of the change', 'Original price', 'Change amount', 'New total', 'Days or "no change"'],
   },
   {
     id: 'work-authorization',
@@ -83,6 +92,7 @@ const STARTERS: readonly StarterForm[] = [
       },
       { heading: 'Access and site', body: 'The customer will give reasonable access to the work area, utilities and a place to stage materials. {company} will keep the site safe and clean up daily.' },
     ],
+    sender: ['Address', 'Description of work', 'Amount', 'Payment terms'],
   },
   {
     id: 'completion-signoff',
@@ -95,6 +105,7 @@ const STARTERS: readonly StarterForm[] = [
       { heading: 'Items still to finish', body: 'Write "None" if nothing is left: [Punch list items]\n{company} will finish any items listed above within a reasonable time.' },
       { heading: 'Warranty', body: 'Warranty terms are as stated in the original agreement. Questions: {companyPhone}.' },
     ],
+    sender: ['Address', 'Description of work'],
   },
   lien('lien-conditional-progress', 'Lien waiver: conditional, progress payment', true, 'progress'),
   lien('lien-unconditional-progress', 'Lien waiver: unconditional, progress payment', false, 'progress'),
@@ -122,6 +133,7 @@ const STARTERS: readonly StarterForm[] = [
       { heading: 'Customers', body: 'Subcontractor represents Company on every job, treats customers with respect, and does not offer customers work outside this agreement.' },
       { heading: 'Term', body: 'Either party may end this agreement with written notice. Work already done is paid under this agreement.' },
     ],
+    sender: ['Type of work', 'Rate or pay split', 'Pay schedule', 'Coverage amount'],
   },
   {
     id: 'photo-release',
@@ -137,6 +149,7 @@ const STARTERS: readonly StarterForm[] = [
       { heading: 'Privacy', body: '{company} will not show the house number, street sign, the people living there, or any personal information unless the customer agrees in writing.' },
       { heading: 'Changing your mind', body: 'The customer may withdraw this permission at any time by contacting {company} at {companyPhone}. Materials already printed or published may stay in use.' },
     ],
+    sender: ['Address'],
   },
   {
     id: 'hoa-request',
@@ -151,6 +164,7 @@ const STARTERS: readonly StarterForm[] = [
       { heading: 'Attachments', body: 'Attached as needed: product sheets, color samples, drawings or photos.' },
       { heading: 'Request', body: 'The owner asks the association to review and approve this request. Please send the decision to the owner and to {company}.' },
     ],
+    sender: ['Description of work', 'Product, color, style', 'Start date'],
   },
   {
     id: 'warranty-transfer',
@@ -166,6 +180,7 @@ const STARTERS: readonly StarterForm[] = [
       },
       { heading: 'Approval', body: 'The transfer takes effect when {company} signs below. Transfer fee, if any: [Transfer fee]' },
     ],
+    sender: ['Address', 'Completion date', 'Transfer fee', 'Registration number'],
   },
   {
     id: 'cancellation-notice',
@@ -174,7 +189,7 @@ const STARTERS: readonly StarterForm[] = [
     signers: [CUSTOMER],
     notice: true,
     sections: [
-      { heading: 'NOTICE OF CANCELLATION', body: 'Date of transaction: [Date]' },
+      { heading: 'NOTICE OF CANCELLATION', body: 'Date of transaction: [Transaction date]' },
       {
         heading: '',
         body: 'You may CANCEL this transaction, without any penalty or obligation, within THREE BUSINESS DAYS from the above date.\n\nIf you cancel, any property traded in, any payments made by you under the contract or sale, and any negotiable instrument executed by you will be returned within TEN BUSINESS DAYS following receipt by the seller of your cancellation notice, and any security interest arising out of the transaction will be cancelled.\n\nIf you cancel, you must make available to the seller at your residence, in substantially as good condition as when received, any goods delivered to you under this contract or sale, or you may, if you wish, comply with the instructions of the seller regarding the return shipment of the goods at the seller\u2019s expense and risk.\n\nIf you do make the goods available to the seller and the seller does not pick them up within 20 days of the date of your notice of cancellation, you may retain or dispose of the goods without any further obligation. If you fail to make the goods available to the seller, or if you agree to return the goods to the seller and fail to do so, then you remain liable for performance of all obligations under the contract.',
@@ -198,26 +213,56 @@ const STARTERS: readonly StarterForm[] = [
 /** A [blank] in the wording. */
 export const BLANK_RE = /\[([^\]\n[]{1,60})\]/g
 
+/** Blanks computed when the form is sent (never typed): the send day, and the third business day after it (16 CFR 429). */
+export const AUTO_BLANKS: Readonly<Record<string, SenderAuto>> = { 'transaction date': 'today', 'cancel-by date': 'cancelBy' }
+
+/** Default owner for a blank no one chose: money, dates, rates, terms and descriptions of the work are the sender's side. */
+export function defaultSenderBlank(label: string): boolean {
+  return /price|amount|total|\brate\b|split|fee|coverage|cost|payment|\bpay\b|date|days|schedule|description|terms/i.test(label)
+}
+
+export type BlankKind = { kind: 'name'; signerIndex: number } | { kind: 'sender'; auto?: SenderAuto } | { kind: 'date' | 'text' }
+
 /**
- * THE rule for what a [blank] becomes (the PDF renderer and the editor's "fills in" line both read it): "[<Signer> name]" = that
- * signer's printed name, "[Date]" = the date signed (both filled in for the signer), anything else = a box the first non-company
- * signer types into.
+ * THE rule for what a [blank] becomes (the PDF renderer, the editor and the AI preview all read it): "[<Signer> name]" = that
+ * signer's printed name, "[Date]" = the date signed (both filled in for the signer), an AUTO_BLANKS label = computed at send, a
+ * label in `sender` = filled by the sender's side before sending, anything else = a box the first non-company signer types into.
  */
-export function blankKind(label: string, signers: readonly Pick<FormSigner, 'label'>[]): { kind: 'name'; signerIndex: number } | { kind: 'date' | 'text' } {
+export function blankKind(label: string, signers: readonly Pick<FormSigner, 'label'>[], sender: ReadonlySet<string> = new Set()): BlankKind {
   const l = label.trim().toLowerCase()
   const i = signers.findIndex((s) => l === `${s.label.trim().toLowerCase()} name`)
   if (i >= 0) return { kind: 'name', signerIndex: i }
+  if (AUTO_BLANKS[l]) return { kind: 'sender', auto: AUTO_BLANKS[l] }
+  if (sender.has(label.trim())) return { kind: 'sender' }
   return { kind: l === 'date' ? 'date' : 'text' }
 }
 
-/** The distinct blanks the signer will type into (for the editor). */
-export function blankLabels(text: string, signers: readonly Pick<FormSigner, 'label'>[]): string[] {
+/** The distinct [blanks] in some wording (labels, in order). */
+export function allBlanks(text: string): string[] {
   const out: string[] = []
   for (const m of Array.from(text.matchAll(BLANK_RE))) {
     const label = m[1].trim()
-    if (blankKind(label, signers).kind === 'text' && !out.includes(label)) out.push(label)
+    if (!out.includes(label)) out.push(label)
   }
   return out
+}
+
+/** The distinct blanks of one owner: 'signer' = boxes the signer types into; 'sender' = filled before sending (auto ones included). */
+export function blankLabels(text: string, signers: readonly Pick<FormSigner, 'label'>[], sender: ReadonlySet<string> = new Set(), owner: 'signer' | 'sender' = 'signer'): string[] {
+  return allBlanks(text).filter((label) => {
+    const k = blankKind(label, signers, sender).kind
+    return owner === 'signer' ? k === 'text' : k === 'sender'
+  })
+}
+
+/** Blanks the owner can switch between sender and signer (not names, [Date] or the automatic ones). */
+export function choosableBlanks(text: string, signers: readonly Pick<FormSigner, 'label'>[]): string[] {
+  return allBlanks(text).filter((label) => blankKind(label, signers).kind === 'text')
+}
+
+/** The sender list a starter (or any wording) starts with: the starter's own list, else the default rule, limited to blanks present. */
+export function initialSenderBlanks(text: string, signers: readonly Pick<FormSigner, 'label'>[], explicit?: readonly string[]): string[] {
+  return choosableBlanks(text, signers).filter((l) => (explicit ? explicit.includes(l) : defaultSenderBlank(l)))
 }
 
 export type StarterSummary = Pick<StarterForm, 'id' | 'title' | 'summary'>
@@ -239,12 +284,29 @@ export function findStarter(id: unknown, profileId: string | null | undefined): 
 
 export type StarterBrand = { name: string; addressLine: string; phone: string }
 
-/** Fill the brand tokens; a blank brand value becomes a [blank] the owner can type over (never another company's words). */
+/** Fill the brand tokens; a blank brand value becomes a [blank] (callers refuse first: `missingBrand`). */
 export function fillBrand(text: string, b: StarterBrand): string {
   return text
     .replace(/\{company\}/g, b.name.trim() || '[Company name]')
     .replace(/\{companyAddress\}/g, b.addressLine.trim() || '[Company address]')
     .replace(/\{companyPhone\}/g, b.phone.trim() || '[Company phone]')
+}
+
+/**
+ * The company details this starter prints that the company has not filled in (Settings -> Company). A starter that names the
+ * company's address or phone (the door-sale notice names where to send a cancellation) is refused until they are there.
+ */
+export function missingBrand(s: StarterForm, b: StarterBrand): string[] {
+  const words = s.sections.map((x) => `${x.heading}\n${x.body}`).join('\n')
+  const out: string[] = []
+  if (!b.name.trim()) out.push('company name')
+  if (words.includes('{companyAddress}') && !b.addressLine.trim()) out.push('address')
+  if (words.includes('{companyPhone}') && !b.phone.trim()) out.push('phone')
+  return out
+}
+
+export function missingBrandMessage(missing: readonly string[]): string {
+  return `This form prints your company ${missing.join(' and ')}. Add ${missing.length > 1 ? 'them' : 'it'} in Settings -> Company settings first.`
 }
 
 export function filledStarter(s: StarterForm, b: StarterBrand): StarterForm {

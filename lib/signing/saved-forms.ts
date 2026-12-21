@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { brandDocument, getOrgBrandResult } from '@/lib/org-brand'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { canManageTemplates } from '@/lib/signing/access'
+import { mayManageSavedForms } from '@/lib/signing/access'
 import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
@@ -23,8 +23,8 @@ export const SAVED_FORM_FORBIDDEN = 'Only people who manage saved forms can crea
 export const CUSTOM_DOCS_OFF = 'Sending your own documents is turned off for your company.'
 
 /**
- * Same rule as the screen has always had: never a person barred from sales documents (field roles; the staff signing door's rule),
- * a template manager (`teams:manage`), and the company's "send your own documents" switch on. A failed read refuses.
+ * Never a person barred from sales documents (field roles; the staff signing door's rule); `mayManageSavedForms` (teams:manage AND
+ * contracts:send, the Settings -> Forms rule); and the company's "send your own documents" switch on. A failed read refuses.
  */
 export async function savedFormRefusal(admin: SupabaseClient, orgId: string, me: Me): Promise<SavedFormRefusal | null> {
   try {
@@ -32,7 +32,7 @@ export async function savedFormRefusal(admin: SupabaseClient, orgId: string, me:
   } catch {
     return { status: 403, error: SAVED_FORM_FORBIDDEN }
   }
-  if (!(await canManageTemplates(admin, me))) return { status: 403, error: SAVED_FORM_FORBIDDEN }
+  if (!(await mayManageSavedForms(admin, me))) return { status: 403, error: SAVED_FORM_FORBIDDEN }
   if (!(await loadSigningSettings(admin, orgId)).customDocuments) return { status: 403, error: CUSTOM_DOCS_OFF }
   return null
 }
@@ -77,7 +77,11 @@ export async function createSavedForm(admin: SupabaseClient, actor: { orgId: str
   }
 
   const stored = await adoptUploadedPdf(admin, orgId, uploadPath)
-  if (!stored.ok) return { ok: false, status: stored.status, error: stored.error }
+  if (!stored.ok) {
+    // A PDF we rendered ourselves never stays behind (adopt removes bad bytes, but not one it could not read back).
+    if (input.kind === 'text') await admin.storage.from('files').remove([uploadPath])
+    return { ok: false, status: stored.status, error: stored.error }
+  }
   // A PDF we rendered ourselves is removed again when the save fails (an upload keeps its old behaviour).
   const fail = async (status: number, error: string): Promise<SavedFormResult> => {
     if (input.kind === 'text') await admin.storage.from('files').remove([stored.path])

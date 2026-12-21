@@ -6,12 +6,13 @@ import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import { StarterFormEditor, StarterFormList } from '@/components/signing/StarterForms'
+import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { canManageTemplates } from '@/lib/signing/access'
-import { filledStarter, findStarter, starterSummaries } from '@/lib/signing/starter-forms'
+import { filledStarter, findStarter, initialSenderBlanks, missingBrand, missingBrandMessage, starterSummaries } from '@/lib/signing/starter-forms'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -25,14 +26,24 @@ export default async function NewTemplatePage({ searchParams }: { searchParams?:
   const starter = searchParams?.starter ? findStarter(searchParams.starter, (await loadOrgProfile(admin, profile.org_id)).id) : null
   if (starter) {
     const d = await getDocumentBrand(admin, profile.org_id)
-    const filled = filledStarter(starter, { name: d.legalName || d.name, addressLine: d.addressLine, phone: d.phone })
+    const brand = { name: d.legalName || d.name, addressLine: d.addressLine, phone: d.phone }
+    const missing = missingBrand(starter, brand)
+    const filled = filledStarter(starter, brand)
+    const words = filled.sections.map((x) => x.body).join('\n')
     return (
       <>
         <Nav />
         <main className="px-3 py-4">
           <BackLink href="/signing/templates/new" label="New saved form" />
           <PageHeader title={`New saved form: ${starter.title}`} />
-          <StarterFormEditor starterId={starter.id} title={filled.title} sections={filled.sections} signers={filled.signers} />
+          {missing.length > 0 ? (
+            <Card className="mx-auto max-w-2xl p-4 text-base text-ink" role="alert">
+              <p className="font-semibold">{missingBrandMessage(missing)}</p>
+              <p className="mt-2"><a className="font-semibold underline" href="/admin/settings">Open Company settings</a></p>
+            </Card>
+          ) : (
+            <StarterFormEditor starterId={starter.id} title={filled.title} sections={filled.sections} signers={filled.signers} locked={starter.notice === true} senderBlanks={initialSenderBlanks(words, filled.signers, starter.sender)} />
+          )}
         </main>
       </>
     )

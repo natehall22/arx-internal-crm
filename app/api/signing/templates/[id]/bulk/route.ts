@@ -6,6 +6,7 @@ import { suppressionOf } from '@/lib/customer-message-suppressions'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { canSendDocuments } from '@/lib/signing/access'
 import { createRequest, inviteSigners } from '@/lib/signing/requests/db'
+import { applySenderValues } from '@/lib/signing/requests/prefill'
 import { LIMITS } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
@@ -15,7 +16,7 @@ export const maxDuration = 300
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: PRIVATE })
 
 /**
- * POST /api/signing/templates/<id>/bulk { recipients: [{ name, email, customerId? }], title?, message?, expiresInDays? }
+ * POST /api/signing/templates/<id>/bulk { recipients: [{ name, email, customerId? }], title?, message?, expiresInDays?, senderValues? }
  * One request per recipient from ONE template (a template with a single signer role). Each recipient is its own request with its
  * own link; a bad row is reported and skipped, never blocking the rest. Up to LIMITS.maxBulk at a time.
  */
@@ -38,6 +39,9 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   if (!t) return json({ error: 'Template not found' }, 404)
   const roles = (t.roles ?? []) as Array<{ key: string; label: string }>
   if (roles.length !== 1) return json({ error: 'Bulk send needs a saved form with exactly one signer' }, 400)
+  // Sender blanks: stamped ONCE for the whole batch (same values for every recipient), the one prefill.
+  const prepared = await applySenderValues(g.admin, orgId, t, body.senderValues)
+  if (!prepared.ok) return json({ error: prepared.error }, prepared.status)
   const batchId = randomUUID()
   const seen = new Set<string>()
   const results: Array<{ row: number; name: string; email: string; ok: boolean; id?: string; error?: string }> = []
@@ -52,8 +56,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     if (await suppressionOf(g.admin, orgId, 'email', normalizeEmail(email) ?? email)) { fail('Opted out or bounced: not emailed'); continue }
     if (r.customerId && (await firstForeignRef(g.admin, orgId, { customerId: ['customers', String(r.customerId)] }))) { fail('Customer not found'); continue }
     const made = await createRequest(g.admin, {
-      orgId, createdBy: g.userId, title: String(body.title || t.name), sourcePath: t.source_path, sourceSha256: t.source_sha256, pageCount: t.page_count, templateId: t.id, batchId,
-      signingOrder: 'parallel', message: body.message, expiresInDays: body.expiresInDays, roles: t.roles, fields: t.fields, signers: [{ roleKey: roles[0].key, name, email }], customerId: (r.customerId as string) ?? null,
+      orgId, createdBy: g.userId, title: String(body.title || t.name), sourcePath: prepared.path, sourceSha256: prepared.sha256, pageCount: prepared.pageCount, templateId: t.id, batchId,
+      signingOrder: 'parallel', message: body.message, expiresInDays: body.expiresInDays, roles: t.roles, fields: prepared.fields, signers: [{ roleKey: roles[0].key, name, email }], customerId: (r.customerId as string) ?? null,
     })
     if (!made.ok) { fail(made.error); continue }
     const sent = await inviteSigners(g.admin, made.created.request, made.created.signers, new Map(made.created.signers.map((s) => [s.id, s.token])))

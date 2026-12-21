@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
+import { canManageTemplates, canSendDocuments, mayManageSavedForms } from '@/lib/signing/access'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
-import { createSavedForm, type SavedFormInput } from '@/lib/signing/saved-forms'
-import { starterSummaries, findStarter } from '@/lib/signing/starter-forms'
+import { getDocumentBrand } from '@/lib/org-brand'
+import { createSavedForm, savedFormRefusal, type SavedFormInput } from '@/lib/signing/saved-forms'
+import { filledStarter, findStarter, missingBrand, missingBrandMessage, starterSummaries } from '@/lib/signing/starter-forms'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 
 export const dynamic = 'force-dynamic'
@@ -21,26 +22,36 @@ export async function GET() {
   if (error) return json({ ready: false, templates: [] })
   const canManage = await canManageTemplates(g.admin, me)
   // Starter forms are offered to the people who may create saved forms (the list only; the wording opens in the editor).
-  return json({ ready: true, canManage, saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [], starters: canManage ? starterSummaries() : [] })
+  return json({ ready: true, canManage, saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [], starters: canManage && (await mayManageSavedForms(g.admin, me)) ? starterSummaries() : [] })
 }
 
 /**
  * POST /api/signing/templates — managers and admins only, through the ONE writer `createSavedForm`. Either JSON { name, roles, fields,
  * uploadPath } (the PDF was uploaded to a slot from /api/signing/uploads), or { starter, name, sections } (a starter form the owner
- * edited: its signers and layout come from the starter on the server, the wording from the editor).
+ * edited: its signers and layout come from the starter on the server, the wording and which blanks the sender fills
+ * (`senderBlanks`) from the editor; the door-sale notice's wording is locked to the starter's).
  */
 export async function POST(request: NextRequest) {
   const g = await staffSigningGate(request)
   if ('error' in g) return g.error
   const me = { id: g.userId, role: g.profile.role, custom_role_id: g.profile.custom_role_id }
   const orgId = g.profile.org_id as string
+  // Permission before reading the body (createSavedForm checks again: it is the writer's own guard).
+  const refused = await savedFormRefusal(g.admin, orgId, me)
+  if (refused) return json({ error: refused.error }, refused.status)
   let payload: Record<string, any>
   try { payload = await request.json() } catch { return json({ error: 'Bad request' }, 400) }
   let input: SavedFormInput
   if (payload.starter !== undefined) {
     const starter = findStarter(payload.starter, (await loadOrgProfile(g.admin, orgId)).id)
     if (!starter) return json({ error: 'That starter form is not available' }, 400)
-    input = { kind: 'text', doc: { title: payload.name, sections: payload.sections, signers: starter.signers, notice: starter.notice === true } }
+    const d = await getDocumentBrand(g.admin, orgId)
+    const brand = { name: d.legalName || d.name, addressLine: d.addressLine, phone: d.phone }
+    const missing = missingBrand(starter, brand)
+    if (missing.length) return json({ error: missingBrandMessage(missing) }, 400)
+    // The notice's legal wording is locked: its sections always come from the starter, never the browser.
+    const sections = starter.notice ? filledStarter(starter, brand).sections : payload.sections
+    input = { kind: 'text', doc: { title: payload.name, sections, signers: starter.signers, notice: starter.notice === true, senderBlanks: payload.senderBlanks } }
   } else {
     input = { kind: 'upload', name: payload.name, roles: payload.roles, fields: payload.fields, uploadPath: payload.uploadPath }
   }

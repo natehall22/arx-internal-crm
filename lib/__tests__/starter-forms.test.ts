@@ -11,7 +11,7 @@ import { PDFDocument, PDFPage } from 'pdf-lib'
 
 import { cleanFormDoc, renderFormPdf } from '@/lib/signing/form-pdf'
 import { cleanFields, cleanRoles } from '@/lib/signing/requests/types'
-import { filledStarter, findStarter, starterSummaries } from '@/lib/signing/starter-forms'
+import { filledStarter, findStarter, initialSenderBlanks, missingBrand, starterSummaries } from '@/lib/signing/starter-forms'
 
 const { TERMS } = require('../../scripts/roofing-terms.cjs') as { TERMS: RegExp }
 
@@ -20,16 +20,17 @@ let mockManager = true
 let mockCustomDocs = true
 let mockBrandOk = true
 let mockProfileId = 'lawn'
+let mockAddress = '12 Elm St, Springfield'
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: jest.fn(async () => mockBarred) }))
-jest.mock('@/lib/signing/access', () => ({ canManageTemplates: jest.fn(async () => mockManager) }))
+jest.mock('@/lib/signing/access', () => ({ mayManageSavedForms: jest.fn(async () => mockManager) }))
 jest.mock('@/lib/signing/settings-server', () => ({ loadSigningSettings: jest.fn(async () => ({ customDocuments: mockCustomDocs })) }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: jest.fn(async () => ({ id: mockProfileId })) }))
 jest.mock('@/lib/org-brand', () => {
-  const brand = { name: 'Bravo Lawn', legalName: 'Bravo Lawn Care LLC', addressLine: '12 Elm St, Springfield', phone: '555-0100', email: 'office@bravo.test' }
+  const brand = () => ({ name: 'Bravo Lawn', legalName: 'Bravo Lawn Care LLC', addressLine: mockAddress, phone: '555-0100', email: 'office@bravo.test' })
   return {
-    getOrgBrandResult: jest.fn(async () => ({ ok: mockBrandOk, brand })),
-    brandDocument: (b: typeof brand) => b,
-    getDocumentBrand: jest.fn(async () => brand),
+    getOrgBrandResult: jest.fn(async () => ({ ok: mockBrandOk, brand: brand() })),
+    brandDocument: (b: unknown) => b,
+    getDocumentBrand: jest.fn(async () => brand()),
   }
 })
 const mockAdopt = jest.fn(async (_a: unknown, _org: string, p: string) => ({ ok: true as const, path: p, sha256: 'a'.repeat(64), info: { pageCount: 1 } }))
@@ -44,20 +45,25 @@ const PDF_BRAND = { legalName: 'Bravo Lawn Care LLC', addressLine: '12 Elm St, S
 const ORG = 'org-b'
 
 type Drawn = { text: string; size: number; font: string }
-async function render(id: string, profile = 'lawn') {
-  const st = findStarter(id, profile)!
-  const f = filledStarter(st, BRAND)
-  const doc = cleanFormDoc({ title: f.title, sections: f.sections, signers: f.signers, notice: f.notice === true })
+type DrawnAt = Drawn & { page: PDFPage; x: number; width: number }
+async function renderDoc(input: Parameters<typeof cleanFormDoc>[0]) {
+  const doc = cleanFormDoc(input)
   if ('error' in doc) throw new Error(doc.error)
-  const drawn: Drawn[] = []
-  const spy = jest.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text: string, o?: { size?: number; font?: { name: string } }) {
-    drawn.push({ text, size: o?.size ?? 0, font: o?.font?.name ?? '' })
+  const drawn: DrawnAt[] = []
+  const spy = jest.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text: string, o?: { size?: number; x?: number; font?: { name: string; widthOfTextAtSize: (t: string, s: number) => number } }) {
+    drawn.push({ text, size: o?.size ?? 0, font: o?.font?.name ?? '', page: this, x: o?.x ?? 0, width: o?.font ? o.font.widthOfTextAtSize(text, o.size ?? 0) : 0 })
   } as never)
   try {
     return { doc, out: await renderFormPdf(doc, PDF_BRAND), drawn }
   } finally {
     spy.mockRestore()
   }
+}
+async function render(id: string, profile = 'lawn') {
+  const st = findStarter(id, profile)!
+  const f = filledStarter(st, BRAND)
+  const words = f.sections.map((x) => x.body).join('\n')
+  return renderDoc({ title: f.title, sections: f.sections, signers: f.signers, notice: f.notice === true, senderBlanks: initialSenderBlanks(words, f.signers, st.sender) })
 }
 
 describe('every starter renders with its fields placed', () => {
@@ -85,13 +91,27 @@ describe('every starter renders with its fields placed', () => {
     expect(roof.sections.length).toBe(lawn.sections.length + 1)
     expect(JSON.stringify(lawn)).not.toMatch(TERMS)
   })
-  it('a blank brand value becomes a blank to fill, never another company', () => {
-    const f = filledStarter(findStarter('photo-release', 'lawn')!, { name: '', addressLine: '', phone: '' })
-    expect(JSON.stringify(f)).toContain('[Company name]')
+  it('a starter printing the company address or phone is refused while it is blank', () => {
+    expect(missingBrand(findStarter('cancellation-notice', 'lawn')!, { ...BRAND, addressLine: '' })).toEqual(['address'])
+    expect(missingBrand(findStarter('photo-release', 'lawn')!, { ...BRAND, phone: ' ' })).toEqual(['phone'])
+    expect(missingBrand(findStarter('change-order', 'lawn')!, { ...BRAND, addressLine: '', phone: '' })).toEqual([])
+    expect(missingBrand(findStarter('change-order', 'lawn')!, { name: '', addressLine: '', phone: '' })).toEqual(['company name'])
   })
 })
 
 describe('door-sale Notice of Cancellation', () => {
+  it('the dates are computed at send (sender, auto, same label on both copies); the buyer types nothing; receipt signed before copy 2', async () => {
+    const { out, drawn } = await render('cancellation-notice')
+    const sender = out.fields.filter((f) => f.sender)
+    expect(sender.map((f) => f.auto).sort()).toEqual(['cancelBy', 'cancelBy', 'today', 'today'])
+    expect(new Set(sender.filter((f) => f.auto === 'cancelBy').map((f) => f.label)).size).toBe(1)
+    expect(out.fields.filter((f) => !f.sender).map((f) => f.kind).sort()).toEqual(['date', 'name', 'signature'])
+    const pages = Array.from(new Set(drawn.map((d) => d.page)))
+    const copy2 = pages.indexOf(drawn.find((d) => d.text.includes('Copy 2 of 2'))!.page)
+    const sig = out.fields.find((f) => f.kind === 'signature')!
+    expect(sig.page).toBeLessThan(copy2)
+    expect(out.fields.filter((f) => !f.sender).every((f) => f.page < copy2)).toBe(true)
+  })
   it('every word bold and at least 10 pt, two copies, 3 business days', async () => {
     const { doc, drawn } = await render('cancellation-notice')
     expect(doc.notice).toBe(true)
@@ -103,6 +123,52 @@ describe('door-sale Notice of Cancellation', () => {
     expect(all).toContain('Copy 1 of 2')
     expect(all).toContain('Copy 2 of 2')
     expect(all.split('THREE').length - 1).toBe(2)
+  })
+})
+
+describe('blank ownership: money, dates and rates are the sender side, never the signer', () => {
+  it('change order: prices and the change are sender fields; the customer types nothing of ours', async () => {
+    const { out } = await render('change-order')
+    const sender = new Set(out.fields.filter((f) => f.sender).map((f) => f.label))
+    for (const l of ['Original price', 'Change amount', 'New total', 'Description of the change', 'Agreement date']) expect(sender).toContain(l)
+    expect(out.fields.filter((f) => f.kind === 'text' && !f.sender)).toHaveLength(0)
+  })
+  it('subcontractor agreement: the sub types only their business name; rate, pay and coverage are ours', async () => {
+    const { out } = await render('subcontractor-agreement')
+    const signerText = out.fields.filter((f) => f.kind === 'text' && !f.sender).map((f) => f.label)
+    expect(signerText).toEqual(['Subcontractor business name'])
+    expect(out.fields.filter((f) => f.sender).map((f) => f.label)).toEqual(expect.arrayContaining(['Rate or pay split', 'Pay schedule', 'Coverage amount']))
+  })
+  it('warranty transfer: the transfer fee is ours', async () => {
+    const { out } = await render('warranty-transfer')
+    expect(out.fields.find((f) => f.label === 'Transfer fee')?.sender).toBe(true)
+  })
+  it('the editor (or AI) choice wins; unknown labels are ignored; default rule for forms without a list', () => {
+    const doc = cleanFormDoc({ title: 'X', sections: [{ heading: '', body: 'Price: [Price]\nYour pet: [Pet name]\n[Customer name]' }], signers: [{ label: 'Customer' }], senderBlanks: ['Pet name', 'Nope', 'Customer name'] })
+    if ('error' in doc) throw new Error(doc.error)
+    expect(doc.senderBlanks).toEqual(['Pet name'])
+    expect(initialSenderBlanks('Price: [Price]\nYour pet: [Pet name]', [{ label: 'Customer' }])).toEqual(['Price'])
+  })
+  it('unconditional lien waivers carry the bold do-not-sign line; conditional ones do not', async () => {
+    const { drawn } = await render('lien-unconditional-final')
+    // Words are drawn one by one: every word of that line is there, in bold.
+    const words = ['NOTICE:', 'DO', 'NOT', 'SIGN', 'THIS', 'WAIVER', 'UNLESS', 'PAID']
+    const line = drawn.filter((d) => words.includes(d.text))
+    expect(new Set(line.map((d) => d.text)).size).toBe(words.length)
+    expect(line.every((d) => /Bold/.test(d.font))).toBe(true)
+    expect(JSON.stringify(findStarter('lien-conditional-final', 'lawn'))).not.toMatch(/DO NOT SIGN/)
+  })
+})
+
+describe('nothing runs past the margins', () => {
+  it('120-character title and headings and a 200-character word wrap inside the page', async () => {
+    const long = 'Heading '.repeat(15).trim().slice(0, 120)
+    const { drawn, out } = await renderDoc({ title: 'T'.repeat(120), sections: [{ heading: long, body: `${'x'.repeat(200)} and [Price] ${'W'.repeat(90)}` }, { heading: 'H'.repeat(120), body: 'ok' }], signers: [{ label: 'Customer'.repeat(5) }] })
+    for (const d of drawn) {
+      expect(d.x).toBeGreaterThanOrEqual(54 - 0.01)
+      expect(d.x + d.width).toBeLessThanOrEqual(612 - 54 + 0.5)
+    }
+    for (const f of out.fields) expect(f.x + f.w).toBeLessThanOrEqual(1.0001)
   })
 })
 
@@ -125,6 +191,7 @@ beforeEach(() => {
   mockCustomDocs = true
   mockBrandOk = true
   mockProfileId = 'lawn'
+  mockAddress = '12 Elm St, Springfield'
   mockAdopt.mockClear()
 })
 
@@ -200,6 +267,16 @@ describe('draft_saved_form: prepares only, saves through createSavedForm on appr
       expect((await fail(apply(ctxWith(f), { title: 'X', starter: 'photo-release' })))?.code).toBe('denied')
       expect(f.inserts).toHaveLength(0)
     }
+  })
+  it('the notice: its legal wording cannot be changed by the AI, and it is refused without a company address', async () => {
+    const f = fakeAdmin()
+    const p = await prepare(ctxWith(f), { title: 'Notice', starter: 'cancellation-notice', sections: [{ heading: 'x', body: 'You may never cancel.' }] })
+    expect(JSON.stringify(p.lines)).not.toContain('You may never cancel')
+    expect(JSON.stringify(p.lines)).toContain('THREE BUSINESS DAYS')
+    mockAddress = ''
+    const e = await fail(prepare(ctxWith(fakeAdmin()), { title: 'Notice', starter: 'cancellation-notice' }))
+    expect(e?.code).toBe('bad_input')
+    expect(e?.message).toMatch(/address/)
   })
   it('an unknown starter is bad input', async () => {
     expect((await fail(prepare(ctxWith(fakeAdmin()), { title: 'X', starter: 'nope' })))?.code).toBe('bad_input')

@@ -73,6 +73,8 @@ export async function createRequest(admin: SupabaseClient, a: NewRequest): Promi
   if ('error' in roles) return { ok: false, error: roles.error, status: 400 }
   const fields = cleanFields(a.fields, roles, a.pageCount)
   if ('error' in fields) return { ok: false, error: fields.error, status: 400 }
+  // Sender blanks are stamped into the PDF first (`applySenderValues`, lib/signing/requests/prefill.ts); a signer never gets one.
+  if (fields.some((f) => f.sender)) return { ok: false, error: 'Fill in the blanks for your side before sending', status: 400 }
   const order: SigningOrder = a.signingOrder === 'serial' ? 'serial' : 'parallel'
   const days = Math.min(LIMITS.maxExpiryDays, Math.max(LIMITS.minExpiryDays, Math.round(Number(a.expiresInDays ?? LIMITS.defaultExpiryDays)) || LIMITS.defaultExpiryDays))
 
