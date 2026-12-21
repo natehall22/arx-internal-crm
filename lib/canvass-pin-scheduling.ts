@@ -9,7 +9,7 @@ export type PinAssigneeOption = { id: string }
 /** Remembered default per rep + company (localStorage; no migration). */
 export function pinDefaultAssigneeKey(orgId: string | null | undefined, userId: string | null | undefined): string | null {
   if (!orgId || !userId) return null
-  return `arx:pin-default-assignee:${orgId}:${userId}`
+  return `capitol:pin-default-assignee:${orgId}:${userId}`
 }
 
 /** Rep's saved default (if still in the list) → the first team → empty. Values are `team:<id>` or a closer id. */

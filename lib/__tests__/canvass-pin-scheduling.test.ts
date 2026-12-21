@@ -21,7 +21,7 @@ describe('pickDefaultAssignee', () => {
 
 describe('storage key', () => {
   it('needs both ids', () => {
-    expect(pinDefaultAssigneeKey('o', 'u')).toBe('arx:pin-default-assignee:o:u')
+    expect(pinDefaultAssigneeKey('o', 'u')).toBe('capitol:pin-default-assignee:o:u')
     expect(pinDefaultAssigneeKey(null, 'u')).toBeNull()
   })
 })
