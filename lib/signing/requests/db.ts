@@ -271,6 +271,7 @@ async function ringSenderEmailFailed(admin: SupabaseClient, request: RequestRow,
   if (!request.created_by) return
   try {
     const title = `Couldn't email ${names.join(', ')} — Resend`
+    // org-scope-ok: insert stamps org_id from the request row loaded company-scoped above
     const { error } = await admin.from('notifications').insert({ org_id: request.org_id, recipient_user_id: request.created_by, actor_user_id: null, type: 'signing_email_failed', title, body: request.title, link_url: `/signing?open=${request.id}`, data: { request_id: request.id } })
     if (error) console.error('[signing] sender bell failed', error.message)
   } catch (e) {
