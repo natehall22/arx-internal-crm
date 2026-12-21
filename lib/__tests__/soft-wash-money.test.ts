@@ -124,9 +124,34 @@ describe('sub taps Done', () => {
     expect(d.tables.job_invoices).toHaveLength(1)
   })
 
-  it('no soft wash sub picked (owner 2026-12-20): billed and emailed once as usual, but nothing is owed to a sub', async () => {
+  it('no sub picked, office assigned an OUTSIDE sub by hand: 50% owed, on the sub owed list', async () => {
     const d = seed({ noSub: true })
     expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+    expect(sent).toHaveLength(1)
+    expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [expect.objectContaining({ visitId: 'v1', owedCents: 15_000, subName: 'Wash Sub' })] })
+  })
+
+  it('no sub picked, done by one of our own clocking crews: billed and emailed once, nothing owed', async () => {
+    const d = seed({ noSub: true })
+    d.tables.sub_contractors[0].tracks_time = true
+    expect((await done(d, 'v1')).ok).toBe(true)
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
+    expect(sent).toHaveLength(1)
+    expect(await loadSoftWashSubOwed(d.client, ORG)).toEqual({ rows: [] })
+  })
+
+  it('a sub picked in the setup: 50% even when the visit is on one of our own crews (unchanged)', async () => {
+    const d = seed()
+    d.tables.sub_contractors[0].tracks_time = true
+    await done(d, 'v1')
+    expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(15_000)
+  })
+
+  it('no soft wash sub picked, visit left UNASSIGNED (office Done): billed and emailed once as usual, but nothing is owed to a sub', async () => {
+    const d = seed({ noSub: true })
+    d.tables.work_orders.find((w) => w.id === 'v1')!.assigned_sub_id = null
+    expect((await applyVisitAction(d.client, ORG, 'v1', { action: 'done' }, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
     expect(d.tables.service_visit_charges.find((c) => c.work_order_id === 'v1')!.sub_cost_cents).toBe(0)
     expect(sent).toHaveLength(1)
     expect(await onSoftWashVisitDone(d.client, ORG, 'v1', null, NOW)).toEqual({ done: false, reason: 'already' })

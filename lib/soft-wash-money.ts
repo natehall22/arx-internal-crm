@@ -66,20 +66,26 @@ async function officeNote(admin: SupabaseClient, orgId: string, customerId: stri
 export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, visitId: string, userId: string | null, now: Date = new Date()): Promise<SoftWashDoneResult> {
   if (!(await loadOrgFeatures(admin, orgId)).softWash) return { done: false, reason: 'off' }
   const db = orgDb(admin, orgId)
-  const { data: wo, error: woErr } = await db.from('work_orders').select('id, status, service_plan_id').eq('id', visitId).maybeSingle()
+  const { data: wo, error: woErr } = await db.from('work_orders').select('id, status, service_plan_id, assigned_sub_id').eq('id', visitId).maybeSingle()
   if (woErr) throw new Error(`soft wash: read visit: ${woErr.message}`)
-  const visit = wo as { id: string; status: string; service_plan_id: string | null } | null
+  const visit = wo as { id: string; status: string; service_plan_id: string | null; assigned_sub_id?: string | null } | null
   if (!visit?.service_plan_id) return { done: false, reason: 'not_soft_wash' }
   if (visit.status !== 'completed') return { done: false, reason: 'not_done' }
   if (!(await isSoftWashPlan(admin, orgId, visit.service_plan_id))) return { done: false, reason: 'not_soft_wash' }
   const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
   const customerId = (plan as { customer_id?: string | null } | null)?.customer_id ?? null
 
-  // No soft wash sub picked in the setup (owner, 2026-12-20: the office assigns these visits by hand): the claim still runs (it is the
-  // one-bill-one-email gate) but writes 0, so nothing shows as owed to a sub. With a sub picked, the share is 50% as before.
+  // Who is owed the 50% (owner, 2026-12-20). A sub picked in the setup: 50% as before. No sub picked (the office assigns these visits by
+  // hand): 50% only when the visit's crew is an OUTSIDE sub (`sub_contractors.tracks_time` false); unassigned or one of our own clocking
+  // crews → 0. The claim still runs either way: it is the one-bill-one-email gate.
   const { data: orgRow, error: orgErr } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   if (orgErr) throw new Error(`soft wash: read setup: ${orgErr.message}`)
-  const hasSub = !!readSoftWashSettings((orgRow as { settings?: unknown } | null)?.settings).subId
+  let owesSub = !!readSoftWashSettings((orgRow as { settings?: unknown } | null)?.settings).subId
+  if (!owesSub && visit.assigned_sub_id) {
+    const { data: crew, error: crewErr } = await db.from('sub_contractors').select('tracks_time').eq('id', visit.assigned_sub_id).maybeSingle()
+    if (crewErr) throw new Error(`soft wash: read crew: ${crewErr.message}`)
+    owesSub = !!crew && (crew as { tracks_time?: boolean | null }).tracks_time !== true
+  }
 
   // 1. Claim: the sub's share, written once. The request that writes it is the only one that bills and emails.
   const { data: ch, error: chErr } = await db.from('service_visit_charges').select('price, sub_cost_cents').eq('work_order_id', visitId).maybeSingle()
@@ -97,7 +103,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   if (charge?.sub_cost_cents == null) {
     const { data: claimed, error: claimErr } = await db
       .from('service_visit_charges')
-      .update({ sub_cost_cents: hasSub ? softWashShareCents(priceCents, 'sub') : 0 })
+      .update({ sub_cost_cents: owesSub ? softWashShareCents(priceCents, 'sub') : 0 })
       .eq('work_order_id', visitId)
       .is('sub_cost_cents', null)
       .select('work_order_id')
@@ -173,7 +179,7 @@ export type SubOwedRow = {
   paidAt: string | null
 }
 
-/** Done soft washes with the sub's share (above $0: a wash done with no sub picked owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
+/** Done soft washes with the sub's share (above $0: with no sub picked, a wash done unassigned or by our own crew owes none): everything not yet paid, plus the last 30 paid. 'not_ready' = migration missing. */
 export async function loadSoftWashSubOwed(admin: SupabaseClient, orgId: string): Promise<{ rows: SubOwedRow[] } | 'not_ready'> {
   const db = orgDb(admin, orgId)
   const cols = 'work_order_id, sub_cost_cents, sub_paid_at'
