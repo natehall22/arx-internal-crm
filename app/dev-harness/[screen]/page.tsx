@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import DispatchDay from '@/components/schedule/DispatchDay'
 import { lookStyle } from '@/lib/company-look'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -30,7 +31,7 @@ import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
-import { HARNESS_CREW_FLOW, HARNESS_CREW_FLOW_PROJECTS, HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
+import { HARNESS_JOB_CHECKLISTS, HARNESS_CREW_FLOW, HARNESS_CREW_FLOW_PROJECTS, HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
 import JobLaborCard from '@/components/ops/JobLaborCard'
 import AfterPhotosSettingsCard from '@/components/service-plans/AfterPhotosSettingsCard'
@@ -39,6 +40,7 @@ import TimeWeekClient from '@/components/time/TimeWeekClient'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import CrewDayCard from '@/components/subs/CrewDayCard'
 import type { ClockState } from '@/components/time/useClock'
 import type { TimeWeek } from '@/lib/time-tracking-db'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -790,6 +792,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
       return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
+    case 'ops-board-checklist':
+      // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} checklists />
     case 'ops-board-lots':
       return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
     case 'catch-up-board':
@@ -1468,6 +1473,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-8" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW as unknown as ClockState} rememberedCrew={['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002']} palletsLoaded={{ ready: true, value: 30 }} />
     case 'crew-day-flow-running':
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-9" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} />
+    case 'crew-day-checklist':
+      // Job checklist with super sign-off on a running lot stop (lib/job-checklist.ts); Finish job's Done stays locked until all are ticked.
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-c" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} checklists={HARNESS_JOB_CHECKLISTS} />
     case 'crew-day-project':
       return <CrewDayList token="harness-token-harness-token-harness-6" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_DAY_PROJECTS} clock={HARNESS_CLOCK_STATE as unknown as ClockState} />
     case 'job-clock':
@@ -1480,7 +1488,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'install-account':
-      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /></div>
+      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /><CrewDayCard /></div>
     case 'crew-time-setup':
       return <div className="mx-auto max-w-lg p-4"><CrewTimeSetup subId="s1" /></div>
     case 'plan-templates':
@@ -1637,6 +1645,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       )
     case 'job-setup':
       return <div className="mx-auto max-w-3xl p-4"><h1 className="text-ui-xl font-bold text-ink">Job setup</h1><JobSetupClient /></div>
+    case 'dispatch':
+      return <DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} />
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
     case 'moved-host-pending':

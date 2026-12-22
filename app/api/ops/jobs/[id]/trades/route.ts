@@ -19,6 +19,7 @@ import { canRollTrade } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ymdInZone } from '@/lib/service-plans'
 import { recordJobChanges } from '@/lib/job-changes'
+import { jobChecklistLock } from '@/lib/job-checklist-db'
 import { addManualTrade, ensureJobTrades, syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 
 type AuthCtx = { authUser: { id: string }; profile: { id: string; org_id: string; role: string; custom_role_id?: string | null } }
@@ -198,7 +199,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   if (!canEditJobs) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = (await request.json().catch(() => null)) as
-    | { workOrderId?: unknown; action?: unknown; override?: unknown; reason?: unknown }
+    | { workOrderId?: unknown; action?: unknown; override?: unknown; reason?: unknown; checklistOverride?: unknown }
     | null
   if (typeof body?.workOrderId !== 'string' || !body.workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
@@ -221,6 +222,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   let update: Record<string, unknown>
   let calendarWarning: string | null = null
   let overrideNote: { missing: string; reason: string } | null = null
+  let checklistNote: string | null = null
 
   if (action === 'complete') {
     if (trade.status === 'completed') return NextResponse.json({ ok: true })
@@ -246,6 +248,12 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         )
       }
     }
+    // The job's checklist (lib/job-checklist.ts): open items stop the office too, unless they say "complete anyway"
+    // (`checklistOverride: true`, jobs:edit, checked above); the override is a History line with who and when.
+    const lock = await jobChecklistLock(admin, orgId, job.id)
+    if (lock === 'unknown') return NextResponse.json({ error: 'Could not check the job’s checklist. Try again.' }, { status: 503 })
+    if (lock && body.checklistOverride !== true) return NextResponse.json({ error: 'Checklist not finished', checklistOpen: lock }, { status: 409 })
+    if (lock) checklistNote = lock.replace(/^Finish the checklist first: /, '')
     update = { status: 'completed', completed_at: new Date().toISOString(), completed_by: ctx.profile.id }
   } else if (action === 'reopen') {
     if (trade.status !== 'completed') return NextResponse.json({ ok: true })
@@ -292,6 +300,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     await recordJobChanges(admin, orgId, job.id, ctx.profile.id, 'schedule', [
       { field: 'trade_status', label: `${tradeName} work`, old: words[0], new: words[1] },
       ...(overrideNote ? [{ field: 'after_photos_override', label: `${tradeName} done without all after photos`, old: `Missing: ${overrideNote.missing}`, new: overrideNote.reason }] : []),
+      ...(checklistNote ? [{ field: 'checklist_override', label: `${tradeName} done with the checklist not finished`, old: `Open: ${checklistNote}`, new: 'Completed anyway' }] : []),
     ])
   }
   return NextResponse.json({ ok: true, jobStatus: derived?.status ?? job.status, calendarWarning })

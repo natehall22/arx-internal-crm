@@ -15,12 +15,16 @@ const every = (c: NavContext) => {
   return [...n.sections.flatMap((s) => (s.children.length ? s.children.map((l) => l.href) : [s.href])), ...(n.canvass ? ['/canvass'] : [])]
 }
 const rows = (c: NavContext) => menuGroups(visibleNav(c)).flatMap((g) => g.items.map((i) => i.href))
+const DISPATCH = '/ops/schedule?view=day'
 const bar = (c: NavContext, tabs?: string[]) => phoneBar(visibleNav(c), tabs).map((t) => t.label)
 
 describe('menu B', () => {
   it.each([['owner', owner], ['closer', closer], ['setter', setter], ['crew', crew]] as const)('%s: every visible page has exactly one row, and nothing else appears', (_name, c) => {
-    const r = rows(c)
-    expect(new Set(r).size).toBe(r.length)
+    const all = rows(c)
+    // Dispatch is a view of Schedule, not a page of its own: it shows exactly when Schedule does.
+    expect(all.includes(DISPATCH)).toBe(all.includes('/ops/schedule'))
+    const r = all.filter((h) => h !== DISPATCH)
+    expect(new Set(all).size).toBe(all.length)
     for (const href of every(c)) expect(r).toContain(href)
     const pipeline = visibleNav(c).sections.find((s) => s.id === 'pipeline')?.href
     for (const href of r) expect([...every(c), pipeline]).toContain(href)
@@ -31,8 +35,9 @@ describe('menu B', () => {
     expect(g.map((x) => x.label)).toEqual([null, 'Sell', 'Run', 'Money'])
     expect(g[1].items.map((i) => i.label).slice(0, 5)).toEqual(['Pipeline', 'Proposals', 'Builders', 'Customers', 'Canvass'])
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
+    expect(g[2].items[3]).toMatchObject({ label: 'Dispatch', href: DISPATCH })
     expect(g[3].items.map((i) => i.label).slice(0, 3)).toEqual(['Invoices', 'Payroll', 'Reports'])
-    expect(UNBUILT_MENU_ITEMS).toEqual(['dispatch', 'tasks', 'equipment', 'inventory'])
+    expect(UNBUILT_MENU_ITEMS).toEqual(['tasks', 'equipment', 'inventory'])
   })
 
   it('a service company keeps its own section order and words inside the groups', () => {
@@ -43,7 +48,7 @@ describe('menu B', () => {
     const quotes = n.sections.find((s) => s.id === 'quotes')!.label
     expect(at(quotes)).toBeGreaterThan(at('Pipeline'))
     expect(at('Customers')).toBeGreaterThan(at(quotes))
-    const rank = (href: string) => n.sections.findIndex((s) => s.pages.includes(href) || s.href === href)
+    const rank = (to: string) => n.sections.findIndex((s) => s.pages.includes(to.split('?')[0]) || s.href === to.split('?')[0])
     for (const g of menuGroups(n, profile.nav.order)) {
       const r = g.items.filter((i) => i.key !== 'canvass' && i.key !== 'pipeline').map((i) => rank(i.href))
       expect(r).toEqual([...r].sort((a, b) => a - b))

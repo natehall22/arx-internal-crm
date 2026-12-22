@@ -11,6 +11,7 @@ import {
   formatInstallDays,
   type InstallDays,
 } from '@/lib/job-trades'
+import { assignOutcomeMessage, busyDatesInRange } from '@/lib/dispatch'
 import { tradeLabel, type OrgTradeOption, type Trade } from '@/lib/org-trades'
 import { formatPhone } from '@/lib/format'
 import { useOrgBrandNames, useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
@@ -76,7 +77,6 @@ interface InstallScheduleResponse {
   rollEnabled?: boolean
 }
 
-type CalendarSyncResult = 'synced' | 'no_token' | 'failed'
 
 /* ------------------------------------------------------------------------ *
  * Sub calendar availability (GET .../install-schedule/availability) — a
@@ -223,16 +223,6 @@ function parseAvailability(data: RawAvailabilityResponse | null): AvailabilitySt
 /** Which day(s) of an `installDays`-long span starting `startIso` the sub's
  *  own calendar shows busy — used only to decide whether to warn before an
  *  assign, never to block it. */
-function busyDatesInRange(sub: SubAvailability | undefined, startIso: string, installDays: InstallDays): string[] {
-  if (!sub || sub.busyDates.size === 0) return []
-  const out: string[] = []
-  for (let i = 0; i < calendarDaySpan(installDays); i++) {
-    const d = addDaysISO(startIso, i)
-    if (sub.busyDates.has(d)) out.push(d)
-  }
-  return out
-}
-
 function formatBusyDatesList(dates: string[]): string {
   const formatted = dates.map((d) => formatShortDate(d))
   if (formatted.length <= 1) return formatted[0] ?? ''
@@ -622,28 +612,8 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
       }
 
       const subName = subs.find((s) => s.id === subId)?.company_name || 'the sub'
-      const calendar: CalendarSyncResult | undefined = body?.calendar
-      if (calendar === 'synced') {
-        // A synced event only reaches the sub if they are an attendee on it,
-        // which requires a scheduling email on file. Say which happened.
-        if (body?.subNotified) {
-          pushToast(`Scheduled — ${subName} was emailed the calendar invite.`, 'success')
-        } else {
-          pushToast(
-            `Scheduled, but ${subName} was not notified — add a scheduling email to their record to send install invites.`,
-            'warning'
-          )
-        }
-      } else if (calendar === 'no_token') {
-        pushToast(
-          'Job scheduled — no calendar invite was sent because the scheduling user hasn’t connected a calendar.',
-          'warning'
-        )
-      } else if (calendar === 'failed') {
-        pushToast('Job scheduled, but the calendar invite failed to send.', 'warning')
-      } else {
-        pushToast('Job scheduled.', 'success')
-      }
+      const outcome = assignOutcomeMessage(body, subName)
+      pushToast(outcome.message, outcome.tone)
       // Reconcile with server truth in the background (load counts, canonical fields).
       setReloadTick((t) => t + 1)
     } catch (err) {
@@ -664,7 +634,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
    *  Only an actual busy hit pauses for a confirm. */
   function attemptAssign(jobId: string, subId: string, dateIso: string, installDays: InstallDays) {
     if (assigning) return
-    const busyDates = busyDatesInRange(availability?.subs.get(subId), dateIso, installDays)
+    const busyDates = busyDatesInRange(availability?.subs.get(subId)?.busyDates, dateIso, installDays)
     if (busyDates.length === 0) {
       performAssign(jobId, subId, dateIso, installDays)
       return

@@ -50,7 +50,8 @@ export function createInitialDocumentInsert(args: {
   category: string
   title?: string | null
   description?: string | null
-  uploadedBy: string
+  /** Null = no signed-in person (a crew phone link). */
+  uploadedBy: string | null
   versionNote?: string | null
 }) {
   const linkedRecordType = args.linkedRecordType ?? null

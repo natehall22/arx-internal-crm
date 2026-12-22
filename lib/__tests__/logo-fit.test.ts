@@ -39,7 +39,7 @@ describe('logo fit', () => {
 
 describe('guard: no jsPDF image is drawn outside the logo helper', () => {
   // Signature drawers place a hand-drawn signature in a fixed signature box, not a company logo.
-  const SIGNATURE_ONLY = ['lib/contracts/generatePdf.ts', 'lib/contracts/generateChangeOrderPdf.ts']
+  const SIGNATURE_ONLY = ['lib/contracts/generatePdf.ts', 'lib/contracts/generateChangeOrderPdf.ts', 'lib/pdf/job-signoff.ts']
   it('addImage appears only in lib/pdf/logo-fit.ts and the signature drawers', () => {
     const root = join(__dirname, '..', '..')
     const hits = execSync('git grep -l "\\.addImage(" -- app lib components ":!lib/__tests__"', { cwd: root }).toString().split('\n').filter(Boolean)
