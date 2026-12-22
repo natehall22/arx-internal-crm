@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { loadOrgProfile } from '@/lib/org-profile'
@@ -53,12 +53,7 @@ export async function GET(request: NextRequest) {
     const supabase = createServiceClient()
 
     // Verify user
-    const authClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getActiveSessionUser(sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -125,12 +120,7 @@ export async function POST(request: NextRequest) {
     const supabase = createServiceClient()
 
     // Verify user
-    const authClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getActiveSessionUser(sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -196,12 +186,7 @@ export async function PATCH(request: NextRequest) {
     const supabase = createServiceClient()
 
     // Verify user
-    const authClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getActiveSessionUser(sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -263,12 +248,7 @@ export async function DELETE(request: NextRequest) {
     const supabase = createServiceClient()
 
     // Verify user
-    const authClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getActiveSessionUser(sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

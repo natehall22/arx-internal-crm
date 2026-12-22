@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import type { NextRequest } from 'next/server'
 
+import { sessionUserRefusal } from '@/lib/supabase/active-session'
+
 /** Parse Supabase auth JSON from sb-<ref>-auth-token cookie (single or chunked). */
 export function getSupabaseSessionFromCookies(req: NextRequest): Record<string, unknown> | null {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -71,7 +73,7 @@ export function getAccessTokenCandidatesFromApiRequest(req: NextRequest): string
 }
 
 /**
- * Resolve the auth user from Bearer and/or cookie tokens. When the client sends a stale
+ * Resolve the ACTIVE auth user (company-fenced) from Bearer and/or cookie tokens. When the client sends a stale
  * Bearer (common on the calendar page), fall back to a valid session cookie.
  */
 export async function resolveApiRequestAuthUser(req: NextRequest): Promise<{
@@ -90,6 +92,8 @@ export async function resolveApiRequestAuthUser(req: NextRequest): Promise<{
   for (const token of tokens) {
     const { data: { user }, error } = await authClient.auth.getUser(token)
     if (!error && user) {
+      // A valid token for a deactivated person, or another company's on this address, is refused (lib/supabase/active-session.ts).
+      if (await sessionUserRefusal(user.id)) return null
       return { user, accessToken: token }
     }
   }

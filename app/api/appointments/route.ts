@@ -1,4 +1,5 @@
 import { limitCol } from '@/lib/category-scope'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { APPT_LIST_CAP } from '@/lib/appointment-tiles'
 import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
@@ -27,13 +28,13 @@ function getAuthClient(req: NextRequest) {
 // GET - List appointments
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getActiveSessionUser(accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

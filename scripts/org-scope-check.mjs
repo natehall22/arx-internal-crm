@@ -63,6 +63,11 @@ const TOKEN_LOADERS = {
   findBySigningTokenOnThisHost: /(^@\/|\/)lib\/signing-fence$|^\.\.?\/(.*\/)?signing-fence$/,
 }
 const AUTH_CALLS = new Set(['requireAuth', 'requireAuthApi', 'getAuthContext', 'resolveApiRequestAuthUser', 'threadAuth'])
+// `auth.getUser(token)` plus the active check and company fence (lib/supabase/active-session.ts, KR-4 routes): the signed-in
+// caller's own identity, like a raw `x.auth.getUser(token)`. Trusted by import path.
+const IDENTITY_LOADERS = {
+  getActiveSessionUser: /(^@\/|\/)lib\/supabase\/active-session$|^\.\.?\/(.*\/)?active-session$/,
+}
 // Columns that hold a random secret handed to ONE outside party (signing links, review links, crew links, webhooks).
 // Explicit (table → columns): a new token column must be added here on purpose.
 const SECRET_TOKEN_COLUMNS = {
@@ -448,7 +453,7 @@ function analyzeFile(file, text, orgTables) {
     if (d && !d.init && d.kind === 'var') return assignedOrgLoaded(id.text, d, depth)
     if (!d || !d.init) return false
     const init = strip(d.init)
-    if (ts.isCallExpression(init) && ts.isIdentifier(init.expression) && (AUTH_CALLS.has(init.expression.text) || (Object.hasOwn(TOKEN_LOADERS, init.expression.text) && importedFrom(init.expression.text, TOKEN_LOADERS[init.expression.text])) || authWrapper(init.expression))) return true
+    if (ts.isCallExpression(init) && ts.isIdentifier(init.expression) && (AUTH_CALLS.has(init.expression.text) || (Object.hasOwn(TOKEN_LOADERS, init.expression.text) && importedFrom(init.expression.text, TOKEN_LOADERS[init.expression.text])) || (Object.hasOwn(IDENTITY_LOADERS, init.expression.text) && importedFrom(init.expression.text, IDENTITY_LOADERS[init.expression.text])) || authWrapper(init.expression))) return true
     // the signed-in user from a token check: (await x.auth.getUser(token)).data.user
     if (ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) && init.expression.name.text === 'getUser' && ts.isPropertyAccessExpression(strip(init.expression.expression)) && strip(init.expression.expression).name.text === 'auth') return true
     // a local loader: `const partner = await loadPartner(supabase, orgId, id)` where every company-table query inside

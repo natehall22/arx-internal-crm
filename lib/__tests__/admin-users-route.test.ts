@@ -15,10 +15,11 @@ jest.mock('@/lib/auth', () => ({
 }))
 jest.mock('@/lib/setter-email', () => ({ getCrmEmailFrom: () => 'x@example.com', getMailTransport: () => ({ sendMail: jest.fn() }) }))
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => false),
-  isMoneyPermissionName: () => false,
+  isOwnerOnlyPermissionName: () => false,
   lockMoneyPermissions: (next: string[]) => next,
-  moneyPermissionIds: jest.fn(async () => new Set<string>()),
+  ownerOnlyPermissionIds: jest.fn(async () => new Set<string>()),
 }))
 
 const updateUserById = jest.fn(async (..._args: unknown[]) => ({ error: null }))
@@ -115,9 +116,9 @@ test('POST: a regional manager cannot create an admin or use another org’s ids
 })
 
 test('a non-owner admin ticking money access: the user is created without it and the response says so (not a silent drop)', async () => {
-  const guard = jest.requireMock('@/lib/money-permission-guard') as { moneyPermissionIds: jest.Mock }
+  const guard = jest.requireMock('@/lib/money-permission-guard') as { ownerOnlyPermissionIds: jest.Mock }
   authResult = as('u-admin', 'admin') // an admin who is not the owner (actorIsOwner is mocked false)
-  guard.moneyPermissionIds.mockResolvedValueOnce(new Set(['perm-money']))
+  guard.ownerOnlyPermissionIds.mockResolvedValueOnce(new Set(['perm-money']))
   const res = await POST(req('POST', { email: 'new@example.com', password: 'secret1', full_name: 'New Person', role: 'custom', permission_ids: ['perm-money'] }))
   const body = await res.json()
   expect(res.status).toBe(200)

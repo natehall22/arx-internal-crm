@@ -1,4 +1,5 @@
-import { sendPasswordResetEmail } from '@/lib/password-reset-email'
+import { sendPasswordResetEmail, sendSignInEmailChangedNotice } from '@/lib/password-reset-email'
+import { sendTeamInviteEmail } from '@/lib/team-invite-email'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi, type AuthContext } from '@/lib/auth'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -8,7 +9,9 @@ import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
-import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN } from '@/lib/crm-login'
+import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN, signOutEverywhere } from '@/lib/crm-login'
+import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, isAdminOrOwnerAccount, isOwnerAccount } from '@/lib/money-permission-guard'
+import { assignableRoles, roleChangeRefusal } from '@/lib/role-presets'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -41,8 +44,22 @@ export async function POST(request: NextRequest) {
     const result = await createTeamMember(adminClient, { userId: user.id, profile }, body)
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
+    // Only an owner chooses a password; anyone else's new person gets the set-your-password invite (the AI connector's email).
+    // The person is saved either way; a mail failure is told, never undone (Send Reset works from the Users screen).
+    let inviteSent: boolean | null = null
+    if (result.invited) {
+      try {
+        inviteSent = (await sendTeamInviteEmail(adminClient, { orgId: profile.org_id, email: body.email })).ok
+      } catch (e) {
+        console.error('Create user: invite email failed', e instanceof Error ? e.message : e)
+        inviteSent = false
+      }
+    }
+
     return NextResponse.json({
       success: true,
+      invited: result.invited,
+      inviteSent,
       moneyAccessRemoved: result.moneyAccessRemoved,
       user: {
         id: result.userId,
@@ -129,8 +146,10 @@ export async function GET(request: NextRequest) {
       permissionPresets: presetsRes.data || [],
       currentUserOrgId: profile.org_id,
       canLimitCategories: isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile),
-      // The same rule PATCH enable_login enforces (lib/crm-login.ts).
+      // The same rule PATCH enable_login enforces (lib/crm-login.ts). Also: only an owner chooses a new person's password.
       canTurnOnLogin: isOwnerProfile(profile),
+      // The roles this person may give (lib/role-presets.ts table), the same rule POST / PUT enforce.
+      assignableRoles: assignableRoles(profile.role, isOwnerProfile(profile)),
       categories: await loadOrgCategories(adminClient, profile.org_id),
     })
   } catch (err) {
@@ -171,7 +190,7 @@ export async function PUT(request: NextRequest) {
   // Verify target user is in same org
   const { data: targetUser } = await adminClient
     .from('users')
-    .select('org_id, email, role, custom_role_id')
+    .select('org_id, email, role, custom_role_id, is_super_admin, active')
     .eq('id', id)
     .single()
 
@@ -186,7 +205,11 @@ export async function PUT(request: NextRequest) {
   if (!callerIsSuperuser && isOrgSuperuserRoleSlug(targetUser.role)) {
     return NextResponse.json({ error: 'Only an admin can edit an admin' }, { status: 403 })
   }
-  if (role !== undefined && role !== targetUser.role) {
+  const roleChanges = role !== undefined && role !== targetUser.role
+  const customRoleChanges = custom_role_id !== undefined && (custom_role_id || null) !== (targetUser.custom_role_id ?? null)
+  const emailChanges = !!email && email !== targetUser.email
+  const activeChanges = active !== undefined && active !== (targetUser.active !== false)
+  if (roleChanges) {
     if (!callerIsSuperuser) {
       return NextResponse.json({ error: 'Only an admin can change roles' }, { status: 403 })
     }
@@ -194,15 +217,34 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'You cannot change your own role' }, { status: 403 })
     }
   }
-  if (isSelf && custom_role_id !== undefined && (custom_role_id || null) !== (targetUser.custom_role_id ?? null)) {
+  if (isSelf && customRoleChanges) {
     return NextResponse.json({ error: 'You cannot change your own role' }, { status: 403 })
   }
   if (isSelf && active === false) {
     return NextResponse.json({ error: 'You cannot deactivate yourself' }, { status: 403 })
   }
+  // Security batch S1 (2026-12-22): only an owner changes an owner's (or an admin's) email, sign-in, role or custom role, and only
+  // an owner gives or takes away admin / owner / operations (THE table, lib/role-presets.ts). Read from the database, never the body.
+  const callerIsOwner = (roleChanges || customRoleChanges || emailChanges || activeChanges) ? await actorIsOwner(adminClient, user.id) : false
+  if (!callerIsOwner && (emailChanges || activeChanges || roleChanges || customRoleChanges)) {
+    if (isOwnerAccount(targetUser)) {
+      return NextResponse.json({ error: 'Only an owner can change an owner\u2019s email, sign-in or role.' }, { status: 403 })
+    }
+    if (emailChanges && isAdminOrOwnerAccount(targetUser)) {
+      return NextResponse.json({ error: 'Only an owner can change an admin\u2019s email.' }, { status: 403 })
+    }
+  }
+  if (roleChanges) {
+    const refusal = roleChangeRefusal({ role: profile.role, isOwner: callerIsOwner }, targetUser.role ?? null, String(role))
+    if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
+  }
   const badRef = await foreignOrgRef(adminClient, profile.org_id, { custom_role_id, team_id, region_id, manager_user_id })
   if (badRef) {
     return NextResponse.json({ error: `Invalid ${badRef}` }, { status: 400 })
+  }
+  if (customRoleChanges) {
+    const refusal = await customRoleGrantRefusal(adminClient, callerIsOwner, custom_role_id)
+    if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
   }
 
   // Work category limit: owners / admins only, never the person themselves, slugs must be on THIS company's list.
@@ -270,6 +312,8 @@ export async function PUT(request: NextRequest) {
     .update(updateData)
     .eq('id', id)
     .eq('org_id', profile.org_id)
+    // The database owner-role guard (migration 202612220300) reads who is acting from this header.
+    .setHeader(ACTOR_HEADER, user.id)
 
   if (updateError) {
     console.error('Update user error:', updateError)
@@ -279,13 +323,24 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update user' }, { status: 500 })
   }
 
+  // The old address hears about it (a takeover warning). After the save; a mail failure never undoes it.
+  if (emailChanges) {
+    await sendSignInEmailChangedNotice({
+      orgId: profile.org_id,
+      oldEmail: String(targetUser.email),
+      newEmail: String(email),
+      changedBy: String(profile.full_name || profile.email || 'an administrator'),
+    })
+  }
+
   if (active !== undefined) {
     try {
       if (active === false) {
-        const { error: banErr } = await adminClient.auth.admin.updateUserById(id, {
-          ban_duration: '876000h',
-        })
-        if (banErr) console.error('Disable user: auth ban', banErr)
+        // Banned (no new sign-in or refresh) and every session ended now (lib/crm-login.ts).
+        const out = await signOutEverywhere(adminClient, id)
+        if (!out.banned) {
+          return NextResponse.json({ success: true, warning: 'Switched off, but their sign-in could not be blocked. Try again.' })
+        }
       } else {
         // Turning a no-login person back on keeps them unable to sign in (lib/crm-login.ts); unreadable = keep the ban (fail closed).
         const login = await crmLoginState(adminClient, profile.org_id, id)

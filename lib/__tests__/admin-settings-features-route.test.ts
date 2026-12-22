@@ -23,6 +23,8 @@ jest.mock('@/lib/supabase/service', () => ({
           table === 'users'
             ? { data: { org_id: 'org-1', role, is_super_admin: superAdmin, active: true }, error: null }
             : { data: { settings: { features: { canvassing: false }, other: 1 } }, error: null },
+        // The sign-in gate's own read (lib/supabase/active-session.ts): the same row.
+        maybeSingle: async () => (q.single as () => Promise<unknown>)(),
         update: (row: Record<string, unknown>) => {
           updates.push(row)
           return { eq: async () => ({ error: null }) }
