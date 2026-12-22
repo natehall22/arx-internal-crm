@@ -297,3 +297,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-22 · Owner rule: dark mode is opt-in per person; light is the default and the device setting is never followed.
 - 2026-12-22 · `loadTodayQueues` returns `unpaidInvoices` BEFORE `scopeQueues`; any count read off it (the Needs you strip's overdue) is company-wide. A category-limited viewer must not get it, or read the scoped queue from `queues`.
 - 2026-12-22 · Replacing Today's tiles per role dropped the office's only tile (Sales this week, company-wide). List every old tile per kind (setter, closer, ops, owner, service profile) and give each a catalog card the owner can add back.
+- 2026-12-22 · A builder re-created the live users updated_at trigger inside an additive migration just to stop a heartbeat bumping updated_at. Don't change existing triggers on hot tables as a side effect; accept the harmless bump or ask first.
+- 2026-12-22 · New Today defaults dropped tiles people used (closers' sits/sales, service owners' visits left). A redesign's defaults must equal what each role sees today; add new things alongside, with a test per role × profile.
