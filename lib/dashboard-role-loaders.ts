@@ -5,6 +5,7 @@
  * Called from `loadDashboardCardData` (lib/dashboard-cards-server.ts), one card at a time, so a card that is not on the
  * viewer's list never runs its loader.
  */
+import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSettings, type IncentiveGoalRow } from '@/lib/dashboard-roles'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
@@ -14,10 +15,10 @@ import { crewLastDay } from '@/lib/job-trades'
 import { REP_LIKE_CUSTOMER_RECORD_ROLES, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { dealIsOpen } from '@/lib/pipeline-stage'
 import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
-import { ReportAccessError } from '@/lib/reporting/run'
-import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { ReportAccessError, runReport } from '@/lib/reporting/run'
+import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
 import { isMissingColumn } from '@/lib/supabase/errors'
-import { formatDateInTimezone } from '@/lib/timezone'
+import { formatDateInTimezone, zonedInstant } from '@/lib/timezone'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import {
@@ -69,6 +70,9 @@ export type RoleCtx = {
   features: OrgFeatures | null
   win: DashboardWindow
   now: Date
+  /** Also draw trend lines (home screens) / the dashboard's deeper charts. */
+  compare?: boolean
+  charts?: boolean
   /** Visits sitting on today in the company's zone, no access notes, narrowed to the viewer's crews unless they are owner / office. */
   visitsToday: () => Promise<VisitView[]>
   plans: () => Promise<PlansLoad>
@@ -430,6 +434,25 @@ function unsignedQuotes(ctx: RoleCtx): ReturnType<typeof listUnsignedProposals> 
 
 /** This week's and the same days last week's period rows, read once per page (several week cards share them). */
 const weekRowsRead = new WeakMap<RoleCtx, Promise<{ cur: Awaited<ReturnType<typeof fetchPeriodMetricRows>>; prev: Awaited<ReturnType<typeof fetchPeriodMetricRows>> | null }>>()
+const NO_ROWS: PeriodMetricRows = { doors: [], sets: [], sits: [], sales: [], calendar: [] }
+const eightWeekRead = new WeakMap<RoleCtx, Promise<PeriodMetricRows>>()
+/** The last eight weeks of the board's rows, read once, only for a week card that draws a line. */
+function eightWeekRows(ctx: RoleCtx) {
+  let p = eightWeekRead.get(ctx)
+  if (!p) {
+    const from = zonedInstant(addDaysYmd(ctx.win.today, -(SPARK_WEEKS * 7 - 1)), '00:00', ctx.win.timeZone).toISOString()
+    p = fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: from, endIso: ctx.win.todayToIso })
+    eightWeekRead.set(ctx, p)
+  }
+  return p
+}
+
+/** The rows that happened on the company days [from, to]. */
+function rowsBetween(rows: PeriodMetricRows, from: string, to: string, timeZone: string): PeriodMetricRows {
+  const keep = <T extends { at: string }>(list: T[]) => list.filter((r) => { const d = ymdInZone(new Date(r.at), timeZone); return d >= from && d <= to })
+  return { doors: keep(rows.doors), sets: keep(rows.sets), sits: keep(rows.sits), sales: keep(rows.sales), calendar: keep(rows.calendar) }
+}
+
 function weekPeriodRows(ctx: RoleCtx) {
   let p = weekRowsRead.get(ctx)
   if (!p) {
@@ -485,7 +508,14 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     const opts = { setterLane: false, contactDispositionIdSet: getContactDispositionIdSet(undefined) }
     const value = summarizePeriodRows(cur, scope, opts)[metric]
     const previous = prev ? summarizePeriodRows(prev, scope, opts)[metric] : null
-    return { ...tile(card, goal, value), previous, vs: 'vs same days last week' }
+    // Today's line: the same count for each of the last eight weeks (the dashboard's grid tiles draw none, so it reads none).
+    const spark = ctx.compare && !ctx.charts
+      ? await eightWeekRows(ctx).then((rows) => weeklySeries(Array.from({ length: SPARK_WEEKS }, (_, ago) => {
+          const day = addDaysYmd(ctx.win.today, -7 * ago)
+          return { day, value: summarizePeriodRows(rowsBetween(rows, addDaysYmd(day, -6), day, ctx.win.timeZone), scope, opts)[metric] }
+        }), ctx.win.today), (e) => { console.error('dashboard: eight weeks failed', e); return undefined })
+      : undefined
+    return { ...tile(card, goal, value), previous, vs: 'vs same days last week', ...(spark ? { spark } : {}) }
   }
   if (measure === 'winRateMonth') {
     // Win rate (owner, 2026-12-17) = won ÷ (won + lost) for deals CLOSED this calendar month in the company's zone.
@@ -795,6 +825,38 @@ async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<Leaderbo
 }
 
 /**
+ * The margin for each of the last six months (the dashboard's chart): the same population and ratio as the card (profit before
+ * commission ÷ sale price), read once by the day the job was finished. A month with no costed job is empty; under two months
+ * with a margin there is no chart.
+ */
+async function marginHistory(ctx: RoleCtx): Promise<Array<{ label: string; margin: number | null }> | undefined> {
+  const months: string[] = [ctx.win.today.slice(0, 7)]
+  while (months.length < 6) months.unshift(addDaysYmd(`${months[0]}-01`, -1).slice(0, 7))
+  const spec: ReportSpec = {
+    dataset: 'jobs', mode: 'summary', groupBy: '@day', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['sale_amount'], date: { preset: 'all' }, sortDesc: true,
+    filters: [
+      { column: 'completed_at', op: 'gte', value: zonedInstant(`${months[0]}-01`, '00:00', ctx.win.timeZone).toISOString() },
+      { column: 'completed_at', op: 'lte', value: new Date(Date.parse(ctx.win.nextMonthStartIso) - 1).toISOString() },
+      { column: 'status', op: 'neq', value: 'cancelled' },
+      { column: 'cost_total', op: 'gt', value: 0 },
+    ],
+  }
+  const r = await runReport(ctx.admin, await ctx.reportCtx(), spec, { day: { timeZone: ctx.win.timeZone, column: 'completed_at' } })
+  if (r.truncated) return undefined
+  const out = months.map((m) => {
+    let profit = 0
+    let sold = 0
+    for (const row of r.rows) {
+      if (String(row.group).slice(0, 7) !== m) continue
+      profit += Number(row.value) || 0
+      sold += Number(row.sum_sale_amount) || 0
+    }
+    return { label: new Date(`${m}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), margin: sold > 0 ? profit / sold : null }
+  })
+  return out.filter((x) => x.margin !== null).length >= 2 ? out : undefined
+}
+
+/**
  * Profit and margin on jobs FINISHED this month (the Jobs report, rpt_jobs: sold - lender fee - job costs = profit before
  * commission; margin = the runner's ratio). A finished job with no cost logged at all would read as 100% margin, so it is left
  * out and counted on the card. No money math here: the view and the runner compute every number.
@@ -822,8 +884,10 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
     left ? `${left} with no costs logged left out` : null,
   ].filter(Boolean).join(' · ')
+  const history = ctx.charts ? await marginHistory(ctx).catch((e) => { console.error('dashboard: margin history failed', e); return undefined }) : undefined
   return {
     ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : 0, { sub }),
+    ...(history ? { history } : {}),
     ownersOnly: true,
     // The same ratio the subtitle already prints (the Jobs report). The dial does not recompute it.
     dialShare: margin === null ? null : margin / 100,

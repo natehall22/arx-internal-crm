@@ -233,7 +233,7 @@ const SCREENS: Screen[] = [
       }
       await p.waitForSelector('text=Sale credit')
     } }] },
-  { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Finish setup' },
+  { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Get set up' },
   // Settings -> Users: phones get stacked cards, desktop gets a table that must fit its card (no clipped actions).
   { name: 'admin-users', path: '/dev-harness/admin-users', ready: 'text=Long Name Teammate',
     mock: async (p) => {
@@ -1533,7 +1533,7 @@ const SCREENS: Screen[] = [
   // The home screens' top: greeting, Quick create, number tiles with the month's line, shortcut tiles; and a company with nothing yet.
   { name: 'today-home', path: '/dev-harness/today-owner', ready: 'text=Quick create',
     states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }] },
-  { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Nothing billed yet this month' },
+  { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
   { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },

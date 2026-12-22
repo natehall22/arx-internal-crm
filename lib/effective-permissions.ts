@@ -28,6 +28,9 @@ export type EffectivePermissionsResult = {
    * Only the permissions in DENIABLE_PERMISSIONS can be denied; hasFinancials / hasMoneyRecord honour it.
    */
   denied?: ReadonlySet<string>
+  /** The custom role's names (only when the person has one): the menu rules read them (lib/nav-context.ts), like Nav does. */
+  customRoleName?: string | null
+  customRoleDisplayName?: string | null
 }
 
 /** The only permissions a per-user "off" switch applies to. */
@@ -119,17 +122,17 @@ async function resolveBasePermissionNames(
   // (reports:financials, pricebook, reports, users, customers, scheduling, settings ...). Their day, photos and time clock run
   // through the crew phone link and crew membership, which need no permission; this keeps money, the pipeline and settings
   // shut even if an owner grants something by mistake. They do not get Referral Partners either.
-  if (isCrewFieldRole({ role: roleNorm, customRoleName, customRoleDisplayName })) return { fullAccess: false, permissionNames: new Set() }
+  if (isCrewFieldRole({ role: roleNorm, customRoleName, customRoleDisplayName })) return { fullAccess: false, permissionNames: new Set(), ...(profile.custom_role_id ? { customRoleName, customRoleDisplayName } : {}) }
 
   if (names.has('admin:full')) {
-    return { fullAccess: true, permissionNames: new Set() }
+    return { fullAccess: true, permissionNames: new Set(), ...(profile.custom_role_id ? { customRoleName, customRoleDisplayName } : {}) }
   }
 
   // Every role — custom roles included — can open Referral Partners. If a new custom role
   // lacked this, those reps would simply never find the page.
   names.add('referral_partners:view')
 
-  return { fullAccess: false, permissionNames: names }
+  return { fullAccess: false, permissionNames: names, ...(profile.custom_role_id ? { customRoleName, customRoleDisplayName } : {}) }
 }
 
 /**

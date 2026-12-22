@@ -26,7 +26,7 @@ import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { Queue } from '@/lib/today'
-import { TODAY_CARD_HREF, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
+import { TODAY_BACKUP_CARDS, TODAY_CARD_HREF, TODAY_HERO_COUNT, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
 import { buildNeedsYouStrip, type NeedsYouStripItem } from '@/lib/needs-you-strip'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { countLowStock } from '@/lib/inventory-db'
@@ -53,7 +53,15 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
   if (!role) return null
   const settings = readTodaySettings(orgSettings)
   const wanted = todayCardKeys(role, settings, opts.ownerTiles).map((key) => ({ key, goal: null }))
-  const list = cardsForViewer(wanted, viewer, features)
+  let list = cardsForViewer(wanted, viewer, features)
+  // The standard Today is four numbers: a hidden one (money, a feature off) is made up from the role's stand-ins.
+  if (!settings.cards[role]) {
+    const panels = list.filter((c) => c.card.todayPanel)
+    const numbers = list.filter((c) => !c.card.todayPanel)
+    const backups = TODAY_BACKUP_CARDS[role].filter((k) => !wanted.some((w) => w.key === k)).map((key) => ({ key, goal: null }))
+    const more = numbers.length < TODAY_HERO_COUNT ? cardsForViewer(backups, viewer, features) : []
+    list = [...[...numbers, ...more].slice(0, TODAY_HERO_COUNT), ...panels]
+  }
   const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, perms: opts.perms, timeZone: opts.timeZone })
   // In the company's own words ("Project" for a builder): the same rule as the dashboard and Today's My day.
   const byKey = new Map<string, CardData>((opts.terms ? applyDashboardWords(loaded, opts.terms) : loaded).map((c) => [c.key, c]))

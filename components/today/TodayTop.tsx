@@ -20,7 +20,7 @@ import { withStarts, type HomeShortcut, type QuickCreateData } from '@/lib/home-
  * role's number cards, the "Needs you" strip, Financial performance, the Operations pulse (or "Today's crews") and "Team right now". Phone: Needs you before the numbers; wider screens: the numbers
  * first. Pure markup: the page decides every number and who sees what (lib/today-cards-server.ts, lib/team-status-server.ts).
  */
-export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team, crews, performance, pulse, quickCreate, shortcuts }: {
+export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team, crews, performance, pulse, quickCreate, shortcuts, logoHref, setup }: {
   eyebrow: string
   greeting: string
   summary?: string
@@ -35,10 +35,19 @@ export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabe
   pulse?: PulseData | null
   quickCreate?: QuickCreateData | null
   shortcuts?: HomeShortcut[]
+  /** The company's own logo for the greeting band (none = no mark). */
+  logoHref?: string | null
+  /** A new company's "Get set up" card: right under the greeting, above the empty numbers. */
+  setup?: ReactNode
 }) {
   return (
     <>
-      <PageHeader eyebrow={eyebrow} title={greeting} subtitle={summary || undefined} actions={actions} primary={quickCreate ? <QuickCreate data={quickCreate} /> : undefined} className="rounded-ui border border-surface-line bg-surface px-4 pt-4 shadow-sm sm:px-6 sm:pt-5" />
+      <div className="home-band home-card px-4 pt-4 sm:px-6 sm:pt-5">
+        {/* eslint-disable-next-line @next/next/no-img-element -- the company's own uploaded logo, any size */}
+        {logoHref ? <img src={logoHref} alt="" data-testid="home-logo" className="mb-2 h-8 w-auto max-w-[160px] object-contain" /> : null}
+        <PageHeader eyebrow={eyebrow} title={greeting} subtitle={summary || undefined} actions={actions} primary={quickCreate ? <QuickCreate data={quickCreate} /> : undefined} className="look-header-flat home-band-header" />
+      </div>
+      {setup}
       <div className="flex flex-col gap-4">
         {tiles.length > 0 ? <section aria-label={tilesLabel} className="order-2 sm:order-1"><StatTiles tiles={withStarts(tiles, quickCreate)} /></section> : null}
         {strip.length > 0 ? <div className="order-1 sm:order-2"><NeedsYouStrip items={strip} /></div> : null}

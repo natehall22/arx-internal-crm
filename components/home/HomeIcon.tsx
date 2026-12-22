@@ -2,23 +2,23 @@ import { BarChart3, Briefcase, Calendar, CircleDollarSign, FileText, Filter, Ham
 
 import { cn } from '@/lib/cn'
 
-const GREEN = 'bg-green-100 text-green-800'
-const BLUE = 'bg-blue-100 text-blue-800'
-const AMBER = 'bg-amber-100 text-amber-800'
+/** Money is gold; work, people and crews are sage (app/globals.css). */
+const GOLD = 'home-chip-gold'
+const SAGE = 'home-chip-sage'
 
-/** A shortcut key or a number card key → its icon and tint. */
+/** A shortcut key or a number card's subject → its icon and tint. */
 const ICONS: Record<string, [LucideIcon, string]> = {
-  schedule: [Calendar, BLUE], jobs: [Hammer, AMBER], quotes: [FileText, GREEN], invoices: [Receipt, AMBER], customers: [Users, BLUE],
-  lots: [LayoutGrid, GREEN], builders: [Briefcase, BLUE], pipeline: [Filter, GREEN], team: [Users, AMBER], reports: [BarChart3, BLUE],
-  appointments: [Calendar, AMBER], canvass: [MapPin, GREEN], 'my-pay': [Wallet, GREEN], pricebook: [FileText, BLUE], sisu: [Trophy, AMBER],
-  equipment: [Truck, BLUE], money: [CircleDollarSign, GREEN], margin: [TrendingUp, GREEN], count: [BarChart3, BLUE],
+  schedule: [Calendar, SAGE], jobs: [Hammer, SAGE], quotes: [FileText, GOLD], invoices: [Receipt, GOLD], customers: [Users, SAGE],
+  lots: [LayoutGrid, SAGE], builders: [Briefcase, SAGE], pipeline: [Filter, SAGE], team: [Users, SAGE], reports: [BarChart3, SAGE],
+  appointments: [Calendar, SAGE], canvass: [MapPin, SAGE], 'my-pay': [Wallet, GOLD], pricebook: [FileText, GOLD], sisu: [Trophy, SAGE],
+  equipment: [Truck, SAGE], money: [CircleDollarSign, GOLD], margin: [TrendingUp, GOLD], count: [BarChart3, SAGE],
 }
 
-export function HomeIcon({ name, small = false }: { name: string; small?: boolean }) {
-  const [Icon, tint] = ICONS[name] ?? [LayoutGrid, BLUE]
+export function HomeIcon({ name }: { name: string }) {
+  const [Icon, tint] = ICONS[name] ?? [LayoutGrid, SAGE]
   return (
-    <span aria-hidden="true" className={cn('inline-flex shrink-0 items-center justify-center rounded-ui', small ? 'h-7 w-7' : 'h-10 w-10', tint)}>
-      <Icon className={small ? 'h-4 w-4' : 'h-5 w-5'} />
+    <span aria-hidden="true" className={cn('home-chip inline-flex h-10 w-10 shrink-0 items-center justify-center', tint)}>
+      <Icon className="h-5 w-5" />
     </span>
   )
 }

@@ -65,6 +65,7 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
           ))}
         </div>
       ) : null}
+      {t.history ? <MarginHistory months={t.history} /> : null}
       {t.goal !== null && t.value !== null ? (
         <div className="mt-3">
           <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} />
@@ -144,7 +145,57 @@ function BarList({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
 
 const cellFormat = (f: LeaderboardData['columns'][number]['format']): CountFormat => f
 
+/** Unpaid invoices by age, one color per age from on time to very late. */
+const AGE_COLORS: Record<string, string> = { current: '#5f7d67', d1: '#d4ad6d', d31: '#d97706', d61: '#c2410c', d90: '#b91c1c' }
+
+/** "Unpaid by age" as one stacked bar with every bucket ($0 included) and a legend row each. */
+function StackedAging({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
+  const amount = lb.columns.findIndex((c) => c.format === 'money')
+  const count = lb.columns.findIndex((c) => c.format === 'count')
+  const total = lb.rows.reduce((t, r) => t + (r.values[amount] ?? 0), 0)
+  return (
+    <Card className={`p-4 sm:col-span-2${tone === 'themed' ? ` ${LOOK_CLASS.card}` : ''}`} data-card={lb.key}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className={`text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
+        <p className="text-lg font-bold tabular-nums text-gray-900"><CountTo value={total} format="money" /></p>
+      </div>
+      <div aria-hidden="true" data-testid="aging-bar" className="home-track mt-3 flex h-4 overflow-hidden">
+        {lb.rows.map((r) => <span key={r.id} style={{ width: total > 0 ? `${((r.values[amount] ?? 0) / total) * 100}%` : 0, background: AGE_COLORS[r.id] }} />)}
+      </div>
+      <ul className="mt-3 space-y-2">
+        {lb.rows.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 text-sm text-gray-900">
+            {/* ui-ok: a legend dot */}<span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ background: AGE_COLORS[r.id] }} />
+            <span className="min-w-0 flex-1">{r.name}{count >= 0 ? <span className="text-gray-800"> · {r.values[count] ?? 0}</span> : null}</span>
+            <span className="font-semibold tabular-nums"><CountTo value={r.values[amount] ?? 0} format="money" /></span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
+/** Profit card: the margin for each of the last months, one bar each. */
+function MarginHistory({ months }: { months: NonNullable<TileData['history']> }) {
+  const max = Math.max(0.01, ...months.map((m) => m.margin ?? 0))
+  return (
+    <div className="mt-4" data-testid="margin-history">
+      <p className="text-sm font-semibold text-gray-900">Margin, last 6 months</p>
+      <ol className="mt-2 flex h-28 items-end gap-2">
+        {months.map((m) => (
+          <li key={m.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+            <span className="text-xs font-semibold tabular-nums text-gray-900">{m.margin === null ? '—' : `${Math.round(m.margin * 100)}%`}</span>
+            <span aria-hidden="true" className="home-fill-good w-full" style={{ height: `${Math.max(0, (m.margin ?? 0) / max) * 64}px` }} />
+            <span className="text-xs text-gray-800">{m.label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
 function Leaderboard({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
+  if (lb.key === 'ar-aging' && !lb.failed && lb.rows.length > 0) return <StackedAging lb={lb} tone={tone} />
   if (lb.bars) return <BarList lb={lb} tone={tone} />
   return (
     <section className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2 lg:col-span-4`} data-card={lb.key}>

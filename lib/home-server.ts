@@ -23,6 +23,7 @@ export async function loadHomeActions(
   const client = clientOrgProfile(orgProfile)
   const ctx = navContextFor({
     role: profile.role, superAdmin: isSuperAdmin(profile as never), fullAccess: perms.fullAccess, permissionNames: perms.permissionNames, permsReady: true,
+    customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName,
     features: orgProfile.features, profile: client, payWeek: isPayWeekEnabled(), teamStatus: args.teamStatus,
   })
   const nav = visibleNav(ctx)

@@ -43,6 +43,8 @@ export default function TeamScoreboardCard({ role, orgProfile, canvassing, userI
       </Card>
     )
   }
+  // Nobody to rank (a team with no reps): no empty table saying "0 reps".
+  if (stats && stats.teamMemberCount === 0) return null
   const flags = scoreboardFlags(role)
   return (
     <div ref={box} data-card="classic-team-scoreboard" className="[&>div]:mb-0">

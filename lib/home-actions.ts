@@ -88,9 +88,30 @@ const EMPTY: Record<string, { text: string; start?: Start }> = {
 
 export type TileEmpty = { text: string; start?: Start }
 
-/** `value` 0 (never null: that is a failed read) and nothing the period before. */
+export const SPARK_WEEKS = 8
+export const SPARK_MIN_POINTS = 3
+
+/**
+ * A sparkline's points: eight seven-day totals ending on `today` (company days), oldest first. Weeks before the first one with
+ * anything in it are left off, and under three points there is no line. Pure; real rows only.
+ */
+export function weeklySeries(rows: ReadonlyArray<{ day: string; value: number }>, today: string): number[] | undefined {
+  const end = Date.parse(`${today}T00:00:00Z`)
+  const weeks = Array<number>(SPARK_WEEKS).fill(0)
+  for (const r of rows) {
+    const ago = Math.round((end - Date.parse(`${r.day}T00:00:00Z`)) / 86_400_000)
+    const w = Math.floor(ago / 7)
+    if (ago >= 0 && w < SPARK_WEEKS) weeks[SPARK_WEEKS - 1 - w] += r.value
+  }
+  const first = weeks.findIndex((v) => v !== 0)
+  if (first < 0) return undefined
+  const out = weeks.slice(first).map((v) => Math.round(v * 100) / 100)
+  return out.length >= SPARK_MIN_POINTS ? out : undefined
+}
+
+/** `value` 0 (never null: that is a failed read) and nothing the period before. `previous` null = that read failed: keep the number. */
 export function emptyFor(key: string, value: number | null, previous: number | null | undefined): TileEmpty | undefined {
-  return value === 0 && !previous ? EMPTY[key] : undefined
+  return value === 0 && previous !== null && !previous ? EMPTY[key] : undefined
 }
 
 export type TileStart = { href: string; label: string }

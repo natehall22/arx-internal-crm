@@ -3,9 +3,7 @@ import Link from 'next/link'
 import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
 import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { HomeHeader, type HomeTop } from '@/components/home/HomeHeader'
-import { HomeShortcuts } from '@/components/home/HomeShortcuts'
-import { emptyFor, withStarts } from '@/lib/home-actions'
+import { emptyFor } from '@/lib/home-actions'
 import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import type { UiTone } from '@/lib/company-look'
 
@@ -49,16 +47,13 @@ export function tickerTile(t: TileData): StatTile {
   }
 }
 
-export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false, tone = 'plain', home }: { home?: HomeTop; firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The company's look (lib/company-look.ts). */ tone?: UiTone }) {
+export default function CardDashboard({ cards, canEdit, emptyStart = false, tone = 'plain' }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The company's look (lib/company-look.ts). */ tone?: UiTone }) {
   const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
-      {home ? (
-        <HomeHeader home={home} className="mb-4" actions={canEdit ? <Button asChild variant="secondary"><Link href="/admin/dashboard-settings">Customize cards</Link></Button> : null} />
-      ) : (
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Welcome back, {firstName || 'there'}!</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-gray-700 text-sm sm:text-base mt-1">Here’s how the week is going.</p>
         </div>
         {canEdit ? (
@@ -67,7 +62,6 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
           </Link>
         ) : null}
       </div>
-      )}
       {emptyStart ? (
         <EmptyStart />
       ) : cards.length === 0 ? (
@@ -76,8 +70,7 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
         </div>
       ) : (
         <>
-          {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={withStarts(tickers.map((t) => tickerTile(t)), home?.quickCreate)} /></section> : null}
-          {home ? <HomeShortcuts items={home.shortcuts} className="mb-4 sm:mb-6" /> : null}
+          {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {rest.length > 0 ? <CardGrid cards={rest} tone={tone} /> : null}
         </>
       )}

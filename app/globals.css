@@ -451,3 +451,27 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 @keyframes sched-settle { from { transform: scale(1.02); } to { transform: none; } }
 .sched-settle { animation: sched-settle 160ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .sched-card, .sched-card[data-lifted] { transition: none; transform: none; } .sched-settle { animation: none; } }
+
+/* Home screens (Today, Dashboard), 2026-12-22: depth, the greeting band, chips by meaning and the small charts. Colors follow the
+   company look where it sets them; each surface that stays light states its own dark text, so dark mode cannot turn it light. */
+:root { --home-sage: #5f7d67; --home-gold: #d4ad6d; }
+.home-card { border-radius: 16px; border: 1px solid var(--theme-edge, #e3e1db); background: var(--theme-card, #ffffff); color-scheme: light; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.07), 0 8px 24px rgba(95, 125, 103, 0.08); }
+:root[data-look-shape="soft"] body .look-stat.look-plain.home-card { border-radius: 16px; }
+.home-card-link:hover { filter: brightness(0.97); }
+.home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
+[data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
+.home-label { font-size: 0.75rem; line-height: 1rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--theme-heading, #1a1a18); }
+.home-value { font-size: 1.75rem; line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
+@media (min-width: 640px) { .home-value { font-size: 2rem; } }
+.home-value.text-amber-900 { color: #78350f; }
+.home-value.text-red-800 { color: #991b1b; }
+.home-value.text-green-800 { color: #166534; }
+.home-chip { border-radius: 14px; }
+.home-chip-gold { background: color-mix(in srgb, var(--home-gold) 32%, #ffffff); color: #5c3d0e; }
+.home-chip-sage { background: color-mix(in srgb, var(--home-sage) 20%, #ffffff); color: #24402d; }
+.home-count { border-radius: 999px; background: linear-gradient(125deg, #f1d5a1, var(--home-gold)); color: #1f1a10; }
+.home-spark { color: var(--home-sage); }
+.home-track { border-radius: 4px; background: color-mix(in srgb, var(--home-sage) 14%, #ffffff); }
+.home-fill-good { border-radius: 4px; background: var(--home-sage); }
+.home-fill-warn { border-radius: 4px; background: #b45309; }
+.home-target { background: #1a1a18; }

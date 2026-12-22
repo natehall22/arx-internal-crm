@@ -35,34 +35,35 @@ export const MAX_TODAY_CARDS = 10
 /** Today's panels (drawn whole, not as a number tile): lib/dashboard-cards.ts `todayPanel`. */
 export const TODAY_PANEL_KEYS = ['financial-performance', 'operations-pulse'] as const
 /**
- * The cards each role starts with on Today (2026-12-22). Owner rule "don't touch working features": every role first keeps EXACTLY
- * the tiles Today showed it before, then gets the new cards beside them.
- *   - Old tiles (`oldTodayTiles`): a service company (industry profile `today.ownerTiles`) showed those tiles to every kind but the
- *     setter; everyone else saw the field-sales week: owners and closers Sits / Sales / Inspections set / Appointments, office Sales.
- *   - New cards (`TODAY_NEW_CARDS`): owners revenue, margin, quotes out, jobs in progress; office jobs today, not assigned, overdue;
- *     sales pipeline, quotes out, win rate.
- * Crew keep My day (+ the profile tiles, drawn by the page's old path), setters their door numbers.
+ * The cards each role starts with on Today (2026-12-22, design critique): FOUR hero numbers, then the panels. Today answers
+ * "how are we doing and what needs me"; the other numbers each role had are on its Dashboard (lib/dashboard-roles.ts presets).
+ *   - A service company (industry profile `today.ownerTiles`) keeps its day-to-day tiles among the four.
+ *   - A viewer who may not see one of the four (money, a feature off) gets the next of `TODAY_BACKUP_CARDS` instead.
+ * The owner's own saved list per role is drawn as saved (up to ten). Crew keep My day, setters their door numbers.
  */
+export const TODAY_HERO_COUNT = 4
 export const TODAY_NEW_CARDS: Record<TodayRole, readonly string[]> = {
-  // + the two panels from Evan's demo (owner 2026-12-22): Financial performance (reports:financials only) and Operations pulse.
-  owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active', ...TODAY_PANEL_KEYS],
-  ops: ['jobs-today', 'office-not-assigned', 'unpaid-overdue', ...TODAY_PANEL_KEYS],
-  sales: ['deals-by-stage', 'open-pipeline', 'win-rate'],
+  owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'],
+  ops: ['sales-week', 'jobs-today', 'office-not-assigned', 'unpaid-overdue'],
+  sales: ['sits-week', 'sales-week', 'open-pipeline', 'win-rate'],
+}
+const SERVICE_HERO: Record<TodayRole, readonly string[]> = {
+  owner: ['revenue-month', 'profit-month', 'visits-left-today', 'unpaid-count'],
+  ops: ['visits-left-today', 'unpaid-count', 'billed-7d', 'office-not-assigned'],
+  sales: ['visits-left-today', 'billed-7d', 'open-pipeline', 'win-rate'],
+}
+/** Stand-ins, in order, for a hero number this viewer does not get. */
+export const TODAY_BACKUP_CARDS: Record<TodayRole, readonly string[]> = {
+  owner: ['dollars-sold-month', 'jobs-today', 'sales-week', 'sits-week'],
+  ops: ['jobs-today', 'unpaid-count', 'projects-active'],
+  sales: ['deals-by-stage', 'appointments-week'],
 }
 /** The profile's old tile keys (lib/industry-profiles.ts TodayTileKey) → the catalog card that draws the same number. */
 export const PROFILE_TILE_CARD: Readonly<Record<string, string>> = { 'visits-left-today': 'visits-left-today', 'unpaid-invoices': 'unpaid-count', 'billed-week': 'billed-7d' }
-const FIELD_SALES_WEEK = ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week'] as const
-
-/** The tiles Today showed this role before 2026-12-22, as catalog cards. `ownerTiles` = the company profile's `today.ownerTiles`. */
-export function oldTodayTiles(role: TodayRole, ownerTiles: readonly string[] | null | undefined): string[] {
-  // The unpaid tile was drawn only for owners and office (the page loaded the unpaid list for them alone).
-  if (ownerTiles) return ownerTiles.flatMap((k) => (PROFILE_TILE_CARD[k] && !(k === 'unpaid-invoices' && role === 'sales') ? [PROFILE_TILE_CARD[k]] : []))
-  return role === 'ops' ? ['sales-week'] : [...FIELD_SALES_WEEK]
-}
-
-/** A role's standard Today: its old tiles first, then the new cards (no card twice). */
+/** A role's standard Today: its four numbers, then the panels (drawn whole, sales have none). `ownerTiles` = the company profile's `today.ownerTiles`. */
 export function todayPreset(role: TodayRole, ownerTiles: readonly string[] | null | undefined): string[] {
-  return Array.from(new Set([...oldTodayTiles(role, ownerTiles), ...TODAY_NEW_CARDS[role]]))
+  const service = !!ownerTiles?.some((k) => PROFILE_TILE_CARD[k])
+  return [...(service ? SERVICE_HERO : TODAY_NEW_CARDS)[role], ...(role === 'sales' ? [] : TODAY_PANEL_KEYS)]
 }
 
 const ROLE_AUDIENCES: Record<TodayRole, readonly DashboardAudience[]> = { owner: ['owner'], ops: ['office', 'billing'], sales: ['sales'] }
@@ -188,8 +189,8 @@ export function todayTile(card: CardData, opts: { marginTarget: number | null; h
   // "Nothing to measure yet" (a win rate with no closed deals) is said in words too, never a lone dash.
   const nothing = card.kind === 'tile' && card.dialShare === undefined && card.value === null && card.unavailable ? { text: card.unavailable } : undefined
   const empty = nothing ?? emptyFor(card.key, count, card.kind === 'tile' ? card.previous : undefined)
-  const icon = card.kind === 'tile' && card.dialShare !== undefined ? 'margin' : t.money ? 'money' : 'count'
-  return { ...t, icon, ...(card.kind === 'tile' && card.spark ? { spark: card.spark } : {}), ...(empty ? { empty } : {}) }
+  const icon = TILE_ICON[card.key] ?? (t.money ? 'money' : 'count')
+  return { ...t, ...(TODAY_LABELS[card.key] ? { label: TODAY_LABELS[card.key] } : {}), icon, ...(SHORT_LABELS[card.key] ? { shortLabel: SHORT_LABELS[card.key] } : {}), ...(card.kind === 'tile' && card.spark ? { spark: card.spark } : {}), ...(empty ? { empty } : {}) }
 }
 
 function plainTile(card: CardData, opts: { marginTarget: number | null; href?: string }): StatTile | null {
@@ -198,7 +199,8 @@ function plainTile(card: CardData, opts: { marginTarget: number | null; href?: s
     // Profit and margin: Today shows the margin itself (the card's dial, the report's ratio) against the owner's target.
     if (card.dialShare !== undefined) {
       const line = marginTargetLine(card.dialShare, opts.marginTarget)
-      return { key: card.key, label: 'Gross margin', value: card.dialShare === null ? null : formatPercent(card.dialShare), hint: line.text, tone: line.tone === 'warn' ? 'warn' : 'neutral', href }
+      const bullet = card.dialShare === null || opts.marginTarget === null ? undefined : { share: card.dialShare, target: opts.marginTarget / 100 }
+      return { key: card.key, label: 'Gross margin', value: card.dialShare === null ? null : formatPercent(card.dialShare), hint: line.text, tone: line.tone === 'warn' ? 'warn' : 'neutral', ...(bullet ? { bullet } : {}), href }
     }
     const compare = card.previous !== undefined && card.value !== null ? { current: card.value, previous: card.previous, vs: card.vs ?? '' } : undefined
     const hint = compare && card.previous !== null ? undefined : short(card.unavailable ?? card.sub)
@@ -222,7 +224,20 @@ function plainTile(card: CardData, opts: { marginTarget: number | null; href?: s
 }
 
 /** Today's own short name for a card where the owner's word differs from the dashboard's ("Pipeline" for the open deals). */
-export const TODAY_LABELS: Readonly<Record<string, string>> = { 'deals-by-stage': 'Pipeline · open deals' }
+export const TODAY_LABELS: Readonly<Record<string, string>> = { 'deals-by-stage': 'Pipeline · open deals', 'open-pipeline': 'Quotes out' }
+
+/** The icon by what the number is about (components/home/HomeIcon.tsx): money is gold, people and crews are sage. */
+const TILE_ICON: Readonly<Record<string, string>> = {
+  'profit-month': 'margin', 'open-pipeline': 'quotes', 'deals-by-stage': 'pipeline', 'projects-active': 'jobs', 'jobs-today': 'schedule', 'visits-left-today': 'schedule',
+  'office-not-assigned': 'team', 'unpaid-count': 'invoices', 'unpaid-overdue': 'invoices', 'sits-week': 'customers', 'sales-week': 'sisu', 'win-rate': 'sisu',
+  'appointments-week': 'appointments', 'inspections-set-week': 'canvass',
+}
+/** Phone names, short enough for half a small phone without wrapping. */
+export const SHORT_LABELS: Readonly<Record<string, string>> = {
+  'revenue-month': 'Revenue', 'profit-month': 'Margin', 'open-pipeline': 'Quotes out', 'projects-active': 'In progress', 'sits-week': 'Sits · wk', 'sales-week': 'Sales · wk',
+  'inspections-set-week': 'Sets · wk', 'appointments-week': 'Appts · wk', 'jobs-today': 'Today', 'visits-left-today': 'Visits left', 'unpaid-count': 'Unpaid',
+  'unpaid-overdue': 'Overdue', 'office-not-assigned': 'No crew', 'dollars-sold-month': 'Sold · mo', 'collected-month': 'Collected', 'billed-7d': 'Billed · 7d', 'deals-by-stage': 'Pipeline', 'win-rate': 'Win rate',
+}
 
 /** Where a Today number leads (the list behind it), when there is one page for it. Field roles never get here (no role preset). */
 export const TODAY_CARD_HREF: Readonly<Record<string, string>> = {

@@ -20,6 +20,7 @@ import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { loadFinishSetup } from '@/lib/finish-setup'
+import { orgLogoHref } from '@/lib/files/files-object'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -67,7 +68,8 @@ export default async function TodayPage() {
   // A new company's owner gets a "Finish setup" checklist until every step is done (never the original company; hides itself).
   const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
   // The company's settings (Today's cards per role, the margin target, team status on / off) and its time zone (greeting, dates).
-  const orgSettingsPromise: Promise<unknown> = Promise.resolve(admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()).then((r) => (r.data as { settings?: unknown } | null)?.settings ?? null, () => null)
+  const orgRowPromise = Promise.resolve(admin.from('orgs').select('settings, logo_url').eq('id', profile.org_id).maybeSingle()).then((r) => r.data as { settings?: unknown; logo_url?: string | null } | null, () => null)
+  const orgSettingsPromise: Promise<unknown> = orgRowPromise.then((row) => row?.settings ?? null)
   const timeZonePromise = loadOrgTimeZone(admin, profile.org_id).catch(() => DEFAULT_TIMEZONE)
   // Today's number cards by role (owner decision 2026-12-22): owners, office and sales get their role's catalog cards (the owner
   // sets them per role in Settings); crew keep My day; setters keep their door numbers below. Money cards are cut on the server.
@@ -175,14 +177,17 @@ export default async function TodayPage() {
     </>
   ) : undefined
 
+  // The greeting band's mark: the company's own logo (the same row read above), none when it has not uploaded one.
+  const orgRow = await orgRowPromise
+  const logoHref = orgRow ? orgLogoHref(profile.org_id, { logo_url: orgRow.logo_url ?? null, settings: orgRow.settings as never }) : null
+
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }} shortcuts={shortcuts} />
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }} shortcuts={shortcuts} logoHref={logoHref} setup={finishSetup ? <FinishSetupCard items={finishSetup} /> : null} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
-        {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
         <WaitingForSignatureCard items={signatures.items} total={signatures.total} mayOpenForms={signatures.mayOpenForms} maySend={signatures.maySend} />

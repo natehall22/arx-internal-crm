@@ -32,6 +32,7 @@ import {
   type SavedCard,
   type TileData,
 } from '@/lib/dashboard-cards'
+import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { isCrewFieldRole } from '@/lib/permissions'
@@ -268,21 +269,9 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
   return { start: zonedInstant(prevStart, '00:00', timeZone).toISOString(), end, vs }
 }
 
-/** Running total for each day of this month through today, from by-day report rows. Nothing in it = no line. Pure. */
-export function runningByDay(rows: ReadonlyArray<Record<string, unknown>>, today: string): number[] | undefined {
-  const byDay = new Map(rows.map((r) => [String(r.group), Number(r.value) || 0]))
-  let run = 0
-  const out: number[] = []
-  for (let d = 1; d <= Number(today.slice(8, 10)); d++) {
-    run += byDay.get(`${today.slice(0, 8)}${String(d).padStart(2, '0')}`) ?? 0
-    out.push(Math.round(run * 100) / 100)
-  }
-  return out.some((v) => v !== 0) ? out : undefined
-}
-
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>> }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
@@ -323,6 +312,11 @@ export async function loadDashboardCardData(
     if (!p) { p = runReport(admin, ctx, spec, src.range === 'spec' ? {} : { bounds: cardBounds(win, src.spec.dataset, src.range) }); reportRuns.set(key, p) }
     return p
   }
+  const weeklySpark = async (ctx: ReportContext, spec: ReportSpec): Promise<number[] | undefined> => {
+    const from = addDaysYmd(win.today, -(SPARK_WEEKS * 7 - 1))
+    const d = await runReport(admin, ctx, { ...spec, groupBy: '@day' }, { bounds: zonedDayBounds(spec.dataset, from, win.today, win.timeZone), day: { timeZone: win.timeZone } })
+    return d.truncated ? undefined : weeklySeries(d.rows.map((row) => ({ day: String(row.group), value: Number(row.value) || 0 })), win.today)
+  }
   const userNames = async (ids: string[]) => {
     const out = new Map<string, string>()
     if (ids.length === 0) return out
@@ -342,6 +336,7 @@ export async function loadDashboardCardData(
     runSpec: async (spec) => runReport(admin, await reportCtx(), spec),
     roleSettings: args.roleSettings,
     lastWeekSoFar: () => previousSpan(now, win.timeZone, 'sales', 'week'),
+    compare: args.compare, charts: args.charts,
   }
   // The books cards (collected this week): money:record is enough, so the report runs with the money fence open for THIS card
   // only (it reads one collected total, never cost, profit or pay) and over the company, not the viewer's own deals.
@@ -360,17 +355,23 @@ export async function loadDashboardCardData(
         // current number. A failed earlier read = no trend line.
         const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
         const prevP = span ? runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null }) : null
+        // The sparkline: the same spec, scope and money fence by the company's day over the last eight weeks, read alongside.
+        const sparkP = args.compare && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+          ? weeklySpark(ctx, src.spec).catch((e) => { console.error('dashboard card: weekly line failed', card.key, e); return undefined })
+          : null
         const r = await runCard(ctx, src)
         if (src.read === 'groups') {
           // One row per salesperson, grouped by user id (two people with the same name stay two rows); the name is only the label.
           const ids = r.rows.map((row) => String(row.group)).filter((id) => id !== '(none)')
           const names = await userNames(ids)
+          // "Sold this month by rep": the same rows as ranked bars, dollars only.
+          const ranked = card.key === 'sold-by-rep-month'
           const lb: LeaderboardData = {
-            kind: 'leaderboard', key: card.key, label: card.label, failed: false, empty: 'Nothing this week yet.',
-            columns: [{ key: 'wins', label: 'Quotes won', format: 'count' }, { key: 'dollars', label: 'Dollars sold', format: 'money' }],
+            kind: 'leaderboard', key: card.key, label: card.label, failed: false, empty: ranked ? 'No sales yet this month.' : 'Nothing this week yet.', ...(ranked ? { bars: true } : {}),
+            columns: ranked ? [{ key: 'dollars', label: 'Dollars sold', format: 'money' }] : [{ key: 'wins', label: 'Quotes won', format: 'count' }, { key: 'dollars', label: 'Dollars sold', format: 'money' }],
             rows: r.rows.map((row) => {
               const id = String(row.group)
-              return { id, name: id === '(none)' ? 'No closer' : names.get(id) ?? 'Unnamed', values: [Number(row.rows) || 0, Number(row.value) || 0] }
+              return { id, name: id === '(none)' ? 'No closer' : names.get(id) ?? 'Unnamed', values: ranked ? [Number(row.value) || 0] : [Number(row.rows) || 0, Number(row.value) || 0] }
             }),
           }
           return lb
@@ -381,12 +382,6 @@ export async function loadDashboardCardData(
             return tile(card, goal, r.rows.reduce((t, row) => t + (Number(row[`sum_${(src.spec.metric as { column: string }).column}`]) || 0), 0))
           }
         }
-        // The sparkline: the same spec and bounds, grouped by the company's day. Dollar cards over a month only. Failed = no line.
-        const sparkP = args.compare && card.display === 'money' && src.range === 'month' && src.read === 'total' && src.spec.metric.kind === 'sum'
-          ? runReport(admin, ctx, { ...src.spec, groupBy: '@day' }, { bounds: cardBounds(win, src.spec.dataset, 'month'), day: { timeZone: win.timeZone } }).then(
-              (d) => (d.truncated ? undefined : runningByDay(d.rows, win.today)),
-              (e) => { console.error('dashboard card: daily line failed', card.key, e); return undefined })
-          : null
         const rate = src.spec.metric.kind === 'rate'
         const value = rate ? (r.scanned > 0 ? Number(r.rows[0]?.value ?? 0) : null) : r.summary?.value ?? 0
         const spark = sparkP ? await sparkP : undefined
@@ -574,7 +569,7 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
   const { allowed } = who
   const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features, who.presetOpts)
   const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))
-  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true })
+  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true, charts: true })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
   const cards: CardData[] = []
   for (const k of layout) {

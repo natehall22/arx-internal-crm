@@ -7,9 +7,6 @@ import { tickerTile } from '@/components/dashboard/CardDashboard'
 import CardGrid, { type ScoreboardContext } from '@/components/dashboard/CardGrid'
 import OpsDashboard from '@/components/dashboard/OpsDashboard'
 import { RoleFrameBottom, RoleFrameTop, type RoleFrameData } from '@/components/dashboard/RoleFrame'
-import { HomeHeader, type HomeTop } from '@/components/home/HomeHeader'
-import { HomeShortcuts } from '@/components/home/HomeShortcuts'
-import { withStarts } from '@/lib/home-actions'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
@@ -35,8 +32,6 @@ export type RoleDashboardProps = {
   frame?: RoleFrameData
   /** The company's look (lib/company-look.ts): the company's colors when the owner picked a look other than Plain. */
   tone?: UiTone
-  /** Greeting, Quick create and shortcuts (the live page always sends it). */
-  home?: HomeTop
 }
 
 type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic' } | { kind: 'widget'; key: string }
@@ -75,7 +70,7 @@ export function moveKey(list: readonly string[], key: string, to: number): strin
  * dashboard, with a Customize mode — drag (or Up / Down) to reorder, Hide, Add from the ready-made cards, Reset to standard.
  * Saving goes to /api/dashboard/layout, which accepts only cards this person may see; the page then reloads its numbers.
  */
-export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame, tone = 'plain', home }: RoleDashboardProps) {
+export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame, tone = 'plain' }: RoleDashboardProps) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<string[]>(layout)
@@ -117,16 +112,12 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8" data-role-dashboard={role}>
-      {home ? (
-        <HomeHeader home={home} className="mb-4" actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setSaved(null); setEditing(true) }}>Customize</Button> : undefined} />
-      ) : (
       <PageHeader
-        title={`Welcome back, ${firstName || 'there'}!`}
+        title="Dashboard"
         subtitle={SUBTITLE[role]}
         className="mb-2"
         actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setSaved(null); setEditing(true) }}>Customize</Button> : undefined}
       />
-      )}
       {saved && !editing ? <p role="status" className="mb-3 text-sm font-semibold text-green-900">{saved === 'reset' ? 'Reset to standard.' : 'Saved. Your dashboard is updated.'}</p> : null}
 
       {frame ? <RoleFrameTop frame={frame} orgProfile={scoreboard.orgProfile} /> : null}
@@ -184,8 +175,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         <Card className="p-6 text-gray-800">Every card is hidden. Tap Customize to add some back.</Card>
       ) : (
         <>
-          {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={withStarts(tickers.map((t) => tickerTile(t)), home?.quickCreate)} /></section> : null}
-          {home ? <HomeShortcuts items={home.shortcuts} className="mb-4 sm:mb-6" /> : null}
+          {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {segmentCards(rest).map((seg, i) =>
             seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} tone={tone} /></div>
             : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>

@@ -1,6 +1,14 @@
-import { emptyFor, quickCreateFor, shortcutsFor, startFor, withStarts } from '@/lib/home-actions'
+/** @jest-environment node */
+const navSpy = jest.fn()
+jest.mock('@/lib/nav-context', () => {
+  const real = jest.requireActual('@/lib/nav-context')
+  return { navContextFor: (input: unknown) => { navSpy(input); return real.navContextFor(input) } }
+})
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { loadHomeActions } from '@/lib/home-server'
+import { resolveOrgProfile } from '@/lib/org-profile'
+import { emptyFor, quickCreateFor, shortcutsFor, startFor, weeklySeries, withStarts } from '@/lib/home-actions'
 import { todayTile } from '@/lib/today-cards'
-import { runningByDay } from '@/lib/dashboard-cards-server'
 
 const base = { pages: ['/leads', '/proposals'], quoteWord: 'Quote', visitWord: 'Visit', visitEdit: false, tasks: false }
 
@@ -38,8 +46,26 @@ describe('home screens top', () => {
     expect(t.empty?.cta).toBe('New quote ›')
   })
 
-  it('runs the month day by day through today, and draws nothing for an empty month', () => {
-    expect(runningByDay([{ group: '2026-12-02', value: 100 }, { group: '2026-12-03', value: 50 }], '2026-12-04')).toEqual([0, 100, 150, 150])
-    expect(runningByDay([], '2026-12-04')).toBeUndefined()
+  it('a failed earlier-period read keeps the number, never the empty words', () => {
+    expect(emptyFor('revenue-month', 0, null)).toBeUndefined()
+  })
+
+  it('draws eight real weeks, and no line under three points', () => {
+    const today = '2026-12-22'
+    expect(weeklySeries([{ day: '2026-12-22', value: 5 }, { day: '2026-12-16', value: 1 }, { day: '2026-12-15', value: 2 }, { day: '2026-12-03', value: 4 }], today)).toEqual([4, 2, 6])
+    expect(weeklySeries([{ day: '2026-12-22', value: 5 }, { day: '2026-12-15', value: 2 }], today)).toBeUndefined()
+    expect(weeklySeries([], today)).toBeUndefined()
+    expect(weeklySeries([{ day: '2026-09-01', value: 9 }], today)).toBeUndefined()
+  })
+})
+
+describe('the menu rules get the custom role names (as Nav does)', () => {
+  it('returns the role names with the permissions, so an Inside Sales custom role is read the same way', async () => {
+    const q = (data: unknown) => { const c: any = { select: () => c, eq: () => c, maybeSingle: async () => ({ data, error: null }), then: (r: (v: unknown) => void) => r({ data: Array.isArray(data) ? data : [], error: null }) }; return c }
+    const admin = { from: (t: string) => (t === 'custom_roles' ? q({ name: 'inside_sales_rep', display_name: 'Inside Sales Rep' }) : q([])) }
+    const perms = await resolveEffectivePermissionNames(admin as never, 'u1', { role: 'sales_rep', custom_role_id: 'r1' })
+    expect(perms).toMatchObject({ customRoleName: 'inside_sales_rep', customRoleDisplayName: 'Inside Sales Rep' })
+    await loadHomeActions(admin as never, { userId: 'u1', profile: { id: 'u1', org_id: 'o1', role: 'sales_rep' } as never, perms, orgProfile: resolveOrgProfile({ profile: { id: 'roofing' } }) })
+    expect(navSpy).toHaveBeenCalledWith(expect.objectContaining({ customRoleName: 'inside_sales_rep', customRoleDisplayName: 'Inside Sales Rep' }))
   })
 })
