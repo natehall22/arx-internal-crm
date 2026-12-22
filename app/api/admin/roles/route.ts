@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
-import { actorIsOwner, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
+import { actorIsOwner, customRoleCarriesOwnerOnly, lockMoneyPermissions, ownerOnlyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 
 export const dynamic = 'force-dynamic'
@@ -63,13 +64,15 @@ function getAuthClient(req: NextRequest) {
 
 // GET - List all roles, permissions, and users
 export async function GET(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -142,13 +145,15 @@ export async function GET(request: NextRequest) {
 
 // POST - Create a new role
 export async function POST(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -201,7 +206,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: insertError.message }, { status: 500 })
   }
 
-  const savedNewIds = lockMoneyPermissions(Array.isArray(permission_ids) ? permission_ids : [], [], await moneyPermissionIds(adminClient), await actorIsOwner(adminClient, user.id))
+  const savedNewIds = lockMoneyPermissions(Array.isArray(permission_ids) ? permission_ids : [], [], await ownerOnlyPermissionIds(adminClient), await actorIsOwner(adminClient, user.id))
   if (savedNewIds.length > 0) {
     const permInserts = savedNewIds.map((permId: string) => ({
       role_id: newRole.id,
@@ -215,13 +220,15 @@ export async function POST(request: NextRequest) {
 
 // PUT - Update a role
 export async function PUT(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -230,7 +237,7 @@ export async function PUT(request: NextRequest) {
 
   const { data: profile } = await adminClient
     .from('users')
-    .select('role, org_id')
+    .select('role, org_id, custom_role_id')
     .eq('id', user.id)
     .single()
 
@@ -258,6 +265,11 @@ export async function PUT(request: NextRequest) {
   if (!existing || existing.org_id !== profile.org_id) {
     return NextResponse.json({ error: 'Role not found' }, { status: 404 })
   }
+  // Nobody but an owner changes the role they hold themselves (it would change their own access).
+  const isOwner = await actorIsOwner(adminClient, user.id)
+  if (!isOwner && profile.custom_role_id === id) {
+    return NextResponse.json({ error: 'You cannot change your own role.' }, { status: 403 })
+  }
 
   const { error: updateError } = await adminClient
     .from('custom_roles')
@@ -273,13 +285,13 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: updateError.message }, { status: 500 })
   }
 
-  // Only an owner may add or remove the money permissions on a role; for anyone else they stay as they were.
+  // Only an owner may add or remove the owner-only permissions (money, full access) on a role; for anyone else they stay as they were.
   const { data: currentRolePerms } = await adminClient.from('role_permissions').select('permission_id').eq('role_id', id)
   const savedRoleIds = lockMoneyPermissions(
     Array.isArray(permission_ids) ? permission_ids : [],
     (currentRolePerms ?? []).map((p: { permission_id: string }) => p.permission_id),
-    await moneyPermissionIds(adminClient),
-    await actorIsOwner(adminClient, user.id)
+    await ownerOnlyPermissionIds(adminClient),
+    isOwner
   )
   await adminClient.from('role_permissions').delete().eq('role_id', id)
 
@@ -296,13 +308,15 @@ export async function PUT(request: NextRequest) {
 
 // DELETE - Delete a role
 export async function DELETE(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -337,6 +351,10 @@ export async function DELETE(request: NextRequest) {
 
   if (existing.is_system_role) {
     return NextResponse.json({ error: 'System roles cannot be deleted' }, { status: 400 })
+  }
+  // Deleting a role takes its access away from everyone on it: a role carrying money / full access is an owner's to delete.
+  if (!(await actorIsOwner(adminClient, user.id)) && (await customRoleCarriesOwnerOnly(adminClient, roleId))) {
+    return NextResponse.json({ error: 'Only an owner can delete a role with full access or money access.' }, { status: 403 })
   }
 
   await adminClient.from('role_permissions').delete().eq('role_id', roleId)

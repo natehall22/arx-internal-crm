@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 import { NextRequest, NextResponse } from 'next/server'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { saveGoogleConnection } from '@/lib/google-calendar'
 import { connectFailureCode } from '@/lib/calendar/switch-guard'
@@ -97,11 +98,13 @@ export async function GET(request: NextRequest) {
 
     if (isSignedOAuthState(state)) return await handleSignedState(request, state, code)
 
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     const adminClient = createServiceClient()
     
     // Verify the user is authenticated and matches the state
-    const { data: { user } } = await authClient.auth.getUser(accessToken || '')
+    const activeSession = await getActiveSessionUser(accessToken || '')
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user || user.id !== state) {
       return NextResponse.redirect(new URL('/login', request.url))
     }

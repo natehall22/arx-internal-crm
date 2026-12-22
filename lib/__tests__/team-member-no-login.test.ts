@@ -18,10 +18,11 @@ const sendPasswordResetEmail = jest.fn(async (..._a: unknown[]) => ({ ok: true }
 jest.mock('@/lib/password-reset-email', () => ({ sendPasswordResetEmail: (...a: unknown[]) => sendPasswordResetEmail(...a) }))
 jest.mock('@/lib/setter-email', () => ({ getCrmEmailFrom: () => 'x@example.com', getMailTransport: () => ({ sendMail: jest.fn() }) }))
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => true),
-  isMoneyPermissionName: () => false,
+  isOwnerOnlyPermissionName: () => false,
   lockMoneyPermissions: (next: string[]) => next,
-  moneyPermissionIds: jest.fn(async () => new Set<string>()),
+  ownerOnlyPermissionIds: jest.fn(async () => new Set<string>()),
 }))
 
 const appMeta = new Map<string, Record<string, unknown>>()

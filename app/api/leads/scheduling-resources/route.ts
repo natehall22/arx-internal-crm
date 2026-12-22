@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { calendarConnectedUserIds } from '@/lib/calendar/connection'
 
@@ -61,15 +62,17 @@ function getAuthClient(req: NextRequest) {
 /** Teams, closers, and duration for the lead inspection scheduling modal (no heavy canvass payload). */
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
     const {
       data: { user },
       error: userError,
-    } = await authClient.auth.getUser(accessToken)
+    } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

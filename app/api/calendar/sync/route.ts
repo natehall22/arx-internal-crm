@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { getCalendarClient } from '@/lib/calendar/connection'
 import type { CalendarEvent } from '@/lib/calendar/provider'
@@ -80,13 +81,15 @@ async function closerInCallersOrg(
 // POST - Create a calendar event for an appointment
 export async function POST(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await authClient.auth.getUser(accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -211,13 +214,15 @@ export async function POST(request: NextRequest) {
 // GET - Check availability or get available slots
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await authClient.auth.getUser(accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -3,7 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
-import { actorIsOwner, isMoneyPermissionName } from '@/lib/money-permission-guard'
+import { accessEditRefusal, actorIsOwner, isOwnerOnlyPermissionName } from '@/lib/money-permission-guard'
 
 // GET - Check if current user has a specific permission
 export async function GET(request: NextRequest) {
@@ -70,21 +70,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Permission not found' }, { status: 404 })
   }
 
-  // The two money permissions are owner-only (Settings > Money access).
-  if (isMoneyPermissionName(permission_name) && !(await actorIsOwner(supabase, profile.id))) {
-    return NextResponse.json({ error: 'Only an owner can change money access' }, { status: 403 })
-  }
-
   // Verify target user is in same org
   const { data: targetUser } = await supabase
     .from('users')
-    .select('org_id')
+    .select('id, org_id, role, is_super_admin')
     .eq('id', user_id)
     .single()
 
   if (!targetUser || targetUser.org_id !== profile.org_id) {
     return NextResponse.json({ error: 'User not found in your organization' }, { status: 404 })
   }
+
+  // Owner-only permissions (money + full access); never your own; an admin's or owner's only by an owner.
+  const isOwner = await actorIsOwner(supabase, profile.id)
+  if (isOwnerOnlyPermissionName(permission_name) && !isOwner) {
+    return NextResponse.json({ error: 'Only an owner can change money access or full access' }, { status: 403 })
+  }
+  const refusal = accessEditRefusal({ id: profile.id, isOwner }, targetUser)
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
 
   // Grant permission
   const { error } = await supabase
@@ -143,21 +146,24 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Permission not found' }, { status: 404 })
   }
 
-  // The two money permissions are owner-only (Settings > Money access).
-  if (isMoneyPermissionName(permissionName) && !(await actorIsOwner(supabase, profile.id))) {
-    return NextResponse.json({ error: 'Only an owner can change money access' }, { status: 403 })
-  }
-
   // Verify target user is in the same org (the delete below is also org-filtered).
   const { data: targetUser } = await supabase
     .from('users')
-    .select('org_id')
+    .select('id, org_id, role, is_super_admin')
     .eq('id', userId)
     .single()
 
   if (!targetUser || targetUser.org_id !== profile.org_id) {
     return NextResponse.json({ error: 'User not found in your organization' }, { status: 404 })
   }
+
+  // Same rules as POST (lib/money-permission-guard.ts).
+  const isOwner = await actorIsOwner(supabase, profile.id)
+  if (isOwnerOnlyPermissionName(permissionName) && !isOwner) {
+    return NextResponse.json({ error: 'Only an owner can change money access or full access' }, { status: 403 })
+  }
+  const refusal = accessEditRefusal({ id: profile.id, isOwner }, targetUser)
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
 
   // Revoke permission
   const { error } = await supabase

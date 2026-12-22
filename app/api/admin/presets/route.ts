@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -68,13 +69,15 @@ function getAuthClient(req: NextRequest) {
 
 // GET - List all permission presets for the org (and all permissions)
 export async function GET(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -125,13 +128,15 @@ export async function GET(request: NextRequest) {
 
 // POST - Create a new permission preset
 export async function POST(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -204,13 +209,15 @@ export async function POST(request: NextRequest) {
 
 // PUT - Update a permission preset
 export async function PUT(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -277,13 +284,15 @@ export async function PUT(request: NextRequest) {
 
 // DELETE - Delete a permission preset
 export async function DELETE(request: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(request)
+  const { accessToken } = getAuthClient(request)
   
   if (!accessToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

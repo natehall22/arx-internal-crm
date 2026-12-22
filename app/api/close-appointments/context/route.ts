@@ -1,6 +1,6 @@
 import { dealHiddenFrom, limitCol } from '@/lib/category-scope'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -51,22 +51,19 @@ function canViewOpportunity(profile: { role: string; id: string }, opportunity: 
 export async function GET(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     const sessionData = getSessionFromRequest(request)
 
     if (!sessionData?.access_token) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const authClient = createClient(supabaseUrl, supabaseKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { headers: { Authorization: `Bearer ${sessionData.access_token}` } },
-    })
 
+    const activeSession = await getActiveSessionUser(sessionData.access_token)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
     const {
       data: { user },
       error: userError,
-    } = await authClient.auth.getUser(sessionData.access_token)
+    } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -20,7 +20,7 @@ import {
 } from '@/lib/permissions'
 import { todayKindFor } from '@/lib/today'
 import { OWNER_ONLY_MONEY_PERMISSIONS } from '@/lib/effective-permissions'
-import { isMoneyPermissionName } from '@/lib/money-permission-guard'
+import { isOwnerOnlyPermissionName } from '@/lib/money-permission-guard'
 import { FIELD_TECH_ROLE, offeredPresets, orgHasFieldCrews, presetDescription, roleOffered, type PresetLike } from '@/lib/role-presets'
 import { canReadMessage, canSeeProduction, writableAudiences, type ThreadViewer } from '@/lib/threads/visibility'
 import { DB_USER_ROLES } from '@/lib/types/database'
@@ -268,8 +268,8 @@ describe('exact presets, owner-only money, insert-only seeding', () => {
   })
   it('jobs:financials:view is owner-only like the other money permissions', () => {
     expect(OWNER_ONLY_MONEY_PERMISSIONS).toEqual(['reports:financials', 'money:record', 'jobs:financials:view'])
-    expect(isMoneyPermissionName('jobs:financials:view')).toBe(true)
-    expect(isMoneyPermissionName('leads:view')).toBe(false)
+    expect(isOwnerOnlyPermissionName('jobs:financials:view')).toBe(true)
+    expect(isOwnerOnlyPermissionName('leads:view')).toBe(false)
   })
   it('the preset function is insert-only: permissions only for the row it just inserted', () => {
     const sql = fs.readFileSync(path.resolve(__dirname, '../../supabase/migrations/202611300020_field_tech_preset_and_field_role.sql'), 'utf8')
