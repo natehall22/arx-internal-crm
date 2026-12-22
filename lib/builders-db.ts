@@ -25,6 +25,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { PROPOSAL_STATUSES_SIGNING_ACCEPTS } from '@/lib/job-status-events'
 import { loadLotFacts } from '@/lib/lot-stage-db'
 import { chunks } from '@/lib/id-chunks'
+import { closerCustomerIds, ownJobIds, ownScopeOfViewer } from '@/lib/closer-scope'
 import { canSeeInvoiceMoney } from '@/lib/needs-doing'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
@@ -39,7 +40,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefsFor, getTimeline, loadDeal } from '@/lib/threads/get-thread'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
-import { canSeeProduction, isFieldRole, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
+import { jobBoardOnCheckedRecord, canSeeProduction, isFieldRole, isOwnRecordsOnly, seesCompanyRecords, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 
 /** At most this many builders on the page (a builder company has a handful; the cap keeps a bad category bulk-edit from loading thousands). */
@@ -93,7 +94,12 @@ async function readableBuilders(admin: SupabaseClient, viewer: ThreadViewer, ids
     throw new Error(`builders: read builders: ${error.message}`)
   }
   const rows = (data ?? []) as BuilderRow[]
-  if (viewer.ownerLike || viewer.jobBoard || viewer.managerLike) return rows
+  if (seesCompanyRecords(viewer)) return rows
+  // Closers: their own customers only (lib/closer-scope.ts, the same rule as the Customer File).
+  if (isOwnRecordsOnly(viewer)) {
+    const own = await closerCustomerIds(admin, ownScopeOfViewer(viewer), rows.map((r) => r.id))
+    return rows.filter((r) => own?.has(r.id))
+  }
   // Closers and the like: only builders whose file they may open. The Customer File's rule (`resolveCustomerAccess`: read = can open
   // at least one of the customer's deals, `canOpenDeal`), read for every builder at once instead of one builder at a time.
   const open = new Set<string>()
@@ -117,7 +123,7 @@ async function readableBuilders(admin: SupabaseClient, viewer: ThreadViewer, ids
 
 /** Sees every builder's production (the job side): owners, the job board, managers (canSeeProduction's company-wide branch). */
 export function seesAllProduction(v: ThreadViewer): boolean {
-  return !isFieldRole(v) && (v.ownerLike || v.jobBoard || v.managerLike)
+  return !isFieldRole(v) && seesCompanyRecords(v)
 }
 
 /**
@@ -126,6 +132,8 @@ export function seesAllProduction(v: ThreadViewer): boolean {
  */
 async function productionJobIds(admin: SupabaseClient, viewer: ThreadViewer, jobs: ReadonlyArray<{ id: string; project_id?: string | null }>): Promise<Set<string>> {
   if (seesAllProduction(viewer)) return new Set(jobs.map((j) => j.id))
+  // Closers: the jobs they sold (lib/closer-scope.ts); anything else shows as "exists".
+  if (isOwnRecordsOnly(viewer)) return ownJobIds(admin, ownScopeOfViewer(viewer), jobs.map((j) => j.id))
   const out = new Set<string>()
   const db = orgDb(admin, viewer.orgId)
   try {
@@ -340,7 +348,7 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
       quoteHref: main && mayQuote(tabsFor(viewer, { hasJob }), viewer) ? quoteBuilderHref({ opportunityId: main.id, customerName: builder.name, customerAddress: main.address_text }) : null,
       logDealId: main?.id ?? null,
       statement: access.canStatement,
-      openJobs: viewer.ownerLike || viewer.jobBoard,
+      openJobs: jobBoardOnCheckedRecord(viewer), // each job page runs its own gate (jobHiddenFrom)
       addLotWork: viewer.ownerLike || viewer.jobEdit,
     },
   }

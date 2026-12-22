@@ -7,6 +7,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
+import { closerCustomerIds } from '@/lib/closer-scope'
+import { isCloserScoped } from '@/lib/deal-scope'
 import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
 import { isFieldRoleLike } from '@/lib/permissions'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -86,11 +88,13 @@ export function maskPersonName(name: string | null | undefined): string {
 }
 
 /**
- * Customers a contact-scoped person (setter / canvasser) may open: those with a lead of their own. null = this person is not
- * contact-scoped (no limit); otherwise the subset of `customerIds` that are their own work. The one rule for the connector's
- * readers and for the customer create door.
+ * Customers a contact-scoped person (setter / canvasser) may open: those with a lead of their own; a closer: those with a deal or job
+ * of theirs. null = this person is not scoped (no limit); otherwise the subset of `customerIds` that are their own work. The one rule
+ * for the connector's readers and for the customer create door.
  */
 export async function ownCustomerIds(admin: SupabaseClient, who: { profile: ScopeProfile; orgId: string; userId: string }, customerIds: string[]): Promise<Set<string> | null> {
+  // Closers: their own customers (a deal or job of theirs; lib/closer-scope.ts, owner decision 2026-12-22).
+  if (isCloserScoped(who.profile)) return closerCustomerIds(admin, { scoped: true, userId: who.userId, orgId: who.orgId }, customerIds)
   if (!(await isContactScoped(admin, who.profile))) return null
   const ids = Array.from(new Set(customerIds.filter(Boolean)))
   if (ids.length === 0) return new Set()

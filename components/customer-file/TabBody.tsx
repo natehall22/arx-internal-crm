@@ -26,6 +26,7 @@ import { requireAuth } from '@/lib/auth'
 import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
+import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 /** One tab's content. Each tab is its own route, so only the active one runs its queries. */
 export default async function TabBody({ customerId, dealId, tab, jobTab = null }: { customerId: string; dealId: string; tab: string; jobTab?: string | null }) {
@@ -72,7 +73,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
   const [checkups, extras] = await Promise.all([
-    ctx.viewer.jobBoard || ctx.viewer.ownerLike
+    seesCompanyJobBoard(ctx.viewer) // the customer's checkups span every job on it: company-wide job board only
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
       : Promise.resolve(null),
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
@@ -150,7 +151,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
                             : `Due ${formatDate(c.due_on)}`}
                   </span>
                   {c.notes && <p className="w-full whitespace-pre-wrap text-ui-sm">{c.notes}</p>}
-                  {ctx.viewer.jobBoard && c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked') && bookingCtx && (
+                  {seesCompanyJobBoard(ctx.viewer) && c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked') && bookingCtx && (
                     <div className="w-full"><CheckupBooking c={c} people={bookingCtx.people} today={bookingCtx.today} tzLabel={bookingCtx.tzLabel} /></div>
                   )}
                 </li>

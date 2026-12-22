@@ -187,7 +187,8 @@ describe('PATCH cost line', () => {
   })
 
   it('approval stays payroll-admin only', async () => {
-    mockAuth.mockResolvedValue({ authUser: { id: 'a' }, profile: { id: 'u', org_id: 'org-1', role: 'sales_rep' } })
+    // A manager (not a closer: a closer is refused earlier, 404, on a job they did not sell — lib/closer-scope.ts).
+    mockAuth.mockResolvedValue({ authUser: { id: 'a' }, profile: { id: 'u', org_id: 'org-1', role: 'sales_manager' } })
     mockClient.mockReturnValue(fakeSupabase({}))
     expect(((await PATCH(req({ approved: true }), lineParams)) as any).status).toBe(403)
   })

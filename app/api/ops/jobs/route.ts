@@ -15,7 +15,7 @@ import {
 import { requireAuthApi } from '@/lib/auth'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
-import { categoryScopeOf, filterJobsToScope, projectHiddenFrom } from '@/lib/category-scope'
+import { projectHiddenFrom } from '@/lib/category-scope'
 import { enrichJobsWithCategory } from '@/lib/categories-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
@@ -27,6 +27,7 @@ import {
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { resolveProductionJobFinancials } from '@/lib/resolve-production-job-sale-from-project'
 import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 
 function roundMoney(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100
@@ -334,7 +335,7 @@ export async function GET(request: Request) {
     }
 
     // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
-    const jobList = await filterJobsToScope(adminClient, profile.org_id, categoryScopeOf(profile), (jobs ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
+    const jobList = await filterJobsForPerson(adminClient, profile, (jobs ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
     await enrichOpsJobsWithPayrollSentAt(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithSoldSquares(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)

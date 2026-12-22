@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { orgDb } from '@/lib/supabase/org-db'
-import type { ThreadViewer } from '@/lib/threads/visibility'
+import { seesCompanyJobBoard, type ThreadViewer } from '@/lib/threads/visibility'
 
 export type ShareResult = { ok: true; shared: boolean } | { ok: false; status: 400 | 403 | 404 | 409; error: string }
 
@@ -22,7 +22,7 @@ export async function setSharedWithCustomer(admin: SupabaseClient, viewer: Threa
   if (row.customer_id && !row.job_id) {
     const access = await resolveCustomerAccess(admin, viewer, row.customer_id)
     if (!access?.editDocuments) return { ok: false, status: 404, error: 'Not found' }
-  } else if (!(viewer.ownerLike || viewer.jobBoard)) {
+  } else if (!seesCompanyJobBoard(viewer)) {
     return { ok: false, status: 404, error: 'Not found' }
   }
   const { error } = await db.from('documents').update({ shared_with_customer: shared }).eq('id', id)
@@ -34,7 +34,7 @@ const UUID = /^[0-9a-f-]{36}$/i
 
 /** Show (or stop showing) ONE job photo to the customer. */
 export async function setPhotoShared(admin: SupabaseClient, viewer: ThreadViewer, photoId: string, shared: boolean): Promise<ShareResult> {
-  if (typeof photoId !== 'string' || !UUID.test(photoId) || !(viewer.ownerLike || viewer.jobBoard)) return { ok: false, status: 404, error: 'Not found' }
+  if (typeof photoId !== 'string' || !UUID.test(photoId) || !seesCompanyJobBoard(viewer)) return { ok: false, status: 404, error: 'Not found' }
   const db = orgDb(admin, viewer.orgId)
   const { data } = await db.from('photos').select('id, job_id').eq('id', photoId).is('deleted_at', null).maybeSingle()
   if (!(data as { job_id?: string | null } | null)?.job_id) return { ok: false, status: 404, error: 'Not found' }
@@ -45,7 +45,7 @@ export async function setPhotoShared(admin: SupabaseClient, viewer: ThreadViewer
 
 /** One tap per job: the crew's four walk-around photos on this job are (or are not) shown to the customer. */
 export async function setJobCrewPhotosShared(admin: SupabaseClient, viewer: ThreadViewer, jobId: string, shared: boolean): Promise<ShareResult> {
-  if (typeof jobId !== 'string' || !UUID.test(jobId) || !(viewer.ownerLike || viewer.jobBoard)) return { ok: false, status: 404, error: 'Not found' }
+  if (typeof jobId !== 'string' || !UUID.test(jobId) || !seesCompanyJobBoard(viewer)) return { ok: false, status: 404, error: 'Not found' }
   const db = orgDb(admin, viewer.orgId)
   const { data } = await db.from('production_jobs').select('id').eq('id', jobId).maybeSingle()
   if (!data) return { ok: false, status: 404, error: 'Not found' }

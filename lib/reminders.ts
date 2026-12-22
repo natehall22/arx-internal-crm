@@ -30,7 +30,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import type { ThreadViewer } from '@/lib/threads/visibility'
+import { seesCompanyJobBoard, type ThreadViewer } from '@/lib/threads/visibility'
 import { isYmd, reminderCanBecomeVisit } from '@/lib/service-plans'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
@@ -370,7 +370,7 @@ async function targetsExist(admin: SupabaseClient, orgId: string, t: ReminderTar
  * company (phone / email are redacted by the partner pages themselves).
  */
 export async function viewerMaySee(admin: SupabaseClient, viewer: ThreadViewer, t: ReminderTarget): Promise<boolean> {
-  if (t.jobId && !(viewer.ownerLike || viewer.jobBoard)) return false
+  if (t.jobId && !seesCompanyJobBoard(viewer)) return false
   // A canvass pin: the map's own rule for one pin (company, category limit, pin visibility / work areas).
   if (t.leadId) {
     const { canvassPinVisibleTo } = await import('@/lib/canvass-pin-access')

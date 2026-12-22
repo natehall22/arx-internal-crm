@@ -20,7 +20,7 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadCustomerProperties } from '@/lib/properties-db'
 import { propertyDisplayName, type Property } from '@/lib/properties'
-import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
+import { isFieldRole, isOwnRecordsOnly, seesCompanyJobBoard, type ThreadViewer } from '@/lib/threads/visibility'
 
 export type CustomerExtras = {
   access: CustomerAccess
@@ -68,7 +68,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     loadCustomerProperties(admin, viewer.orgId, customerId, { includeInactive: true, accessNotes: access.accessNotes }),
     loadCustomFieldDefinitions(admin, viewer.orgId),
     loadCustomFieldValues(admin, viewer.orgId, 'customer', customerId),
-    viewer.jobBoard || viewer.jobEdit || viewer.ownerLike ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
+    seesCompanyJobBoard(viewer) || (viewer.jobEdit && !isOwnRecordsOnly(viewer)) ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
     isOrgFeatureOn(viewer.orgId, 'areaMeasure'),
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])

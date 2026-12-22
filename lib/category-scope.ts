@@ -28,6 +28,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { CATEGORY_SLUG_RE, effectiveCategory, type Category } from '@/lib/categories'
+import { isCloserScoped } from '@/lib/deal-scope'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { isMissingColumn } from '@/lib/supabase/errors'
@@ -291,12 +292,18 @@ export async function jobInScope(admin: SupabaseClient, orgId: string, scope: Ca
 /**
  * The one-line job route gate: true = answer "Job not found". A person with no limit (everyone today, and every owner / admin)
  * costs nothing — no query. A limited person's read failing hides the job (fail closed).
+ * Also THE door for closers' own-records rule (lib/closer-scope.ts, owner decision 2026-12-22): a closer reaches only jobs they sold,
+ * whatever job-board grant they hold. Loaded only for a closer (the module pulls the thread readers).
  */
 export async function jobHiddenFrom(
   admin: SupabaseClient,
   profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   jobId: string
 ): Promise<boolean> {
+  if (isCloserScoped(profile)) {
+    const { jobHiddenFromOwnScope, ownScopeOfProfile } = await import('@/lib/closer-scope')
+    if (await jobHiddenFromOwnScope(admin, ownScopeOfProfile(profile), jobId)) return true
+  }
   const scope = categoryScopeOf(profile)
   if (!scope.limited) return false
   try {

@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export { CUSTOMER_DOCUMENT_CATEGORIES, isCustomerDocumentCategory } from '@/lib/customer-document-categories'
 import { isPropertiesNotReadyError } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
+import { visibleCustomerDocIds, type CustomerDocLink, type OwnScope } from '@/lib/closer-scope'
 
 export function customerDocumentFolder(orgId: string, customerId: string): string {
   return `${orgId}/customers/${customerId}/documents`
@@ -31,13 +32,15 @@ export type CustomerDocument = {
 }
 
 const COLS = 'id, title, filename, category, mime_type, file_size, created_at'
+/** What ties a document to one piece of work (read for the closers' rule; never sent to the browser). */
+const LINK_COLS = 'linked_record_type, linked_record_id, document_role'
 
 /** The customer's own documents (no job), newest first. property_id is read only once the properties migration is in. */
-export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string): Promise<CustomerDocument[]> {
+export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope): Promise<CustomerDocument[]> {
   const base = () =>
     orgDb(admin, orgId).from('documents')
   const run = (cols: string) =>
-    base().select(cols).eq('customer_id', customerId).is('job_id', null).is('deleted_at', null).order('created_at', { ascending: false }).limit(200)
+    base().select(`${cols}, ${LINK_COLS}`).eq('customer_id', customerId).is('job_id', null).is('deleted_at', null).order('created_at', { ascending: false }).limit(200)
   // Newest columns first; each older shape is what a database without the later migration answers with.
   let { data, error } = await run(`${COLS}, property_id, shared_with_customer, import_source`)
   if (error) ({ data, error } = await run(`${COLS}, property_id, shared_with_customer`))
@@ -47,7 +50,13 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
     console.error('[customer-documents] load failed', error)
     return []
   }
-  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+  let rows = (data ?? []) as Array<Record<string, unknown>>
+  // Closers: documents tied to another rep's work are not shown (lib/closer-scope.ts).
+  if (own?.scoped) {
+    const ok = await visibleCustomerDocIds(admin, own, customerId, rows as unknown as CustomerDocLink[])
+    rows = rows.filter((r) => ok.has(String(r.id)))
+  }
+  return rows.map((r) => ({
     id: String(r.id),
     title: (r.title as string | null) ?? null,
     filename: String(r.filename ?? 'file'),
@@ -62,16 +71,19 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
 }
 
 /** One live customer-level document of this customer (for download), or null. */
-export async function findCustomerDocument(admin: SupabaseClient, orgId: string, customerId: string, documentId: string): Promise<{ id: string; storage_path: string } | null> {
+export async function findCustomerDocument(admin: SupabaseClient, orgId: string, customerId: string, documentId: string, own?: OwnScope): Promise<{ id: string; storage_path: string } | null> {
   if (typeof documentId !== 'string' || !documentId) return null
   const { data } = await orgDb(admin, orgId)
     .from('documents')
-    .select('id, storage_path')
+    .select(`id, storage_path, category, ${LINK_COLS}`)
     .eq('id', documentId)
     .eq('customer_id', customerId)
     .is('job_id', null)
     .is('deleted_at', null)
     .maybeSingle()
-  const row = data as { id: string; storage_path: string | null } | null
-  return row?.storage_path ? { id: row.id, storage_path: row.storage_path } : null
+  const row = data as ({ id: string; storage_path: string | null } & CustomerDocLink) | null
+  if (!row?.storage_path) return null
+  // Closers: another rep's document answers like one that does not exist.
+  if (own?.scoped && !(await visibleCustomerDocIds(admin, own, customerId, [row])).has(row.id)) return null
+  return { id: row.id, storage_path: row.storage_path }
 }

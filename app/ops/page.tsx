@@ -1,6 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import { enrichJobsWithCategory, loadOrgCategories } from '@/lib/categories-db'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -22,6 +21,7 @@ import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
 import { loadJobOwnerCandidates } from '@/lib/job-owner'
 import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 import { jobChecklistsReady } from '@/lib/job-checklist-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import {
@@ -60,7 +60,7 @@ export default async function OpsPage() {
     .order('scheduled_date', { ascending: true, nullsFirst: false })
 
   // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
-  const rawJobs = await filterJobsToScope(admin, profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
+  const rawJobs = await filterJobsForPerson(admin, profile, (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
   const jobIds = rawJobs.map((j) => j.id)
   const collectedByJob: Record<string, number> = {}
   const lastPaymentByJob: Record<string, string> = {}

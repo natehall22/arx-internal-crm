@@ -18,7 +18,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
   const access = await resolveCustomerAccess(ctx.admin, ctx.viewer, params.id)
   if (!access?.read || !access.documents) return notFound()
-  const doc = await findCustomerDocument(ctx.admin, ctx.viewer.orgId, params.id, params.documentId)
+  const doc = await findCustomerDocument(ctx.admin, ctx.viewer.orgId, params.id, params.documentId, access.own)
   if (!doc) return notFound()
   const { data, error } = await ctx.admin.storage.from(FILES_BUCKET).createSignedUrl(doc.storage_path, 60 * 10, { download: true })
   if (error || !data?.signedUrl) return notFound()

@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import ReferralsSection from '@/components/ReferralsSection'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import LinkProjectToCustomerButton from '@/components/customers/LinkProjectToCustomerButton'
@@ -96,10 +97,13 @@ export default async function CustomerDetailPage({
     projectsQuery = projectsQuery.eq('owner_user_id', profile.id)
   }
 
-  const { data: projects } = await projectsQuery
-  if (isRepLikeCustomerRecordRole(profile.role) && (!projects || projects.length === 0)) {
-    notFound()
+  // Reps / closers: only their own customers (a deal or job of theirs; lib/closer-scope.ts, the one rule). Their lists below stay
+  // their own projects and deals; another rep's customer is "not found".
+  if (isRepLikeCustomerRecordRole(profile.role)) {
+    const own = await closerCustomerIds(createServiceClient(), { ...ownScopeOfProfile(profile), scoped: true }, [params.id])
+    if (!own?.has(params.id)) notFound()
   }
+  const { data: projects } = await projectsQuery
 
   let opportunitiesQuery = supabase
     .from('opportunities')

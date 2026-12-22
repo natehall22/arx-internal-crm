@@ -21,7 +21,7 @@ import { mergeOrgSettings } from '@/lib/org-settings'
 import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadDeal } from '@/lib/threads/get-thread'
-import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
+import { isFieldRole, seesCompanyRecords, type ThreadViewer } from '@/lib/threads/visibility'
 
 export type AreaMeasureRefs = {
   customerId?: string | null
@@ -116,7 +116,7 @@ export async function resolveAreaMeasureTarget(admin: SupabaseClient, viewer: Th
     if (!lead) return NOT_FOUND
     // A lead is readable by the people who see the whole company, its owner, or anyone who may open the deal it belongs to.
     // Access to a customer does NOT open that customer's other leads: a lead named beside a customer must be the viewer's own.
-    const companyWide = viewer.ownerLike || viewer.jobBoard || viewer.managerLike
+    const companyWide = seesCompanyRecords(viewer)
     const viaDeal = !!opportunityId && dealLeadId === leadId
     if (!companyWide && lead.owner_user_id !== viewer.userId && !viaDeal) canRead = false
     leadCustomerId = (lead.customer_id as string | null) ?? null

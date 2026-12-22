@@ -64,7 +64,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
 /** Customer-level documents (no job): the Files tab and the no-deal customer page. Not for pricing-barred roles. */
 export async function CustomerDocuments({ customerId, orgId, extras }: { customerId: string; orgId: string; extras: CustomerExtras }) {
   if (!extras.access.documents) return null
-  const docs = await loadCustomerDocuments(createServiceClient(), orgId, customerId)
+  const docs = await loadCustomerDocuments(createServiceClient(), orgId, customerId, extras.access.own)
   const portalOn = await isOrgFeatureOn(orgId, 'customerPortal')
   return <CustomerDocumentsCard customerId={customerId} initial={docs} canUpload={extras.access.editDocuments} properties={extras.propertyOptions} portalOn={portalOn} />
 }

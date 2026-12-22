@@ -23,6 +23,9 @@ import { isWonWindow } from '@/lib/pipeline-tiles'
 import { loadDealTileIds, resolvePipelineScope } from '@/lib/pipeline-scope'
 import { tickerWindows } from '@/lib/ticker-windows'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
+import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
+import { chunks as idChunks } from '@/lib/id-chunks'
+import { orgDb } from '@/lib/supabase/org-db'
 
 export default async function CustomersPage({
   searchParams,
@@ -63,17 +66,23 @@ export default async function CustomersPage({
   let customers: any[] = []
   let wonWindow: 'won_week' | 'won_prev' | null = null
   if (rep) {
-    // Reps only see customers from their own projects
-    const { data: projectRows } = await supabase
-      .from('projects')
-      .select('customer_id')
-      .eq('org_id', profile.org_id)
-      .eq('owner_user_id', profile.id)
-      .not('customer_id', 'is', null)
-    const customerIds = Array.from(new Set((projectRows || []).map((row) => row.customer_id)))
+    // Reps / closers see only their own customers: a deal or job of theirs (lib/closer-scope.ts, the one rule).
+    const own = await closerCustomerIds(adminForCategories, { ...ownScopeOfProfile(profile), scoped: true })
+    const customerIds = Array.from(own ?? [])
     if (customerIds.length > 0) {
-      const { data } = await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').in('id', customerIds), categoryScopeOf(profile)).order('created_at', { ascending: false }).limit(1000)
-      customers = (data ?? []).map((c) => ({ ...c, bought: true }))
+      // The ids were decided by the rule above, so they are read with the service client (company-scoped), per chunk of ids
+      // (lib/id-chunks.ts: one long `.in()` URL fails), newest first. Bought = a project or a won deal (same test as everyone else's list).
+      const db = orgDb(adminForCategories, profile.org_id)
+      const parts = await Promise.all(idChunks(customerIds).map(async (part) => {
+        const [list, proj, won] = await Promise.all([
+          applyCategoryScope(db.from('customers').select('id, name, phone, email, address_text, created_at').in('id', part), categoryScopeOf(profile)).order('created_at', { ascending: false }).limit(1000),
+          db.from('projects').select('customer_id').in('customer_id', part),
+          db.from('opportunities').select('customer_id').eq('status', 'won').in('customer_id', part),
+        ])
+        const bought = new Set([...(proj.data ?? []), ...(won.data ?? [])].map((r: { customer_id: string | null }) => r.customer_id))
+        return ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) }))
+      }))
+      customers = parts.flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))).slice(0, 1000)
     }
   } else {
     // Non-reps: the org's customers, newest first. The table filters (Customers / Prospects) and searches the loaded rows.

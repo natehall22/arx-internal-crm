@@ -18,6 +18,9 @@ import { pickDefaultDeal } from '@/lib/customer-file/load'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { seesCompanyRecords } from '@/lib/threads/visibility'
+import { otherWorkLinesOn, ownScopeOfViewer } from '@/lib/closer-scope'
+import OtherWorkList from '@/components/customer-file/OtherWorkList'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,7 +55,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
 
   const c = customer as { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }
   // Jobber history carries prices: the same people as the customer account link below (never field roles).
-  const seesHistory = (viewer.ownerLike || viewer.managerLike || viewer.jobBoard) && !viewer.pricingBarred && !viewer.setterLike
+  const seesHistory = seesCompanyRecords(viewer) && !viewer.pricingBarred && !viewer.setterLike
   const [canViewJobBilling, orgProfile, perms] = await Promise.all([
     callerCanAccessJobBilling(admin, profile),
     loadOrgProfile(admin, viewer.orgId),
@@ -60,6 +63,8 @@ export default async function CustomerFileIndex({ params }: { params: { customer
   ])
   const canEditRecords = canEditCustomerRecordsFromPermissionNames(perms)
   const jobberHistory = seesHistory ? await loadJobberHistory(admin, viewer.orgId, c.id) : []
+  // Closers: other reps' work on this customer, exists only (the same lines as a deal's file header; no query for anyone else).
+  const otherWork = await otherWorkLinesOn(admin, ownScopeOfViewer(viewer), c.id, orgProfile.terms.job)
   const category = await loadCategoryState(viewer.orgId, c.id, extras.access.edit && canEditRecords && !isRepLikeCustomerRecordRole(profile.role))
   // A builder gets the lots path up front: the Developments & lots card leads (chip, lot line and the one Add lots in its header).
   const builder = await loadBuilderState(viewer, c.id, category.value).catch(() => null)
@@ -79,6 +84,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
           addProperty={<HeaderAddActions customerId={c.id} customerName={c.name} extras={extras} property={!builder} newDeal={mayStartDeal(viewer, extras.access.edit && canEditRecords, profile.role)} />}
         />
         <p className="px-1 text-ui-base text-ink">No deals yet.</p>
+        <OtherWorkList lines={otherWork} />
         {builder ? null : <CustomerRecords customerId={c.id} extras={extras} headerAdd />}
         <CustomerDocuments customerId={c.id} orgId={viewer.orgId} extras={extras} />
         <JobberHistoryCard entries={jobberHistory} />

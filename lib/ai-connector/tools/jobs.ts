@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { categoryScopeOf, filterJobsToScope, jobHiddenFrom } from '@/lib/category-scope'
+import { jobHiddenFrom } from '@/lib/category-scope'
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -13,6 +13,7 @@ import { findJobSignedAgreementRows } from '@/lib/job-contract'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadDeal } from '@/lib/threads/get-thread'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 
 /** Job board access, never for field roles — the same doors as the Jobs pages. */
 async function jobAccess(ctx: ToolContext) {
@@ -131,7 +132,7 @@ export const listSchedule: McpTool = {
       .neq('status', 'cancelled')
       .order('scheduled_date')
       .limit(100)
-    const rows = await filterJobsToScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)
+    const rows = await filterJobsForPerson(ctx.admin, ctx.profile, (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)
     return { data: { jobs: rows.map((r) => ({ id: r.id, job_number: r.job_number, status: r.status, scheduled_date: r.scheduled_date, address: wrapUntrusted(r.address_text, 300) })) }, recordIds: rows.map((r) => String(r.id)) }
   },
 }

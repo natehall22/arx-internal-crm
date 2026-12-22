@@ -156,7 +156,8 @@ describe('a NULL limit changes nothing', () => {
     expect(await filterByLeadScope(d.client as never, ORG, UNLIMITED_SCOPE, rows, (r) => r.id)).toBe(rows)
     expect(await filterJobOrCustomerRows(d.client as never, ORG, UNLIMITED_SCOPE, rows, (r) => ({ jobId: r.id, customerId: r.customer_id }))).toBe(rows)
     expect(await customerInScope(d.client as never, ORG, UNLIMITED_SCOPE, 'c1')).toBe(true)
-    expect(await jobHiddenFrom(d.client as never, { id: 'u', org_id: ORG, role: 'sales_rep', category_limit: null }, 'j1')).toBe(false)
+    // Not a closer: a closer's own-records rule (lib/closer-scope.ts) reads the job on purpose.
+    expect(await jobHiddenFrom(d.client as never, { id: 'u', org_id: ORG, role: 'operations', category_limit: null }, 'j1')).toBe(false)
     expect(await scopeSearchHits(d.client as never, ORG, UNLIMITED_SCOPE, [{ kind: 'job', id: 'j1', title: '', subtitle: '', score: 1 }])).toHaveLength(1)
     const queues: Queue[] = [{ id: 'q', title: 'q', count: 1, empty: '', items: [{ id: '1', title: '', detail: '', href: `/ops/jobs/${U('1')}`, ref: '', note: '' }] }]
     expect(await scopeQueues(d.client as never, ORG, UNLIMITED_SCOPE, queues)).toBe(queues)
