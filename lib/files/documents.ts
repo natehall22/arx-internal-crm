@@ -27,6 +27,12 @@ export interface DocumentRowForVersioning {
   shared_with_customer?: boolean | null
 }
 
+/** Postgres 42703 / PostgREST PGRST204: the column is not there yet (migration not applied). */
+export function isMissingColumnError(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  if (!error) return false
+  return error.code === '42703' || error.code === 'PGRST204' || /column .* does not exist/i.test(error.message ?? '')
+}
+
 /** The columns Replace Version reads from the version it replaces (both replace routes). */
 export const REPLACE_SOURCE_BASE_COLUMNS =
   'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version'
@@ -51,8 +57,10 @@ export async function loadReplaceSource(
       .is('deleted_at', null)
       .maybeSingle()
   let { data, error } = await read(`${REPLACE_SOURCE_BASE_COLUMNS}, shared_with_customer`)
-  if (error) ({ data, error } = await read(REPLACE_SOURCE_BASE_COLUMNS))
-  if (error || !data) return null
+  // Only a missing column reads again without the tick; any other error fails the replace (never a silent unshare).
+  if (error && isMissingColumnError(error)) ({ data, error } = await read(REPLACE_SOURCE_BASE_COLUMNS))
+  if (error) throw new Error(error.message || 'Could not read the document')
+  if (!data) return null
   return data as DocumentRowForVersioning
 }
 

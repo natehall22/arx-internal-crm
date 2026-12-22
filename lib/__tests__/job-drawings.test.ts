@@ -164,6 +164,18 @@ describe('Drawings: a new version of a shared file stays shared (bug fix)', () =
     expect(row).toEqual({ id: 'd1', version: 1 })
     expect(calls).toHaveLength(2)
   })
+  it('any other read error fails the replace (never a silent unshare)', async () => {
+    const calls: string[] = []
+    const chain = () => {
+      const api: Record<string, unknown> = {}
+      for (const m of ['eq', 'is']) api[m] = () => api
+      api.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'statement timeout' } })
+      return api
+    }
+    const client = { from: () => ({ select: (cols: string) => (calls.push(cols), chain()) }) }
+    await expect(loadReplaceSource(client, { orgId: ORG_A, jobId: 'job-1', documentId: 'd1' })).rejects.toThrow('statement timeout')
+    expect(calls).toHaveLength(1)
+  })
   it('both replace routes use loadReplaceSource and a conditional supersede', () => {
     for (const f of ['app/api/ops/jobs/[id]/documents/[documentId]/replace/route.ts', 'app/api/ops/jobs/[id]/documents/[documentId]/replace/finalize/route.ts']) {
       const src = readFileSync(path.join(process.cwd(), f), 'utf8')
@@ -179,6 +191,12 @@ describe('Drawings: crews and trade partners see only current drawings of their 
     const out = await loadCurrentCrewDrawings(db.client, ORG_A, ['job-1'])
     expect(Object.keys(out)).toEqual(['job-1'])
     expect(out['job-1'].map((d) => d.id).sort()).toEqual(['d-cur', 'd-permit'])
+  })
+  it('a finished or cancelled job lists no drawings (crew day page and sub page alike)', async () => {
+    const { db } = world()
+    const out = await loadCurrentCrewDrawings(db.client, ORG_A, ['job-1', 'job-done'])
+    expect(Object.keys(out)).toEqual(['job-1'])
+    expect(await loadCurrentCrewDrawings(db.client, ORG_A, ['job-done'])).toEqual({})
   })
   it('a field role sees no money: only title, category, version and revision date (the office note is never sent)', async () => {
     const { db } = world()
@@ -279,6 +297,31 @@ describe('Drawings: the trade partner open route', () => {
     mockViewer = { id: 'u-sub', org_id: ORG_B }
     expect((await call('job-1', 'd-cur')).status).toBe(404)
     expect(mockWorld.signed).toHaveLength(0)
+  })
+})
+
+jest.mock('@/lib/category-scope', () => ({ jobHiddenFrom: async () => false }))
+jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => null }))
+
+describe('Drawings: the job Files list', () => {
+  const { GET } = require('@/app/api/ops/jobs/[id]/documents/route')
+  it('the 50-row cap counts current files only: many old versions never push a current file off the list', async () => {
+    const docs: Array<Record<string, unknown>> = []
+    for (let i = 0; i < 60; i++) docs.push(doc({ id: `old-${i}`, org_id: ORG_A, job_id: 'job-1', category: 'drawings', status: 'superseded', updated_at: `2026-12-21T10:${String(i).padStart(2, '0')}:00Z` }))
+    for (let i = 0; i < 3; i++) docs.push(doc({ id: `cur-${i}`, org_id: ORG_A, job_id: 'job-1', category: 'misc', status: 'active', updated_at: '2026-01-01T00:00:00Z' }))
+    docs.push(doc({ id: 'other-co', org_id: ORG_B, job_id: 'job-1', category: 'misc', status: 'active' }))
+    mockWorld = { db: createFakeDb({ production_jobs: [{ id: 'job-1', org_id: ORG_A }], documents: docs }), signed: [] }
+    mockViewer = { id: 'u-office', org_id: ORG_A }
+    const res = await GET(new Request('http://x'), { params: { id: 'job-1' } })
+    const body = await res.json()
+    const ids: string[] = body.documents.map((d: { id: string }) => d.id)
+    expect(ids).toEqual(expect.arrayContaining(['cur-0', 'cur-1', 'cur-2']))
+    expect(ids).not.toContain('other-co')
+    expect(ids.filter((i) => i.startsWith('old-'))).toHaveLength(60)
+  })
+  it('an old version whose newer one is gone shows no Replace Version (it would 404)', () => {
+    const src = readFileSync(path.join(process.cwd(), 'components/ops/JobFileWorkspaceCard.tsx'), 'utf8')
+    expect(src).toContain("doc.status !== 'active' ? null :")
   })
 })
 

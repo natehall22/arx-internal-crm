@@ -115,10 +115,15 @@ function toCrewDrawing(r: DocRow): CrewDrawing {
 export async function loadCurrentCrewDrawings(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Record<string, CrewDrawing[]>> {
   const ids = Array.from(new Set(jobIds.filter(Boolean))).slice(0, 100)
   if (ids.length === 0) return {}
+  // A finished or cancelled job lists nothing (same rule as opening one: drawingsClosedForJob).
+  const { data: jobs, error: jobErr } = await orgDb(admin, orgId).from('production_jobs').select('id, status, cancelled_at').in('id', ids)
+  if (jobErr) throw jobErr
+  const openIds = ((jobs ?? []) as Array<{ id: string; status: string | null; cancelled_at: string | null }>).filter((j) => !drawingsClosedForJob(j)).map((j) => j.id)
+  if (openIds.length === 0) return {}
   const { data, error } = await orgDb(admin, orgId)
     .from('documents')
     .select('id, job_id, title, filename, category, version, version_note')
-    .in('job_id', ids)
+    .in('job_id', openIds)
     .in('category', CREW_DRAWING_CATEGORIES as unknown as string[])
     .eq('status', 'active')
     .is('deleted_at', null)

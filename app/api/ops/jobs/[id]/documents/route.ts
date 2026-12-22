@@ -46,8 +46,14 @@ export async function GET(
     }
 
     const baseCols = 'id, title, filename, category, document_role, version, status, is_protected, created_at, updated_at, parent_document_id, version_note'
-    const load = (cols: string) =>
-      supabase.from('documents').select(cols).eq('job_id', jobId).eq('org_id', profile.org_id).is('deleted_at', null).order('updated_at', { ascending: false }).limit(50)
+    // The 50-row cap counts CURRENT files only; older versions (shown under History) are read separately, so they can never
+    // push a current file off the list.
+    const load = async (cols: string) => {
+      const base = () => supabase.from('documents').select(cols).eq('job_id', jobId).eq('org_id', profile.org_id).is('deleted_at', null).order('updated_at', { ascending: false })
+      const [cur, old] = await Promise.all([base().neq('status', 'superseded').limit(50), base().eq('status', 'superseded').limit(200)])
+      if (cur.error || old.error) return { data: null, error: cur.error || old.error }
+      return { data: [...(cur.data ?? []), ...(old.data ?? [])], error: null }
+    }
     // `shared_with_customer` only exists once the customer-portal migration is applied: fall back without it.
     let { data: documents, error } = await load(`${baseCols}, shared_with_customer`)
     if (error) ({ data: documents, error } = await load(baseCols))

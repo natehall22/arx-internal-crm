@@ -949,7 +949,7 @@ export default function JobFileWorkspaceCard({
 
   /** Replace Version on the current version only (a drawing asks for its revision date + note first). */
   const replaceControl = (doc: DocumentRow, className: string) =>
-    doc.is_protected && !canReplaceProtectedDocuments ? (
+    doc.status !== 'active' ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
       <span className="text-xs text-gray-700">Restricted (protected doc)</span>
     ) : (
       <label className={className}>
