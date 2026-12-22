@@ -160,12 +160,12 @@ export default function InspectionCommissionRateCard({ canvassing = true }: { ca
               isOff ? 'border-amber-300 bg-amber-50' : 'border-emerald-300 bg-emerald-50'
             }`}
           >
-            <p className="text-sm font-semibold" style={{ color: isOff ? '#78350f' : '#064e3b' }}>
+            <p className="text-sm font-semibold" style={{ color: isOff ? 'rgb(var(--p-hex-text-78350f, 120 53 15))' : 'rgb(var(--p-hex-text-064e3b, 6 78 59))' }}>
               {isOff
                 ? 'Currently OFF — inspections pay nothing'
                 : `Currently ON — inspections pay ${savedRate}% of the commissionable base`}
             </p>
-            <p className="mt-1 text-sm" style={{ color: isOff ? '#78350f' : '#064e3b' }}>
+            <p className="mt-1 text-sm" style={{ color: isOff ? 'rgb(var(--p-hex-text-78350f, 120 53 15))' : 'rgb(var(--p-hex-text-064e3b, 6 78 59))' }}>
               {isOff
                 ? 'A rate of 0 disables the automatic inspection line entirely. Inspection pay has to be added to each job by hand until a rate is set.'
                 : 'Applied when a job has no explicit inspector line. The inspector is the rep on the earliest non-cancelled inspection appointment for that opportunity.'}

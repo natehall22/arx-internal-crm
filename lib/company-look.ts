@@ -11,8 +11,10 @@
  * server render (no flash). Tailwind's `theme-*` tokens and the dial (components/ui/goal-ring.tsx) read the same variables.
  * Readability guard: text is always dark ink on a light surface (dark mode is per person and separate: lib/theme-tokens.ts). A custom card / page color is lightened until ink
  * reads at 7:1 or better; the selected-chip text picks dark or white, darkening the primary until it reads at 4.5:1.
- * Client-safe and dependency-free (tailwind.config.ts loads `THEME_TOKENS` from here).
+ * Client-safe, no packages (tailwind.config.ts loads `THEME_TOKENS` from here).
  */
+
+import { tokenName } from './token-name'
 
 export const LOOK_PRESETS = ['plain', 'precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'pearl_sage', 'custom'] as const
 export type LookPreset = (typeof LOOK_PRESETS)[number]
@@ -269,28 +271,28 @@ type PresetColors = { page: string; card: string; accent: string; primary: strin
 export const PEARL_SAGE = { page: '#edf1ef', card: '#f9fbfa', line: '#e1e7e4', ink: '#242c27', muted: '#5a655f', gold: '#875820' } as const
 
 const PEARL_PALETTE: Record<string, string> = {
-  '--p-t-ink': '36 44 39',
-  '--p-t-ink-muted': '90 101 95',
-  '--p-t-gray-500': '90 101 95',
-  '--p-t-gray-600': '90 101 95',
-  '--p-t-gray-700': '58 67 62',
-  '--p-t-gray-800': '36 44 39',
-  '--p-t-gray-900': '36 44 39',
-  '--p-b-white': '249 251 250',
-  '--p-b-surface': '249 251 250',
-  '--p-b-surface-subtle': '237 241 239',
-  '--p-b-surface-line': '225 231 228',
-  '--p-b-gray-50': '237 241 239',
-  '--p-b-gray-100': '232 237 235',
-  '--p-l-surface-line': '225 231 228',
-  '--p-l-gray-100': '225 231 228',
-  '--p-l-gray-200': '225 231 228',
-  '--p-b-green-100': '226 238 230',
-  '--p-t-green-800': '40 87 61',
-  '--p-b-blue-100': '233 242 248',
-  '--p-t-blue-800': '53 101 138',
-  '--p-b-amber-100': '246 236 214',
-  '--p-t-amber-800': '124 82 30',
+  [tokenName({ role: 't', family: 'ink', shade: 'DEFAULT' })]: '36 44 39',
+  [tokenName({ role: 't', family: 'ink', shade: 'muted' })]: '90 101 95',
+  [tokenName({ role: 't', family: 'gray', shade: '500' })]: '90 101 95',
+  [tokenName({ role: 't', family: 'gray', shade: '600' })]: '90 101 95',
+  [tokenName({ role: 't', family: 'gray', shade: '700' })]: '58 67 62',
+  [tokenName({ role: 't', family: 'gray', shade: '800' })]: '36 44 39',
+  [tokenName({ role: 't', family: 'gray', shade: '900' })]: '36 44 39',
+  [tokenName({ role: 'b', family: 'white', shade: 'DEFAULT' })]: '249 251 250',
+  [tokenName({ role: 'b', family: 'surface', shade: 'DEFAULT' })]: '249 251 250',
+  [tokenName({ role: 'b', family: 'surface', shade: 'subtle' })]: '237 241 239',
+  [tokenName({ role: 'b', family: 'surface', shade: 'line' })]: '225 231 228',
+  [tokenName({ role: 'b', family: 'gray', shade: '50' })]: '237 241 239',
+  [tokenName({ role: 'b', family: 'gray', shade: '100' })]: '232 237 235',
+  [tokenName({ role: 'l', family: 'surface', shade: 'line' })]: '225 231 228',
+  [tokenName({ role: 'l', family: 'gray', shade: '100' })]: '225 231 228',
+  [tokenName({ role: 'l', family: 'gray', shade: '200' })]: '225 231 228',
+  [tokenName({ role: 'b', family: 'green', shade: '100' })]: '226 238 230',
+  [tokenName({ role: 't', family: 'green', shade: '800' })]: '40 87 61',
+  [tokenName({ role: 'b', family: 'blue', shade: '100' })]: '233 242 248',
+  [tokenName({ role: 't', family: 'blue', shade: '800' })]: '53 101 138',
+  [tokenName({ role: 'b', family: 'amber', shade: '100' })]: '246 236 214',
+  [tokenName({ role: 't', family: 'amber', shade: '800' })]: '124 82 30',
 }
 
 const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold' | 'pearl_sage', PresetColors> = {
@@ -335,6 +337,7 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       frameW: '1px',
       frameTop: '1px',
       headerFrame: 'linear-gradient(#eee8d9, #eee8d9)',
+      // The device's Inter when it has one, else its system font: no font download, so no build or page depends on another host.
       font: 'Inter, ui-sans-serif, system-ui, sans-serif',
       pageGlow: 'radial-gradient(60rem 40rem at 0% 0%, rgba(69,105,92,0.14), transparent 60%), radial-gradient(50rem 36rem at 100% 0%, rgba(173,138,65,0.10), transparent 60%)',
       navSurface: 'light',
@@ -489,7 +492,7 @@ function withGradients(v: ThemeVars, header?: [string, string, string], side?: {
     goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     topText: v.onPrimary,
     navBar: v.accentFillMid,
-    navActiveBg: `linear-gradient(color-mix(in srgb, ${sideOk ? v.accentFillMid : navActive} 16%, transparent), color-mix(in srgb, ${sideOk ? v.accentFillMid : navActive} 16%, transparent))`,
+    navActiveBg: `color-mix(in srgb, ${sideOk ? v.accentFillMid : navActive} 16%, transparent)`,
     frame: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     headerFrame: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,

@@ -729,7 +729,7 @@ export default function ProposalDetailPage() {
               </div>
               <div className="text-right">
                 <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Project Total</h3>
-                <p className="text-4xl font-bold" style={{ color: proposal.accent_color || '#4f46e5' }}>
+                <p className="text-4xl font-bold" style={{ color: proposal.accent_color || 'rgb(var(--p-hex-text-4f46e5, 79 70 229))' }}>
                   ${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                 </p>
                 {pricing.financing && (

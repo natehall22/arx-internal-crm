@@ -1119,7 +1119,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                       width: `calc(${(visSpan / windowDays.length) * 100}% - 4px)`,
                                       top: 24 + lane * LANE_HEIGHT,
                                       height: LANE_HEIGHT - 4,
-                                      backgroundColor: done ? '#eef6f0' : `${colorForSubId(sub.id)}1f`,
+                                      backgroundColor: done ? 'rgb(var(--p-b-green-50, 238 246 240))' : `${colorForSubId(sub.id)}1f`,
                                       borderColor: done ? '#6b9a78' : colorForSubId(sub.id),
                                     }}
                                   >

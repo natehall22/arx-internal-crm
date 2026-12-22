@@ -531,7 +531,7 @@ export default function SubContractorsPage() {
 
                 <div className="p-4 rounded-lg border" style={{
                   borderColor: editingSub?.calendar_share_verified_at ? '#bbf7d0' : '#fde68a',
-                  backgroundColor: editingSub?.calendar_share_verified_at ? '#f0fdf4' : '#fffbeb',
+                  backgroundColor: editingSub?.calendar_share_verified_at ? 'rgb(var(--p-b-green-50, 240 253 244))' : 'rgb(var(--p-b-amber-50, 255 251 235))',
                 }}>
                   <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     <span aria-hidden="true">{editingSub?.calendar_share_verified_at ? '✅' : '⚠️'}</span>

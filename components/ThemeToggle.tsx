@@ -10,23 +10,15 @@ const viewerId = () => document.documentElement.getAttribute('data-uid') || 'ano
 
 /** Top bar: each person picks their own theme (lib/theme-mode.ts). */
 export default function ThemeToggle() {
-  const [mode, setMode] = useState<ThemeMode>('system')
-  const [dark, setDark] = useState(false)
+  const [mode, setMode] = useState<ThemeMode>('light')
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const dark = mode === 'dark'
 
   useEffect(() => {
     const current = readThemeMode(viewerId())
     setMode(current)
     applyTheme(current)
-    setDark(document.documentElement.getAttribute('data-theme') === 'dark')
-    const q = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const follow = () => {
-      applyTheme(readThemeMode(viewerId()))
-      setDark(document.documentElement.getAttribute('data-theme') === 'dark')
-    }
-    q?.addEventListener?.('change', follow)
-    return () => q?.removeEventListener?.('change', follow)
   }, [])
 
   useEffect(() => {
@@ -41,7 +33,6 @@ export default function ThemeToggle() {
   const pick = (m: ThemeMode) => {
     saveThemeMode(viewerId(), m)
     setMode(m)
-    setDark(document.documentElement.getAttribute('data-theme') === 'dark')
     setOpen(false)
   }
 

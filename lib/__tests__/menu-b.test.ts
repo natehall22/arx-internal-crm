@@ -1,4 +1,5 @@
 import { activeMenuHref, menuGroups, phoneBar, UNBUILT_MENU_ITEMS, visibleNav, type NavContext } from '@/lib/nav-config'
+import { resolveOrgProfile } from '@/lib/org-profile'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: false, canSeeJobBoard: false, canSeeInsideSales: false, projectsBarred: false, salesDocBarred: false, customerRecords: false, reports: false, isPayrollAdmin: false, earnsPay: false, payWeek: true }
 const ctx = (o: Partial<Omit<NavContext, 'flags'>> & { flags?: Partial<NavContext['flags']> } = {}): NavContext => ({
@@ -32,6 +33,22 @@ describe('menu B', () => {
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
     expect(g[3].items.map((i) => i.label).slice(0, 3)).toEqual(['Invoices', 'Payroll', 'Reports'])
     expect(UNBUILT_MENU_ITEMS).toEqual(['builders', 'dispatch', 'tasks', 'team', 'equipment', 'inventory'])
+  })
+
+  it('a service company keeps its own section order and words inside the groups', () => {
+    const profile = resolveOrgProfile({ profile: { id: 'lawn_landscape' } })
+    const n = visibleNav({ ...owner, profile })
+    const sell = menuGroups(n, profile.nav.order).find((g) => g.id === 'sell')!.items.map((i) => i.label)
+    const at = (l: string) => sell.indexOf(l)
+    const quotes = n.sections.find((s) => s.id === 'quotes')!.label
+    expect(at(quotes)).toBeGreaterThan(at('Pipeline'))
+    expect(at('Customers')).toBeGreaterThan(at(quotes))
+    const rank = (href: string) => n.sections.findIndex((s) => s.pages.includes(href) || s.href === href)
+    for (const g of menuGroups(n, profile.nav.order)) {
+      const r = g.items.filter((i) => i.key !== 'canvass' && i.key !== 'pipeline').map((i) => rank(i.href))
+      expect(r).toEqual([...r].sort((a, b) => a - b))
+    }
+    expect(menuGroups(n, profile.nav.order).find((g) => g.id === 'run')!.items[0].label).toBe(n.sections.find((s) => s.id === 'jobs')!.label)
   })
 
   it('field roles get no money admin and no production rows; loading shows nothing gated', () => {

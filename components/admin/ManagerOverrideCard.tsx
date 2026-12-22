@@ -111,10 +111,10 @@ export default function ManagerOverrideCard({
 
       {payingToday.length === 0 && (
         <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
-          <p className="text-sm font-semibold" style={{ color: '#7c4a03' }}>
+          <p className="text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
             No manager override is being paid right now.
           </p>
-          <p className="mt-1 text-sm" style={{ color: '#7c4a03' }}>
+          <p className="mt-1 text-sm" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
             {hasActiveOverlayPlan
               ? 'An overlay plan exists but nobody holds an assignment, so every job pays $0 on this line.'
               : 'There is no active management overlay plan yet, so no manager can hold an override and every job pays $0 on this line.'}
@@ -162,7 +162,7 @@ export default function ManagerOverrideCard({
                             : `${row.reportCount} active direct report${row.reportCount === 1 ? '' : 's'} roll up, plus their own production.`}
                         </p>
                         {row.ratePercent === null && (
-                          <p className="mt-1 text-sm font-semibold" style={{ color: '#7c4a03' }}>
+                          <p className="mt-1 text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
                             This assignment has no rate version on that date, so it pays nothing.
                             Re-assign it with a rate.
                           </p>

@@ -591,7 +591,7 @@ export default function InsideSalesPage() {
             {syncNotice && (
               <p
                 className="mt-2 text-sm font-medium"
-                style={{ color: syncNotice.kind === 'ok' ? '#1a5c2e' : '#8a2010' }}
+                style={{ color: syncNotice.kind === 'ok' ? 'rgb(var(--p-hex-text-1a5c2e, 26 92 46))' : 'rgb(var(--p-hex-text-8a2010, 138 32 16))' }}
               >
                 {syncNotice.message}
               </p>

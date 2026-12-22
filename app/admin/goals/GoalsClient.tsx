@@ -244,7 +244,7 @@ function ScorecardTab({
             Data quality: {data.dataQuality.jobsMissingCostData} of {data.dataQuality.jobsInMonth} jobs this month missing cost data.
           </p>
           {data.dataQuality.commissionError ? (
-            <p className="text-sm font-semibold" style={{ color: '#7f1d1d' }}>
+            <p className="text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
               Payroll could not be reached, so profit is not shown for this month. Try again in a minute.
             </p>
           ) : data.dataQuality.jobsNotPriced > 0 ? (

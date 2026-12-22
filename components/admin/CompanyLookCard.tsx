@@ -65,8 +65,8 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
                   <span aria-hidden="true" className="flex h-12 overflow-hidden rounded-ui border border-surface-line">
                     <span className="w-1/4" style={{ background: sv ? sv.panelGradient : '#374151' }} />
                     <span className="w-1/4" style={{ background: sv ? sv.goldGradient : '#6a6119' }} />
-                    <span className="w-1/4" style={{ background: sv ? sv.headerGradient : '#f9fafb' }} />
-                    <span className="w-1/4" style={{ background: sv ? sv.card : '#ffffff' }} />
+                    <span className="w-1/4" style={{ background: sv ? sv.headerGradient : '#f9fafb' }} /> {/* contrast-ok: an empty color swatch */}
+                    <span className="w-1/4" style={{ background: sv ? sv.card : '#ffffff' }} /> {/* contrast-ok: an empty color swatch */}
                   </span>
                   {LOOK_PRESET_LABELS[p]}
                 </button>

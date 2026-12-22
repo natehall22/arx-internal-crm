@@ -361,7 +361,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-nav-text); }
 [data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: var(--theme-nav-hover); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
-[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-image: var(--theme-nav-active-bg); background-color: transparent; box-shadow: inset 4px 0 0 var(--theme-nav-bar); }
+[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background: var(--theme-nav-active-bg); box-shadow: inset 4px 0 0 var(--theme-nav-bar); }
 [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--theme-nav-bar); }
 [data-look="themed"] aside[aria-label="Main"] .look-nav-label { color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] .look-nav-brand { color: var(--theme-nav-text); }
@@ -379,14 +379,12 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] header.look-topbar { background-color: var(--theme-top-bar); background-image: none; border-bottom: 1px solid var(--theme-accent); }
 [data-look="themed"] header.look-topbar :is(.look-topicon, .look-topsearch) { color: var(--theme-top-text); }
 [data-look="themed"] header.look-topbar .look-topsearch { background-color: var(--theme-nav-hover); border: 1px solid transparent; }
-[data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 90%, var(--theme-top-text)); }
+[data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 80%, var(--theme-top-text)); }
 [data-look="themed"] header.look-topbar .look-topsearch:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; border-color: var(--theme-accent); }
 [data-look="themed"] header.look-topbar .look-topkbd { background-color: var(--theme-top-bar); color: var(--theme-top-text); }
 [data-look="themed"] header.look-topbar .look-toptabs { border-color: var(--theme-nav-muted); }
 [data-look="themed"] header.look-topbar .look-toptabs a { color: var(--theme-nav-text); }
 [data-look="themed"] header.look-topbar .look-toptabs a[aria-current="page"] { color: var(--theme-top-text); border-bottom-color: var(--theme-nav-bar); }
-[data-look="themed"] header.look-topbar .look-nav-brand { color: var(--theme-top-text); }
-[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
 /* Progress fills: gold on themed looks (goal ring stroke, profit/margin bars; the amber cost bar keeps its color). */
 [data-look="themed"] .look-ring-progress { stroke: var(--theme-accent-fill-mid); }
 [data-look="themed"] .look-bar-fill:not([class*="bg-amber"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
@@ -406,12 +404,14 @@ select.bg-slate-950:-webkit-autofill {
 /* A look with its own shapes (Pearl & Sage): its font, 19px cards, 21px hero, 10px buttons, 9px menu rows, a soft shadow. */
 @media screen {
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body { font-family: var(--theme-font); }
-  :root[data-look-shape="soft"] :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(36, 44, 39, 0.05); }
-  :root[data-look-shape="soft"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
-  :root[data-look-shape="soft"] .look-header:not(.look-header-flat) { border-radius: 21px; }
-  :root[data-look-shape="soft"] .look-btn-primary { border-radius: 10px; box-shadow: 0 4px 18px rgba(214, 175, 111, 0.15); }
-  :root[data-look-shape="soft"] [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"][data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
-  :root[data-look-shape="soft"] aside[aria-label="Main"] a { border-radius: 9px; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(36, 44, 39, 0.05); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-header:not(.look-header-flat) { border-radius: 21px; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: 0 4px 18px rgba(214, 175, 111, 0.15); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] header.look-topbar .look-nav-brand { color: var(--theme-top-text); }
 }
 
 /* Crew phone pages (/crew/day/[token], /crew/[token]) printed: black on white, US Letter, no skin, no on-screen controls, a stop stays on one page. */

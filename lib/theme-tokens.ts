@@ -12,6 +12,7 @@
 import colors from 'tailwindcss/colors'
 
 import { contrast, mix } from './company-look'
+import { tokenName } from './token-name'
 
 /** The dark surfaces and inks ("pearl & sage" dark, owner 2026-12-22). */
 export const DARK = {
@@ -100,9 +101,6 @@ export function channels(color: string): string {
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`
 }
 
-export function tokenName(t: Pick<Token, 'role' | 'family' | 'shade'>): string {
-  return `--p-${t.role}-${t.family}${t.shade === 'DEFAULT' ? '' : `-${t.shade}`}`
-}
 
 /** The Tailwind color overrides for one utility role (textColor / backgroundColor / borderColor). */
 export function themeColors(role: Role): Record<string, string | Record<string, string>> {
@@ -120,8 +118,8 @@ export function themeColors(role: Role): Record<string, string | Record<string, 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 export const ARBITRARY = {
-  text: ['#2c2c2a', '#57574f', '#a32d2d', '#9b1c1c', '#111', '#9a3412', '#1A1917', '#7a4b00', '#5A544A', '#211F1D', '#1d4ed8', '#7f1d1d', '#6b6b68', '#4b4b48', '#1f2937', '#8A6D3B', '#2b0a3d', '#166534', '#14532d', '#8a4b00', '#8A1C12', '#7c2d12', '#78350f', '#1B3A6B', '#2B2A28', '#8a1f1f', '#3d0080', '#111827', '#374151', '#1e3a8a', '#991b1b', '#4b5563'],
-  bg: ['#f7f6f2', '#f1efe8', '#fff4cc', '#f2f1ee', '#fef3c7', '#dcfce7', '#e8f3ea', '#e6e4dc', '#e5e3dc', '#fff4d6', '#fee2e2', '#e8f5ec', '#FCFAF5', '#fff7ed', '#ffedd5', '#ffe5e5', '#f6f5f2', '#f4f3ee', '#efeee8', '#e8e6df', '#e5e7eb', '#dbeafe', '#F7F2E8', '#F6F1E7', '#E2D8C3'],
+  text: ['#2c2c2a', '#57574f', '#a32d2d', '#9b1c1c', '#111', '#9a3412', '#1A1917', '#7a4b00', '#5A544A', '#211F1D', '#1d4ed8', '#7f1d1d', '#6b6b68', '#4b4b48', '#1f2937', '#8A6D3B', '#2b0a3d', '#166534', '#14532d', '#8a4b00', '#8A1C12', '#7c2d12', '#78350f', '#1B3A6B', '#2B2A28', '#8a1f1f', '#3d0080', '#111827', '#374151', '#1e3a8a', '#991b1b', '#4b5563', '#7c4a03', '#666', '#1a5c2e', '#8a2010', '#064e3b', '#4f46e5'],
+  bg: ['#f7f6f2', '#f1efe8', '#fff4cc', '#f2f1ee', '#fef3c7', '#dcfce7', '#e8f3ea', '#e6e4dc', '#e5e3dc', '#fff4d6', '#fee2e2', '#e8f5ec', '#FCFAF5', '#fff7ed', '#ffedd5', '#ffe5e5', '#f6f5f2', '#f4f3ee', '#efeee8', '#e8e6df', '#e5e7eb', '#dbeafe', '#F7F2E8', '#F6F1E7', '#E2D8C3', '#e9e7e2'],
   border: ['#2c2c2a', '#e5e3dc', '#d3d1c7', '#a8a69f', '#e6e4dc', '#8a877d', '#d6d3ca', '#c9c7c0', '#d6d4ce'],
 } as const
 
@@ -175,6 +173,8 @@ export const DARK_LOOK: Readonly<Record<string, string>> = {
   '--theme-nav-surface': 'dark',
 }
 
+export const LIGHT_ONLY_BOXES = ':is([data-light-only], .crew-skin)'
+
 /**
  * The dark rules, as a Tailwind `addBase` object. Variables are `!important` so they beat a company look's inline variables.
  */
@@ -203,6 +203,8 @@ export function darkRules(): Record<string, unknown> {
     }
   }
 
+  for (const c of ARBITRARY.text) textReset[`--p-hex-text-${c.slice(1).toLowerCase()}`] = 'initial'
+
   const brightSelectors = [
     ...HUES.flatMap((h) => [`.bg-${h}-300`, `.bg-${h}-400`]),
     ...BRIGHT_HUES_500.map((h) => `.bg-${h}-500`),
@@ -215,6 +217,8 @@ export function darkRules(): Record<string, unknown> {
   const bright = brightSelectors.map((s) => `:root[data-theme="dark"] ${s}`).join(', ')
 
   return {
+    // Customer, signing, crew and print boxes never wear a look's palette (Pearl & Sage sets these on <html>), in light or print too.
+    [LIGHT_ONLY_BOXES]: Object.fromEntries(TOKENS.map((t) => [tokenName(t), 'initial !important'])),
     '@media screen': {
       [DARK_ROOT]: {
         ...vars,
@@ -241,7 +245,7 @@ export function darkRules(): Record<string, unknown> {
       [bright]: textReset,
       [`:where(${bright})`]: { color: '#19231d' },
       // Signatures and QR codes are black ink on nothing: they keep a white ground.
-      ':root[data-theme="dark"] :is(canvas, img[alt*="ignature" i], img[src^="data:image"])': { 'background-color': '#ffffff' },
+      [`${DARK_ROOT} :is(canvas, img[alt*="ignature" i], img[src^="data:image"])`]: { 'background-color': '#ffffff' },
       // Fields: the light rules in app/globals.css force dark ink on white with !important; these are their dark counterparts.
       [`${DARK_ROOT} :is(input, textarea, select):not(.keep-light *)`]: { color: `${DARK.ink} !important`, 'background-color': `${DARK.panel} !important` },
       [`${DARK_ROOT} :is(input, textarea):not(.keep-light *)::placeholder`]: { color: `${DARK.muted} !important` },

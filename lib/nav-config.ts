@@ -6,7 +6,7 @@
  * Pure (no React, no fetching): Nav.tsx builds the context from the same permission helpers it always used.
  */
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
-import { appointmentsWord, type NavSectionId, type Terms } from '@/lib/industry-profiles'
+import { appointmentsWord, BASE_NAV_ORDER, type NavSectionId, type Terms } from '@/lib/industry-profiles'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 
 export type NavContext = {
@@ -302,7 +302,11 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
 /** Menu B entries with no page yet: hidden until built (give the slot a `from`). */
 export const UNBUILT_MENU_ITEMS: readonly string[] = MENU_B.flatMap((g) => g.slots.filter((s) => !s.from).map((s) => s.key))
 
-export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }): MenuGroup[] {
+/**
+ * `order` = the company profile's section order. A profile with its own order (service companies) keeps it inside each group;
+ * roofing (the base order, or none) shows the approved slot order.
+ */
+export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }, order?: readonly NavSectionId[]): MenuGroup[] {
   // Every visible page by its address, with the label it already carries (profile words included).
   const pages = new Map<string, string>()
   for (const s of nav.sections) {
@@ -333,6 +337,14 @@ export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }
   // A page added to NAV_SECTIONS without a slot here still shows (under Run): the menu can never lose a destination.
   const run = groups.find((g) => g.id === 'run')!
   pages.forEach((label, href) => { if (!used.has(href)) run.items.push({ key: href, href, label }) })
+  if (order && order.join() !== BASE_NAV_ORDER.join()) {
+    // Which section each row came from; a section's place is its place in the (profile-sorted) section list.
+    const rank = (item: MenuItem) => {
+      const i = nav.sections.findIndex((s) => (item.key === 'pipeline' ? s.id === 'pipeline' : s.pages.includes(item.href) || (s.children.length === 0 && s.href === item.href)))
+      return i === -1 ? nav.sections.length : i
+    }
+    for (const g of groups) g.items.sort((a, b) => rank(a) - rank(b))
+  }
   return groups.filter((g) => g.items.length > 0)
 }
 

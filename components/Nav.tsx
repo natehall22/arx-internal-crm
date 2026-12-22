@@ -239,7 +239,7 @@ export default function Nav() {
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
   // Menu B: the same visible pages, in named groups (lib/nav-config.ts).
-  const groups = menuGroups(nav)
+  const groups = menuGroups(nav, orgProfile?.nav.order)
   const activeHref = activeMenuHref(pathname, nav, groups)
   const canAddPartner = (hasFullNavAccess || effectivePermissionNames.has('referral_partners:view')) && !pageHidden(orgProfile, '/referral-partners')
 

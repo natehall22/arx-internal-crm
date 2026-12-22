@@ -425,7 +425,7 @@ function PreviewTab({
       aria-selected={active}
       onClick={onClick}
       className="min-h-[44px] rounded-md px-3 py-1.5 text-sm font-semibold"
-      style={active ? { backgroundColor: color, color: '#fff' } : { color: 'rgb(var(--p-t-ink, 44 44 42))', backgroundColor: '#e9e7e2' }}
+      style={active ? { backgroundColor: color, color: '#fff' } : { color: 'rgb(var(--p-t-ink, 44 44 42))', backgroundColor: 'rgb(var(--p-hex-bg-e9e7e2, 233 231 226))' }}
     >
       {children}
     </button>

@@ -23,7 +23,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
 type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
-const card: React.CSSProperties = { background: '#fff', color: INK, border: '1px solid #d3d1c7', borderRadius: 12, padding: 16 }
+const card: React.CSSProperties = { background: 'rgb(var(--p-b-white, 255 255 255))', color: INK, border: '1px solid rgb(var(--p-hex-border-d3d1c7, 211 209 199))', borderRadius: 12, padding: 16 }
 
 type KpiDef = { key: string; label: string; money?: boolean; spec: Omit<ReportSpec, 'date'> }
 const KPI_DEFS: KpiDef[] = [
@@ -75,12 +75,12 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
           <div style={{ display: 'grid', gridTemplateColumns: labelled && extra ? '1fr 150px' : '1fr 90px', gap: 8 }}>
             <div>
               <div style={{ fontSize: 14 }}>{String(r.group)}</div>
-              <div style={{ background: '#e6e4dc', height: 8, borderRadius: 3 }}>
-                <div style={{ background: '#5f5e5a', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r.value) || 0) / max) * 100)}%` }} />
+              <div style={{ background: 'rgb(var(--p-hex-bg-e6e4dc, 230 228 220))', height: 8, borderRadius: 3 }}>
+                <div style={{ background: 'rgb(var(--p-t-ink-muted, 95 94 90))', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r.value) || 0) / max) * 100)}%` }} />
               </div>
               {extra && !labelled && (
-                <div style={{ background: '#e6e4dc', height: 8, borderRadius: 3, marginTop: 3 }}>
-                  <div style={{ background: '#2b0a3d', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} /* contrast-ok: bar fill, no text on it */ />
+                <div style={{ background: 'rgb(var(--p-hex-bg-e6e4dc, 230 228 220))', height: 8, borderRadius: 3, marginTop: 3 }}>
+                  <div style={{ background: 'rgb(var(--p-t-brand-900, 43 10 61))', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} /* contrast-ok: bar fill, no text on it */ />
                 </div>
               )}
             </div>
@@ -170,7 +170,7 @@ function ReportsPageInner() {
 
         <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />
 
-        {error && <p style={{ color: '#a32d2d' }}>{error}</p>}
+        {error && <p style={{ color: 'rgb(var(--p-hex-text-a32d2d, 163 45 45))' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}
         {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} />}
         {meta && activeTab === 'overview' && (

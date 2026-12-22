@@ -102,8 +102,6 @@ export default async function RootLayout({
       // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
       data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
       <head>
-        {/* Loaded only for that look; a plain <link>, so a build never depends on Google being reachable. */}
-        {softShape && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />}
         {beforePaint && <script dangerouslySetInnerHTML={{ __html: beforePaint }} />}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />

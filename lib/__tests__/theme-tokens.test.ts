@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { contrast, lookStyle, PEARL_SAGE } from '@/lib/company-look'
 import { ARBITRARY, BRIGHT_FILLS, DARK, DARK_LOOK, DARK_ROOT, TOKENS, darkForHex, darkRules, themeColors } from '@/lib/theme-tokens'
-import { resolveTheme, themeKey, themeScript } from '@/lib/theme-mode'
+import { readThemeMode, THEME_MODES, themeKey, themeScript } from '@/lib/theme-mode'
 
 const DARK_SURFACES = [DARK.ground, DARK.panel, DARK.inset]
 
@@ -59,7 +59,16 @@ describe('dark mode colors', () => {
 
   it('each theme choice is remembered per person and set before paint', () => {
     expect(themeKey('u1')).toBe('arx-theme:u1')
-    expect([resolveTheme('system', true), resolveTheme('system', false), resolveTheme('light', true), resolveTheme('dark', false)]).toEqual(['dark', 'light', 'light', 'dark'])
+    // Dark is opt-in: nothing stored (or anything odd) is light, and the device's dark mode is never read.
+    expect(THEME_MODES).toEqual(['light', 'dark'])
+    window.localStorage.clear()
+    expect(readThemeMode('u1')).toBe('light')
+    window.localStorage.setItem('arx-theme:u1', 'system')
+    expect(readThemeMode('u1')).toBe('light')
+    window.localStorage.setItem('arx-theme:u1', 'dark')
+    expect(readThemeMode('u1')).toBe('dark')
+    expect(themeScript('u1')).not.toContain('prefers-color-scheme')
+    expect(themeScript('u1')).toContain("m==='dark'?'dark':'light'")
     expect(themeScript('3f2a-9b')).toContain("localStorage.getItem('arx-theme:3f2a-9b')")
     expect(themeScript(null)).toBeNull()
     expect(themeScript("x');alert(1)//")).toBeNull()
