@@ -1,0 +1,128 @@
+/** @jest-environment jsdom */
+import '@/lib/test-helpers/jsdom-text-encoder'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn(), back: jest.fn() }),
+  usePathname: () => '/ops/schedule',
+  useSearchParams: () => new URLSearchParams(),
+}))
+const undoToasts: Array<{ message: string; onUndo: () => void }> = []
+jest.mock('@/components/ui/toast', () => ({
+  toast: Object.assign(jest.fn(), {
+    success: jest.fn(),
+    error: jest.fn(),
+    dismiss: jest.fn(),
+    undo: jest.fn((message: string, onUndo: () => void) => (undoToasts.push({ message, onUndo }), 'toast-1')),
+  }),
+}))
+jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: jest.fn(async () => true) }))
+
+import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
+import { useScheduleMoves, type ScheduleCrew } from '@/components/schedule/schedule-kit'
+import { toast } from '@/components/ui/toast'
+import { dispatchCards, type DispatchCard } from '@/lib/dispatch'
+import type { MoveRequest, PostResult } from '@/lib/dispatch-week'
+
+const crews: ScheduleCrew[] = [
+  { id: 'c1', name: 'Site Crew A', services: [], phone: null, schedulingEmail: 'a@x.test' },
+  { id: 'c2', name: 'Landscape Crew B', services: [], phone: null, schedulingEmail: 'b@x.test' },
+]
+const scheduled = { id: 't1', job_id: 'j1', job_number: '26-0001', trade: 'grading', customer_name: 'DR Horton', address_text: '1 Elm', lot_label: 'Golden · Lot 18', scheduled_date: '2027-03-15', scheduled_time_start: null, install_days: 1, assigned_sub_id: 'c1', status: 'scheduled' }
+const tradeCard = (): DispatchCard => dispatchCards({ day: '2027-03-15', today: '2027-03-15', scheduled: [scheduled], queue: [], visits: [], tradeLabel: () => 'Grading' })[0]
+const ok = (): PostResult => ({ ok: true, status: 200, body: { calendar: 'synced', subNotified: true } })
+
+beforeEach(() => {
+  undoToasts.length = 0
+  ;(toast.error as jest.Mock).mockClear()
+  globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ subs: [] }) })) as never
+})
+
+describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
+  it('a drop on another day and crew calls the existing assign writer once, with both', async () => {
+    const posts: MoveRequest[] = []
+    const onChanged = jest.fn()
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), ok()) }))
+    await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', scheduledDate: '2027-03-17' } }])
+    expect(undoToasts[0].message).toBe('Moved to Wed, Mar 17 · Landscape Crew B')
+    expect(onChanged).toHaveBeenCalled()
+  })
+  it('Undo (button or Cmd/Ctrl-Z) posts the same writer back to the old crew and day', async () => {
+    const posts: MoveRequest[] = []
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: async (r) => (posts.push(r), ok()) }))
+    await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(posts[1]).toEqual({ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-15', installDays: 1 } })
+    // A second Ctrl-Z after the undo does nothing more.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(posts).toHaveLength(2)
+  })
+  it('a double drop while the first is saving writes once', async () => {
+    const posts: MoveRequest[] = []
+    let release: () => void = () => undefined
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: (r) => new Promise((res) => { posts.push(r); release = () => res(ok()) }) }))
+    const item = { card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }
+    let first: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      first = result.current.move([item])
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    await act(async () => void (await result.current.move([item])))
+    await act(async () => {
+      release()
+      await first
+    })
+    expect(posts).toHaveLength(1)
+  })
+  it('a Month drop (day only) uses the same assign writer and keeps the crew', async () => {
+    const posts: MoveRequest[] = []
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: async (r) => (posts.push(r), ok()) }))
+    await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-22', crew: null } }])))
+    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-22' } }])
+    expect(undoToasts[0].message).toBe('Moved to Mon, Mar 22')
+  })
+  it('a person without jobs:edit never writes', async () => {
+    const postFn = jest.fn(async () => ok())
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: false, onChanged: jest.fn(), postFn }))
+    let moved = true
+    await act(async () => void (moved = await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    expect(moved).toBe(false)
+    expect(postFn).not.toHaveBeenCalled()
+  })
+  it('a refusal from the writer is said, and no Undo is offered for nothing', async () => {
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: async () => ({ ok: false, status: 403, body: { error: 'Forbidden' } }) }))
+    await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    expect(toast.error).toHaveBeenCalledWith('Forbidden')
+    expect(undoToasts).toHaveLength(0)
+  })
+})
+
+describe('Week view gating', () => {
+  const board = { subs: [{ id: 'c1', company_name: 'Site Crew A', services: [], scheduling_email: 'a@x.test', phone: null }], scheduled: [scheduled], unscheduled: [{ id: 'q1', job_id: 'j2', job_number: '26-0002', trade: 'grading', customer_name: 'DR Horton', address_text: null, lot_label: 'Golden · Lot 19', job_status: 'sold', sold_at: '2027-03-01' }], orgTrades: [{ slug: 'grading', label: 'Grading', active: true }] }
+  const mount = (canEdit: boolean) => {
+    globalThis.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('availability') ? { subs: [] } : board) })) as never
+    return render(<InstallScheduleClient today="2027-03-15" weekStartDay={1} canEdit={canEdit} />)
+  }
+  it('read-only: the grid shows, nothing can be dragged or moved', async () => {
+    const { container } = mount(false)
+    await waitFor(() => expect(screen.getAllByText('Golden · Lot 18').length).toBeGreaterThan(0))
+    expect(container.querySelector('[draggable="true"]')).toBeNull()
+    expect(screen.queryAllByRole('button', { name: /^Move / })).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: '+ Schedule work' })).toBeNull()
+  })
+  it('an editor gets drag, Move… on every card and the tray (with its count)', async () => {
+    const { container } = mount(true)
+    await waitFor(() => expect(screen.getAllByText('Golden · Lot 18').length).toBeGreaterThan(0))
+    expect(container.querySelector('[draggable="true"][data-card="wo:t1"]')).not.toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Move Golden · Lot 18…' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Golden · Lot 19').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Waiting 14 days').length).toBeGreaterThan(0)
+  })
+})

@@ -567,7 +567,16 @@ const SCREENS: Screen[] = [
       }
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
-  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=26-0044' },
+  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned',
+    states: [
+      // Phone: no drag. Not assigned opens as a sheet; "Move…" opens the day + crew sheet with each crew's room that day.
+      { name: 'tray-sheet', run: async (p) => { await p.getByRole('button', { name: /^Not assigned/ }).click(); await p.waitForSelector('[role=dialog] >> text=26-0044') } },
+      { name: 'move-sheet', run: async (p) => { await p.getByRole('button', { name: /^Move .*…$/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Crew') } },
+    ] },
+  { name: 'ops-schedule-readonly', path: '/dev-harness/ops-schedule-readonly', ready: 'text=Not assigned',
+    states: [{ name: 'no-moves', run: async (p) => { if ((await p.getByRole('button', { name: /^Move .*…$/ }).count()) !== 0) throw new Error('read-only must not move') } }] },
+  { name: 'schedule-month', path: '/dev-harness/schedule-month', ready: 'text=Not assigned',
+    states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } }] },
   { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
     states: [{ name: 'ticker', run: async (p) => {
       // Four tiles; the three partner counts open a list scope, and the scope buttons (now with Opening soon) wrap instead of scrolling sideways.
