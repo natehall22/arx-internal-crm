@@ -1,6 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
@@ -19,6 +18,7 @@ import { loadOrgTrades } from '@/lib/org-trades'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 
 function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
   return (rows || []).map((job: any) => ({
@@ -78,7 +78,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       loadOrgTrades(createServiceClient(), profile.org_id),
     ])
     // Limited to some work categories: only jobs inside them (job override, else customer).
-    const calendarRows = await filterJobsToScope(createServiceClient(), profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
+    const calendarRows = await filterJobsForPerson(createServiceClient(), profile, (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
     calendarJobs = transformCalendarJobs(calendarRows as unknown[])
     crews = crewsRes as ProductionCalendarCrew[]
     calendarTrades = orgTrades.map((t) => ({ slug: t.slug, label: t.label, active: t.active }))

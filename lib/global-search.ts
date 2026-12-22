@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatPhonesInText } from '@/lib/format'
 import { customerHref } from '@/lib/customer-file/links'
 import type { ThreadViewer } from '@/lib/threads/visibility'
+import type { OwnScope } from '@/lib/closer-scope'
 
 export type SearchKind = 'customer' | 'job' | 'proposal' | 'opportunity'
 export type SearchGroup = { kinds: SearchKind[]; owner: string | null }
@@ -68,10 +69,12 @@ export async function runSearch(
   limit = 20,
   viewerId?: string,
   scope?: CategoryScope,
-  detailsViewer?: ThreadViewer
+  detailsViewer?: ThreadViewer,
+  /** Closers' own-records rule (lib/closer-scope.ts): their job / customer hits are cut to their own after the search. */
+  own?: OwnScope
 ): Promise<SearchHit[]> {
   // A limited person's hits are cut after the search, so ask for more to still fill the list.
-  const fetchLimit = scope?.limited ? Math.min(limit * 4, 80) : limit
+  const fetchLimit = scope?.limited || own?.scoped ? Math.min(limit * 4, 80) : limit
   // Details leg (custom field values, property notes), started now so it runs beside the others. Best effort like the keyword leg:
   // a failure keeps the other results.
   // Loaded only when used: it pulls in the customer-access chain (next/server), which no other importer of this file needs.
@@ -113,8 +116,19 @@ export async function runSearch(
     }
   }
   if (details) for (const row of await details) mergeKeywordHit(hits, row)
-  const visible = scope?.limited ? await scopeSearchHits(admin, orgId, scope, hits) : hits
+  const inScope = scope?.limited ? await scopeSearchHits(admin, orgId, scope, hits) : hits
+  const visible = own?.scoped ? await ownSearchHits(admin, own, inScope) : inScope
   return visible.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit)
+}
+
+/** Closers: job and customer hits only when they are their own (deals and quotes are already their own through search_all). Fails closed. */
+export async function ownSearchHits(admin: SupabaseClient, own: OwnScope, hits: SearchHit[]): Promise<SearchHit[]> {
+  const { closerCustomerIds, ownJobIds } = await import('@/lib/closer-scope')
+  const [jobs, customers] = await Promise.all([
+    ownJobIds(admin, own, hits.filter((h) => h.kind === 'job').map((h) => h.id)),
+    closerCustomerIds(admin, own, hits.filter((h) => h.kind === 'customer').map((h) => h.id)),
+  ])
+  return hits.filter((h) => (h.kind === 'job' ? jobs.has(h.id) : h.kind === 'customer' ? !customers || customers.has(h.id) : true))
 }
 
 /**

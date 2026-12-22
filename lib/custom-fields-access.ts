@@ -5,7 +5,8 @@ import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import type { CustomFieldEntity } from '@/lib/custom-fields'
 import { loadProperty } from '@/lib/properties-db'
 import { orgDb } from '@/lib/supabase/org-db'
-import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
+import { isFieldRole, isOwnRecordsOnly, type ThreadViewer } from '@/lib/threads/visibility'
+import { jobHiddenFromOwnScope, ownScopeOfViewer } from '@/lib/closer-scope'
 
 /**
  * Who may change custom field values on a record. 'read' = may see the record at all (else 404, never 403).
@@ -25,6 +26,8 @@ export async function customFieldRecordAccess(admin: SupabaseClient, v: ThreadVi
   }
   const { data: job } = await orgDb(admin, v.orgId).from('production_jobs').select('id').eq('id', recordId).maybeSingle()
   if (!job || isFieldRole(v)) return { read: false, edit: false }
+  // Closers: only jobs they sold (lib/closer-scope.ts), whatever job-board grant they hold.
+  if (isOwnRecordsOnly(v) && (await jobHiddenFromOwnScope(admin, ownScopeOfViewer(v), recordId))) return { read: false, edit: false }
   const read = v.ownerLike || v.jobBoard
   return { read, edit: read && (v.ownerLike || v.jobEdit) }
 }

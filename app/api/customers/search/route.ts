@@ -5,6 +5,8 @@ import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRol
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { applyCategoryScope, categoryScopeOf } from '@/lib/category-scope'
 import { withoutCustomFields } from '@/lib/custom-fields'
+import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
+import { chunks } from '@/lib/id-chunks'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,27 +34,8 @@ export async function GET(request: Request) {
 
     let allowedCustomerIds: string[] | null = null
     if (isRepLikeCustomerRecordRole(profile.role)) {
-      const [{ data: projectRows }, { data: oppRows }] = await Promise.all([
-        adminClient
-          .from('projects')
-          .select('customer_id')
-          .eq('org_id', profile.org_id)
-          .eq('owner_user_id', profile.id)
-          .not('customer_id', 'is', null),
-        adminClient
-          .from('opportunities')
-          .select('customer_id')
-          .eq('org_id', profile.org_id)
-          .eq('owner_user_id', profile.id)
-          .not('customer_id', 'is', null),
-      ])
-      allowedCustomerIds = Array.from(
-        new Set(
-          [...(projectRows || []), ...(oppRows || [])]
-            .map((row: { customer_id?: string | null }) => row.customer_id)
-            .filter((id): id is string => Boolean(id))
-        )
-      )
+      // Reps / closers: their own customers only (a deal or job of theirs; lib/closer-scope.ts, the one rule).
+      allowedCustomerIds = Array.from((await closerCustomerIds(adminClient, { ...ownScopeOfProfile(profile), scoped: true })) ?? [])
       if (allowedCustomerIds.length === 0) {
         return NextResponse.json({ customers: [] })
       }
@@ -65,6 +48,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ customers: [] })
     }
 
+    // One search leg: the query as built, capped at 10; for a rep, read per chunk of their customer ids (lib/id-chunks.ts) and merged.
+    const allowed = allowedCustomerIds
+    const run = async (build: () => any): Promise<{ data: any[] | null }> => {
+      if (!allowed) return build().limit(10)
+      const parts = await Promise.all(chunks(allowed).map((part) => build().in('id', part).limit(10)))
+      const rows = parts.flatMap((p: { data: any[] | null }) => p.data ?? [])
+      rows.sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+      return { data: rows.slice(0, 10) }
+    }
+
     const normalizedPhone = normalizePhone(query)
     const emailLower = query.toLowerCase()
 
@@ -73,16 +66,15 @@ export async function GET(request: Request) {
 
     // Try exact phone match first (if query looks like a phone)
     if (normalizedPhone.length >= 7) {
-      const { data: phoneMatches } = await (() => {
-        let q = adminClient
+      const { data: phoneMatches } = await run(() => {
+        const q = adminClient
           .from('customers')
           .select('*')
           .eq('org_id', profile.org_id)
           .ilike('phone', `%${normalizedPhone.slice(-7)}%`)
-        if (allowedCustomerIds) q = q.in('id', allowedCustomerIds)
-        return applyCategoryScope(q, categoryScopeOf(profile)).limit(10)
-      })()
-      
+        return applyCategoryScope(q, categoryScopeOf(profile))
+      })
+
       if (phoneMatches?.length) {
         customers = phoneMatches
       }
@@ -90,16 +82,15 @@ export async function GET(request: Request) {
 
     // Try email match
     if (customers.length === 0 && query.includes('@')) {
-      const { data: emailMatches } = await (() => {
-        let q = adminClient
+      const { data: emailMatches } = await run(() => {
+        const q = adminClient
           .from('customers')
           .select('*')
           .eq('org_id', profile.org_id)
           .ilike('email', `%${emailLower}%`)
-        if (allowedCustomerIds) q = q.in('id', allowedCustomerIds)
-        return applyCategoryScope(q, categoryScopeOf(profile)).limit(10)
-      })()
-      
+        return applyCategoryScope(q, categoryScopeOf(profile))
+      })
+
       if (emailMatches?.length) {
         customers = emailMatches
       }
@@ -107,17 +98,16 @@ export async function GET(request: Request) {
 
     // Fall back to name search
     if (customers.length === 0) {
-      const { data: nameMatches } = await (() => {
-        let q = adminClient
+      const { data: nameMatches } = await run(() => {
+        const q = adminClient
           .from('customers')
           .select('*')
           .eq('org_id', profile.org_id)
           .ilike('name', `%${query}%`)
           .order('created_at', { ascending: false })
-        if (allowedCustomerIds) q = q.in('id', allowedCustomerIds)
-        return applyCategoryScope(q, categoryScopeOf(profile)).limit(10)
-      })()
-      
+        return applyCategoryScope(q, categoryScopeOf(profile))
+      })
+
       customers = nameMatches || []
     }
 

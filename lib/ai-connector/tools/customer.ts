@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
 import { loadCustomerForCaller } from '@/lib/customer-file/customer-read'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
@@ -14,6 +13,7 @@ import { loadDealContractUploads, loadDealSignedAgreements } from '@/lib/contrac
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefsFor } from '@/lib/threads/get-thread'
 import { ID, ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
+import { filterJobsForPerson, otherWorkLinesOn, ownScopeOfViewer } from '@/lib/closer-scope'
 
 const schema = z.object({ customer_id: z.string().regex(ID) }).strict()
 
@@ -41,8 +41,9 @@ export const getCustomer: McpTool = {
     if (viewer.jobBoard && !isFieldRole(viewer)) {
       const { data } = await orgDb(ctx.admin, ctx.orgId).from('production_jobs').select('id, customer_id, job_number, status, scheduled_date').eq('customer_id', args.customer_id).order('created_at', { ascending: false }).limit(20)
       // A job whose own category is outside the person's limit is left out even when its customer is inside it.
-      jobs = (await filterJobsToScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)).map(({ customer_id: _c, ...rest }) => rest)
+      jobs = (await filterJobsForPerson(ctx.admin, ctx.profile, (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)).map(({ customer_id: _c, ...rest }) => rest)
     }
+    const otherWork = await otherWorkLinesOn(ctx.admin, ownScopeOfViewer(viewer), args.customer_id)
     // Signed agreements: only for people the CRM lets open a signed contract (resolveSignedDocBarred, the PDF route's gate),
     // and only on deals of this customer they may open (canOpenDeal, the Customer File's deal rule). Barred → no key at all,
     // so the answer never reads as "this customer has no agreement". No money here (get_customer has no job-money rule).
@@ -73,6 +74,8 @@ export const getCustomer: McpTool = {
         },
         properties: props.properties.slice(0, 20).map((p) => ({ id: p.id, label: wrapUntrusted(p.label, 80), address: wrapUntrusted(p.address_text, 300) })),
         jobs,
+        // Closers: other reps' work on this customer, exists only (kind of work; no id, amount, status or file).
+        ...(otherWork.length ? { other_work: otherWork } : {}),
         ...agreements,
       },
       recordIds: [args.customer_id, ...jobs.map((j) => String(j.id)), ...agreementIds],

@@ -20,6 +20,7 @@ import { loadMaterialsNeed } from '@/lib/job-materials-need'
 import { jobHasMaterialsStep } from '@/lib/job-materials-state'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import type { ThreadViewer } from '@/lib/threads/visibility'
+import { otherWorkLinesOn, ownScopeOfViewer } from '@/lib/closer-scope'
 
 export type FileCustomer = { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }
 export type FileDealSummary = { id: string; address_text: string | null; status: string | null; created_at: string }
@@ -71,6 +72,11 @@ export type FileContext = {
   category: string | null
   categories: Category[]
   canEditCategory: boolean
+  /**
+   * Closers only: other reps' work on this customer, "exists only" (lib/closer-scope.ts): the kind of work in the company's words
+   * ("Gutters"), nothing else — no id, amount, status, date or file. Empty for everyone else.
+   */
+  otherWork: string[]
 }
 
 /**
@@ -124,6 +130,8 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
     loadInspectionVisits(admin, viewer.orgId, dealId),
   ])
+  // Closers: other reps' work on this customer, exists only (no query for anyone else).
+  const otherWork = await otherWorkLinesOn(admin, ownScopeOfViewer(viewer), customerId, orgProfile.terms.job)
   const proposalRows = (proposals.data ?? []) as Array<{ status: string | null }>
   const proposalCount = proposalRows.length
   const acceptedProposalCount = proposalRows.filter((p) => p.status === 'accepted').length
@@ -192,6 +200,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     category: categoryByCustomer.get(customerId) ?? null,
     categories,
     canEditCategory,
+    otherWork,
   }
 })
 

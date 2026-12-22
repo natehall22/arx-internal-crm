@@ -11,6 +11,7 @@ import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { orgHasActiveCustomFields } from '@/lib/global-search-details'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { ownScopeOfProfile } from '@/lib/closer-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
     // A company with neither (the roofing company today) gets no details leg, so its results are unchanged.
     const detailsOn = keywordSearch || (await orgHasActiveCustomFields(admin, profile.org_id))
     const detailsViewer = detailsOn ? viewer : undefined
-    const hits = await runSearch(admin, profile.org_id, q, groups, 20, keywordSearch ? authUser.id : undefined, categoryScopeOf(profile), detailsViewer)
+    const hits = await runSearch(admin, profile.org_id, q, groups, 20, keywordSearch ? authUser.id : undefined, categoryScopeOf(profile), detailsViewer, ownScopeOfProfile(profile))
     const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
     return NextResponse.json({ results: [...hits.map((h) => ({ ...h, href: hrefForHit(h, fileDefault) })), ...msgs] })
   } catch (e) {

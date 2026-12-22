@@ -1,10 +1,11 @@
 /**
  * Who may read ONE customer record, and the read itself (GET /api/customers/[id] and the AI connector's get_customer ask here):
- * customer-records access, then — for rep-like roles — only customers they own a project or deal for. Server only.
+ * customer-records access, then — for rep-like roles — only their own customers (lib/closer-scope.ts). Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryAllowed, categoryScopeOf } from '@/lib/category-scope'
+import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 
@@ -24,11 +25,10 @@ export async function loadCustomerForCaller(
   if (!categoryAllowed(categoryScopeOf(profile), (customer as { category?: string | null }).category)) return { ok: false, status: 404 }
 
   if (isRepLikeCustomerRecordRole(profile.role)) {
-    const [{ data: ownedProjects }, { data: ownedOpportunities }] = await Promise.all([
-      admin.from('projects').select('id').eq('org_id', profile.org_id).eq('customer_id', customerId).eq('owner_user_id', profile.id).limit(1),
-      admin.from('opportunities').select('id').eq('org_id', profile.org_id).eq('customer_id', customerId).eq('owner_user_id', profile.id).limit(1),
-    ])
-    if ((ownedProjects || []).length === 0 && (ownedOpportunities || []).length === 0) return { ok: false, status: 403 }
+    // Reps / closers: only their own customers (a deal or job of theirs; lib/closer-scope.ts, the one rule). Another rep's customer
+    // answers like one that does not exist.
+    const own = await closerCustomerIds(admin, { ...ownScopeOfProfile(profile), scoped: true }, [customerId])
+    if (!own?.has(customerId)) return { ok: false, status: 404 }
   }
   return { ok: true, customer: customer as Record<string, unknown> }
 }

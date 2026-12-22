@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { categoryScopeOf, filterJobsToScope, jobHiddenFrom } from '@/lib/category-scope'
+import { jobHiddenFrom } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { computeInvoiceBalance, getInvoicesForJob } from '@/lib/invoices'
 import { loadCustomerServiceInvoices } from '@/lib/service-billing-db'
@@ -10,6 +10,7 @@ import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { isFieldRole } from '@/lib/threads/visibility'
 import { ID, ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 
 const schema = z.object({ job_id: z.string().regex(ID).optional(), customer_id: z.string().regex(ID).optional() }).strict().refine((a) => !!a.job_id !== !!a.customer_id, { message: 'Give either job_id or customer_id' })
 
@@ -64,7 +65,7 @@ export const listInvoices: McpTool = {
         for (const i of invoices.slice(0, 25)) out.push(view(i, i.applied_cents, i.balance_cents))
       }
       const { data: jobs } = await db.from('production_jobs').select('id, customer_id').eq('customer_id', args.customer_id).limit(10)
-      for (const j of await filterJobsToScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), (jobs ?? []) as Array<{ id: string; customer_id: string | null }>)) {
+      for (const j of await filterJobsForPerson(ctx.admin, ctx.profile, (jobs ?? []) as Array<{ id: string; customer_id: string | null }>)) {
         for (const i of (await getInvoicesForJob(ctx.admin, j.id)).slice(0, 10)) {
           const b = await computeInvoiceBalance(ctx.admin, i.id)
           out.push(view(i, b.applied_cents, b.balance_cents))

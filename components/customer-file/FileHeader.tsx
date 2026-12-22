@@ -61,6 +61,16 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
               ))}
             </nav>
           )}
+          {ctx.otherWork?.length ? (
+            // A closer's view: other reps' work on this customer exists, nothing more (no link, amount, status or date).
+            <ul aria-label="Other work" className="flex flex-wrap gap-1" data-testid="other-work">
+              {ctx.otherWork.map((line, i) => (
+                <li key={i} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line bg-surface-subtle px-3 text-ui-sm text-ink">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {job && (
             <>
               <span className="font-semibold text-ink">Job {job.job_number}</span>

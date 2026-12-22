@@ -83,7 +83,22 @@ export function canReadPrivate(v: ThreadViewer, m: MessageGate): boolean {
   return v.ownerLike || (!!m.user_id && m.user_id === v.userId) || (m.visible_user_ids ?? []).includes(v.userId)
 }
 
-export function ownsDeal(v: ThreadViewer, deal: DealRef): boolean {
+/**
+ * Closers (rep / sales_rep / closer; never an owner or super admin) see only their OWN records: deals they are on, jobs they sold, the
+ * customers of those. A job-board grant (jobs:view) does not widen that (owner decision 2026-12-22, Nathan). Same role set as
+ * `isCloserScoped` (lib/deal-scope.ts), which answers it for a raw profile; lib/closer-scope.ts holds the record rule.
+ */
+export function isOwnRecordsOnly(v: Pick<ThreadViewer, 'closerLike' | 'ownerLike'>): boolean {
+  return v.closerLike && !v.ownerLike
+}
+
+/** Sees every deal / customer / job of the company (owners, the job board, managers), unless own-records-only. */
+export function seesCompanyRecords(v: Pick<ThreadViewer, 'closerLike' | 'ownerLike' | 'jobBoard' | 'managerLike'>): boolean {
+  if (v.ownerLike) return true
+  return !isOwnRecordsOnly(v) && (v.jobBoard || v.managerLike)
+}
+
+export function ownsDeal(v: Pick<ThreadViewer, 'userId'>, deal: DealRef): boolean {
   return (
     !!deal &&
     (deal.owner_user_id === v.userId ||
@@ -111,7 +126,7 @@ export function isFieldRole(v: ThreadViewer): boolean {
 export function canSeeProduction(v: ThreadViewer, deal: DealRef): boolean {
   if (isFieldRole(v)) return false
   if (v.ownerLike) return true
-  return v.jobBoard || v.managerLike || ownsDealAsCloser(v, deal)
+  return seesCompanyRecords(v) || ownsDealAsCloser(v, deal)
 }
 
 export function canReadMessage(v: ThreadViewer, deal: DealRef, m: MessageGate): boolean {
