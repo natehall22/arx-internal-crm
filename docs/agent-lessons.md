@@ -293,3 +293,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-21 · A storage key / literal starting `arx:` trips the roofing-words guard (non-ARX companies must never carry ARX words). Name keys after the product (`capitol:`), and run `node scripts/roofing-words-ratchet.mjs` before pushing.
 - 2026-12-22 · A panel showing a job's money computed "balance owed" from remaining_cents alone, ignoring paid_in_full / tm_pending. Any screen showing collection state reads the flags from lib/job-collection.ts; never recompute paid/balance in a component.
 - 2026-12-22 · A filter/search URL push rebuilt the query string and dropped unrelated params (the open panel's ?open=&tab=). URL helpers must merge into the current params, not replace them.
+- 2026-12-22 · Dark-mode text turned light on surfaces that kept an inline '#fff'/hex background. When a page's ink becomes a variable, every inline background on that page must become a variable too; the inline-color contrast test now catches style={{color,background}} pairs.
+- 2026-12-22 · Owner rule: dark mode is opt-in per person; light is the default and the device setting is never followed.
