@@ -6,7 +6,7 @@
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
-let mockDb: ReturnType<typeof createFakeDb>['client'] | Record<string, never> = {}
+let mockDb: unknown = {}
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb }))
 const mockRegister = jest.fn()
 jest.mock('@/lib/job-photo-upload', () => ({
@@ -140,7 +140,7 @@ describe('/crew/<token> photo link', () => {
   it('upload register, finalize and the daily log refuse a finished link (410, nothing written); an open link still registers', async () => {
     mockDb = seed({ wo: { status: 'completed', completed_at: HOURS(3) } })
     const P = { params: { token: TOKEN } }
-    for (const call of [() => register(post({ filename: 'a.jpg' }), P), () => finalize(post({ photoId: 'p1', photoTag: 'front' }), P), () => dailyLog(post({ note: 'x' }), P)]) {
+    for (const call of [(): Promise<Response> => register(post({ filename: 'a.jpg' }), P), (): Promise<Response> => finalize(post({ photoId: 'p1', photoTag: 'front' }), P), (): Promise<Response> => dailyLog(post({ note: 'x' }), P)]) {
       const r = await at(call)
       expect(r.status).toBe(410)
       const body = await r.json()
