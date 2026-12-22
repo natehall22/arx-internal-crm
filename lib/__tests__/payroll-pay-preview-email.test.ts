@@ -221,6 +221,24 @@ describe('sendPayPreviews', () => {
     expect(mailTo('riley@new.test')).toHaveLength(1)
   })
 
+  it('"Add email" for a no-login person also sets their auth email (no confirmation); a sign-in person keeps theirs', async () => {
+    const db = build({ riley: { email: null, crm_login: false } })
+    const updateUserById = jest.fn(async (..._a: unknown[]) => ({ error: null }))
+    const client = Object.assign(db.client as object, { auth: { admin: { updateUserById, getUserById: async () => ({ data: { user: { app_metadata: {} } }, error: null }) } } })
+    expect(await addPayEmail(client as never, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'riley@new.test' })).toEqual({ ok: true })
+    expect(updateUserById).toHaveBeenCalledWith('s1', { email: 'riley@new.test', email_confirm: true })
+    const db2 = build({ riley: { email: null } })
+    const update2 = jest.fn(async (..._a: unknown[]) => ({ error: null }))
+    const client2 = Object.assign(db2.client as object, { auth: { admin: { updateUserById: update2, getUserById: async () => ({ data: { user: { app_metadata: {} } }, error: null }) } } })
+    expect(await addPayEmail(client2 as never, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'riley@new.test' })).toEqual({ ok: true })
+    expect(update2).not.toHaveBeenCalled()
+    // the auth update failing (address taken there) saves nothing
+    const db3 = build({ riley: { email: null, crm_login: false } })
+    const client3 = Object.assign(db3.client as object, { auth: { admin: { updateUserById: async () => ({ error: { message: 'taken' } }), getUserById: async () => ({ data: null, error: null }) } } })
+    expect((await addPayEmail(client3 as never, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'riley@new.test' })).ok).toBe(false)
+    expect(db3.tables.users.find((u) => u.id === 's1')!.email).toBeNull()
+  })
+
   it('a mail failure marks that person failed and a retry sends it', async () => {
     const db = build()
     sendMail.mockRejectedValueOnce(new Error('smtp down'))

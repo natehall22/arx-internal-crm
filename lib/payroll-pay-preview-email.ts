@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { validEmailOrNull } from '@/lib/company-mail'
+import { crmLoginState } from '@/lib/crm-login'
 import { getOrgBrand } from '@/lib/org-brand'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -252,8 +253,8 @@ export async function loadPayPreviewState(admin: SupabaseClient, orgId: string, 
 
 /**
  * "Add email" on a No email row (payroll admins and owners): fills `users.email` ONLY for a person who has none, so their next preview
- * can go out. Never changes an existing email (that is the Users screen's admin-only edit, which also moves the sign-in) and never
- * touches the sign-in itself. An address already used by another person is refused. Audited in the email ledger.
+ * can go out. Never changes an existing email (that is the Users screen's admin-only edit, which also moves the sign-in); a person who
+ * signs in keeps their sign-in email, a no-login person's auth account gets the same email. An address already used by another person is refused. Audited in the email ledger.
  */
 export async function addPayEmail(admin: SupabaseClient, input: { orgId: string; actorUserId: string; userId: string; email: unknown }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const actor = await loadActor(admin, input.orgId, input.actorUserId)
@@ -267,6 +268,12 @@ export async function addPayEmail(admin: SupabaseClient, input: { orgId: string;
   // org-scope-ok: emails are unique across every company (one sign-in table), so the duplicate check is global on purpose
   const { data: taken } = await admin.from('users').select('id').ilike('email', email.replace(/[\\%_]/g, (c) => `\\${c}`)).neq('id', input.userId).limit(1)
   if ((taken ?? []).length) return { ok: false, status: 409, error: 'That email is already used by someone else.' }
+  // A person with no CRM login: their auth account gets the same email first (no confirmation mail: email_confirm), so a later
+  // "Turn on login" set-password link reaches it. A person who signs in keeps their sign-in email untouched.
+  if ((await crmLoginState(admin, input.orgId, input.userId)) === 'off') {
+    const { error: authErr } = await admin.auth.admin.updateUserById(input.userId, { email: email.toLowerCase(), email_confirm: true })
+    if (authErr) return { ok: false, status: 409, error: 'That email could not be saved (it may already be used).' }
+  }
   // Conditional on the value read (blank or not an email), so a change made meanwhile on the Users screen is never overwritten.
   const cur = (target as { email?: string | null }).email ?? null
   const upd = orgDb(admin, input.orgId).from('users').update({ email: email.toLowerCase() }).eq('id', input.userId)
