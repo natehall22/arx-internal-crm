@@ -87,6 +87,8 @@ Status: **open** = still to fold; **closed** = done (kept for history); **keep**
 | KR-72 | open | Pipeline-lead rule in `lead_in_pipeline` and view `pipeline_leads` | Entries below |
 | KR-73 | open | Customer search box written 4x (`hooks/useCustomerSearch.ts` is the one) | Entries below |
 | KR-74 | open | Pipeline page is two views (`/leads`, `/opportunities`); menu lists both | Entries below |
+| KR-128 | closed | Sub portal page + API ran the same job query twice (folded into `lib/sub-portal.ts`, 2026-12-22) | Entry below |
+| KR-130 | closed | Drawings' own plain done check vs `crewAccessClosed` (done 2026-12-22) | Entry below |
 | KR-132 | open | Server Google calls fall back to the public browser Maps key (temporary, `lib/google-server-key.ts`) | Entries below |
 
 
