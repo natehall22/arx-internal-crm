@@ -21,7 +21,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { beforeYouRoll, crewDueSoon, dueItems, fleetStatus, guessKind, KIND_FIELDS, parseEquipmentInput, parseLogInput, parseSeveral, swapCandidate, type CrewGear, type FleetFacts } from '@/lib/equipment'
 import { assignManyEquipment, createSeveralEquipment, ensureEquipmentServiceTasks, fleetTaskId, fleetTaskItems, listEquipment, serviceTaskId, updateEquipment, type StockActor } from '@/lib/equipment-db'
-import { addEquipmentLog, crewAllGood, crewReportProblem, listEquipmentLogs, loadCrewChecks, loadCrewFleet } from '@/lib/equipment-logs-db'
+import { addEquipmentLog, attachProblemPhoto, crewAllGood, crewReportProblem, ensureProblemTasks, listEquipmentLogs, loadCrewChecks, loadCrewFleet, loadFleetNeedsYou, registerProblemPhoto } from '@/lib/equipment-logs-db'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { zonedInstant } from '@/lib/timezone'
@@ -214,14 +214,17 @@ describe('Tasks: one per piece, due item and due day', () => {
 describe('crew phone', () => {
   test('"All good" logs one Inspection per rig piece (not machines); a resend logs nothing; readings move the meter up', async () => {
     const db = make()
-    expect(await crewAllGood(admin(db), crewA, TODAY, { [TRUCK]: '15,050' }, NOW)).toEqual({ ok: true, logged: 2 })
+    expect(await crewAllGood(admin(db), crewA, TODAY, { [TRUCK]: '15,050' }, NOW)).toEqual({ ok: true, logged: 2, alreadyChecked: 0 })
     expect(db.tables.equipment_logs.map((l) => [l.equipment_id, l.kind, l.crew_sub_id]).sort()).toEqual([[TRAILER, 'inspection', CREW_A], [TRUCK, 'inspection', CREW_A]].sort())
     expect(db.tables.equipment.find((e) => e.id === TRUCK)!.odometer).toBe(15050)
-    expect(await crewAllGood(admin(db), crewA, TODAY, {}, NOW)).toEqual({ ok: true, logged: 0 })
+    expect(await crewAllGood(admin(db), crewA, TODAY, {}, NOW)).toEqual({ ok: true, logged: 0, alreadyChecked: 2 })
     expect(db.tables.equipment_logs).toHaveLength(2)
     const view = await loadCrewFleet(admin(db), crewA, [], NOW)
     expect(view?.checkedAt).toBeTruthy()
     expect((await loadCrewChecks(admin(db), ORG, NOW)).map((c) => [c.crewName, !!c.checkedAt])).toEqual([['Crew A', true]])
+    // The trailer is swapped to Crew B the same day: B's check is its own row, not a silent duplicate.
+    db.tables.equipment.find((e) => e.id === TRAILER)!.crew_sub_id = CREW_B
+    expect(await crewAllGood(admin(db), { orgId: ORG, subId: CREW_B, crewName: 'Crew B' }, TODAY, {}, NOW)).toEqual({ ok: true, logged: 1, alreadyChecked: 0 })
   })
 
   test('"Something’s wrong" → one problem + ONE Task (+ bell); a resend changes nothing; only this crew’s pieces', async () => {
@@ -258,13 +261,47 @@ describe('crew phone', () => {
     expect(String(task.body)).toMatch(/\nFixed: New bulb$/)
   })
 
-  test('a problem with a picture names its fixed path (the photo and the problem may land in either order)', async () => {
+  test('a picture: only the reporter’s own open report, recorded only once it is really stored (an image, not too big), never overwritten', async () => {
     const db = make()
+    const files: Record<string, { size: number; mimetype: string }> = {}
+    const storage = {
+      from: () => ({
+        createSignedUploadUrl: async () => ({ data: { token: 'tok' }, error: null }),
+        list: async (folder: string, o: { search: string }) => ({ data: Object.entries(files).filter(([k]) => k === `${folder}/${o.search}`).map(([k, m]) => ({ name: k.split('/').pop(), metadata: m })), error: null }),
+        remove: async (paths: string[]) => { for (const p of paths) delete files[p]; return { error: null } },
+      }),
+    }
+    const a = new Proxy(admin(db) as object, { get: (t, k) => (k === 'storage' ? storage : (t as Record<string | symbol, unknown>)[k]) }) as unknown as SupabaseClient
     const tap = id(820)
-    await crewReportProblem(admin(db), crewA, { tapId: tap, equipmentId: TRAILER, canUse: true, note: 'flat tire', photo: true }, TODAY, NOW)
+    // Before the report arrives: the upload may start; recording waits for the report.
+    expect(await registerProblemPhoto(a, ORG, TRAILER, tap, { crewSubId: CREW_A, userId: null })).toMatchObject({ photoId: tap, storagePath: `${ORG}/equipment/${TRAILER}/${tap}.jpg` })
+    files[`${ORG}/equipment/${TRAILER}/${tap}.jpg`] = { size: 900_000, mimetype: 'image/jpeg' }
+    expect(await attachProblemPhoto(a, ORG, TRAILER, tap)).toBe('no_row')
+    await crewReportProblem(a, crewA, { tapId: tap, equipmentId: TRAILER, canUse: true, note: 'flat tire', photo: true }, TODAY, NOW)
+    expect(db.tables.equipment_logs[0].photo_path).toBeUndefined()
+    expect(await attachProblemPhoto(a, ORG, TRAILER, tap)).toBe('ok')
     expect(db.tables.equipment_logs[0].photo_path).toBe(`${ORG}/equipment/${TRAILER}/${tap}.jpg`)
-    await crewReportProblem(admin(db), crewA, { tapId: id(821), equipmentId: TRAILER, canUse: true }, TODAY, NOW)
-    expect(db.tables.equipment_logs[1].photo_path).toBeUndefined()
+    // Recorded: no second upload; another crew never; too big is removed.
+    expect(await registerProblemPhoto(a, ORG, TRAILER, tap, { crewSubId: CREW_A, userId: null })).toMatchObject({ ok: false, status: 409 })
+    expect(await registerProblemPhoto(a, ORG, TRAILER, tap, { crewSubId: CREW_B, userId: null })).toMatchObject({ ok: false, status: 403 })
+    const big = id(822)
+    await crewReportProblem(a, crewA, { tapId: big, equipmentId: TRAILER, canUse: true }, TODAY, NOW)
+    files[`${ORG}/equipment/${TRAILER}/${big}.jpg`] = { size: 40_000_000, mimetype: 'image/jpeg' }
+    expect(await attachProblemPhoto(a, ORG, TRAILER, big)).toBe('bad')
+    expect(files[`${ORG}/equipment/${TRAILER}/${big}.jpg`]).toBeUndefined()
+  })
+
+  test('a resend still makes the Task if the first try lost it; the morning sweep catches any left', async () => {
+    const db = make()
+    const tap = id(830)
+    await crewReportProblem(admin(db), crewA, { tapId: tap, equipmentId: TRUCK, canUse: true, note: 'mirror' }, TODAY, NOW)
+    db.tables.reminders.length = 0
+    await crewReportProblem(admin(db), crewA, { tapId: tap, equipmentId: TRUCK, canUse: true, note: 'mirror' }, TODAY, NOW)
+    expect(db.tables.reminders.map((r) => r.id)).toEqual([fleetTaskId(ORG, TRUCK, 'problem', tap)])
+    expect(db.tables.equipment_logs).toHaveLength(1)
+    db.tables.reminders.length = 0
+    expect(await ensureProblemTasks(admin(db), ORG, NOW)).toEqual({ made: 1 })
+    expect(await ensureProblemTasks(admin(db), ORG, NOW)).toEqual({ made: 0 })
   })
 
   test('a Service log resets the interval from its reading', async () => {
@@ -378,7 +415,9 @@ describe('office helpers', () => {
     const db = make({ time_entries: [{ id: id(70), org_id: ORG, user_id: LEAD, sub_id: CREW_A, kind: 'work', started_at: '2026-12-22T14:00:00Z', ended_at: null, removed_at: null }] })
     expect((await loadCrewChecks(admin(db), ORG, NOW))[0]).toMatchObject({ crewName: 'Crew A', late: true })
     expect((await loadCrewChecks(admin(db), ORG, new Date('2026-12-22T14:20:00Z')))[0].late).toBe(false)
+    expect(await loadFleetNeedsYou(admin(db), ORG, NOW)).toMatchObject({ lateCrews: ['Crew A'] })
     await crewAllGood(admin(db), crewA, TODAY, {}, NOW)
     expect((await loadCrewChecks(admin(db), ORG, NOW))[0]).toMatchObject({ late: false })
+    expect(await loadFleetNeedsYou(admin(db), ORG, NOW)).toMatchObject({ lateCrews: [] })
   })
 })

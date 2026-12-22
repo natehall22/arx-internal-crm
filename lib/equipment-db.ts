@@ -634,23 +634,6 @@ export async function retireEquipment(admin: SupabaseClient, actor: StockActor, 
   return { ok: true }
 }
 
-/**
- * Today's "Needs you": pieces that are Out of service, Need attention or have Service due (dates, miles, hours, registration,
- * insurance). Before the fleet migration: service due by date only, as before. null = could not be read (or not applied yet).
- */
-export async function countEquipmentServiceDue(admin: SupabaseClient, orgId: string, today: string): Promise<{ count: number; down: number } | null> {
-  try {
-    const read = await readRows(admin, orgId, (cols) => orgDb(admin, orgId).from('equipment').select(cols).eq('active', true).limit(1000))
-    if ('missing' in read) return null
-    if (!read.fleet) return { count: read.rows.filter((r) => serviceIsDue(r.service_due_on, today)).length, down: 0 }
-    const problems = await loadOpenProblems(admin, orgId, read.rows.map((r) => r.id))
-    const needs = read.rows.filter((r) => (problems.byId.get(r.id)?.length ?? 0) > 0 || dueItems(factsOf(r), today).some((d) => d.due))
-    return { count: needs.length, down: needs.filter((r) => problems.byId.get(r.id)?.some((p) => !p.canUse)).length }
-  } catch {
-    return null
-  }
-}
-
 /** The Task id for one piece's one due day: the same inputs always give the same id, so a second insert can never make a second Task. */
 export function serviceTaskId(orgId: string, equipmentId: string, dueOn: string): string {
   return uuidFrom(`equipment-service:${orgId}:${equipmentId}:${dueOn}`)

@@ -21,6 +21,6 @@ export async function POST(request: Request, { params }: { params: { id: string 
   const list = await listEquipment(r.admin, r.actor, new Date(), { places: false })
   if (!list.ready || !list.rows.some((x) => x.id === params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const body = (await request.json().catch(() => null)) as { problemId?: unknown } | null
-  const res = await registerProblemPhoto(r.admin, r.actor.orgId, params.id, body?.problemId)
+  const res = await registerProblemPhoto(r.admin, r.actor.orgId, params.id, body?.problemId, { crewSubId: null, userId: r.actor.id })
   return 'ok' in res ? NextResponse.json({ error: res.error }, { status: res.status }) : NextResponse.json(res)
 }

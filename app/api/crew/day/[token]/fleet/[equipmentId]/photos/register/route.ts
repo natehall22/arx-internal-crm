@@ -19,6 +19,6 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!(await isOrgFeatureOn(crew.orgId, 'equipment'))) return NextResponse.json({ error: 'Fleet is turned off for your company.' }, { status: 404 })
   if (!(await crewHasPiece(admin, { orgId: crew.orgId, subId: crew.subId, crewName: crew.crewName }, params.equipmentId))) return NextResponse.json({ error: 'That isn’t assigned to your crew any more.' }, { status: 404 })
   const body = (await request.json().catch(() => null)) as { photo_tag?: unknown } | null
-  const res = await registerProblemPhoto(admin, crew.orgId, params.equipmentId, body?.photo_tag)
+  const res = await registerProblemPhoto(admin, crew.orgId, params.equipmentId, body?.photo_tag, { crewSubId: crew.subId, userId: null })
   return 'ok' in res ? NextResponse.json({ error: res.error }, { status: res.status }) : NextResponse.json(res)
 }

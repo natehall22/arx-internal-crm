@@ -37,11 +37,13 @@ import {
   makeFleetTask,
   markEquipmentServiced,
   raiseMeter,
+  type EquipmentList,
   type EquipmentRow,
   type StockActor,
 } from '@/lib/equipment-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { addDaysYmd, isYmd, ymdInZone } from '@/lib/service-plans'
+import { zonedInstant } from '@/lib/timezone'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isUuid } from '@/lib/uuid'
@@ -53,18 +55,53 @@ export function problemPhotoPath(orgId: string, equipmentId: string, problemId: 
   return `${orgId}/equipment/${equipmentId}/${problemId}.jpg`
 }
 
+/** One picture per problem, an image, at most this big (it is shrunk on the phone first). */
+export const PROBLEM_PHOTO_MAX_BYTES = 15 * 1024 * 1024
+
 /**
- * A signed upload for a problem's picture (the crew photo queue and the office panel call this through their routes). The path is
- * fixed by the problem id, so the photo and the problem can arrive in either order (the phone's outbox and photo queue are separate)
- * and a retried upload overwrites the same file.
+ * A signed upload for a problem's picture (the crew photo queue and the office panel call this through their routes). Allowed only
+ * for the reporter's own problem: a problem id this tap is about to create (no row yet), or an existing OPEN problem on this piece
+ * that this crew / person reported and that has no picture recorded yet. A recorded picture is never overwritten.
  */
-export async function registerProblemPhoto(admin: SupabaseClient, orgId: string, equipmentId: string, problemId: unknown): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string } | Fail> {
-  if (!isUuid(problemId)) return { ok: false, status: 400, error: 'Missing problem id' }
+export async function registerProblemPhoto(admin: SupabaseClient, orgId: string, equipmentId: string, problemId: unknown, who: { crewSubId: string | null; userId: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string } | Fail> {
+  if (!isUuid(problemId) || !isUuid(equipmentId)) return { ok: false, status: 400, error: 'Missing problem id' }
+  const { data } = await orgDb(admin, orgId).from('equipment_logs').select('equipment_id, kind, resolved_at, photo_path, crew_sub_id, created_by').eq('id', problemId as string).maybeSingle()
+  const row = data as { equipment_id: string; kind: string; resolved_at: string | null; photo_path: string | null; crew_sub_id: string | null; created_by: string | null } | null
+  if (row) {
+    const mine = (who.crewSubId && row.crew_sub_id === who.crewSubId) || (who.userId && row.created_by === who.userId)
+    if (row.kind !== 'problem' || row.equipment_id !== equipmentId || row.resolved_at || !mine) return { ok: false, status: 403, error: 'You can add a picture only to your own open report.' }
+    if (row.photo_path) return { ok: false, status: 409, error: 'This report already has its picture.' }
+  }
   const { FILES_BUCKET } = await import('@/lib/files/storage')
   const storagePath = problemPhotoPath(orgId, equipmentId, problemId as string)
-  const { data, error } = await admin.storage.from(FILES_BUCKET).createSignedUploadUrl(storagePath, { upsert: true })
-  if (error || !data?.token) return { ok: false, status: 500, error: 'Could not start the upload. Try again.' }
-  return { photoId: problemId as string, storagePath, bucket: FILES_BUCKET, signedUploadToken: data.token }
+  // Upsert only until the picture is recorded (a retried upload before that replaces its own half-sent file).
+  const { data: signed, error } = await admin.storage.from(FILES_BUCKET).createSignedUploadUrl(storagePath, { upsert: true })
+  if (error || !signed?.token) return { ok: false, status: 500, error: 'Could not start the upload. Try again.' }
+  return { photoId: problemId as string, storagePath, bucket: FILES_BUCKET, signedUploadToken: signed.token }
+}
+
+/**
+ * Record a problem's picture once it is really in storage: an image, at most PROBLEM_PHOTO_MAX_BYTES (else the file is removed).
+ * 'no_row' = the report itself has not arrived yet (the phone sends them separately): try again later.
+ */
+export async function attachProblemPhoto(admin: SupabaseClient, orgId: string, equipmentId: string, problemId: string): Promise<'ok' | 'missing' | 'bad' | 'no_row'> {
+  if (!isUuid(problemId) || !isUuid(equipmentId)) return 'bad'
+  const { FILES_BUCKET } = await import('@/lib/files/storage')
+  const path = problemPhotoPath(orgId, equipmentId, problemId)
+  const folder = path.slice(0, path.lastIndexOf('/'))
+  const { data: files } = await admin.storage.from(FILES_BUCKET).list(folder, { search: `${problemId}.jpg`, limit: 5 })
+  const file = ((files ?? []) as Array<{ name: string; metadata?: { size?: number; mimetype?: string } | null }>).find((f) => f.name === `${problemId}.jpg`)
+  if (!file) return 'missing'
+  const size = Number(file.metadata?.size ?? 0)
+  const type = String(file.metadata?.mimetype ?? 'image/jpeg')
+  if (size > PROBLEM_PHOTO_MAX_BYTES || !/^image\//i.test(type)) {
+    await admin.storage.from(FILES_BUCKET).remove([path])
+    return 'bad'
+  }
+  const { data } = await orgDb(admin, orgId).from('equipment_logs').update({ photo_path: path }).eq('id', problemId).eq('equipment_id', equipmentId).eq('kind', 'problem').is('photo_path', null).select('id')
+  if ((data ?? []).length > 0) return 'ok'
+  const { data: row } = await orgDb(admin, orgId).from('equipment_logs').select('photo_path').eq('id', problemId).maybeSingle()
+  return row ? ((row as { photo_path: string | null }).photo_path === path ? 'ok' : 'bad') : 'no_row'
 }
 
 /** A short-lived link to a problem's picture, for someone who may see the piece. Null = no picture (or it never arrived). */
@@ -207,27 +244,64 @@ type Reporter = { orgId: string; userId: string | null; crewSubId: string | null
  * `tapId` (the phone's outbox id or the screen's) makes the whole thing idempotent: the log id IS the tap id and the Task id is
  * derived from it, so a resend answers OK and changes nothing.
  */
-async function openProblem(admin: SupabaseClient, who: Reporter, piece: { id: string; name: string; serviceAssigneeId: string | null }, input: { canUse: boolean; note: string | null; photo?: boolean }, day: string, tapId: string, now: Date): Promise<{ ok: true; id: string; replay: boolean } | Fail> {
+async function openProblem(admin: SupabaseClient, who: Reporter, piece: { id: string; name: string; serviceAssigneeId: string | null }, input: { canUse: boolean; note: string | null }, day: string, tapId: string, now: Date): Promise<{ ok: true; id: string; replay: boolean } | Fail> {
   const db = orgDb(admin, who.orgId)
   const taskId = fleetTaskId(who.orgId, piece.id, 'problem', tapId)
-  const { error } = await db.from('equipment_logs').insert({ id: tapId, equipment_id: piece.id, kind: 'problem', logged_on: day, note: input.note, can_use: input.canUse, created_by: who.userId, crew_sub_id: who.crewSubId, task_id: taskId, created_at: now.toISOString(), ...(input.photo ? { photo_path: problemPhotoPath(who.orgId, piece.id, tapId) } : {}) })
+  // The picture is recorded only once it is really stored (attachProblemPhoto), never here.
+  const { error } = await db.from('equipment_logs').insert({ id: tapId, equipment_id: piece.id, kind: 'problem', logged_on: day, note: input.note, can_use: input.canUse, created_by: who.userId, crew_sub_id: who.crewSubId, task_id: taskId, created_at: now.toISOString() })
+  let replay = false
   if (error) {
-    if (error.code === '23505') return { ok: true, id: tapId, replay: true }
     if (isMissingTable(error)) return FLEET_NOT_READY
-    console.error('[equipment] problem failed', error.message)
-    return { ok: false, status: 500, error: 'Could not send the problem' }
+    if (error.code !== '23505') {
+      console.error('[equipment] problem failed', error.message)
+      return { ok: false, status: 500, error: 'Could not send the problem' }
+    }
+    // A resend: the stored problem decides (same piece only). Its Task is still made below if the first try lost it.
+    const { data } = await db.from('equipment_logs').select('equipment_id, resolved_at').eq('id', tapId).maybeSingle()
+    const stored = data as { equipment_id: string; resolved_at: string | null } | null
+    if (!stored || stored.equipment_id !== piece.id) return { ok: false, status: 409, error: 'That report was already sent for something else.' }
+    if (stored.resolved_at) return { ok: true, id: tapId, replay: true }
+    replay = true
   }
-  const person = await fleetTaskPerson(admin, who.orgId, piece.serviceAssigneeId)
-  if (person) {
-    const made = await makeFleetTask(admin, who.orgId, person, { id: taskId, dueOn: ymdInZone(now, await loadOrgTimeZone(admin, who.orgId)), body: problemTaskBody(piece.name, input.note, input.canUse) }, now, { bellFrom: who.name ?? 'Fleet' })
-    if (made === 'failed') console.error('[equipment] problem task not made', { pieceId: piece.id })
+  await ensureProblemTask(admin, who.orgId, piece, { id: tapId, note: input.note, canUse: input.canUse }, now, who.name ?? 'Fleet')
+  if (!replay) await audit(admin, who.orgId, who.userId, 'equipment.problem', [piece.id, tapId], input.canUse ? 'Problem reported' : 'Out of service reported')
+  return { ok: true, id: tapId, replay }
+}
+
+/** The problem's ONE Task (id derived from the problem id, so making it again is a no-op). */
+async function ensureProblemTask(admin: SupabaseClient, orgId: string, piece: { id: string; name: string; serviceAssigneeId: string | null }, problem: { id: string; note: string | null; canUse: boolean }, now: Date, bellFrom: string | null): Promise<'made' | 'exists' | 'failed' | 'nobody'> {
+  const person = await fleetTaskPerson(admin, orgId, piece.serviceAssigneeId)
+  if (!person) return 'nobody'
+  const made = await makeFleetTask(admin, orgId, person, { id: fleetTaskId(orgId, piece.id, 'problem', problem.id), dueOn: ymdInZone(now, await loadOrgTimeZone(admin, orgId)), body: problemTaskBody(piece.name, problem.note, problem.canUse) }, now, bellFrom ? { bellFrom } : {})
+  if (made === 'failed') console.error('[equipment] problem task not made', { pieceId: piece.id })
+  return made
+}
+
+/** Morning sweep (cron): every open problem has its Task (a report whose Task step failed gets one now). */
+export async function ensureProblemTasks(admin: SupabaseClient, orgId: string, now = new Date()): Promise<{ made: number }> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('equipment_logs').select('id, equipment_id, note, can_use, task_id').eq('kind', 'problem').is('resolved_at', null).limit(500)
+  if (error) return { made: 0 }
+  const rows = (data ?? []) as Array<{ id: string; equipment_id: string; note: string | null; can_use: boolean | null; task_id: string | null }>
+  if (rows.length === 0) return { made: 0 }
+  const ids = rows.map((r) => fleetTaskId(orgId, r.equipment_id, 'problem', r.id))
+  const { data: have } = await db.from('reminders').select('id').in('id', ids)
+  const exists = new Set(((have ?? []) as Array<{ id: string }>).map((r) => r.id))
+  const missing = rows.filter((r) => !exists.has(fleetTaskId(orgId, r.equipment_id, 'problem', r.id)))
+  if (missing.length === 0) return { made: 0 }
+  const { data: pieces } = await db.from('equipment').select('id, name, service_assignee_user_id, active').in('id', Array.from(new Set(missing.map((r) => r.equipment_id))))
+  const byId = new Map(((pieces ?? []) as Array<{ id: string; name: string; service_assignee_user_id: string | null; active: boolean }>).filter((p) => p.active).map((p) => [p.id, p]))
+  let made = 0
+  for (const r of missing) {
+    const p = byId.get(r.equipment_id)
+    if (!p) continue
+    if ((await ensureProblemTask(admin, orgId, { id: p.id, name: p.name, serviceAssigneeId: p.service_assignee_user_id }, { id: r.id, note: r.note, canUse: r.can_use !== false }, now, null)) === 'made') made++
   }
-  await audit(admin, who.orgId, who.userId, 'equipment.problem', [piece.id, tapId], input.canUse ? 'Problem reported' : 'Out of service reported')
-  return { ok: true, id: tapId, replay: false }
+  return { made }
 }
 
 /** A problem from the office or a signed-in person who has the piece (managers: any piece; others: their own / their crew's). */
-export async function reportEquipmentProblem(admin: SupabaseClient, actor: StockActor & { name?: string | null }, id: string, raw: unknown, now = new Date()): Promise<{ ok: true; id: string } | Fail> {
+export async function reportEquipmentProblem(admin: SupabaseClient, actor: StockActor & { name?: string | null }, id: string, raw: unknown, now = new Date()): Promise<{ ok: true; id: string; photo: boolean } | Fail> {
   const piece = await visiblePiece(admin, actor, id, now)
   if ('ok' in piece) return piece
   if (!piece.logs) return FLEET_NOT_READY
@@ -236,8 +310,12 @@ export async function reportEquipmentProblem(admin: SupabaseClient, actor: Stock
   const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).id : undefined
   const tapId = isUuid(given) ? (given as string) : crypto.randomUUID()
   const day = ymdInZone(now, await loadOrgTimeZone(admin, actor.orgId))
-  const r = await openProblem(admin, { orgId: actor.orgId, userId: actor.id, crewSubId: null, name: actor.name ?? null }, { id, name: piece.row.name, serviceAssigneeId: piece.row.serviceAssigneeId }, { ...parsed.value, photo: (raw as Record<string, unknown>)?.photo === true }, day, tapId, now)
-  return r.ok ? { ok: true, id: r.id } : r
+  const r = await openProblem(admin, { orgId: actor.orgId, userId: actor.id, crewSubId: null, name: actor.name ?? null }, { id, name: piece.row.name, serviceAssigneeId: piece.row.serviceAssigneeId }, parsed.value, day, tapId, now)
+  if (!r.ok) return r
+  // The screen uploads the picture first; it is recorded only if it really arrived (an image, not too big).
+  const wantPhoto = raw && typeof raw === 'object' && (raw as Record<string, unknown>).photo === true
+  const photo = wantPhoto ? (await attachProblemPhoto(admin, actor.orgId, id, tapId)) === 'ok' : false
+  return { ok: true, id: r.id, photo }
 }
 
 /* ---- crew phone ------------------------------------------------------------------------------------------------------- */
@@ -272,9 +350,10 @@ export async function loadCrewFleet(admin: SupabaseClient, crew: CrewLink, neede
   const [checks, fixed, readings, names] = await Promise.all([
     ids.length ? db.from('equipment_logs').select('created_at').eq('crew_sub_id', crew.subId).eq('kind', 'inspection').eq('logged_on', g.today).order('created_at', { ascending: true }).limit(1) : Promise.resolve({ data: [] }),
     ids.length
-      ? db.from('equipment_logs').select('equipment_id, note, resolved_at').eq('crew_sub_id', crew.subId).eq('kind', 'problem').gte('resolved_at', `${addDaysYmd(g.today, -3)}T00:00:00Z`).in('equipment_id', ids).limit(20)
+      ? db.from('equipment_logs').select('equipment_id, note, resolved_at').eq('crew_sub_id', crew.subId).eq('kind', 'problem').gte('resolved_at', zonedInstant(addDaysYmd(g.today, -3), '00:00', g.timeZone).toISOString()).in('equipment_id', ids).limit(20)
       : Promise.resolve({ data: [] }),
-    ids.length ? db.from('equipment_logs').select('equipment_id, logged_on').in('equipment_id', ids).not('meter', 'is', null).order('logged_on', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
+    // The latest reading per piece (one small read each; a crew has a handful of pieces).
+    Promise.all(g.rows.filter((r) => meterOf(r.assetKind)).map((r) => db.from('equipment_logs').select('equipment_id, logged_on').eq('equipment_id', r.id).not('meter', 'is', null).order('logged_on', { ascending: false }).limit(1))).then((all) => ({ data: all.flatMap((x) => (x.data ?? []) as unknown[]) })),
     neededIds.length ? import('@/lib/truck-sheet-db').then((m) => m.loadEquipmentNames(admin, crew.orgId, [...neededIds])) : Promise.resolve(new Map<string, string>()),
   ])
   const lastReading = new Map<string, string>()
@@ -305,7 +384,7 @@ export async function loadCrewFleet(admin: SupabaseClient, crew: CrewLink, neede
  * tapped. The id is derived from (piece, day), so a resend or a second tap is a no-op. `readings` = { pieceId: miles | hours } for
  * pieces the card asked about (optional; moves the stored reading up).
  */
-export async function crewAllGood(admin: SupabaseClient, crew: CrewLink, day: string, readings: unknown, now = new Date()): Promise<{ ok: true; logged: number } | Fail> {
+export async function crewAllGood(admin: SupabaseClient, crew: CrewLink, day: string, readings: unknown, now = new Date()): Promise<{ ok: true; logged: number; alreadyChecked: number } | Fail> {
   if (!isYmd(day)) return { ok: false, status: 400, error: 'Bad day' }
   const g = await crewGear(admin, crew, now)
   if (!g) return FLEET_NOT_READY
@@ -313,22 +392,25 @@ export async function crewAllGood(admin: SupabaseClient, crew: CrewLink, day: st
   const given = readings && typeof readings === 'object' && !Array.isArray(readings) ? (readings as Record<string, unknown>) : {}
   const db = orgDb(admin, crew.orgId)
   let logged = 0
+  let alreadyChecked = 0
   for (const r of rig) {
     const unit = meterOf(r.assetKind)
     const meter = unit ? parseMeter(given[r.id], unit) : null
     const reading = meter === 'bad' || meter === undefined ? null : meter
-    const id = fleetTaskId(crew.orgId, r.id, 'check', day)
+    // One check per piece, crew and day: a piece swapped to another crew mid-day gets that crew's own check.
+    const id = fleetTaskId(crew.orgId, r.id, 'check', `${crew.subId}:${day}`)
     const { error } = await db.from('equipment_logs').insert({ id, equipment_id: r.id, kind: 'inspection', logged_on: day, meter: reading, note: 'Daily check: all good', crew_sub_id: crew.subId, created_at: now.toISOString() })
     if (error && error.code !== '23505') {
       if (isMissingTable(error)) return FLEET_NOT_READY
       console.error('[equipment] crew check failed', error.message)
       return { ok: false, status: 500, error: 'Could not save the check' }
     }
-    if (!error) logged++
+    if (error) alreadyChecked++
+    else logged++
     await raiseMeter(admin, crew.orgId, r.id, r.assetKind, reading).catch(() => undefined)
   }
   if (logged > 0) await audit(admin, crew.orgId, null, 'equipment.crew_check', rig.map((r) => r.id), `${crew.crewName}: all good`)
-  return { ok: true, logged }
+  return { ok: true, logged, alreadyChecked }
 }
 
 /** "Something's wrong" from the crew phone (lead or any crew member): only a piece assigned to this crew. Idempotent by tap id. */
@@ -342,7 +424,7 @@ export async function crewReportProblem(admin: SupabaseClient, crew: CrewLink, r
   const piece = isUuid(b.equipmentId) ? g.rows.find((r) => r.id === b.equipmentId) : undefined
   if (!piece) return { ok: false, status: 404, error: 'That isn’t assigned to your crew any more. Tell the office.' }
   // serviceAssigneeId comes from the manager-shaped list (server side only; never sent to the phone).
-  const r = await openProblem(admin, { orgId: crew.orgId, userId: null, crewSubId: crew.subId, name: crew.crewName }, { id: piece.id, name: piece.name, serviceAssigneeId: piece.serviceAssigneeId }, { ...parsed.value, photo: b.photo === true }, isYmd(day) ? day : g.today, b.tapId as string, now)
+  const r = await openProblem(admin, { orgId: crew.orgId, userId: null, crewSubId: crew.subId, name: crew.crewName }, { id: piece.id, name: piece.name, serviceAssigneeId: piece.serviceAssigneeId }, parsed.value, isYmd(day) ? day : g.today, b.tapId as string, now)
   return r.ok ? { ok: true, id: r.id } : r
 }
 
@@ -363,8 +445,8 @@ export type CrewCheckRow = { crewId: string; crewName: string; checkedAt: string
  * Every crew with a rig (vehicles / trailers) and whether it did "All good" today. `late` = no check yet and the crew has been clocked
  * in on a job for CHECK_GRACE_MINUTES or more (Today's "Needs you" line; never a push). Empty before the migration.
  */
-export async function loadCrewChecks(admin: SupabaseClient, orgId: string, now = new Date()): Promise<CrewCheckRow[]> {
-  const list = await listEquipment(admin, { id: '00000000-0000-4000-8000-000000000000', orgId, manage: true }, now, { places: false })
+export async function loadCrewChecks(admin: SupabaseClient, orgId: string, now = new Date(), given?: EquipmentList): Promise<CrewCheckRow[]> {
+  const list = given ?? (await listEquipment(admin, { id: '00000000-0000-4000-8000-000000000000', orgId, manage: true }, now, { places: false }))
   if (!list.ready || !list.logs) return []
   const crews = new Map<string, string>()
   for (const r of list.rows) if (r.crewId && takesDailyCheck(r.assetKind)) crews.set(r.crewId, r.crewName ?? 'Crew')
@@ -382,6 +464,19 @@ export async function loadCrewChecks(admin: SupabaseClient, orgId: string, now =
       return { crewId, crewName, checkedAt: checked.get(crewId) ?? null, late }
     })
     .sort((a, b) => a.crewName.localeCompare(b.crewName))
+}
+
+/**
+ * Today's "Needs you" fleet lines from ONE list read: pieces that are Out of service / Need attention / Service due (status
+ * function), how many are out of service, and crews late on their rig check. Before the fleet migration: service due by date only.
+ */
+export async function loadFleetNeedsYou(admin: SupabaseClient, orgId: string, now = new Date()): Promise<{ count: number; down: number; lateCrews: string[] } | null> {
+  const list = await listEquipment(admin, { id: '00000000-0000-4000-8000-000000000000', orgId, manage: true }, now, { places: false }).catch(() => null)
+  if (!list || !list.ready) return null
+  if (!list.fleet) return { count: list.rows.filter((r) => r.serviceDue).length, down: 0, lateCrews: [] }
+  const needs = list.rows.filter((r) => r.status === 'out_of_service' || r.status === 'needs_attention' || r.status === 'service_due')
+  const checks = list.logs ? await loadCrewChecks(admin, orgId, now, list).catch(() => []) : []
+  return { count: needs.length, down: needs.filter((r) => r.status === 'out_of_service').length, lateCrews: checks.filter((c) => c.late).map((c) => c.crewName) }
 }
 
 export { loadOpenProblems }

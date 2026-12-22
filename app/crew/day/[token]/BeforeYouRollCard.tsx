@@ -36,7 +36,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
     const tapId = newTapId()
     // The picture goes through the crew photo queue (saved on the phone first); its path is fixed by the problem id, so either may land first.
     if (p.photo) void queueCrewPhotos(`fleet-${p.id}`, `${url}/${p.id}/photos`, [p.photo], tapId).catch(() => setSent('The photo didn’t save on this phone. The problem is still sent.'))
-    enqueue(url, { action: 'problem', tapId, equipmentId: p.id, canUse: p.canUse, note: p.note, photo: !!p.photo, at: new Date().toISOString() }, undefined, { label: `Problem on ${p.name}` })
+    enqueue(url, { action: 'problem', tapId, equipmentId: p.id, canUse: p.canUse, note: p.note, at: new Date().toISOString() }, undefined, { label: `Problem on ${p.name}` })
     setWrong(false)
     setSent(`Sent to the office: ${p.name}`)
   }} />

@@ -651,6 +651,7 @@ function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promi
         if (photo && !withPhoto) toast.error('The photo didn’t upload. The problem is sent without it.')
         const ok = await send(`/api/equipment/${row.id}`, 'PATCH', { action: 'problem', id, canUse, note, photo: withPhoto })
         setSaving(false)
+        if (ok && withPhoto && ok.photo !== true) toast.error('The photo didn’t save (an image up to 15 MB). The problem is sent.')
         if (ok) {
           toast.success('Sent. A task went to the fleet person.')
           await onSaved()

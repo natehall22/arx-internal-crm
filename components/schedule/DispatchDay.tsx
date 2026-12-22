@@ -57,6 +57,8 @@ export type DispatchDayProps = {
   canViewBilling: boolean
   /** The company's "Crew day (hours)" (lib/crew-day.ts). */
   dayHours?: number
+  /** Fleet is on and this person manages it: the column shows gear that is out of service and needed that day. */
+  fleetOn?: boolean
 }
 
 const PILL: Record<DispatchTone, string> = {
@@ -95,7 +97,7 @@ async function loadDay(day: string, visitsOn: boolean): Promise<Data> {
   }
 }
 
-export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS }: DispatchDayProps) {
+export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS, fleetOn = false }: DispatchDayProps) {
   const [day, setDay] = React.useState(initialDay)
   const [data, setData] = React.useState<Data | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -109,11 +111,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   // Fleet (read-only): a crew's assigned gear that is Out of service. Empty when Fleet is off or the person doesn't manage it.
   const [fleetDown, setFleetDown] = React.useState<Record<string, string[]>>({})
   React.useEffect(() => {
+    if (!fleetOn) return
     void fetch(`/api/equipment/crew-status?day=${day}`, { cache: 'no-store', credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { down?: Record<string, string[]> } | null) => setFleetDown(d?.down ?? {}))
       .catch(() => undefined)
-  }, [day])
+  }, [day, fleetOn])
   const dragged = React.useRef<string | null>(null)
   /** Only the newest read is shown: an older one that answers late never puts a moved card back. */
   const reads = React.useRef(0)

@@ -43,18 +43,23 @@ export async function loadVisitEquipment(admin: SupabaseClient, orgId: string, w
 }
 
 /**
- * Every machine a crew's day needs (distinct ids), by the sheet's own rule: a visit's own list, else (service visits only) its
- * plan's; a job stop's visit-level list. Fleet's "Before you roll" checks these against the crew's equipment.
+ * The machines each stop needs, by the sheet's own rule: a visit's own list, else (service visits only) its plan's; a job stop's
+ * visit-level list. Two reads for any number of stops. Fleet ("Before you roll", the Dispatch chip) checks these against the gear.
  */
-export async function loadDayMachineIds(admin: SupabaseClient, orgId: string, visits: ReadonlyArray<{ id: string; planId: string; step: string }>, jobStopIds: readonly string[]): Promise<string[]> {
+export async function loadStopMachineIds(admin: SupabaseClient, orgId: string, visits: ReadonlyArray<{ id: string; planId: string; step: string }>, jobStopIds: readonly string[]): Promise<Map<string, string[]>> {
   const { resolveEquipment } = await import('@/lib/truck-sheet')
   const { SERVICE_STEP } = await import('@/lib/service-plans')
   const planIds = Array.from(new Set(visits.filter((v) => v.step === SERVICE_STEP).map((v) => v.planId)))
   const [plans, own] = await Promise.all([loadPlanEquipment(admin, orgId, planIds), loadVisitEquipment(admin, orgId, [...visits.map((v) => v.id), ...jobStopIds])])
-  const out = new Set<string>()
-  for (const v of visits) for (const id of resolveEquipment(own.get(v.id), v.step === SERVICE_STEP ? plans.get(v.planId) : null)) out.add(id)
-  for (const id of jobStopIds) for (const m of resolveEquipment(own.get(id), null)) out.add(m)
-  return Array.from(out)
+  const out = new Map<string, string[]>()
+  for (const v of visits) out.set(v.id, resolveEquipment(own.get(v.id), v.step === SERVICE_STEP ? plans.get(v.planId) : null))
+  for (const id of jobStopIds) out.set(id, resolveEquipment(own.get(id), null))
+  return out
+}
+
+/** Every machine a crew's day needs (distinct ids). */
+export async function loadDayMachineIds(admin: SupabaseClient, orgId: string, visits: ReadonlyArray<{ id: string; planId: string; step: string }>, jobStopIds: readonly string[]): Promise<string[]> {
+  return Array.from(new Set(Array.from((await loadStopMachineIds(admin, orgId, visits, jobStopIds)).values()).flat()))
 }
 
 /** Machine names for ids (turned-off items too: a plan keeps showing a machine the office later retired). Items of another company are never found. */
