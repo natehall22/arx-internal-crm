@@ -6,11 +6,14 @@ import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
-import { resolveOpsAccess } from '@/lib/ops-access'
+import { resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import ProductionCalendarClient, { type ProductionCalendarCrew, type ProductionCalendarJob } from '../calendar/ProductionCalendarClient'
 import InstallScheduleClient from './InstallScheduleClient'
+import DispatchDay from '@/components/schedule/DispatchDay'
+import { dispatchDay } from '@/lib/dispatch'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleViewFor } from '@/lib/schedule-view'
@@ -34,10 +37,11 @@ function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
  * one screen, 2 clicks to put a sold job on a sub's day); "Calendar" is the production calendar of scheduled jobs.
  * Replaces the separate /ops/schedule and /ops/calendar screens (/ops/calendar redirects here).
  */
-export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string } }) {
+export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string; day?: string } }) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
-  const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
+  const access = await resolveOpsAccess(admin, authUser.id, profile)
+  const { canJobBoard } = access
   if (!canJobBoard) redirect('/dashboard')
   // Ready to bill / Hours to bill moved to Money → Billing (/billing); their old links land there.
   if (searchParams?.view === 'billing') redirect('/billing?view=ready')
@@ -53,6 +57,21 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const visits = view === 'visits'
   const calendar = view === 'calendar'
   const all = view === 'all'
+  const day = view === 'day'
+  let dispatch: React.ComponentProps<typeof DispatchDay> | null = null
+  if (day) {
+    const timeZone = await loadOrgTimeZone(admin, profile.org_id)
+    const now = new Date()
+    const moneyGates = await resolveJobMoneyGates(admin, profile, access)
+    dispatch = {
+      initialDay: dispatchDay(searchParams?.day, now, timeZone),
+      today: dispatchDay(null, now, timeZone),
+      visitsOn,
+      canEdit: access.canEditJobs,
+      canViewCosts: access.canViewJobFinancials,
+      canViewBilling: moneyGates.books,
+    }
+  }
   let calendarJobs: ProductionCalendarJob[] = []
   let crews: ProductionCalendarCrew[] = []
   let calendarTrades: Array<{ slug: string; label: string; active?: boolean }> = []
@@ -95,10 +114,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         {visitsOn ? (
           <Link href="/ops/schedule" className={tab(visits)} aria-current={visits ? 'page' : undefined}>{visitsWord}</Link>
         ) : null}
-        <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(!calendar && !visits && !all)} aria-current={!calendar && !visits && !all ? 'page' : undefined}>Board</Link>
+        <Link href="/ops/schedule?view=day" className={tab(day)} aria-current={day ? 'page' : undefined}>Day · crews</Link>
+        <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(view === 'board')} aria-current={view === 'board' ? 'page' : undefined}>Board</Link>
         <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>
       </nav>
-      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
+      {dispatch ? <DispatchDay {...dispatch} /> : all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
     </div>
   )
 }

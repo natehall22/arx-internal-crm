@@ -295,12 +295,18 @@ export async function GET(request: Request) {
     const crew_id = searchParams.get('crew_id')
     const date_from = searchParams.get('date_from')
     const date_to = searchParams.get('date_to')
+    // One job in the board's own shape (the Dispatch day view opens the board's side panel on it).
+    const id = searchParams.get('id')
 
     let query = adminClient
       .from('production_jobs')
       .select(opsBoardJobsSelectEmbedded())
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
+
+    if (id) {
+      query = query.eq('id', id)
+    }
 
     if (status && status !== 'all') {
       query = query.eq('status', status)

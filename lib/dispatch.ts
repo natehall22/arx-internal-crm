@@ -1,0 +1,232 @@
+/**
+ * Dispatch = the Schedule's day view by crew (pure, client-safe). It has NO loader and NO writer of its own:
+ *   - rows come from the screens' own APIs: GET /api/ops/install-schedule (trade crews + the to-be-scheduled queue) and, for companies
+ *     with service plans, GET /api/ops/visits;
+ *   - a move posts to the screens' own write routes: /api/ops/install-schedule/assign (→ assignInstallTradeAsStaff) or
+ *     /api/ops/visits/[id] `assign` (→ applyVisitAction).
+ * Days are the company's calendar days (bare YYYY-MM-DD), so the arithmetic here cannot be shifted by DST.
+ */
+import { daysBetweenDateOnly } from '@/lib/schedule-window'
+import { calendarDaySpan, HALF_DAY_HOURS, installDaysOrDefault } from '@/lib/job-trades'
+import { addDaysYmd, isYmd, ymdInZone } from '@/lib/service-plans'
+
+/** One crew's working day. There is no per-crew hours setting yet (crews.daily_capacity is jobs per day on the old roofing list). */
+export const CREW_DAY_HOURS = HALF_DAY_HOURS * 2
+
+export const UNASSIGNED = 'unassigned'
+
+/** The day on screen: the asked day when it is a real YYYY-MM-DD, else today in the company's time zone. */
+export function dispatchDay(asked: string | null | undefined, now: Date, timeZone: string): string {
+  if (asked && isYmd(asked) && addDaysYmd(asked, 0) === asked) return asked
+  return ymdInZone(now, timeZone)
+}
+
+/** Hours a trade takes ON `day`: ½ = 4, 1 = 8, 1½ = 8 then 4, 2 = 8 and 8. 0 = it is not on that day. */
+export function tradeHoursOn(start: string, installDays: unknown, day: string): number {
+  const index = daysBetweenDateOnly(start, day)
+  if (index < 0 || index >= calendarDaySpan(installDays)) return 0
+  return Math.min(1, installDaysOrDefault(installDays) - index) * CREW_DAY_HOURS
+}
+
+export type CrewLoad = { planned: number; unknown: number; over: number; free: number; pct: number; label: string; freeLabel: string }
+
+const h = (n: number) => `${Math.round(n * 100) / 100}h`
+
+/** `hours` of each card in one crew's column; null = nobody set hours for it (never counted as zero work). */
+export function crewLoad(hours: ReadonlyArray<number | null>): CrewLoad {
+  const planned = hours.reduce<number>((a, n) => a + (n ?? 0), 0)
+  const unknown = hours.filter((n) => n === null).length
+  const over = Math.max(0, planned - CREW_DAY_HOURS)
+  const free = Math.max(0, CREW_DAY_HOURS - planned)
+  return {
+    planned,
+    unknown,
+    over,
+    free,
+    pct: Math.min(100, Math.round((planned / CREW_DAY_HOURS) * 100)),
+    label: `${h(planned)} planned${unknown ? ` · ${unknown} with no hours` : ''}`,
+    freeLabel: over > 0 ? `${h(over)} over` : unknown ? `up to ${h(free)} free` : `${h(free)} free`,
+  }
+}
+
+export type DispatchTone = 'waiting' | 'scheduled' | 'on_site' | 'done' | 'skipped'
+
+export type DispatchCard = {
+  /** `wo:<id>` or `visit:<id>`. */
+  key: string
+  id: string
+  kind: 'trade' | 'visit'
+  /** UNASSIGNED, a crew (sub) id, or `person:<userId>` for a visit that is a person's own step. */
+  column: string
+  columnName: string | null
+  jobId: string | null
+  /** null = no hours set. */
+  hours: number | null
+  /** 'HH:MM' or null. */
+  time: string | null
+  where: string
+  what: string
+  status: string
+  tone: DispatchTone
+  /** Why it cannot change crew; null = it can. */
+  locked: string | null
+  note: string | null
+  /** The trade's first day; null = not on the schedule yet (the queue). */
+  start: string | null
+  installDays: number
+  customerName: string | null
+  address: string | null
+  workOrderNumber: string | null
+}
+
+export type ScheduledTradeRow = {
+  id: string
+  job_id: string
+  job_number: string
+  trade: string
+  customer_name: string | null
+  address_text: string | null
+  lot_label?: string | null
+  scheduled_date: string
+  scheduled_time_start: string | null
+  install_days: number
+  assigned_sub_id: string
+  status: string
+}
+
+export type QueueTradeRow = {
+  id: string
+  job_id: string
+  job_number: string
+  trade: string
+  customer_name: string | null
+  address_text: string | null
+  lot_label?: string | null
+  job_status: string
+}
+
+export type DayVisitRow = {
+  id: string
+  workOrderNumber: string | null
+  planName: string
+  stepLabel: string | null
+  step: string
+  status: string
+  scheduledDate: string
+  customerName: string | null
+  address: string | null
+  subId: string | null
+  subName: string | null
+  userId: string | null
+  userName: string | null
+  estimatedHours?: number | null
+}
+
+const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s)
+const DONE = 'Done work stays with its crew'
+export const STARTED = 'Work has started: change it on the job'
+
+export function dispatchCards(input: {
+  day: string
+  today: string
+  scheduled: readonly ScheduledTradeRow[]
+  queue: readonly QueueTradeRow[]
+  visits: readonly DayVisitRow[]
+  tradeLabel: (slug: string) => string
+}): DispatchCard[] {
+  const { day, today, tradeLabel } = input
+  const out: DispatchCard[] = []
+  for (const t of input.scheduled) {
+    const hours = tradeHoursOn(t.scheduled_date, t.install_days, day)
+    if (!hours) continue
+    const tone: DispatchTone = t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'on_site' : 'scheduled'
+    const span = calendarDaySpan(t.install_days)
+    out.push({
+      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id, columnName: null, jobId: t.job_id, hours,
+      time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
+      where: t.lot_label || t.address_text || t.customer_name || t.job_number,
+      what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
+      status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : 'Scheduled', tone,
+      locked: tone === 'done' ? DONE : tone === 'on_site' ? STARTED : null,
+      note: span > 1 ? `Day ${daysBetweenDateOnly(t.scheduled_date, day) + 1} of ${span} · moving it moves both days` : null,
+      start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+    })
+  }
+  for (const t of input.queue) {
+    out.push({
+      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: UNASSIGNED, columnName: null, jobId: t.job_id, hours: null, time: null,
+      where: t.lot_label || t.address_text || t.customer_name || t.job_number,
+      what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
+      status: sentence(t.job_status), tone: 'waiting',
+      locked: day < today ? 'Go to today or later to schedule it' : null,
+      note: null, start: null, installDays: 1, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+    })
+  }
+  for (const v of input.visits) {
+    if (v.status === 'cancelled' || v.scheduledDate !== day) continue
+    const tone: DispatchTone = v.status === 'completed' ? 'done' : v.status === 'skipped' ? 'skipped' : v.subId || v.userId ? 'scheduled' : 'waiting'
+    const person = !v.subId && v.userId ? v.userId : null
+    out.push({
+      key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
+      jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: null,
+      where: v.address || v.customerName || 'Visit',
+      what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
+      status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
+      locked: tone === 'done' ? DONE : tone === 'skipped' ? 'Skipped visits are not moved' : person ? 'This visit is a person’s, not a crew’s' : null,
+      note: null, start: v.scheduledDate, installDays: 1, customerName: v.customerName, address: v.address, workOrderNumber: v.workOrderNumber,
+    })
+  }
+  return out.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
+}
+
+export type DispatchColumn = { id: string; name: string; droppable: boolean; cards: DispatchCard[] }
+
+/**
+ * Active crews in their list order, then anyone else holding work that day (a turned-off crew, a person's visit), then
+ * "Not assigned". Nothing on the day is ever dropped for lack of a column.
+ */
+export function dispatchColumns(crews: ReadonlyArray<{ id: string; name: string }>, cards: readonly DispatchCard[]): DispatchColumn[] {
+  const cols: DispatchColumn[] = crews.map((c) => ({ id: c.id, name: c.name, droppable: true, cards: [] }))
+  const byId = new Map(cols.map((c) => [c.id, c]))
+  const waiting: DispatchColumn = { id: UNASSIGNED, name: 'Not assigned', droppable: false, cards: [] }
+  for (const card of cards) {
+    let col = card.column === UNASSIGNED ? waiting : byId.get(card.column)
+    if (!col) {
+      col = { id: card.column, name: card.columnName ?? 'Inactive crew', droppable: false, cards: [] }
+      byId.set(col.id, col)
+      cols.push(col)
+    }
+    col.cards.push(card)
+  }
+  return [...cols, waiting]
+}
+
+/** May this card go to that crew? (Same crew = nothing to do, so a second drop sends nothing.) */
+export function canMoveTo(card: DispatchCard, crewId: string, crews: ReadonlyArray<{ id: string }>): boolean {
+  return !card.locked && card.column !== crewId && crews.some((c) => c.id === crewId)
+}
+
+/** The request for a move: always one of the screens' own write routes. A scheduled trade sends no date (crew change only). */
+export function moveRequest(card: DispatchCard, crewId: string, day: string): { url: string; body: Record<string, unknown> } {
+  if (card.kind === 'visit') return { url: `/api/ops/visits/${card.id}`, body: { action: 'assign', subId: crewId } }
+  return { url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: crewId, ...(card.start ? {} : { scheduledDate: day }) } }
+}
+
+/** What happened to the crew's calendar invite, from the assign route's answer (the Board and Dispatch say it the same way). */
+export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
+  if (body?.calendar === 'synced') {
+    // A synced event only reaches the sub if they are an attendee on it, which requires a scheduling email on file.
+    return body.subNotified
+      ? { message: `Scheduled — ${crewName} was emailed the calendar invite.`, tone: 'success' }
+      : { message: `Scheduled, but ${crewName} was not notified — add a scheduling email to their record to send install invites.`, tone: 'warning' }
+  }
+  if (body?.calendar === 'no_token') return { message: 'Job scheduled — no calendar invite was sent because the scheduling user hasn’t connected a calendar.', tone: 'warning' }
+  if (body?.calendar === 'failed') return { message: 'Job scheduled, but the calendar invite failed to send.', tone: 'warning' }
+  return { message: 'Job scheduled.', tone: 'success' }
+}
+
+/** The days of a booking on which the crew's shared calendar already shows busy (warn, never block). */
+export function busyDatesInRange(busy: ReadonlySet<string> | undefined, startIso: string, installDays: unknown): string[] {
+  if (!busy || busy.size === 0) return []
+  return Array.from({ length: calendarDaySpan(installDays) }, (_, i) => addDaysYmd(startIso, i)).filter((d) => busy.has(d))
+}

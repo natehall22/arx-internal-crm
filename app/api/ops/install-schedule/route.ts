@@ -9,6 +9,7 @@ import { addDaysToDateOnly } from '@/lib/install-calendar'
 import { installDaysOrDefault } from '@/lib/job-trades'
 import { loadOrgTrades, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
 import { ensureJobTrades } from '@/lib/job-trades-db'
+import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import { canRollTrade } from '@/lib/work-order-rolls'
@@ -32,6 +33,7 @@ const BOARD_JOB_COLUMNS = `
   project_id,
   accepted_proposal_id,
   linked_proposal_id,
+  property_id,
   customer:customers(id, name),
   project:projects(sold_roof_squares, opportunity_id)
 `
@@ -48,6 +50,8 @@ type BoardJobRow = {
   project_id: string | null
   accepted_proposal_id?: string | null
   linked_proposal_id?: string | null
+  property_id?: string | null
+  development?: { name: string; lot: string | null } | null
   customer?: { id: string; name: string | null } | { id: string; name: string | null }[] | null
   project?: unknown
   sold_squares?: number | null
@@ -70,6 +74,12 @@ const BOARD_TRADE_COLUMNS =
 
 /** Jobs whose crews still need scheduling. */
 const OPEN_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress']
+
+/** "Golden · Lot 18" for a builder's lot (the Dispatch day view's card title), else null. */
+function lotLabel(row: BoardJobRow): string | null {
+  const d = row.development
+  return d ? [d.name, d.lot ? `Lot ${d.lot}` : null].filter(Boolean).join(' · ') : null
+}
 
 function customerName(row: BoardJobRow): string | null {
   const c = row.customer
@@ -193,6 +203,7 @@ export async function GET(request: Request) {
   // Reuse the board's existing squares resolution instead of re-deriving it here.
   await enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs)
   await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)
+  await enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>)
   const jobById = new Map(jobs.map((j) => [j.id, j]))
 
   // "Not ready — roll" (and its count) is for companies that run service plans; the Board is unchanged for the rest.
@@ -211,6 +222,7 @@ export async function GET(request: Request) {
         trade: t.trade,
         customer_name: customerName(job),
         address_text: job.address_text,
+        lot_label: lotLabel(job),
         scheduled_date: t.scheduled_date,
         scheduled_time_start: t.scheduled_time_start,
         install_days: installDaysOrDefault(t.install_days),
@@ -237,6 +249,7 @@ export async function GET(request: Request) {
         trade: t.trade,
         customer_name: customerName(job),
         address_text: job.address_text,
+        lot_label: lotLabel(job),
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         sold_at: job.sale_date ?? job.created_at,
