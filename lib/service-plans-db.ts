@@ -1735,11 +1735,11 @@ export async function loadVisitStatusRows(
   admin: SupabaseClient,
   orgId: string,
   opts: { from: string; to: string; scope?: CategoryScope }
-): Promise<Array<{ id: string; status: string; scheduledDate: string; subId: string | null; userId: string | null }>> {
-  type Raw = { id: string; status: string; scheduled_date: string; assigned_sub_id: string | null; assigned_user_id: string | null; customer_id: string | null }
+): Promise<Array<{ id: string; status: string; scheduledDate: string; subId: string | null; userId: string | null; estimatedHours: number | null }>> {
+  type Raw = { id: string; status: string; scheduled_date: string; assigned_sub_id: string | null; assigned_user_id: string | null; customer_id: string | null; estimated_hours: number | string | null }
   const all: Raw[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await visitQuery(admin, orgId, opts, 'id, status, scheduled_date, assigned_sub_id, assigned_user_id, customer_id')
+    const { data, error } = await visitQuery(admin, orgId, opts, 'id, status, scheduled_date, assigned_sub_id, assigned_user_id, customer_id, estimated_hours')
       .order('scheduled_date')
       .order('id')
       .range(from, from + 999)
@@ -1752,7 +1752,7 @@ export async function loadVisitStatusRows(
     if (rows.length < 1000) break
   }
   const seen = opts.scope?.limited ? await filterByCustomerScope(admin, orgId, opts.scope, all, (r) => r.customer_id) : all
-  return seen.map((r) => ({ id: r.id, status: r.status, scheduledDate: r.scheduled_date, subId: r.assigned_sub_id, userId: r.assigned_user_id }))
+  return seen.map((r) => ({ id: r.id, status: r.status, scheduledDate: r.scheduled_date, subId: r.assigned_sub_id, userId: r.assigned_user_id, estimatedHours: r.estimated_hours === null || r.estimated_hours === undefined || r.estimated_hours === '' ? null : Number.isFinite(Number(r.estimated_hours)) ? Number(r.estimated_hours) : null }))
 }
 
 /**
