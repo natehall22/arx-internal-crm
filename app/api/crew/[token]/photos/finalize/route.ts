@@ -7,6 +7,8 @@ import { finalizeJobPhotoUpload } from '@/lib/job-photo-upload'
 import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { DAILY_LOG_TAG } from '@/lib/project-tools/daily-logs-db'
+import { checklistKeyOfPhotoTag } from '@/lib/job-checklist'
+import { tickChecklistFromPhoto } from '@/lib/job-checklist-db'
 
 export const runtime = 'nodejs'
 
@@ -41,7 +43,9 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const photoTag = typeof body?.photo_tag === 'string' ? body.photo_tag : ''
   // A daily-log photo (project tools) is a note's picture, not a walk-around angle: it never completes the trade.
   const isDailyLog = photoTag === DAILY_LOG_TAG && (await isOrgFeatureOn(link.ctx.orgId, 'projectTools'))
-  if (!isDailyLog && !(CREW_PHOTO_TAGS as readonly string[]).includes(photoTag)) {
+  // A job checklist photo item (`checklist:<item>`, lib/job-checklist.ts): ticks that item on the token's own job, never completes the trade.
+  const isChecklist = checklistKeyOfPhotoTag(photoTag) !== null
+  if (!isDailyLog && !isChecklist && !(CREW_PHOTO_TAGS as readonly string[]).includes(photoTag)) {
     return NextResponse.json({ error: 'Invalid photo type' }, { status: 400 })
   }
 
@@ -70,6 +74,10 @@ export async function POST(request: Request, { params }: { params: { token: stri
     return NextResponse.json({ error: result.error }, { status: result.status })
   }
   if (isDailyLog) return NextResponse.json({ ok: true, photoId: result.photo.id, tradeDone: false })
+  if (isChecklist) {
+    await tickChecklistFromPhoto(admin, { orgId: link.ctx.orgId, jobId: link.ctx.jobId, photoTag, crewName: await crewNameOf(admin, link.ctx.orgId, link.ctx.workOrderId) })
+    return NextResponse.json({ ok: true, photoId: result.photo.id, tradeDone: false })
+  }
   // The 4th walk-around angle IS "this crew is done" — record it here instead of
   // waiting for ops to tap "mark done". Never completes the job itself.
   let tradeDone = false
@@ -84,4 +92,13 @@ export async function POST(request: Request, { params }: { params: { token: stri
     console.error('[crew finalize] auto-complete trade failed', link.ctx.workOrderId, error)
   }
   return NextResponse.json({ ok: true, photoId: result.photo.id, tradeDone })
+}
+
+/** The crew this trade link belongs to (its work order's sub), for "who ticked it". */
+async function crewNameOf(admin: ReturnType<typeof createServiceClient>, orgId: string, workOrderId: string): Promise<string> {
+  const { data: wo } = await admin.from('work_orders').select('assigned_sub_id').eq('id', workOrderId).eq('org_id', orgId).maybeSingle()
+  const subId = (wo as { assigned_sub_id?: string | null } | null)?.assigned_sub_id
+  if (!subId) return 'Crew'
+  const { data: sub } = await admin.from('sub_contractors').select('company_name').eq('id', subId).eq('org_id', orgId).maybeSingle()
+  return (sub as { company_name?: string | null } | null)?.company_name || 'Crew'
 }

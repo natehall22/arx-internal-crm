@@ -19,7 +19,9 @@ import { beforeYouText } from '@/lib/before-you'
 import { CANT_FINISH_ROLL_REASON, durationText, flowStopsOf, loadList, sideBySideGroup, type CantFinishReason, type FlowStop } from '@/lib/crew-flow'
 import { newTapId as newOutboxTapId, setOutboxGate, setOutboxOwner, useTimeClockQueue } from '@/lib/time-clock-queue'
 import { UPLOADED_EVENT as CREW_PHOTO_UPLOADED, crewPhotosBusy, flushCrewPhotos, queueCrewPhotos, useCrewPhotoQueue } from '@/lib/crew-photo-queue'
-import { applyVisitOverlay, crewDayOverlay, offlineNote, overlayItems } from '@/lib/crew-offline'
+import { applyJobChecklistOverlay, applyVisitOverlay, crewDayOverlay, offlineNote, overlayItems } from '@/lib/crew-offline'
+import { CHECKLIST_PHOTO_TAG_PREFIX, checklistBlocker, checklistPhotoTag, type ChecklistRow } from '@/lib/job-checklist'
+import JobChecklistCard, { CheckRow, type CrewChecklistRow } from './JobChecklistCard'
 import { forgetCrewPage, registerCrewServiceWorker } from '@/lib/service-worker-scope'
 import CrewOutboxBanner from './CrewOutboxBanner'
 import { ROLL_REASONS, type RollReason as RollReasonKey } from '@/lib/work-order-rolls'
@@ -106,6 +108,7 @@ export default function CrewDayList({
   renderedAt = '',
   timeZone = 'UTC',
   viewerId = null,
+  checklists = {},
 }: {
   token: string
   crewName: string
@@ -144,6 +147,8 @@ export default function CrewDayList({
   timeZone?: string
   /** My day only: the signed-in person (their taps and saved page are theirs alone on a shared phone). Null on a texted link. */
   viewerId?: string | null
+  /** Each project job's checklist (lib/job-checklist-db.ts loadJobChecklists), by job id. Missing = no checklist (or the database update is not in). */
+  checklists?: Record<string, ChecklistRow[]>
 }) {
   const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
@@ -219,6 +224,8 @@ export default function CrewDayList({
     setBusy(null)
   }
   const [afterTags, setAfterTags] = useState<Record<string, string[]>>(initialAfterTags)
+  /** Checklist photo items uploaded since this page was read, per stop (their item keys). */
+  const [checklistPhotosUp, setChecklistPhotosUp] = useState<Record<string, string[]>>({})
   const stopsDone = useMemo(() => new Set(overlay.stopsDone), [overlay])
   /** A gated stop's angles: on the server, uploaded since, or still on the phone (a queued photo counts as taken). */
   const tagsFor = (id: string): string[] | undefined => {
@@ -232,6 +239,7 @@ export default function CrewDayList({
       const d = (e as CustomEvent<{ stopId: string; tag: string | null }>).detail
       if (!d?.stopId) return
       setPhotosUp((m) => ({ ...m, [d.stopId]: (m[d.stopId] ?? 0) + 1 }))
+      if (d.tag?.startsWith(CHECKLIST_PHOTO_TAG_PREFIX)) setChecklistPhotosUp((m) => ({ ...m, [d.stopId]: [...(m[d.stopId] ?? []), d.tag!.slice(CHECKLIST_PHOTO_TAG_PREFIX.length)] }))
       if (d.tag) setAfterTags((m) => (m[d.stopId] && !m[d.stopId].includes(d.tag!) ? { ...m, [d.stopId]: [...m[d.stopId], d.tag!] } : m))
     }
     window.addEventListener(CREW_PHOTO_UPLOADED, on)
@@ -622,6 +630,42 @@ export default function CrewDayList({
   // ---- Pieces of a stop card ----
   const photoBaseOf = (p: CrewProjectStop) => (p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null)
 
+  /** The job's checklist as this phone shows it: the server's list + waiting ticks / signatures + photos still on the phone or sent since. */
+  function jobChecklistOf(p: CrewProjectStop): CrewChecklistRow[] | null {
+    const base = checklists[p.jobId]
+    if (!base || base.length === 0) return null
+    const keys = new Set<string>()
+    for (const s of projects.filter((x) => x.jobId === p.jobId)) {
+      for (const t of photoQ.byStop[s.id]?.tags ?? []) if (t.startsWith(CHECKLIST_PHOTO_TAG_PREFIX)) keys.add(t.slice(CHECKLIST_PHOTO_TAG_PREFIX.length))
+      for (const k of checklistPhotosUp[s.id] ?? []) keys.add(k)
+    }
+    return applyJobChecklistOverlay(base, overlay.jobChecklist[p.jobId], keys)
+  }
+
+  function jobChecklistBlock(p: CrewProjectStop) {
+    const items = jobChecklistOf(p)
+    if (!items) return null
+    const url = `/api/crew/day/${token}/jobs/${p.jobId}/checklist`
+    const photoBase = photoBaseOf(p)
+    return (
+      <JobChecklistCard
+        items={items}
+        photoBase={photoBase}
+        onTick={(label, done) => {
+          setError(null)
+          enqueue(url, { action: 'tick', label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'ticked' : 'unticked'}` })
+        }}
+        onPhoto={(label, file) => {
+          if (photoBase) void queueCrewPhotos(p.id, photoBase, [file], checklistPhotoTag(label)).catch(() => setError('Couldn’t save the photo on this phone. Try again.'))
+        }}
+        onSign={(label, name, signature) => {
+          setError(null)
+          enqueue(url, { action: 'signoff', label, name, signature, at: new Date().toISOString() }, undefined, { label: `${label} signed` })
+        }}
+      />
+    )
+  }
+
   function readBox(id: string) {
     const p = projectOf(id)
     const v = visitOf(id)
@@ -680,11 +724,13 @@ export default function CrewDayList({
       </a>
     ) : null
     const notChecked = v ? unchecked(v.checklist) : []
+    // "Mark done" stays locked until every item of the job's checklist is ticked (the server refuses it too).
+    const checklistLock = p ? checklistBlocker(jobChecklistOf(p) ?? []) : null
     return (
       <FinishSheet
         pallets={p && pallets[p.jobId] ? { sold: pallets[p.jobId].sold, used: palletsUsed[p.jobId] ?? null } : null}
         photos={photos}
-        photosMissing={gated ? afterPhotosRefusal(tags) : null}
+        photosMissing={(gated ? afterPhotosRefusal(tags) : null) ?? checklistLock}
         allowNote={!!v || !!(p && pallets[p.jobId])}
         results={v?.resultOptions ?? []}
         warning={notChecked.length ? `Not checked: ${notChecked.map((c) => c.label).join(', ')}. Done anyway is OK.` : null}
@@ -748,6 +794,7 @@ export default function CrewDayList({
             ) : null}
             {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
             {v ? <>{visitChecklist(v)}</> : null}
+            {p ? jobChecklistBlock(p) : null}
             {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /> : null}
             {m === 'finish' ? finishPanel(s.id) : m ? null : (
               <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
@@ -798,18 +845,7 @@ export default function CrewDayList({
                   <ul className="mt-3 flex flex-col gap-2" aria-label="Services to do">
                     {v.checklist.map((c) => (
                       <li key={c.label}>
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={c.done}
-                          className={`flex min-h-[52px] w-full items-center gap-3 rounded-lg border-2 px-3 text-left text-lg font-semibold ${c.done ? 'border-green-800 bg-green-50' : 'border-[#2c2c2a] bg-white'}`}
-                          onClick={() => void toggleLine(v, c.label, !c.done)}
-                        >
-                          <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded border-2 text-xl leading-none ${c.done ? 'border-green-800 bg-green-800 text-white' : 'border-[#2c2c2a] bg-white'}`}>
-                            {c.done ? '✓' : ''}
-                          </span>
-                          <span className="min-w-0 break-words">{c.label}</span>
-                        </button>
+                        <CheckRow label={c.label} done={c.done} onClick={() => void toggleLine(v, c.label, !c.done)} />
                       </li>
                     ))}
                   </ul>

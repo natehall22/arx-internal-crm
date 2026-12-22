@@ -52,6 +52,8 @@ interface OpsClientProps {
   workBoardTargets?: WorkBoardTargets
   /** The company's time zone (orgs.timezone): "days in stage" and "today" are its calendar days. */
   timeZone?: string
+  /** Job checklists are on (service plans on and the database update in): the job panel gets a Checklist tab. */
+  checklists?: boolean
 }
 
 function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
@@ -89,6 +91,7 @@ export default function OpsClient({
   canEditJobs = false,
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
+  checklists = false,
 }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
@@ -364,6 +367,7 @@ export default function OpsClient({
         ownerName={panelOwnerId ? ([...people, ...(jobOwners.others ?? [])].find((p) => p.id === panelOwnerId)?.name ?? 'Former user') : null}
         canViewCosts={canViewJobFinancialsProp}
         canViewBilling={canViewJobBilling}
+        checklists={checklists}
       />
 
       <div className="max-w-[1800px] mx-auto px-4 py-6">

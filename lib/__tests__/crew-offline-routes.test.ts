@@ -36,6 +36,7 @@ jest.mock('@/lib/crew-day-projects', () => ({ loadCrewProjectStops: (...a: unkno
 jest.mock('@/lib/work-order-roll', () => ({ rollWorkOrder: (...a: unknown[]) => mockRoll(...a) }))
 jest.mock('@/lib/work-order-moves-db', () => ({ findCrewRoll: (...a: unknown[]) => mockFindRoll(...a) }))
 jest.mock('@/lib/crew-flow-db', () => ({ notifyOfficeCrewProblem: (...a: unknown[]) => mockNotify(...a) }))
+jest.mock('@/lib/job-checklist-db', () => ({ jobChecklistLock: async () => null }))
 jest.mock('@/lib/lot-pallets-db', () => ({ writeLotPalletsUsed: (...a: unknown[]) => mockPallets(...a) }))
 
 import { POST as visitAction } from '@/app/api/crew/day/[token]/visits/[id]/route'

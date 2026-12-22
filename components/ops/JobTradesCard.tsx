@@ -132,14 +132,14 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     })
   }
 
-  async function act(t: JobTradeView, action: 'complete' | 'reopen' | 'remove', override = false, reason?: string) {
+  async function act(t: JobTradeView, action: 'complete' | 'reopen' | 'remove', override = false, reason?: string, checklistOverride = false) {
     setBusyId(t.id)
     setNotice(null)
     try {
       const res = await fetch(`/api/ops/jobs/${jobId}/trades`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workOrderId: t.id, action, override, ...(reason ? { reason } : {}) }),
+        body: JSON.stringify({ workOrderId: t.id, action, override, ...(reason ? { reason } : {}), ...(checklistOverride ? { checklistOverride: true } : {}) }),
       })
       const data = await res.json().catch(() => null)
       // A lot that needs its four after photos: the office says why before it is marked done anyway (kept in the job's history).
@@ -147,7 +147,15 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         const why = window.prompt(`${t.label}: ${data.error}`)
         if (why && why.trim()) {
           setBusyId(null)
-          return act(t, 'complete', true, why.trim())
+          return act(t, 'complete', true, why.trim(), checklistOverride)
+        }
+        return
+      }
+      // The job's checklist is still open: the office may complete anyway (written to the job's history with who and when).
+      if (res.status === 409 && action === 'complete' && typeof data?.checklistOpen === 'string') {
+        if (window.confirm(`Checklist not finished — complete anyway?\n\n${data.checklistOpen}`)) {
+          setBusyId(null)
+          return act(t, 'complete', override, reason, true)
         }
         return
       }
@@ -155,7 +163,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         const missing = (data.missingPhotoTags as string[]).map((tag) => finalPhotoTagLabel(tag)).join(', ')
         if (window.confirm(`${t.label} is missing photos: ${missing}.\n\nMark it done anyway?`)) {
           setBusyId(null)
-          return act(t, 'complete', true)
+          return act(t, 'complete', true, undefined, checklistOverride)
         }
         return
       }

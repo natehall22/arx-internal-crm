@@ -1,7 +1,7 @@
 /**
  * Nightly auto-roll + end-of-day nudge — the company's settings (pure, client-safe). Stored at `orgs.settings.scheduling`
  * = { autoRoll: { enabled, hour }, endOfDay: { enabled, hour } }, written ONLY by PATCH /api/admin/scheduling-nightly (owners,
- * mergeOrgSettings path ['scheduling']; the generic settings save strips it). Nothing stored = both OFF, so a company that never
+ * mergeOrgSettings path ['scheduling']; the generic settings save strips it). The same object also holds `crewDayHours` (lib/crew-day.ts). Nothing stored = both OFF, so a company that never
  * turns them on is untouched. Hours are 0–23 in the company's own time zone.
  */
 export const SCHEDULING_SETTINGS_KEY = 'scheduling'

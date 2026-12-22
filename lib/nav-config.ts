@@ -270,8 +270,8 @@ export type MenuGroupId = 'top' | 'sell' | 'run' | 'money' | 'operations'
 export type MenuItem = { key: string; href: string; label: string }
 export type MenuGroup = { id: MenuGroupId; label: string | null; items: MenuItem[] }
 
-/** `from` = the visible page (or 'pipeline' section / canvass) the item stands for; missing = not built yet. `label` = menu word, else the page's own. */
-type Slot = { key: string; from?: string; label?: string }
+/** `from` = the visible page (or 'pipeline' section / canvass) the item stands for; missing = not built yet. `label` = menu word, else the page's own; `to` = a view of that page. */
+type Slot = { key: string; from?: string; label?: string; to?: string }
 
 const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot[] }> = [
   { id: 'top', label: null, slots: [{ key: 'today', from: '/today' }, { key: 'dashboard', from: '/dashboard' }] },
@@ -297,7 +297,8 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'jobs', from: '/ops', label: 'section:jobs' },
       { key: 'lots', from: '/ops/developments', label: 'Lots' },
       { key: 'schedule', from: '/ops/schedule' },
-      { key: 'dispatch' },
+      // The Schedule's day view by crew: shown to exactly the people who see Schedule.
+      { key: 'dispatch', from: '/ops/schedule', to: '/ops/schedule?view=day', label: 'Dispatch' },
       { key: 'tasks' },
       { key: 'team', from: '/team' },
       { key: 'checkups', from: '/ops/checkups' },
@@ -354,7 +355,7 @@ export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }
       const label = pages.get(slot.from)
       if (label === undefined) return []
       used.add(slot.from)
-      return [{ key: slot.key, href: slot.from, label: slot.label === 'section:jobs' ? (jobsWord ?? label) : (slot.label ?? label) }]
+      return [{ key: slot.key, href: slot.to ?? slot.from, label: slot.label === 'section:jobs' ? (jobsWord ?? label) : (slot.label ?? label) }]
     }),
   }))
   // A page added to NAV_SECTIONS without a slot here still shows (under Run): the menu can never lose a destination.
@@ -363,7 +364,8 @@ export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }
   if (order && order.join() !== BASE_NAV_ORDER.join()) {
     // Which section each row came from; a section's place is its place in the (profile-sorted) section list.
     const rank = (item: MenuItem) => {
-      const i = nav.sections.findIndex((s) => (item.key === 'pipeline' ? s.id === 'pipeline' : s.pages.includes(item.href) || (s.children.length === 0 && s.href === item.href)))
+      const page = item.href.split('?')[0]
+      const i = nav.sections.findIndex((s) => (item.key === 'pipeline' ? s.id === 'pipeline' : s.pages.includes(page) || (s.children.length === 0 && s.href === page)))
       return i === -1 ? nav.sections.length : i
     }
     for (const g of groups) g.items.sort((a, b) => rank(a) - rank(b))
