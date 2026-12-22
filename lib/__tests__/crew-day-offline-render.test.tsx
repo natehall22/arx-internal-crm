@@ -42,7 +42,9 @@ it('reopened offline: shows the taps made with no signal, how many saves wait, a
   })
   expect(screen.getByTestId('crew-offline-note').textContent).toContain('Offline — showing the day as of 6:42 AM')
   expect(screen.getByTestId('crew-outbox-waiting').textContent).toBe('2 saves waiting — they’ll send when you have signal')
-  expect(screen.getByTestId('done-stop').textContent).toContain('1 Oak St')
+  // Done stops are name-only (2026-12-22, Nathan): no address on a finished stop.
+  expect(screen.getByTestId('done-stop').textContent).toContain('Weekly mow — Done')
+  expect(screen.getByTestId('done-stop').textContent).not.toContain('1 Oak St')
   expect(screen.queryByText('2 Elm St')).toBeNull() // rolled away
   expect(screen.getByText(/Stop 2 rolled to the next working day/)).toBeTruthy()
   expect(document.body.textContent).not.toContain('Gate 4321') // the done visit's gate code is hidden

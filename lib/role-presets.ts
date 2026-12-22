@@ -16,6 +16,12 @@
 import { resolveOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
 export const FIELD_TECH_ROLE = 'field_tech'
+/**
+ * The subcontractor login role (`users.role = 'sub'`). Nobody is given it from the app (2026-12-22, security: a sub login would read
+ * company data through the member rules; the database denies it everything, migration 202612220200). Subs use the crew phone link.
+ */
+export const SUB_LOGIN_ROLE = 'sub'
+export const SUB_LOGIN_REFUSAL = 'Subcontractor logins are not available. Send the crew their phone link instead.'
 /** The Users screen's Role dropdown, in order (filtered per company by `roleOffered`). The AI connector's add_team_member reads it too. */
 export const USER_ROLE_CHOICES = [
   'admin',
