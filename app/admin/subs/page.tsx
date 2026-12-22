@@ -486,7 +486,7 @@ export default function SubContractorsPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="scheduling_email" className="block text-sm font-medium mb-2" style={{ color: '#2c2c2a' }}>
+                  <label htmlFor="scheduling_email" className="block text-sm font-medium mb-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Scheduling email
                   </label>
                   <input
@@ -496,9 +496,9 @@ export default function SubContractorsPage() {
                     onChange={(e) => setFormData(prev => ({ ...prev, scheduling_email: e.target.value }))}
                     placeholder="crew@example.com"
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg min-h-[44px]"
-                    style={{ color: '#2c2c2a' }}
+                    style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                   />
-                  <p className="text-sm mt-1" style={{ color: '#2c2c2a' }}>
+                  <p className="text-sm mt-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Where install invites go. Whenever a job is scheduled, moved, or cancelled, this
                     address gets a calendar invite with the date, address and job number.
                     <strong> Any email works</strong> — Gmail, Outlook, iCloud, whatever they already
@@ -509,7 +509,7 @@ export default function SubContractorsPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="scheduling_calendar_id" className="block text-sm font-medium mb-2" style={{ color: '#2c2c2a' }}>
+                  <label htmlFor="scheduling_calendar_id" className="block text-sm font-medium mb-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Calendar address (optional)
                   </label>
                   <input
@@ -519,9 +519,9 @@ export default function SubContractorsPage() {
                     onChange={(e) => setFormData(prev => ({ ...prev, scheduling_calendar_id: e.target.value }))}
                     placeholder="Leave blank to use the scheduling email above"
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg min-h-[44px]"
-                    style={{ color: '#2c2c2a' }}
+                    style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                   />
-                  <p className="text-sm mt-1" style={{ color: '#2c2c2a' }}>
+                  <p className="text-sm mt-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Only needed if the calendar the crew shares with {brandNames.shortName} (see below) is a{' '}
                     <strong>different</strong> address than the scheduling email above.{' '}
                     <strong>Leaving this blank is the normal case</strong> — {brandNames.shortName} will check the
@@ -533,7 +533,7 @@ export default function SubContractorsPage() {
                   borderColor: editingSub?.calendar_share_verified_at ? '#bbf7d0' : '#fde68a',
                   backgroundColor: editingSub?.calendar_share_verified_at ? '#f0fdf4' : '#fffbeb',
                 }}>
-                  <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: '#2c2c2a' }}>
+                  <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     <span aria-hidden="true">{editingSub?.calendar_share_verified_at ? '✅' : '⚠️'}</span>
                     {editingSub ? (
                       editingSub.calendar_share_verified_at ? (
@@ -556,13 +556,13 @@ export default function SubContractorsPage() {
                     <div className="mt-3">
                       {shareInstructions.ready ? (
                         <>
-                          <p className="text-sm" style={{ color: '#2c2c2a' }}>
+                          <p className="text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                             Text or read these steps to the crew so {brandNames.shortName} can see when they&apos;re already
                             busy before booking a new install:
                           </p>
                           <pre
                             className="mt-2 whitespace-pre-wrap text-sm p-3 bg-white border border-gray-200 rounded-lg"
-                            style={{ color: '#2c2c2a', fontFamily: 'inherit' }}
+                            style={{ color: 'rgb(var(--p-t-ink, 44 44 42))', fontFamily: 'inherit' }}
                           >
                             {calendarShareInstructions}
                           </pre>
@@ -570,13 +570,13 @@ export default function SubContractorsPage() {
                             type="button"
                             onClick={copyInstructions}
                             className="mt-2 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100"
-                            style={{ color: '#2c2c2a' }}
+                            style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                           >
                             {instructionsCopied ? 'Copied ✓' : 'Copy instructions'}
                           </button>
                         </>
                       ) : (
-                        <p className="text-sm font-medium" style={{ color: '#2c2c2a' }}>{shareInstructions.message}</p>
+                        <p className="text-sm font-medium" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{shareInstructions.message}</p>
                       )}
                     </div>
                   )}

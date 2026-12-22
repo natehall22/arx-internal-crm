@@ -171,7 +171,7 @@ interface ManagerAssignment {
 }
 
 /** Explicit dark ink for body text on light surfaces (project UI convention). */
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 const planTypeLabels: Record<string, string> = {
   flat_rate: 'Flat Rate',

@@ -41,7 +41,7 @@ export default function AuthShell({
   company: AuthShellCompany | null
 }) {
   return (
-    <div className="login-dark relative min-h-screen overflow-hidden bg-[#1A1917] text-[#F6F1E7] antialiased">
+    <div data-light-only className="login-dark relative min-h-screen overflow-hidden bg-[#1A1917] text-[#F6F1E7] antialiased">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"

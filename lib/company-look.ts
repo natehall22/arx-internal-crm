@@ -9,12 +9,12 @@
  *
  * ONE place maps a look to CSS variables (`lookVars`); the root layout puts them on <html> for the signed-in company on every
  * server render (no flash). Tailwind's `theme-*` tokens and the dial (components/ui/goal-ring.tsx) read the same variables.
- * Readability guard: text is always dark ink (#2c2c2a) on a light surface. A custom card / page color is lightened until ink
+ * Readability guard: text is always dark ink on a light surface (dark mode is per person and separate: lib/theme-tokens.ts). A custom card / page color is lightened until ink
  * reads at 7:1 or better; the selected-chip text picks dark or white, darkening the primary until it reads at 4.5:1.
  * Client-safe and dependency-free (tailwind.config.ts loads `THEME_TOKENS` from here).
  */
 
-export const LOOK_PRESETS = ['plain', 'precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'custom'] as const
+export const LOOK_PRESETS = ['plain', 'precision', 'arx_charcoal', 'cream_gold', 'navy_gold', 'pearl_sage', 'custom'] as const
 export type LookPreset = (typeof LOOK_PRESETS)[number]
 
 export const LOOK_PRESET_LABELS: Record<LookPreset, string> = {
@@ -23,6 +23,7 @@ export const LOOK_PRESET_LABELS: Record<LookPreset, string> = {
   arx_charcoal: 'Charcoal & Gold',
   cream_gold: 'Cream & Gold',
   navy_gold: 'Navy & Gold',
+  pearl_sage: 'Pearl & Sage',
   custom: 'Your colors',
 }
 
@@ -152,6 +153,21 @@ export type ThemeVars = {
   navText: string
   /** Faint lighter hover fill on the sidebar and top bar. */
   navHover: string
+  /** Top bar text and icons. */
+  topText: string
+  /** The current page's left bar and fill in the sidebar. */
+  navBar: string
+  navActiveBg: string
+  /** Card outline (the border-box layer), its width and top width. */
+  frame: string
+  frameW: string
+  frameTop: string
+  headerFrame: string
+  /** The company font (headings and body) and the soft tints behind the page. */
+  font: string
+  pageGlow: string
+  /** 'light' = the sidebar is a light surface (the menu then uses the light-background logo). */
+  navSurface: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -185,6 +201,16 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   topBar: '--theme-top-bar',
   navText: '--theme-nav-text',
   navHover: '--theme-nav-hover',
+  topText: '--theme-top-text',
+  navBar: '--theme-nav-bar',
+  navActiveBg: '--theme-nav-active-bg',
+  frame: '--theme-frame',
+  frameW: '--theme-frame-w',
+  frameTop: '--theme-frame-top',
+  headerFrame: '--theme-header-frame',
+  font: '--theme-font',
+  pageGlow: '--theme-page-glow',
+  navSurface: '--theme-nav-surface',
 }
 
 /**
@@ -222,14 +248,98 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   topBar: '#1f2937',
   navText: '#ffffff',
   navHover: '#374151',
+  topText: '#ffffff',
+  navBar: '#6a6119',
+  navActiveBg: 'rgba(255, 255, 255, 0.16)',
+  frame: 'none',
+  frameW: '1px',
+  frameTop: '1px',
+  headerFrame: 'none',
+  font: 'inherit',
+  pageGlow: 'none',
+  navSurface: 'dark',
 })
 
 /**
  * Ready-made looks. `precision` = Precision Maintenance's own calculator, its live "Luxury Cream" palette (owner direction
  * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
-type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string]; /** Deeper sidebar/top-bar surfaces [sidebar top, sidebar bottom, top bar] and the soft inactive link text; kept only if every text color reads at 4.5:1 on all three. */ side?: { from: string; to: string; bar: string; text: string } }
-const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold', PresetColors> = {
+type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string]; /** Values set after the gradients are built (a preset with its own shapes). */ final?: Partial<ThemeVars>; /** Light palette variables (lib/theme-tokens.ts `--p-*`): ink, lines, status pill tints. */ palette?: Record<string, string>; /** Deeper sidebar/top-bar surfaces [sidebar top, sidebar bottom, top bar] and the soft inactive link text; kept only if every text color reads at 4.5:1 on all three. */ side?: { from: string; to: string; bar: string; text: string } }
+/** "Pearl & sage" (owner 2026-12-22, measured from Precision Maintenance's demo). Muted and active gold are a shade darker than the demo's (#65716b, #996428) so they read at 4.5:1 on every surface. */
+export const PEARL_SAGE = { page: '#edf1ef', card: '#f9fbfa', line: '#e1e7e4', ink: '#242c27', muted: '#5a655f', gold: '#875820' } as const
+
+const PEARL_PALETTE: Record<string, string> = {
+  '--p-t-ink': '36 44 39',
+  '--p-t-ink-muted': '90 101 95',
+  '--p-t-gray-500': '90 101 95',
+  '--p-t-gray-600': '90 101 95',
+  '--p-t-gray-700': '58 67 62',
+  '--p-t-gray-800': '36 44 39',
+  '--p-t-gray-900': '36 44 39',
+  '--p-b-white': '249 251 250',
+  '--p-b-surface': '249 251 250',
+  '--p-b-surface-subtle': '237 241 239',
+  '--p-b-surface-line': '225 231 228',
+  '--p-b-gray-50': '237 241 239',
+  '--p-b-gray-100': '232 237 235',
+  '--p-l-surface-line': '225 231 228',
+  '--p-l-gray-100': '225 231 228',
+  '--p-l-gray-200': '225 231 228',
+  '--p-b-green-100': '226 238 230',
+  '--p-t-green-800': '40 87 61',
+  '--p-b-blue-100': '233 242 248',
+  '--p-t-blue-800': '53 101 138',
+  '--p-b-amber-100': '246 236 214',
+  '--p-t-amber-800': '124 82 30',
+}
+
+const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold' | 'pearl_sage', PresetColors> = {
+  pearl_sage: {
+    page: PEARL_SAGE.page,
+    card: PEARL_SAGE.card,
+    accent: '#ddb876',
+    primary: PEARL_SAGE.card,
+    palette: PEARL_PALETTE,
+    vars: {
+      cardTop: PEARL_SAGE.card,
+      cardDeep: '#f3f6f4',
+      edge: PEARL_SAGE.line,
+      heading: PEARL_SAGE.ink,
+      primary: PEARL_SAGE.card,
+      primaryTo: '#f3f6f4',
+      onPrimary: PEARL_SAGE.ink,
+      accentFill: '#d4ad6d',
+      accentFillMid: '#f1d5a1',
+      accentFillTo: '#d4ad6d',
+      onAccent: '#19231d',
+      needle: PEARL_SAGE.ink,
+      dialFrom: '#996428',
+      dialMid: '#c08f3e',
+      dialTo: '#d4ad6d',
+      trackFrom: PEARL_SAGE.line,
+      trackTo: PEARL_SAGE.line,
+    },
+    final: {
+      goldGradient: 'linear-gradient(125deg, #f1d5a1, #d4ad6d)',
+      headerGradient: 'linear-gradient(105deg, #e5ece4 0%, #f5f3ed 100%)',
+      sideGradient: 'linear-gradient(155deg, #ffffff, #edf1ef)',
+      topBar: '#f4f7f5',
+      topText: PEARL_SAGE.ink,
+      navText: PEARL_SAGE.muted,
+      navMuted: PEARL_SAGE.muted,
+      navHover: '#e8eeeb',
+      navActive: PEARL_SAGE.gold,
+      navBar: '#996428',
+      navActiveBg: 'linear-gradient(95deg, rgba(214,171,90,0.17), rgba(214,171,90,0.024))',
+      frame: `linear-gradient(${PEARL_SAGE.line}, ${PEARL_SAGE.line})`,
+      frameW: '1px',
+      frameTop: '1px',
+      headerFrame: 'linear-gradient(#eee8d9, #eee8d9)',
+      font: 'Inter, ui-sans-serif, system-ui, sans-serif',
+      pageGlow: 'radial-gradient(60rem 40rem at 0% 0%, rgba(69,105,92,0.14), transparent 60%), radial-gradient(50rem 36rem at 100% 0%, rgba(173,138,65,0.10), transparent 60%)',
+      navSurface: 'light',
+    },
+  },
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
   precision: {
     page: '#f5efdf',
@@ -337,8 +447,19 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     topBar: chip.fill,
     navText: chip.text,
     navHover: chip.fill,
+    topText: chip.text,
+    navBar: accentChip.fill,
+    navActiveBg: 'none',
+    frame: 'none',
+    frameW: '2px',
+    frameTop: '3px',
+    headerFrame: 'none',
+    font: 'inherit',
+    pageGlow: 'none',
+    navSurface: 'dark',
   }
-  return withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
+  const built = withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
+  return { ...built, ...c.final }
 }
 
 /** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */
@@ -366,6 +487,11 @@ function withGradients(v: ThemeVars, header?: [string, string, string], side?: {
     navText,
     navHover: sideOk ? mix(sf, v.onPrimary, 0.1) : mix(v.primary, v.onPrimary, 0.14),
     goldGradient: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
+    topText: v.onPrimary,
+    navBar: v.accentFillMid,
+    navActiveBg: `linear-gradient(color-mix(in srgb, ${sideOk ? v.accentFillMid : navActive} 16%, transparent), color-mix(in srgb, ${sideOk ? v.accentFillMid : navActive} 16%, transparent))`,
+    frame: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
+    headerFrame: `linear-gradient(115deg, ${v.accentFill} 0%, ${v.accentFillMid} 48%, ${v.accentFillTo} 100%)`,
     panelGradient: `linear-gradient(120deg, ${v.primary}, ${v.primaryTo})`,
     headerGradient: `linear-gradient(115deg, ${safe[0]} 0%, ${safe[1]} 45%, ${safe[2]} 100%)`,
   }
@@ -398,7 +524,7 @@ function guardVars(base: ThemeVars, wanted: Partial<ThemeVars>): ThemeVars {
 export function lookStyle(look: CompanyLook): Record<string, string> {
   const v = themeVars(look)
   if (!v) return {}
-  return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]]))
+  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...lookColors(look)?.palette }
 }
 
 /** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
@@ -415,7 +541,9 @@ export function mobileLook(settings: unknown): MobileLook {
 
 /** Every variable at its Plain value: a preview of Plain inside a themed page sets these so it does not inherit the page's look. */
 export function plainLookStyle(): Record<string, string> {
-  return Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]]))
+  // Palette variables go back to their fallbacks too (a Plain preview inside a page whose look sets them).
+  const palette = Object.fromEntries(Object.keys(PEARL_PALETTE).map((k) => [k, 'initial']))
+  return { ...palette, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
 }
 
 /** A CSS `var()` with the Plain fallback, for inline SVG paint and the Tailwind tokens. */

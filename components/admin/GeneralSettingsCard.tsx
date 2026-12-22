@@ -28,7 +28,7 @@ export const GENERAL_BRAND_INPUTS = [
   ['brand_service_area', 'Service area line'],
 ] as const
 
-const TEXT = { color: '#2c2c2a' }
+const TEXT = { color: 'rgb(var(--p-t-ink, 44 44 42))' }
 const LABEL = 'block text-sm font-medium mb-2'
 const INPUT = 'w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base'
 

@@ -18,7 +18,7 @@ import {
   type OverrideSummaryRow,
 } from '@/lib/management-override-admin'
 
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 const LANE_LABELS: Record<OverlayLane, string> = {
   setter: 'Setter production',

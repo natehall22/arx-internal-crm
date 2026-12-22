@@ -22,7 +22,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  */
 type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 const card: React.CSSProperties = { background: '#fff', color: INK, border: '1px solid #d3d1c7', borderRadius: 12, padding: 16 }
 
 type KpiDef = { key: string; label: string; money?: boolean; spec: Omit<ReportSpec, 'date'> }

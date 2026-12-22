@@ -79,18 +79,18 @@ export default function CompleteJobModal({
 
         {isCollect ? (
           blocked ? (
-            <p className="text-sm mb-6 p-3 rounded-lg border border-amber-300 bg-amber-50" style={{ color: '#2c2c2a' }}>
+            <p className="text-sm mb-6 p-3 rounded-lg border border-amber-300 bg-amber-50" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
               Only an owner can close a job that still owes money. Record the missing payment first, or ask an owner to
               close it with a reason.
             </p>
           ) : (
             <>
-              <p className="text-sm mb-4" style={{ color: '#2c2c2a' }}>
+              <p className="text-sm mb-4" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                 Closing this job counts it as paid in full for payroll even though the payments don&apos;t add up. The
                 unpaid amount stays on the job, and your name, the time and your reason are saved.
               </p>
               <div className="mb-6">
-                <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>
+                <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                   Reason <span className="font-normal">(required)</span>
                 </label>
                 <input
@@ -100,13 +100,13 @@ export default function CompleteJobModal({
                   placeholder={rw('e.g., Insurance kept depreciation — we are accepting the short pay', 'e.g., Customer disputed part of the work — we are accepting a short pay')}
                   autoComplete="off"
                   className="w-full min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base"
-                  style={{ color: '#2c2c2a' }}
+                  style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                 />
               </div>
             </>
           )
         ) : (
-          <p className="text-sm mb-6" style={{ color: '#2c2c2a' }}>
+          <p className="text-sm mb-6" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
             Mark this job complete while money is still owed? It stays open for payments, and payroll won&apos;t pay it
             until it is paid in full.
           </p>

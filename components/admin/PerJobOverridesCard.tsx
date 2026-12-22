@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 type OverrideRow = {
   id: string

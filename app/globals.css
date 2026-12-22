@@ -316,14 +316,14 @@ select.bg-slate-950:-webkit-autofill {
    own data-look (themed or plain) and variables; the plain scope resets what the page scope would draw. Rules sit at specificity 0,2,0 or more so they beat the components' own single utility classes (Tailwind utilities are not layered); a caller that sets its own colors adds `look-plain`. Text stays dark ink on light surfaces; gold
    buttons use --theme-on-accent (checked against every gold stop). */
 /* Cards and stat tiles: a full gold-gradient perimeter (padding-box fill over a border-box gradient), a slightly thicker gold top edge. */
-[data-look="themed"] .look-stat:not(.look-plain) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-gold-gradient) border-box; color-scheme: light; }
+[data-look="themed"] .look-stat:not(.look-plain) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; color-scheme: light; }
 [data-look="themed"] a:hover > .look-stat:not(.look-plain) { filter: brightness(0.96); box-shadow: 0 2px 8px rgba(187, 142, 65, 0.35); }
-[data-look="themed"] .look-card:not(.look-plain) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-gold-gradient) border-box; }
+[data-look="themed"] .look-card:not(.look-plain) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; }
 [data-look="themed"] .look-stat-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: 0.75rem; color: var(--theme-heading); }
 [data-look="themed"] .look-stat-value { color: var(--theme-heading); }
 [data-look="themed"] .look-card-title { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
 /* Page header: warm gold-cream gradient band inside the same rounded 2px gold-gradient perimeter as the cards. */
-[data-look="themed"] .look-header { border: 2px solid transparent; background: var(--theme-header-gradient) padding-box, var(--theme-gold-gradient) border-box; padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1rem; }
+[data-look="themed"] .look-header { border: var(--theme-frame-w, 2px) solid transparent; background: var(--theme-header-gradient) padding-box, var(--theme-header-frame, var(--theme-gold-gradient)) border-box; padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1rem; }
 [data-look="themed"] .look-h1 { color: var(--theme-heading); }
 /* Header actions: Evan-style tiles. Secondary = navy gradient + cream text + gold border; the primary (look-btn-primary) is the gold gradient above. */
 [data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
@@ -345,7 +345,7 @@ select.bg-slate-950:-webkit-autofill {
 /* Sisu welcome card keeps its own rounding and sits in a spaced stack (no extra margin). */
 [data-look="themed"] .look-header.look-header-flat { margin-bottom: 0; border-radius: 1rem; }
 /* A highlighted stat tile stays distinct from the plain ones: gold-tinted fill inside the same gold perimeter. */
-[data-look="themed"] .look-stat.look-stat-accent:not(.look-plain) { background: linear-gradient(color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card)), color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card))) padding-box, var(--theme-gold-gradient) border-box; }
+[data-look="themed"] .look-stat.look-stat-accent:not(.look-plain) { background: linear-gradient(color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card)), color-mix(in srgb, var(--theme-accent) 22%, var(--theme-card))) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; }
 /* Thin accent strip on top of a card, and olive accent text, in the company's colors (heading ink is dark on cream). */
 [data-look="themed"] .look-accent-bar { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
 [data-look="themed"] .look-ink-text { color: var(--theme-heading); }
@@ -360,12 +360,11 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] aside[aria-label="Main"], [data-look="themed"] nav[aria-label="Main"] { background-image: var(--theme-side-gradient); background-color: var(--theme-top-bar); color: var(--theme-nav-text); }
 [data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-nav-text); }
 [data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: var(--theme-nav-hover); }
-[data-look="themed"] aside[aria-label="Main"] .border-l a:not([aria-current="page"]) { color: var(--theme-nav-muted); }
-[data-look="themed"] aside[aria-label="Main"] .border-l { border-color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
-[data-look="themed"] aside[aria-label="Main"] button.bg-gray-700 { background-color: color-mix(in srgb, var(--theme-nav-active) 16%, transparent); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); color: var(--theme-nav-active); }
-[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-color: color-mix(in srgb, var(--theme-nav-active) 16%, transparent); box-shadow: inset 4px 0 0 var(--theme-accent-fill-mid); }
-[data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--theme-accent-fill-mid); }
+[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-image: var(--theme-nav-active-bg); background-color: transparent; box-shadow: inset 4px 0 0 var(--theme-nav-bar); }
+[data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--theme-nav-bar); }
+[data-look="themed"] aside[aria-label="Main"] .look-nav-label { color: var(--theme-nav-muted); }
+[data-look="themed"] aside[aria-label="Main"] .look-nav-brand { color: var(--theme-nav-text); }
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(0.93); }
@@ -378,21 +377,23 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="plain"] .look-card-title.look-card-title { background-image: none; padding-bottom: 0; color: inherit; }
 /* Top bar: same base as the sidebar (--theme-top-bar) so the seam disappears, thin gold bottom rule, lighter-navy search, cream icons, gold "+ Partner" (look-btn-primary). */
 [data-look="themed"] header.look-topbar { background-color: var(--theme-top-bar); background-image: none; border-bottom: 1px solid var(--theme-accent); }
-[data-look="themed"] header.look-topbar :is(.look-topicon, .look-topsearch) { color: var(--theme-on-primary); }
+[data-look="themed"] header.look-topbar :is(.look-topicon, .look-topsearch) { color: var(--theme-top-text); }
 [data-look="themed"] header.look-topbar .look-topsearch { background-color: var(--theme-nav-hover); border: 1px solid transparent; }
-[data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 80%, var(--theme-on-primary)); }
+[data-look="themed"] header.look-topbar .look-topsearch:hover, [data-look="themed"] header.look-topbar .look-topicon:hover { background-color: color-mix(in srgb, var(--theme-nav-hover) 90%, var(--theme-top-text)); }
 [data-look="themed"] header.look-topbar .look-topsearch:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; border-color: var(--theme-accent); }
-[data-look="themed"] header.look-topbar .look-topkbd { background-color: var(--theme-top-bar); color: var(--theme-on-primary); }
+[data-look="themed"] header.look-topbar .look-topkbd { background-color: var(--theme-top-bar); color: var(--theme-top-text); }
 [data-look="themed"] header.look-topbar .look-toptabs { border-color: var(--theme-nav-muted); }
 [data-look="themed"] header.look-topbar .look-toptabs a { color: var(--theme-nav-text); }
-[data-look="themed"] header.look-topbar .look-toptabs a[aria-current="page"] { color: var(--theme-on-primary); border-bottom-color: var(--theme-accent-fill-mid); }
+[data-look="themed"] header.look-topbar .look-toptabs a[aria-current="page"] { color: var(--theme-top-text); border-bottom-color: var(--theme-nav-bar); }
+[data-look="themed"] header.look-topbar .look-nav-brand { color: var(--theme-top-text); }
+[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
 /* Progress fills: gold on themed looks (goal ring stroke, profit/margin bars; the amber cost bar keeps its color). */
 [data-look="themed"] .look-ring-progress { stroke: var(--theme-accent-fill-mid); }
 [data-look="themed"] .look-bar-fill:not([class*="bg-amber"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
 /* Hand-built cards that predate the shared Card / StatTiles (white or surface fill + rounded + 1px border, in div / section / ul / article / details) take the same look by SHAPE, so every page of a themed company gets it with no per-page marker or tone prop; Plain matches none of it. Inputs, buttons, skeletons (animate-pulse), dashed empty boxes and look-plain elements are left alone. */
-[data-look="themed"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-card, .look-stat, .animate-pulse, .border-dashed, .fixed, .sticky, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { border: 2px solid transparent; border-top-width: 3px; background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-gold-gradient) border-box; color-scheme: light; }
+[data-look="themed"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-card, .look-stat, .animate-pulse, .border-dashed, .fixed, .sticky, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; color-scheme: light; }
 /* Staff page background: the full-screen page wrappers (bg-surface-subtle / bg-gray-50 / bg-gray-100) take the company page color. Customer and signing routes (every layout that re-exports components/look/PlainLookLayout; a new customer route must too) sit in data-look="plain" and crew pages use their own wrapper, so both stay as they are. The canvass app takes the page color. */
-[data-look="themed"] :is(.bg-surface-subtle, .bg-gray-50, .bg-gray-100).min-h-screen:not(.look-plain, [data-look="plain"] *) { background-color: var(--theme-page); }
+[data-look="themed"] :is(.bg-surface-subtle, .bg-gray-50, .bg-gray-100).min-h-screen:not(.look-plain, [data-look="plain"] *) { background-color: var(--theme-page); background-image: var(--theme-page-glow); }
 /* A card inside such a card drops the perimeter (one gold frame per group). */
 [data-look="themed"] :is(.look-card, .look-stat) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .animate-pulse, .border-dashed, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *), [data-look="themed"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-card, .look-stat, .animate-pulse, .border-dashed, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .animate-pulse, .border-dashed, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { border: 1px solid var(--theme-edge); background: var(--theme-card); }
 /* Sticky table cells inside a themed card follow the card, not white. */
@@ -401,6 +402,17 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain, [data-look="plain"] *) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
 [data-look="themed"] div.bg-brand-700.rounded-xl.text-white:not(.look-plain, [data-look="plain"] *) :is(.text-brand-100, .text-white) { color: var(--theme-on-primary); }
 /* end company look */
+
+/* A look with its own shapes (Pearl & Sage): its font, 19px cards, 21px hero, 10px buttons, 9px menu rows, a soft shadow. */
+@media screen {
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body { font-family: var(--theme-font); }
+  :root[data-look-shape="soft"] :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(36, 44, 39, 0.05); }
+  :root[data-look-shape="soft"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
+  :root[data-look-shape="soft"] .look-header:not(.look-header-flat) { border-radius: 21px; }
+  :root[data-look-shape="soft"] .look-btn-primary { border-radius: 10px; box-shadow: 0 4px 18px rgba(214, 175, 111, 0.15); }
+  :root[data-look-shape="soft"] [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"][data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
+  :root[data-look-shape="soft"] aside[aria-label="Main"] a { border-radius: 9px; }
+}
 
 /* Crew phone pages (/crew/day/[token], /crew/[token]) printed: black on white, US Letter, no skin, no on-screen controls, a stop stays on one page. */
 /* A NAMED page: only crew pages print on portrait Letter; every other print (pay sheets, invoices, reports) keeps its own size. */

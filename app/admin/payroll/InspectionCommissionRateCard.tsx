@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 type LoadState = 'loading' | 'ready' | 'forbidden' | 'error'
 

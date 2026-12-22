@@ -29,7 +29,7 @@ export default async function PrintBatchPage({ params }: { params: { batchId: st
       </head>
       <body>
         <PrintButton />
-        <div className="page">
+        <div className="page" data-light-only>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 32 }}>
             <div>
               <div style={{ fontSize: 24, fontWeight: 700, color: '#1a365d' }}>{doc.company.legalName}</div>

@@ -2368,7 +2368,7 @@ export default function JobDetailClient({
                     </div>
                   )}
                   {costSummary?.hasUnreviewed && (
-                    <p className="text-xs" style={{ color: '#2c2c2a' }}>
+                    <p className="text-xs" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                       Includes a job cost an admin hasn&apos;t reviewed yet.
                     </p>
                   )}

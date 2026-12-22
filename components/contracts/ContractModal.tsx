@@ -771,24 +771,24 @@ export default function ContractModal({
               <div className="space-y-6">
                 {creditApplies && (
                   <div className="p-4 rounded-lg border border-gray-300 bg-white">
-                    <h3 className="font-semibold mb-1" style={{ color: '#2c2c2a' }}>Sale credit</h3>
-                    <p className="text-sm mb-3" style={{ color: '#2c2c2a' }}>
+                    <h3 className="font-semibold mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>Sale credit</h3>
+                    <p className="text-sm mb-3" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                       Check who gets credit for this sale. This is what commission is paid on.
                       {creditLocked ? ' This sale is already signed, so only an owner can change it.' : ''}
                     </p>
                     {creditLoadError && (
-                      <p className="text-sm" style={{ color: '#2c2c2a' }}>{creditLoadError}</p>
+                      <p className="text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{creditLoadError}</p>
                     )}
                     {credit && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>{laneWords.closer} *</label>
+                          <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{laneWords.closer} *</label>
                           <select
                             value={credit.closerUserId}
                             disabled={!creditCanChange}
                             onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })}
                             className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-200"
-                            style={{ color: '#2c2c2a' }}
+                            style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                           >
                             <option value="">{laneWords.pickCloser}</option>
                             {creditSelectOptions(creditUsers, credit.closerUserId, creditPeople).map((o) => (
@@ -799,13 +799,13 @@ export default function ContractModal({
                         {laneWords.showSetter && (
                           <>
                         <div>
-                          <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>Setter</label>
+                          <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>Setter</label>
                           <select
                             value={credit.setterUserId}
                             disabled={!creditCanChange || credit.isSelfGenerated}
                             onChange={(e) => setCredit({ ...credit, setterUserId: e.target.value })}
                             className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-200"
-                            style={{ color: '#2c2c2a' }}
+                            style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                           >
                             <option value="">No setter</option>
                             {creditSelectOptions(creditUsers, credit.setterUserId, creditPeople, creditLoadedSetter ? [creditLoadedSetter] : []).map((o) => (
@@ -813,7 +813,7 @@ export default function ContractModal({
                             ))}
                           </select>
                         </div>
-                        <label className="flex min-h-[44px] items-start gap-3 md:col-span-2 text-sm" style={{ color: '#2c2c2a' }}>
+                        <label className="flex min-h-[44px] items-start gap-3 md:col-span-2 text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                           <input
                             type="checkbox"
                             className="mt-1 h-5 w-5"
@@ -827,7 +827,7 @@ export default function ContractModal({
                         )}
                         {creditLocked && creditCanChange && (
                           <div className="md:col-span-2">
-                            <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>
+                            <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                               Reason for changing (required if you change anything)
                             </label>
                             <input
@@ -835,7 +835,7 @@ export default function ContractModal({
                               value={creditReason}
                               onChange={(e) => setCreditReason(e.target.value)}
                               className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white"
-                              style={{ color: '#2c2c2a' }}
+                              style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
                             />
                           </div>
                         )}
@@ -912,7 +912,7 @@ export default function ContractModal({
                       </div>
                       <div><span className="text-gray-700">Name:</span> {formData.customerName}</div>
                       {creditApplies && credit && (
-                        <div className="col-span-2" style={{ color: '#2c2c2a' }}>
+                        <div className="col-span-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                           <span className="font-medium">Sale credit:</span> {laneWords.closer} {creditUserName(credit.closerUserId)}
                           {!laneWords.showSetter ? '' : credit.isSelfGenerated
                             ? ' · Self-generated'

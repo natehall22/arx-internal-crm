@@ -38,7 +38,7 @@ export default async function PrintTasksPage({ searchParams }: { searchParams?: 
   const whoValue = filter.who === 'person' ? (filter.personId as string) : filter.who
 
   return (
-    <main className="mx-auto max-w-5xl bg-white px-4 py-6 text-[#111] print:max-w-none print:px-0 print:py-0">
+    <main data-light-only className="mx-auto max-w-5xl bg-white px-4 py-6 text-[#111] print:max-w-none print:px-0 print:py-0">
       {/* The back link and the Print button stay on screen only. */}
       <PageHeader
         title={`Tasks — ${whoLabel} · ${PRINT_WHEN_LABELS[filter.when]}`}

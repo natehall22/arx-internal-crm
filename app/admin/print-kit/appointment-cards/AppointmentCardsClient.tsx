@@ -82,7 +82,7 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
   }
 
   return (
-    <div className="appointment-cards-page min-h-screen bg-slate-200 text-slate-950">
+    <div data-light-only className="appointment-cards-page min-h-screen bg-slate-200 text-slate-950">
       <div className="no-print">
         <Nav />
         <div className="mx-auto max-w-5xl px-4 py-6">

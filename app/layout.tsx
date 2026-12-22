@@ -19,7 +19,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
-import { loadRequestLookStyle } from '@/lib/company-look-server'
+import { loadRequestLookStyle, loadRequestViewerId } from '@/lib/company-look-server'
+import { themeScript } from '@/lib/theme-mode'
 
 /** The original company's metadata — served ONLY on the unfenced legacy address (see generateMetadata). */
 const LEGACY_METADATA: Metadata = {
@@ -91,11 +92,19 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [orgBootstrap, lookVars] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle()])
+  const [orgBootstrap, lookVars, viewerId] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle(), loadRequestViewerId()])
+  const beforePaint = themeScript(viewerId)
+  // A light-sidebar look (Pearl & Sage) has its own shapes and font (lib/company-look.ts, app/globals.css).
+  const softShape = lookVars['--theme-nav-surface'] === 'light'
   return (
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
-    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}>
+    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
+      // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
+      data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
       <head>
+        {/* Loaded only for that look; a plain <link>, so a build never depends on Google being reachable. */}
+        {softShape && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />}
+        {beforePaint && <script dangerouslySetInnerHTML={{ __html: beforePaint }} />}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         {/* Counting numbers are held back until the page runs; with scripts off the real value shows at once (components/ui/count-to.tsx). */}
