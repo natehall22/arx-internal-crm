@@ -247,7 +247,7 @@ describe('Drawings: crews and trade partners see only current drawings of their 
 // ---- the two open routes: cross-company refusal ----------------------------------------------------------------------
 let mockWorld: ReturnType<typeof world>
 let mockCrew: { orgId: string; subId: string; crewName: string } | null = null
-let mockStops: Array<{ jobId: string; status: string }> = []
+let mockStops: Array<{ jobId: string; status: string; finished?: boolean }> = []
 let mockViewer: { id: string; org_id: string } = { id: 'u-sub', org_id: ORG_A }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockWorld.db.client }))
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: async () => mockCrew }))
@@ -279,9 +279,14 @@ describe('Drawings: the crew open route', () => {
     expect((await call('job-1', 'd-b')).status).toBe(404)
     expect((await call('job-1', 'd-old')).status).toBe(404)
     expect((await call('job-b', 'd-b2')).status).toBe(404)
-    mockStops = [{ jobId: 'job-1', status: 'completed' }]
+    // Finished (done past the company's grace): refused.
+    mockStops = [{ jobId: 'job-1', status: 'completed', finished: true }]
     expect((await call('job-1', 'd-cur')).status).toBe(404)
     expect(mockWorld.signed).toHaveLength(0)
+  })
+  it('a trade completed inside the grace (not yet finished) still opens its drawing, like every other crew door', async () => {
+    mockStops = [{ jobId: 'job-1', status: 'completed' }]
+    expect((await call('job-1', 'd-cur')).status).toBe(307)
   })
   it('a dead link answers 404', async () => {
     mockCrew = null

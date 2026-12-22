@@ -188,8 +188,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
     }),
   )
   // Drawings: the current Drawings and Permit set of each OPEN project stop's job (titles + revision dates, never a price or a note).
-  // Job ids come from the crew's own stops; a finished stop (`finished`, once the close-on-done rule lands) gets none. A failed read shows none.
-  const drawingJobIds = Array.from(new Set(projects.filter((p) => p.status !== 'completed' && !(p as { finished?: boolean }).finished).map((p) => p.jobId)))
+  // Job ids come from the crew's own stops; a finished stop (`finished`: done past the company's grace) gets none. A failed read shows none.
+  const drawingJobIds = Array.from(new Set(projects.filter((p) => !p.finished).map((p) => p.jobId)))
   const drawings: Record<string, CrewDrawing[]> =
     drawingJobIds.length > 0
       ? await loadCurrentCrewDrawings(admin, crew.orgId, drawingJobIds).catch((e) => {

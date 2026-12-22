@@ -345,20 +345,40 @@ describe('migration 202612220200: the sub database rules are dropped, with an ex
     expect((up.match(/DROP POLICY IF EXISTS "Subs can/g) ?? []).length).toBe(POLICIES.length)
     expect(up).not.toMatch(/ALTER TABLE|DROP FUNCTION|DROP TABLE/)
     // The only policies created are the restrictive sub denies.
-    expect((up.match(/CREATE POLICY/g) ?? []).length).toBe(DENY_TABLES.length)
+    expect((up.match(/CREATE POLICY/g) ?? []).length).toBe(DENY_TABLES.length + 1) // + users
     // Every rollback line is commented: applying the file never runs it.
     expect(down.split('\n').slice(1).filter((l) => l.trim() && !l.trim().startsWith('--'))).toEqual([])
   })
-  it('adds the sub deny: a SECURITY DEFINER function true only for a linked sub login, and one RESTRICTIVE FOR ALL policy per table (signed-in only); the rollback removes both', () => {
-    expect(up).toMatch(/CREATE OR REPLACE FUNCTION public\.is_sub_user_self\(\)[\s\S]*?SECURITY DEFINER[\s\S]*?SET search_path TO 'public', 'pg_temp'[\s\S]*?auth\.uid\(\) IS NOT NULL AND EXISTS \(SELECT 1 FROM public\.sub_contractors s WHERE s\.user_id = auth\.uid\(\)\)/)
+  it('adds the sub deny: a SECURITY DEFINER function true only for a sub-only login (staff linked as a sub contact are not), and one RESTRICTIVE FOR ALL policy per table (signed-in only); the rollback removes both', () => {
+    expect(up).toMatch(/CREATE OR REPLACE FUNCTION public\.is_sub_user_self\(\)[\s\S]*?SECURITY DEFINER[\s\S]*?SET search_path TO 'public', 'pg_temp'[\s\S]*?auth\.uid\(\) IS NOT NULL AND arx_private\.is_sub_only_login\(auth\.uid\(\)\)/)
     expect(up).toContain('REVOKE ALL ON FUNCTION public.is_sub_user_self() FROM anon;')
     for (const t of DENY_TABLES) {
       expect(up).toContain(`CREATE POLICY sub_user_deny ON public.${t} AS RESTRICTIVE FOR ALL TO authenticated\n  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));`)
       expect(down).toContain(`-- DROP POLICY IF EXISTS sub_user_deny ON public.${t};`)
     }
     expect(down).toContain('-- DROP FUNCTION IF EXISTS public.is_sub_user_self();')
+    // The root: get_user_org_id gives a sub-only login no company; users reads are denied too; staff linked as a sub contact are not subs.
+    expect(up).toMatch(/CREATE OR REPLACE FUNCTION arx_private\.is_sub_only_login\(p_user uuid\)[\s\S]*?SECURITY DEFINER[\s\S]*?u\.role::text = 'sub' AND NOT coalesce\(u\.is_super_admin, false\)/)
+    expect(up).toMatch(/CREATE OR REPLACE FUNCTION public\.get_user_org_id\(user_uuid uuid\)[\s\S]*?SET search_path TO 'public', 'pg_temp'[\s\S]*?\(u\.role::text <> 'sub' OR coalesce\(u\.is_super_admin, false\)\)/)
+    expect(up).toContain('CREATE POLICY sub_user_deny ON public.users AS RESTRICTIVE FOR ALL TO authenticated')
+    expect(up).toMatch(/CREATE TRIGGER guard_sub_login_links BEFORE INSERT OR UPDATE OF user_id ON public\.sub_contractors/)
+    expect(up).toMatch(/CREATE TRIGGER guard_sub_login_links BEFORE INSERT OR UPDATE OF role ON public\.users/)
+    // Rollback restores the original get_user_org_id body and drops the policy BEFORE the functions it uses.
+    expect(down).toContain('--   SELECT org_id FROM users WHERE id = user_uuid;')
+    expect(down.indexOf('-- DROP POLICY IF EXISTS sub_user_deny ON public.users;')).toBeLessThan(down.indexOf('-- DROP FUNCTION IF EXISTS public.is_sub_user_self();'))
     // Restrictive only narrows; never a permissive grant, never a USING that is true for a non-sub's denial.
     expect(up).not.toMatch(/AS PERMISSIVE/)
+  })
+  it('the app never hands out the sub login role', async () => {
+    const { SUB_LOGIN_ROLE, USER_ROLE_CHOICES } = await import('@/lib/role-presets')
+    expect(SUB_LOGIN_ROLE).toBe('sub')
+    expect((USER_ROLE_CHOICES as readonly string[]).includes(SUB_LOGIN_ROLE)).toBe(false)
+    expect(fs.readFileSync('lib/team-member-create.ts', 'utf8')).toContain('if (role === SUB_LOGIN_ROLE) return { ok: false, status: 400, error: SUB_LOGIN_REFUSAL')
+    expect(fs.readFileSync('app/api/admin/users/route.ts', 'utf8')).toContain('if (role === SUB_LOGIN_ROLE) return NextResponse.json({ error: SUB_LOGIN_REFUSAL }, { status: 400 })')
+    // Nothing in the app writes sub_contractors.user_id (the link); the database guard refuses it from a browser token.
+    const { execSync } = jest.requireActual('child_process') as typeof import('child_process')
+    const hits = execSync(`grep -rlE "from\\('sub_contractors'\\)[^\\n]*\\.(insert|update|upsert)\\([^)]*user_id" app lib --include=*.ts --include=*.tsx || true`, { encoding: 'utf8' }).trim()
+    expect(hits).toBe('')
   })
   it('no sub portal page or route reads through the sub\'s own token any more (the dropped rules are not needed)', () => {
     for (const f of ['app/subs/jobs/page.tsx', 'app/subs/jobs/[id]/page.tsx', 'app/subs/work-orders/page.tsx', 'app/api/subs/jobs/route.ts', 'app/api/subs/jobs/[id]/route.ts', 'app/api/subs/work-orders/[id]/complete/route.ts']) {
