@@ -50,8 +50,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { workOrderId, subId, scheduledDate, installDays: installDaysRaw, scheduledTimeStart, reason: reasonRaw, from } = (body ?? {}) as {
+  const { workOrderId, subId, scheduledDate, installDays: installDaysRaw, scheduledTimeStart, reason: reasonRaw, from, expect: expectRaw } = (body ?? {}) as {
     from?: unknown
+    /** The Schedule's Undo: only while the trade is still on this crew and day (else 409, code changed_since). */
+    expect?: unknown
     reason?: unknown
     workOrderId?: unknown
     subId?: unknown
@@ -80,6 +82,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'installDays must be 0.5, 1, 1.5 or 2' }, { status: 400 })
   }
 
+  const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
+  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || !DATE_RE.test(ex.scheduledDate) || (ex.subId !== undefined && typeof ex.subId !== 'string'))) {
+    return NextResponse.json({ error: 'expect must be { scheduledDate, subId? }' }, { status: 400 })
+  }
   const reason = parseRollReason(reasonRaw)
   if (reason && typeof reason === 'object') return NextResponse.json(reason, { status: 400 })
 
@@ -96,6 +102,7 @@ export async function POST(request: Request) {
       installDays: installDays ?? null,
       scheduledTimeStart: hasTime ? (scheduledTimeStart as string) : null,
       reason,
+      ...(ex ? { expect: { scheduledDate: ex.scheduledDate as string, ...(typeof ex.subId === 'string' ? { subId: ex.subId } : {}) } } : {}),
     },
     source
   )

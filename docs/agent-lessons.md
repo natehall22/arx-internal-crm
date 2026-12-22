@@ -315,3 +315,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-22: Collapsing a screen element (one-line summaries) breaks phone tests that wait for its inner text: update e2e/mobile.spec.ts in the same change and run those cases locally.
 - 2026-12-22: Admin pages are under the UI ratchet: anything added or touched uses the kit (components/ui) — run the ui ratchet before pushing.
 - 2026-12-22 (ship process): a squash that conflicts must stop the whole ship command (reset + non-zero), never fall through to commit/push.
+- 2026-12-22 · A shared move hook added a card to its in-flight set only after an availability fetch, so two drops in the same tick both wrote (caught by the Day view's double-drop test). Arm the gate synchronously, before the first await, and release it on every early return.

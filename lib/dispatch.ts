@@ -2,8 +2,8 @@
  * Dispatch = the Schedule's day view by crew (pure, client-safe). It has NO loader and NO writer of its own:
  *   - rows come from the screens' own APIs: GET /api/ops/install-schedule (trade crews + the to-be-scheduled queue) and, for companies
  *     with service plans, GET /api/ops/visits;
- *   - a move posts to the screens' own write routes: /api/ops/install-schedule/assign (→ assignInstallTradeAsStaff) or
- *     /api/ops/visits/[id] `assign` (→ applyVisitAction).
+ *   - a move posts to the screens' own write routes through lib/dispatch-week.ts `moveRequests` (the one request builder for Day,
+ *     Week and Month): /api/ops/install-schedule/assign (→ assignInstallTradeAsStaff) or /api/ops/visits/[id] (→ applyVisitAction).
  * Days are the company's calendar days (bare YYYY-MM-DD), so the arithmetic here cannot be shifted by DST.
  */
 import { daysBetweenDateOnly } from '@/lib/schedule-window'
@@ -43,7 +43,7 @@ export function crewLoad(hours: ReadonlyArray<number | null>, dayHours = DEFAULT
     free,
     pct: Math.min(100, Math.round((planned / dayHours) * 100)),
     label: `${h(planned)} planned${unknown ? ` · ${unknown} with no hours` : ''}`,
-    freeLabel: over > 0 ? `${h(over)} over` : unknown ? `up to ${h(free)} free` : `${h(free)} free`,
+    freeLabel: over > 0 ? `${h(over)} over` : unknown ? `up to ${h(free)} free` : free === 0 ? 'Full' : `${h(free)} free`,
   }
 }
 
@@ -75,6 +75,8 @@ export type DispatchCard = {
   customerName: string | null
   address: string | null
   workOrderNumber: string | null
+  /** The row's own status as read (what an Undo puts back). */
+  rawStatus?: string
 }
 
 export type ScheduledTradeRow = {
@@ -88,7 +90,8 @@ export type ScheduledTradeRow = {
   scheduled_date: string
   scheduled_time_start: string | null
   install_days: number
-  assigned_sub_id: string
+  /** null = dated, no crew yet (shown under Not assigned with its day). */
+  assigned_sub_id: string | null
   status: string
 }
 
@@ -141,14 +144,14 @@ export function dispatchCards(input: {
     const tone: DispatchTone = t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'on_site' : 'scheduled'
     const span = calendarDaySpan(t.install_days)
     out.push({
-      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id, columnName: null, jobId: t.job_id, hours,
+      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id ?? UNASSIGNED, columnName: null, jobId: t.job_id, hours,
       time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'on_site' ? STARTED : null,
       note: span > 1 ? `Day ${daysBetweenDateOnly(t.scheduled_date, day) + 1} of ${span} · moving it moves both days` : null,
-      start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+      start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null, rawStatus: t.status,
     })
   }
   for (const t of input.queue) {
@@ -203,12 +206,6 @@ export function dispatchColumns(crews: ReadonlyArray<{ id: string; name: string 
 /** May this card go to that crew? (Same crew = nothing to do, so a second drop sends nothing.) */
 export function canMoveTo(card: DispatchCard, crewId: string, crews: ReadonlyArray<{ id: string }>): boolean {
   return !card.locked && card.column !== crewId && crews.some((c) => c.id === crewId)
-}
-
-/** The request for a move: always one of the screens' own write routes. A scheduled trade sends no date (crew change only). */
-export function moveRequest(card: DispatchCard, crewId: string, day: string): { url: string; body: Record<string, unknown> } {
-  if (card.kind === 'visit') return { url: `/api/ops/visits/${card.id}`, body: { action: 'assign', subId: crewId } }
-  return { url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: crewId, ...(card.start ? {} : { scheduledDate: day }) } }
 }
 
 /** What happened to the crew's calendar invite, from the assign route's answer (the Board and Dispatch say it the same way). */

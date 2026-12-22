@@ -110,7 +110,7 @@ export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaul
 }
 
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other', prefill }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
   // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
@@ -267,7 +267,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       </div>
 
       {data && data.writable.length > 0 && (
-        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} />
+        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} prefill={prefill} />
       )}
       <span className="hidden" data-customer={customerId} />
     </section>
@@ -344,12 +344,14 @@ function emailNotSentNote(state: string, portal: boolean): string {
   return portal ? `Saved in their portal, but no email went out: ${why}.` : `Saved in the thread, but no email went out: ${why}.`
 }
 
-function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
+function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, prefill }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void; prefill?: { customerBody: string } }) {
   const rw = useRoofingWord()
-  const [body, setBody] = useState('')
+  // A prefilled customer draft starts on "To customer" only when this person may write to the customer; otherwise it is not used.
+  const prefillOk = !!prefill && data.writable.includes('customer')
+  const [body, setBody] = useState(prefillOk ? (prefill as { customerBody: string }).customerBody : '')
   const startAudience = startAudienceFor(data, startSurface)
-  const [audience, setAudience] = useState<Audience>(startAudience)
-  const touched = useRef(false) // the person picked an audience or typed: the starting default never moves it again
+  const [audience, setAudience] = useState<Audience>(prefillOk ? 'customer' : startAudience)
+  const touched = useRef(prefillOk) // the person picked an audience or typed: the starting default never moves it again
   const [priority, setPriority] = useState<'fyi' | 'needs_reply' | 'urgent'>('fyi')
   const [allowSetters, setAllowSetters] = useState(false)
   const [busy, setBusy] = useState(false)

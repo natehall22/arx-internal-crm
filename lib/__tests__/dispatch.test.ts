@@ -6,11 +6,11 @@ import {
   dispatchCards,
   dispatchColumns,
   dispatchDay,
-  moveRequest,
   tradeHoursOn,
   UNASSIGNED,
   type ScheduledTradeRow,
 } from '@/lib/dispatch'
+import { moveRequests } from '@/lib/dispatch-week'
 import { addDaysYmd } from '@/lib/service-plans'
 import { scheduleViewFor } from '@/lib/schedule-view'
 
@@ -66,15 +66,15 @@ describe('dispatch columns and moves', () => {
     expect(cols.map((c) => [c.name, c.cards.length, c.droppable])).toEqual([['One', 1, true], ['Two', 0, true], ['Inactive crew', 1, false], ['Not assigned', 1, false]])
     expect(cols[3].cards[0]).toMatchObject({ where: 'Pafford · Lot 22', column: UNASSIGNED, status: 'Sold', start: null })
   })
-  it('a reassignment sends only the crew to the assign route; a queued job also gets the day', () => {
+  it('a reassignment sends only the crew (the trade keeps its day); a queued job gets the day and one day of length', () => {
     const [scheduled, queued] = [cards().find((c) => c.id === 't1')!, cards().find((c) => c.id === 'q1')!]
-    expect(moveRequest(scheduled, 'c2', '2027-03-13')).toEqual({ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2' } })
-    expect(moveRequest(queued, 'c2', '2027-03-13').body).toEqual({ workOrderId: 'q1', subId: 'c2', scheduledDate: '2027-03-13' })
+    expect(moveRequests(scheduled, { fromDay: '2027-03-13', day: '2027-03-13', crew: 'c2' })).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2' } }])
+    expect(moveRequests(queued, { fromDay: null, day: '2027-03-13', crew: 'c2' })[0].body).toEqual({ workOrderId: 'q1', subId: 'c2', scheduledDate: '2027-03-13', installDays: 1 })
   })
   it('a visit uses the visit route with the assign action', () => {
     const [v] = dispatchCards({ day: '2027-03-13', today: '2027-03-13', scheduled: [], queue: [], tradeLabel: (s) => s, visits: [{ id: 'v1', workOrderNumber: null, planName: 'Mowing', stepLabel: null, step: 'service', status: 'scheduled', scheduledDate: '2027-03-13', customerName: 'C', address: '3 Pine', subId: null, subName: null, userId: null, userName: null }] })
     expect(v).toMatchObject({ column: UNASSIGNED, hours: null, locked: null })
-    expect(moveRequest(v, 'c1', '2027-03-13')).toEqual({ url: '/api/ops/visits/v1', body: { action: 'assign', subId: 'c1' } })
+    expect(moveRequests(v, { fromDay: '2027-03-13', day: '2027-03-13', crew: 'c1' })).toEqual([{ url: '/api/ops/visits/v1', body: { action: 'assign', subId: 'c1' } }])
   })
   it('refuses a same-crew drop, started or finished work, and queueing onto a past day', () => {
     const [c] = cards()
@@ -96,7 +96,7 @@ describe('company crew day', () => {
   it('keeps install_days as a share of the day, and free / over follow it', () => {
     expect(tradeHoursOn('2027-03-13', 0.5, '2027-03-13', 10)).toBe(5)
     expect(tradeHoursOn('2027-03-13', 1.5, '2027-03-14', 10)).toBe(5)
-    expect(crewLoad([10], 10)).toMatchObject({ over: 0, freeLabel: '0h free', pct: 100 })
+    expect(crewLoad([10], 10)).toMatchObject({ over: 0, freeLabel: 'Full', pct: 100 })
     expect(crewLoad([8], 6)).toMatchObject({ freeLabel: '2h over' })
   })
 })

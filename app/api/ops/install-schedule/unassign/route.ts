@@ -45,7 +45,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { workOrderId } = (body ?? {}) as { workOrderId?: unknown }
+  const { workOrderId, expect: expectRaw, keepDate: keepDateRaw } = (body ?? {}) as { workOrderId?: unknown; expect?: unknown; keepDate?: unknown }
+  // keepDate: take the crew off but keep the day (the Schedule's Undo of a dated, crewless trade that was dropped on a crew).
+  const keepDate = keepDateRaw === true
+  // With keepDate, the day it goes back to (its own day before the move); absent = the day it is on now.
+  const backTo = (body as { scheduledDate?: unknown } | null)?.scheduledDate
+  if (backTo !== undefined && (!keepDate || typeof backTo !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(backTo))) {
+    return NextResponse.json({ error: 'scheduledDate (YYYY-MM-DD) only goes with keepDate' }, { status: 400 })
+  }
+  // With keepDate, the status it had before the move ('pending' default; 'scheduled' for a dated crewless trade that was scheduled).
+  const backStatus = (body as { status?: unknown } | null)?.status
+  if (backStatus !== undefined && (!keepDate || (backStatus !== 'pending' && backStatus !== 'scheduled'))) {
+    return NextResponse.json({ error: "status ('pending' or 'scheduled') only goes with keepDate" }, { status: 400 })
+  }
+  // The Schedule's Undo of a first scheduling: only while the trade is still on that crew and day (else 409, code changed_since).
+  const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
+  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || typeof ex.subId !== 'string')) {
+    return NextResponse.json({ error: 'expect must be { scheduledDate, subId }' }, { status: 400 })
+  }
   if (typeof workOrderId !== 'string' || !workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
   }
@@ -61,26 +78,43 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'This trade is already complete — reopen it first' }, { status: 400 })
   }
 
-  const { data: updated, error: updateError } = await adminClient
+  if (ex && (trade.scheduled_date !== ex.scheduledDate || trade.assigned_sub_id !== ex.subId || trade.status !== 'scheduled')) {
+    return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
+  }
+  let unassign = adminClient
     .from('work_orders')
     .update({
-      scheduled_date: null,
-      install_days: null,
+      ...(keepDate ? (typeof backTo === 'string' ? { scheduled_date: backTo } : {}) : { scheduled_date: null, install_days: null }),
       assigned_sub_id: null,
       crew_link_token: null,
-      ...(trade.status === 'cancelled' ? {} : { status: 'pending' }),
+      ...(trade.status === 'cancelled' ? {} : { status: backStatus === 'scheduled' ? 'scheduled' : 'pending' }),
     })
     .eq('id', trade.id)
     .eq('org_id', orgId)
-    .select(JOB_TRADE_COLUMNS)
-    .single()
+  if (ex) unassign = unassign.eq('scheduled_date', ex.scheduledDate as string).eq('assigned_sub_id', ex.subId as string).eq('status', 'scheduled')
+  const { data: updated, error: updateError } = await unassign.select(JOB_TRADE_COLUMNS).maybeSingle()
 
+  if (ex && !updateError && !updated) return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
   if (updateError || !updated) {
     console.error('[install-schedule unassign] update failed:', updateError)
     return NextResponse.json({ error: 'Failed to unassign install' }, { status: 500 })
   }
 
-  await syncJobScheduleFromTrades(adminClient, orgId, job.id, { revertToMaterials: true, changedBy: profile.id })
+  await syncJobScheduleFromTrades(adminClient, orgId, job.id, { revertToMaterials: !keepDate, changedBy: profile.id })
+
+  // Put back on another day (Undo): that is a move, logged like every other (only now that the row really changed).
+  if (keepDate && typeof backTo === 'string' && trade.scheduled_date && trade.scheduled_date !== backTo) {
+    const { recordWorkOrderMoves } = await import('@/lib/work-order-moves-db')
+    await recordWorkOrderMoves(adminClient, orgId, [{ workOrderId: trade.id, from: trade.scheduled_date, to: backTo, reason: null, kind: 'move', userId: authUser.id, subId: null }]).catch(() => undefined)
+  }
+
+  // The crew lead whose today / tomorrow lost this work.
+  try {
+    const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
+    await notifyCrewLeads(adminClient, orgId, authUser.id, { workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: null, toDay: keepDate ? (typeof backTo === 'string' ? backTo : (trade.scheduled_date ?? null)) : null })
+  } catch (e) {
+    console.error('[install-schedule unassign] crew alert failed', e)
+  }
 
   // The job's history (never blocks the unassign).
   try {
@@ -90,7 +124,7 @@ export async function POST(request: Request) {
       oldCrew = (prev as { company_name?: string | null } | null)?.company_name ?? 'A crew'
     }
     const name = tradeLabel(trade.trade, await loadOrgTrades(adminClient, orgId))
-    await recordJobChanges(adminClient, orgId, job.id, profile.id, 'schedule', tradeScheduleChanges(name, { scheduled_date: trade.scheduled_date, install_days: trade.install_days, crew: oldCrew }, { scheduled_date: null, install_days: null, crew: null }))
+    await recordJobChanges(adminClient, orgId, job.id, profile.id, 'schedule', tradeScheduleChanges(name, { scheduled_date: trade.scheduled_date, install_days: trade.install_days, crew: oldCrew }, { scheduled_date: keepDate ? (typeof backTo === 'string' ? backTo : trade.scheduled_date) : null, install_days: keepDate ? trade.install_days : null, crew: null }))
   } catch (e) {
     console.error('[install-schedule unassign] history failed', e)
   }

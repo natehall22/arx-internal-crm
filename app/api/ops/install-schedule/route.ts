@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { categoryScopeOf, inScopeJobIds } from '@/lib/category-scope'
+import { filterJobsForPerson } from '@/lib/closer-scope'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { parseScheduleWindow } from '@/lib/schedule-window'
@@ -157,7 +157,8 @@ export async function GET(request: Request) {
       .eq('org_id', orgId)
       .not('trade', 'is', null)
       .not('job_id', 'is', null)
-      .not('assigned_sub_id', 'is', null)
+      // Dated work with no crew yet is included too (a job scheduled before crews were picked): the Schedule shows it under Not
+      // assigned with its day, as the old production Calendar showed every scheduled job.
       .neq('status', 'cancelled')
       .gte('scheduled_date', lookbackStart)
       .lte('scheduled_date', end),
@@ -195,9 +196,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
   }
   const allJobs = (jobsData || []) as BoardJobRow[]
-  // A person limited to some work categories sees only crews on jobs inside them (a job's own category, else its customer's).
-  const scope = categoryScopeOf(profile)
-  const visibleIds = await inScopeJobIds(adminClient, orgId, scope, allJobs.map((j) => ({ id: j.id, customer_id: (Array.isArray(j.customer) ? j.customer[0] : j.customer)?.id ?? null }))).catch((e) => (console.error('[install-schedule GET] scope:', e), new Set<string>()))
+  // THE job-list filter for a person (lib/closer-scope.ts): their work categories (a job's own category, else its customer's), then
+  // the closers' own-records rule. A failed read shows nothing (fails closed), as the category check always did.
+  const visibleIds = new Set(
+    (await filterJobsForPerson(adminClient, profile, allJobs.map((j) => ({ id: j.id, customer_id: (Array.isArray(j.customer) ? j.customer[0] : j.customer)?.id ?? null }))).catch((e) => (console.error('[install-schedule GET] scope:', e), []))).map((j) => j.id)
+  )
   const jobs = allJobs.filter((j) => visibleIds.has(j.id))
 
   // Reuse the board's existing squares resolution instead of re-deriving it here.

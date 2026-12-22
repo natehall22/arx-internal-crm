@@ -360,12 +360,6 @@
     "h1": 1,
     "radius": 9
   },
-  "app/ops/calendar/ProductionCalendarClient.tsx": {
-    "back": 2,
-    "card": 8,
-    "h1": 1,
-    "radius": 15
-  },
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
     "card": 14,
     "h1": 1,
@@ -401,12 +395,7 @@
     "radius": 4
   },
   "app/ops/schedule/InstallScheduleClient.tsx": {
-    "back": 1,
-    "card": 6,
-    "h1": 1,
-    "pill": 2,
-    "radius": 25,
-    "shadow": 2
+    "pill": 1
   },
   "app/page.tsx": {
     "radius": 9,
@@ -611,7 +600,7 @@
   },
   "components/FeedbackModal.tsx": {
     "pill": 1,
-    "radius": 8,
+    "radius": 6,
     "shadow": 2,
     "solid": 1
   },
@@ -865,6 +854,9 @@
   "components/dashboard/TeamScoreboardView.tsx": {
     "pill": 4
   },
+  "components/dashboard/TodayCardsSettings.tsx": {
+    "radius": 1
+  },
   "components/employee-agreements/AgreementDocument.tsx": {
     "radius": 2,
     "shadow": 1
@@ -960,8 +952,7 @@
   "components/opportunities/InsideSalesFollowUpDrawer.tsx": {
     "card": 3,
     "pill": 1,
-    "radius": 22,
-    "shadow": 1
+    "radius": 21
   },
   "components/opportunities/OpportunityQueueSidebar.tsx": {
     "card": 1,
@@ -1180,6 +1171,9 @@
   "components/schedule/RollButton.tsx": {
     "radius": 2
   },
+  "components/schedule/ScheduleMonth.tsx": {
+    "pill": 1
+  },
   "components/selections/SelectionClient.tsx": {
     "card": 1,
     "h1": 3,
@@ -1248,5 +1242,8 @@
   "components/time/TimeWeekClient.tsx": {
     "back": 1,
     "radius": 8
+  },
+  "components/today/OperationsPulse.tsx": {
+    "radius": 1
   }
 }

@@ -54,6 +54,7 @@ export default function ScheduleFilterBar({
   total,
   shown,
   compact = false,
+  oneRow = false,
   inline,
 }: {
   value: ScheduleFilters
@@ -83,6 +84,8 @@ export default function ScheduleFilterBar({
   compact?: boolean
   /** Controls that share the search row in compact mode (e.g. a Crew picker). */
   inline?: React.ReactNode
+  /** The Week board: every chip on ONE row, then search + crew + saved views on one row; customer / development behind "More filters". */
+  oneRow?: boolean
 }) {
   const orgTerms = useOrgProfile().terms
   const typeLabelMap = typeLabels(orgTerms)
@@ -307,7 +310,7 @@ export default function ScheduleFilterBar({
           </button>
         </div>
       ) : null}
-      {compact ? null : chipsBlock}
+      {compact ? null : oneRow ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{chipsBlock}</div> : chipsBlock}
       {compact ? (
         <>
           <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
@@ -328,6 +331,27 @@ export default function ScheduleFilterBar({
                 {selectsBlock}
                 {viewsBlock}
               </div>
+            </div>
+          ) : null}
+        </>
+      ) : oneRow ? (
+        <>
+          <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
+            {!assigneePicker && show.crew !== false ? select('crew', 'Crews', options.crews, multiCrew ? { value: value.crew, label: 'My crews' } : undefined) : null}
+            {viewsBlock}
+            <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel((o) => !o)}>
+              {value.customer || value.development ? 'More filters (on)' : 'More filters'}
+            </Button>
+            {isFiltering(value) ? (
+              <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
+                Clear filters
+              </Button>
+            ) : null}
+          </FilterBar>
+          {panel ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3">
+              {show.customer !== false ? select('customer', 'Customers', options.customers) : null}
+              {options.developments.length > 0 ? select('development', 'Developments', options.developments) : null}
             </div>
           ) : null}
         </>

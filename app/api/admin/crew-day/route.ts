@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { parseCrewDayHours } from '@/lib/crew-day'
-import { loadCrewDayHours } from '@/lib/crew-day-db'
+import { parseCrewDayHours, parseWeekStartDay } from '@/lib/crew-day'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { SCHEDULING_SETTINGS_KEY } from '@/lib/schedule-nightly'
@@ -21,10 +21,10 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!(SUBS_ADMIN_ROLES as readonly string[]).includes(profile.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  return NextResponse.json({ hours: await loadCrewDayHours(createServiceClient(), profile.org_id), canChange: isSuperAdmin(profile) })
+  return NextResponse.json({ ...(await loadCrewDaySettings(createServiceClient(), profile.org_id)), canChange: isSuperAdmin(profile) })
 }
 
-/** PUT { hours } — owners. */
+/** PUT { hours?, weekStartDay? } — owners. Each key is saved only when sent. */
 export async function PUT(request: NextRequest) {
   let profile
   try {
@@ -34,9 +34,20 @@ export async function PUT(request: NextRequest) {
   }
   if (!isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change this.' }, { status: 403 })
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const hours = parseCrewDayHours(((await request.json().catch(() => null)) as { hours?: unknown } | null)?.hours)
-  if (hours === null) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
-  const { error } = await mergeOrgSettings(createServiceClient(), profile.org_id, { crewDayHours: hours }, { path: [SCHEDULING_SETTINGS_KEY] })
+  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown }
+  const patch: Record<string, number> = {}
+  if (body.hours !== undefined) {
+    const hours = parseCrewDayHours(body.hours)
+    if (hours === null) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
+    patch.crewDayHours = hours
+  }
+  if (body.weekStartDay !== undefined) {
+    const day = parseWeekStartDay(body.weekStartDay)
+    if (day === null) return NextResponse.json({ error: 'Pick the day the week starts' }, { status: 400 })
+    patch.weekStartDay = day
+  }
+  if (!Object.keys(patch).length) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
+  const { error } = await mergeOrgSettings(createServiceClient(), profile.org_id, patch, { path: [SCHEDULING_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  return NextResponse.json({ ok: true, hours })
+  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}) })
 }

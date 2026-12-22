@@ -9,6 +9,10 @@ import { Toaster as Sonner, toast as sonnerToast } from 'sonner'
 export const toast = Object.assign((message: unknown) => sonnerToast(String(message ?? '')), {
   success: (message: unknown) => sonnerToast.success(String(message ?? '')),
   error: (message: unknown) => sonnerToast.error(String(message ?? ''), { id: `err:${String(message ?? '')}`, duration: Infinity, closeButton: true }),
+  /** A change that can be taken back: an Undo button for `ms` (default 10 s). Returns the toast id (dismiss it when undone another way). */
+  undo: (message: unknown, onUndo: () => void, ms = 10_000, also?: { label: string; onClick: () => void }) =>
+    sonnerToast(String(message ?? ''), { duration: ms, action: { label: 'Undo', onClick: onUndo }, ...(also ? { cancel: { label: also.label, onClick: also.onClick } } : {}) }),
+  dismiss: (id?: string | number) => sonnerToast.dismiss(id),
 })
 
 export function Toaster() {

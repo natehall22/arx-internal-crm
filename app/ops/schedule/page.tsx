@@ -6,38 +6,25 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
 import { resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
-import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import ProductionCalendarClient, { type ProductionCalendarCrew, type ProductionCalendarJob } from '../calendar/ProductionCalendarClient'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
+import ScheduleMonth from '@/components/schedule/ScheduleMonth'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { loadCrewDayHours } from '@/lib/crew-day-db'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleViewFor } from '@/lib/schedule-view'
 import { visitFocusFromParam } from '@/lib/visit-tiles'
-import { loadOrgTrades } from '@/lib/org-trades'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
-import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
-import { filterJobsForPerson } from '@/lib/closer-scope'
-
-function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
-  return (rows || []).map((job: any) => ({
-    ...job,
-    assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
-    assigned_sub: Array.isArray(job.assigned_sub) ? job.assigned_sub[0] : job.assigned_sub,
-    customer: Array.isArray(job.customer) ? job.customer[0] : job.customer,
-  }))
-}
 
 /**
- * Jobs → Schedule: the one home for install scheduling. "Board" is the sub-contractor dispatch board (view + assignment on
- * one screen, 2 clicks to put a sold job on a sub's day); "Calendar" is the production calendar of scheduled jobs.
- * Replaces the separate /ops/schedule and /ops/calendar screens (/ops/calendar redirects here).
+ * Jobs → Schedule: the one home for crew scheduling. Day (by crew), Week (crews × days) and Month share one board kit
+ * (components/schedule/schedule-kit.tsx): drag and drop, Undo, capacity against the company crew day, Not assigned on the
+ * right. Replaces the separate /ops/schedule and /ops/calendar screens (/ops/calendar redirects here).
  */
 export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string; day?: string } }) {
   const { authUser, profile } = await requireAuth()
@@ -60,52 +47,23 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const calendar = view === 'calendar'
   const all = view === 'all'
   const day = view === 'day'
-  let dispatch: React.ComponentProps<typeof DispatchDay> | null = null
-  if (day) {
-    const timeZone = await loadOrgTimeZone(admin, profile.org_id)
+  // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
+  let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean; fleetOn: boolean } | null = null
+  if (day || calendar || view === 'board') {
+    // Fleet chip: the switch on and a person who manages equipment (the route checks again; others get no chip and no request).
+    const fleetOnP = isOrgFeatureOn(profile.org_id, 'equipment').then((on) => (on ? resolveStockActor(admin, profile as never).then((a) => a.manage, () => false) : false))
+    const [timeZone, moneyGates, crewDay, fleetOn] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), resolveJobMoneyGates(admin, profile, access), loadCrewDaySettings(admin, profile.org_id), fleetOnP])
     const now = new Date()
-    const moneyGates = await resolveJobMoneyGates(admin, profile, access)
-    dispatch = {
-      initialDay: dispatchDay(searchParams?.day, now, timeZone),
+    board = {
       today: dispatchDay(null, now, timeZone),
-      visitsOn,
+      initialDay: dispatchDay(searchParams?.day, now, timeZone),
+      dayHours: crewDay.hours,
+      weekStartDay: crewDay.weekStartDay,
       canEdit: access.canEditJobs,
       canViewCosts: access.canViewJobFinancials,
       canViewBilling: moneyGates.books,
-      dayHours: await loadCrewDayHours(admin, profile.org_id),
-      // Fleet chip: the switch on and a person who manages equipment (the route checks again; others get no chip and no request).
-      fleetOn: (await isOrgFeatureOn(profile.org_id, 'equipment')) && (await resolveStockActor(admin, profile as never).then((a) => a.manage, () => false)),
+      fleetOn,
     }
-  }
-  let calendarJobs: ProductionCalendarJob[] = []
-  let crews: ProductionCalendarCrew[] = []
-  let calendarTrades: Array<{ slug: string; label: string; active?: boolean }> = []
-  if (calendar) {
-    const supabase = createClient()
-    // Roofing keeps the legacy `crews` table; every other profile's crews are its sub_contractors (KR-37), the list All work and Visits use.
-    const inSubs = crewsLiveInSubs(await loadOrgProfile(createServiceClient(), profile.org_id))
-    const [jobsRes, crewsRes, orgTrades] = await Promise.all([
-      supabase
-        .from('production_jobs')
-        .select(`
-          id, customer_id, job_number, status, job_type, address_text,
-          scheduled_date, scheduled_time_start, estimated_duration_hours, priority,
-          assigned_crew:crews(id, name, color),
-          assigned_sub:sub_contractors(id, company_name),
-          customer:customers(name)
-        `)
-        .eq('org_id', profile.org_id)
-        .not('scheduled_date', 'is', null)
-        .in('status', ['scheduled', 'in_progress'])
-        .order('scheduled_date'),
-      inSubs ? loadSubCrews(createServiceClient(), profile.org_id) : supabase.from('crews').select('id, name, color, daily_capacity').eq('org_id', profile.org_id).eq('active', true).order('name').then((r) => r.data ?? []),
-      loadOrgTrades(createServiceClient(), profile.org_id),
-    ])
-    // Limited to some work categories: only jobs inside them (job override, else customer).
-    const calendarRows = await filterJobsForPerson(createServiceClient(), profile, (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
-    calendarJobs = transformCalendarJobs(calendarRows as unknown[])
-    crews = crewsRes as ProductionCalendarCrew[]
-    calendarTrades = orgTrades.map((t) => ({ slug: t.slug, label: t.label, active: t.active }))
   }
 
   const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
@@ -120,10 +78,20 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
           <Link href="/ops/schedule" className={tab(visits)} aria-current={visits ? 'page' : undefined}>{visitsWord}</Link>
         ) : null}
         <Link href="/ops/schedule?view=day" className={tab(day)} aria-current={day ? 'page' : undefined}>Day · crews</Link>
-        <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(view === 'board')} aria-current={view === 'board' ? 'page' : undefined}>Board</Link>
-        <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>
+        <Link href={visitsOn ? '/ops/schedule?view=week' : '/ops/schedule'} className={tab(view === 'board')} aria-current={view === 'board' ? 'page' : undefined}>Week</Link>
+        <Link href="/ops/schedule?view=month" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Month</Link>
       </nav>
-      {dispatch ? <DispatchDay {...dispatch} /> : all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
+      {day && board ? (
+        <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
+      ) : all ? (
+        <AllWorkCalendar />
+      ) : visits ? (
+        <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+      ) : calendar && board ? (
+        <ScheduleMonth {...board} visitsOn={visitsOn} />
+      ) : board ? (
+        <InstallScheduleClient embedded {...board} visitsOn={visitsOn} />
+      ) : null}
     </div>
   )
 }
