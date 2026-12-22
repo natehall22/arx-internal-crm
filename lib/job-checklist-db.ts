@@ -209,6 +209,7 @@ export async function applyJobChecklistAction(
       return { ok: false, status: 503, error: 'Could not save that. Try again.' }
     }
     if (saved && saved.length > 0) {
+      if (checklistBlocker(items) !== null && checklistBlocker(res.value) === null) await completeWaitingTrades(admin, a.orgId, a.jobId)
       await recordJobChanges(admin, a.orgId, a.jobId, a.actor.kind === 'user' ? a.actor.userId : null, 'checklist', historyLines(a.action, res, items), a.actor.kind === 'crew' ? `${a.actor.name} (crew phone)` : null)
       return { ok: true, items: withPhotos(res.value, photoKeys), changed: true }
     }
@@ -241,6 +242,23 @@ function historyLines(action: ChecklistAction, res: ChecklistChange, before: Che
   if (action.type === 'add') return [{ field: 'checklist_item', label: 'Checklist item added', old: null, new: res.item.label }]
   if (action.type === 'signoff') return [{ field: 'checklist', label: `Checklist: ${res.item.label}`, old: doneWord(false), new: `Signed by ${action.name}` }]
   return [{ field: 'checklist', label: `Checklist: ${res.item.label}`, old: doneWord(!!was?.done), new: doneWord(res.item.done) }]
+}
+
+/**
+ * The change that FINISHED the checklist: a crew whose four walk-around photos came in while the list was still open was refused by
+ * the completer (and a non-lot stop never sends a Done of its own), so run the same completer again for the job's open trades. It is
+ * idempotent and checks the photos itself; a failure is logged and never undoes the tick.
+ */
+async function completeWaitingTrades(admin: SupabaseClient, orgId: string, jobId: string): Promise<void> {
+  try {
+    const { data } = await orgDb(admin, orgId).from('work_orders').select('id, status, trade').eq('job_id', jobId).not('trade', 'is', null)
+    const open = ((data ?? []) as Array<{ id: string; status: string | null }>).filter((w) => w.status !== 'completed' && w.status !== 'cancelled')
+    if (open.length === 0) return
+    const { completeTradeFromCrewPhotos } = await import('@/lib/job-status-events')
+    for (const w of open) await completeTradeFromCrewPhotos(admin, { orgId, jobId, workOrderId: w.id })
+  } catch (e) {
+    console.error('[job-checklist] completing waiting trades failed', jobId, e instanceof Error ? e.message : e)
+  }
 }
 
 /** A crew photo for a photo item reached the job (the trade's crew photo link): tick it. Never throws; a failure is logged. */

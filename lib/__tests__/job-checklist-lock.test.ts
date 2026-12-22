@@ -49,6 +49,20 @@ describe('the 4th photo never completes work while the checklist is open', () =>
     expect((await completeTradeFromCrewPhotos(db.client, { orgId: ORG, jobId: 'j1', workOrderId: 'wo1' })).completed).toBe(true)
     expect(wo().status).toBe('completed')
   })
+  it('photos first, last tick later: the tick that finishes the checklist completes the waiting trade (same completer)', async () => {
+    seed([{ label: 'Final grade done', done: false }])
+    expect((await completeTradeFromCrewPhotos(db.client, { orgId: ORG, jobId: 'j1', workOrderId: 'wo1' })).completed).toBe(false)
+    const { applyJobChecklistAction } = await import('@/lib/job-checklist-db')
+    const r = await applyJobChecklistAction(db.client, { orgId: ORG, jobId: 'j1', actor: { kind: 'crew', name: 'Green Team' }, action: { type: 'tick', label: 'Final grade done', done: true } })
+    expect(r.ok).toBe(true)
+    expect(wo().status).toBe('completed')
+  })
+  it('a tick that leaves items open completes nothing', async () => {
+    seed(OPEN)
+    const { applyJobChecklistAction } = await import('@/lib/job-checklist-db')
+    await applyJobChecklistAction(db.client, { orgId: ORG, jobId: 'j1', actor: { kind: 'crew', name: 'Green Team' }, action: { type: 'tick', label: 'Final grade done', done: true } })
+    expect(wo().status).toBe('scheduled')
+  })
   it('a job with no checklist completes as before', async () => {
     seed(null)
     expect((await completeTradeFromCrewPhotos(db.client, { orgId: ORG, jobId: 'j1', workOrderId: 'wo1' })).completed).toBe(true)

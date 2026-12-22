@@ -235,7 +235,7 @@ export function tradeDoneFromCrewPhotos(
 export async function completeTradeFromCrewPhotos(
   admin: SupabaseClient,
   ctx: { orgId: string; jobId: string; workOrderId: string }
-): Promise<{ completed: boolean; checklist?: string }> {
+): Promise<{ completed: boolean; checklist?: string; retry?: boolean }> {
   const [{ data: trade }, { data: photos }] = await Promise.all([
     admin
       .from('work_orders')
@@ -259,7 +259,7 @@ export async function completeTradeFromCrewPhotos(
   // Loaded lazily (the checklist module stays out of every importer of this file). Unreadable = not completed (the phone retries).
   const { jobChecklistLock } = await import('@/lib/job-checklist-db')
   const lock = await jobChecklistLock(admin, ctx.orgId, ctx.jobId)
-  if (lock === 'unknown') return { completed: false, checklist: 'Could not check the job’s checklist. Try again.' }
+  if (lock === 'unknown') return { completed: false, checklist: 'Could not check the job’s checklist. Try again.', retry: true }
   if (lock) return { completed: false, checklist: lock }
 
   const { data: updated, error } = await admin

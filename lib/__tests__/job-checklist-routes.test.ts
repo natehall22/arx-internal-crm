@@ -150,11 +150,14 @@ describe('the crew link', () => {
     job().job_checklist = [{ label: 'Final grade done', done: true }]
     expect((await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).status).toBe(200)
   })
-  it('a stop already completed another way still refuses a crew Done while the checklist is open (no early "already done")', async () => {
+  it('a stop already completed (the office’s "complete anyway") answers a crew Done as a replay, even with the checklist open', async () => {
     mockStops.mockResolvedValue([{ id: 'wo1', jobId: 'j1', lot: 'Lot 18', tradeLabel: 'Grading', status: 'completed' }])
-    expect((await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).status).toBe(409)
-    job().job_checklist = [{ label: 'Final grade done', done: true }]
     expect(await (await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).json()).toEqual({ ok: true, alreadyDone: true })
+  })
+  it('a real lock is final for the tap (409 checklist_open, permanent), never a retry', async () => {
+    const r = await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })
+    expect(r.status).toBe(409)
+    expect(await r.json()).toMatchObject({ code: 'checklist_open', permanent: true })
   })
   it('two different signatures: the first files, the second is a no-op before anything is drawn or filed (no orphan PDF)', async () => {
     const at = '2026-12-22T19:14:00.000Z'
