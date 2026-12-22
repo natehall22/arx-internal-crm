@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       estimates,
+      aiRunId: run.aiRunId,
       photoCount,
       stitched: photoCount > 1,
       scaleApplied: Boolean(scaleReferenceLabel && scaleReferenceFt),

@@ -213,9 +213,9 @@ async function audit(
   detail: string | null,
   recordIds: string[],
   meter?: AiRunMeta
-): Promise<boolean> {
+): Promise<{ ok: true; id: number | null } | { ok: false }> {
   try {
-    await writeAudit(admin, {
+    const id = await writeAudit(admin, {
       orgId: caller.profile.org_id,
       userId: caller.userId,
       clientId: null,
@@ -225,10 +225,10 @@ async function audit(
       detail,
       usage: { task: task.key, provider: task.provider, model: task.model, ...(meter ?? { inputTokens: 0, outputTokens: 0, costMicroUsd: 0, ms: 0 }) },
     })
-    return true
+    return { ok: true, id: id ?? null }
   } catch (e) {
     console.error('[ai-door] audit write failed', e)
-    return false
+    return { ok: false }
   }
 }
 
@@ -287,7 +287,7 @@ export async function runAi<I, O>(
   task: AiTaskDef<I, O>,
   caller: AiCaller,
   load: () => Promise<AiLoaded<I>>
-): Promise<({ ok: true; output: O } & AiRunMeta) | AiRefusal> {
+): Promise<({ ok: true; output: O; aiRunId: number | null } & AiRunMeta) | AiRefusal> {
   const admin = createServiceClient()
   const anyTask = task as unknown as AiTaskDef<unknown, unknown>
   const p = await prepare(task, caller, load, admin)
@@ -326,8 +326,10 @@ export async function runAi<I, O>(
     await audit(admin, caller, anyTask, 'error', 'bad_output', p.recordIds, meter)
     return refusal('bad_output')
   }
-  if (!(await audit(admin, caller, anyTask, 'ok', null, p.recordIds, meter))) return refusal('audit_failed')
-  return { ok: true, output: parsed.data, ...meter }
+  const logged = await audit(admin, caller, anyTask, 'ok', null, p.recordIds, meter)
+  if (!logged.ok) return refusal('audit_failed')
+  // aiRunId = this run's audit row: the screen hands it back with the person's thumbs / outcome (lib/ai/feedback.ts).
+  return { ok: true, output: parsed.data, aiRunId: logged.id, ...meter }
 }
 
 /**

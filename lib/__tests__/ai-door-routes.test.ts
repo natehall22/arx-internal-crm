@@ -4,7 +4,7 @@
  *  - /api/ai: only notes_summary + job_packet_summary; the server loads the job itself (browser context ignored);
  *    the other company's job is "not found"; field roles are refused; `{ result: <JSON string> }` as before.
  *  - /api/ai/chat: the navigation-guide fallback still answers when the model is unavailable; company switch off = 403.
- *  - /api/ai/extract-exterior-measure: `{ estimates, photoCount, stitched, scaleApplied }`.
+ *  - /api/ai/extract-exterior-measure: `{ estimates, aiRunId, photoCount, stitched, scaleApplied }` (aiRunId: draft feedback).
  *  - /api/ai/generate-estimate: now makes a draft quote; its tests are in estimate-to-quote.test.ts.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
@@ -39,7 +39,7 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}) {
       ...extra,
     },
     {
-      idFactory: () => `id-${++n}`,
+      idFactory: () => String(++n),
       rpc: {
         ai_spend_reserve: () => (s.capReached ? { ok: false, used_microusd: 1 } : { ok: true, reservation_id: 'res-1' }),
         ai_spend_settle: () => ({ ok: true }),
@@ -110,7 +110,10 @@ describe('/api/ai', () => {
   it('notes_summary: the server reads the notes; browser context is ignored; { result } as before', async () => {
     const res = await aiPost(req('/api/ai', { action: 'notes_summary', jobId: JOB_A, context: { notes: [{ text: 'INJECTED FROM BROWSER' }] } }))
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ result: JSON.stringify({ summary: 'Roof is scheduled; waiting on the permit.' }) })
+    const body = await res.json()
+    expect(body).toEqual({ result: JSON.stringify({ summary: 'Roof is scheduled; waiting on the permit.' }), aiRunId: expect.any(Number) })
+    // aiRunId = this run's audit row (draft feedback links to it)
+    expect(String(body.aiRunId)).toBe(String((db.tables.ai_audit_log ?? [])[0]?.id))
     expect(s.prompts[0]).toContain('Permit filed')
     expect(s.prompts[0]).not.toContain('INJECTED FROM BROWSER')
     // audited through the one writer, with the records read and no text
@@ -131,7 +134,7 @@ describe('/api/ai', () => {
   it('job_packet_summary: names and quantities only, never prices, never price-flagged notes', async () => {
     s.providerText = '{"bullets":["Bring 30 squares"]}'
     const res = await aiPost(req('/api/ai', { action: 'job_packet_summary', jobId: JOB_A }))
-    expect(await res.json()).toEqual({ result: JSON.stringify({ bullets: ['Bring 30 squares'] }) })
+    expect(await res.json()).toEqual({ result: JSON.stringify({ bullets: ['Bring 30 squares'] }), aiRunId: expect.any(Number) })
     expect(s.prompts[0]).toContain('Architectural shingles')
     expect(s.prompts[0]).not.toContain('999')
     expect(s.prompts[0]).not.toContain('Margin is 42')
@@ -205,7 +208,7 @@ describe('/api/ai/extract-exterior-measure', () => {
     s.providerText = 'Here you go: {"wall_width_ft": 40, "openings": []}'
     const res = await exteriorPost(req('/api/ai/extract-exterior-measure', { reportId: 'r1', elevationId: 'front', scaleReferenceLabel: 'door', scaleReferenceFt: 6.8 }) as never)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ estimates: { wall_width_ft: 40, openings: [] }, photoCount: 1, stitched: false, scaleApplied: true })
+    expect(await res.json()).toEqual({ estimates: { wall_width_ft: 40, openings: [] }, aiRunId: expect.any(Number), photoCount: 1, stitched: false, scaleApplied: true })
   })
   it('a report of another company is not found', async () => {
     seed({ job_measure_reports: [{ id: 'r1', org_id: ORG_B }] })

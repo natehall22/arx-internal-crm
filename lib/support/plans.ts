@@ -7,16 +7,18 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { AI_TRAINING_DEFAULT, listAiTraining } from '@/lib/ai/training'
 import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
 import { isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
-export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
+export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
 
 /** Every company with its plan (NULL plan = unrestricted: every module allowed). Platform staff only. */
 export async function listPlanCompanies(admin: SupabaseClient): Promise<PlanCompany[]> {
   // org-scope-ok: cross-company on purpose — the platform owner's own plan screen (callers are platform staff only)
   const { data, error } = await admin.from('orgs').select('id, name, plan:plan_entitlements, profile:settings->profile')
   if (error) throw new Error(`plans: ${error.message}`)
+  const training = await listAiTraining(admin)
   return ((data as Array<{ id: string; name: string | null; plan: unknown; profile: unknown }> | null) ?? [])
     .map((o) => ({
       orgId: o.id,
@@ -25,6 +27,7 @@ export async function listPlanCompanies(admin: SupabaseClient): Promise<PlanComp
       profileLabel: INDUSTRY_PROFILES[storedProfileId({ profile: o.profile })].label,
       entitlements: resolveOrgEntitlements(o.plan),
       unrestricted: o.plan === null || o.plan === undefined,
+      aiTraining: training.get(o.id) ?? AI_TRAINING_DEFAULT,
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }

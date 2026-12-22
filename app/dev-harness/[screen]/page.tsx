@@ -907,8 +907,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto max-w-3xl p-4">
           <SupportPlans
             companies={[
-              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false },
-              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true },
+              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false, aiTraining: true },
+              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true, aiTraining: false },
             ]}
           />
         </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import AiDraftFeedback from '@/components/ai/AiDraftFeedback'
 import { useAISettings } from '@/hooks/useAISettings'
 
 interface AINoteSummaryProps {
@@ -33,6 +34,7 @@ export default function AINoteSummary({ jobId, noteCount }: AINoteSummaryProps) 
   const { aiEnabled } = useAISettings()
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState<string | null>(null)
+  const [runId, setRunId] = useState<number | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -62,6 +64,7 @@ export default function AINoteSummary({ jobId, noteCount }: AINoteSummaryProps) 
       }
 
       setSummary(parsedSummary)
+      setRunId(typeof data?.aiRunId === 'number' ? data.aiRunId : null)
     } catch {
       setFailed(true)
     } finally {
@@ -91,6 +94,7 @@ export default function AINoteSummary({ jobId, noteCount }: AINoteSummaryProps) 
             ×
           </button>
           <p className="text-sm pr-6">{summary}</p>
+          <AiDraftFeedback key={runId ?? 0} runId={runId} />
         </div>
       )}
     </div>

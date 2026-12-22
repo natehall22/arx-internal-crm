@@ -11,8 +11,8 @@ export const maxDuration = 60
 
 /**
  * The job page's two AI helpers, through the AI door (lib/ai/door.ts). The browser sends only the job id: the server
- * loads the job's notes / sold scope itself and checks the person may read them. Response: `{ result: <JSON string> }`,
- * as before. (The four other actions this route used to take had no caller and were deleted 2026-12-02.)
+ * loads the job's notes / sold scope itself and checks the person may read them. Response: `{ result: <JSON string>, aiRunId }`
+ * (`aiRunId` = the run's audit row, for the draft's thumbs: components/ai/AiDraftFeedback.tsx). (The four other actions this route used to take had no caller and were deleted 2026-12-02.)
  */
 export type AIAction = 'notes_summary' | 'job_packet_summary'
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
         ? await runAi(notesSummaryTask, caller, () => loadNotesSummaryInput(admin, caller.profile, jobId))
         : await runAi(jobPacketTask, caller, () => loadJobPacketInput(admin, caller.profile, jobId))
     if (!run.ok) return NextResponse.json({ error: run.message, code: run.code }, { status: run.status })
-    return NextResponse.json({ result: JSON.stringify(run.output) })
+    return NextResponse.json({ result: JSON.stringify(run.output), aiRunId: run.aiRunId })
   } catch (error) {
     console.error('AI route error:', error)
     return NextResponse.json({ error: 'Failed to process AI request' }, { status: 500 })

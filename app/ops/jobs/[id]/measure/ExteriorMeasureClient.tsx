@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { calculateElevationMeasure, calculateExteriorMeasureTotals } from '@/lib/exterior-measure'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import AiDraftFeedback from '@/components/ai/AiDraftFeedback'
 import WallBuilder from '@/components/measure/WallBuilder'
 import { DEFAULT_STORY_HEIGHT_FT, splitWallWidths } from '@/lib/siding-walls'
 import { parseReference, stripReference, type SidingReference } from '@/lib/siding-order-reference'
@@ -200,6 +201,7 @@ export default function ExteriorMeasureClient({
   const [scanningId, setScanningId] = useState<string | null>(null)
   const [scannedIds, setScannedIds] = useState<Set<string>>(new Set())
   const [aiNotes, setAiNotes]       = useState<Map<string, string>>(new Map())
+  const [aiRunIds, setAiRunIds]     = useState<Map<string, number>>(new Map())
   const [detailOpen, setDetailOpen] = useState<Set<string>>(new Set())
   const [isNewMeasure, setIsNewMeasure] = useState(false)
   // Walls the person removed on this page (saved walls only): the only walls a save may delete.
@@ -398,6 +400,7 @@ export default function ExteriorMeasureClient({
       patchSide(idx, patch)
       const note = typeof e.notes === 'string' && e.notes ? e.notes : ''
       setAiNotes((prev) => new Map(prev).set(elevId, note))
+      if (typeof data.aiRunId === 'number') setAiRunIds((prev) => new Map(prev).set(elevId, data.aiRunId))
       setScannedIds((prev) => new Set(prev).add(elevId))
       // Auto-open detail for easy review after scan
       setDetailOpen((prev) => new Set(prev).add(elevId))
@@ -746,6 +749,7 @@ export default function ExteriorMeasureClient({
                                 {aiNotes.get(activeSide.id!) && (
                                   <p className="mt-0.5 text-xs text-emerald-700">{aiNotes.get(activeSide.id!)}</p>
                                 )}
+                                <AiDraftFeedback key={aiRunIds.get(activeSide.id!) ?? 0} runId={aiRunIds.get(activeSide.id!)} />
                               </div>
                               <button
                                 type="button" disabled={scanningId !== null}

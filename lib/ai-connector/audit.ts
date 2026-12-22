@@ -20,9 +20,13 @@ export type AuditEntry = {
   usage?: { task: string; provider: string; model: string; inputTokens: number; outputTokens: number; costMicroUsd: number; ms: number }
 }
 
-/** Throws when the row cannot be written: a tool call that cannot be logged is not answered. */
-export async function writeAudit(admin: SupabaseClient, e: AuditEntry): Promise<void> {
-  const { error } = await orgDb(admin, e.orgId).from('ai_audit_log').insert({
+/**
+ * Throws when the row cannot be written: a tool call that cannot be logged is not answered.
+ * Returns the new row's id (null if the database did not hand it back): an in-app AI draft carries it to the screen as
+ * `aiRunId`, so the person's thumbs / outcome (lib/ai/feedback.ts) link to exactly this run.
+ */
+export async function writeAudit(admin: SupabaseClient, e: AuditEntry): Promise<number | null> {
+  const { data, error } = await orgDb(admin, e.orgId).from('ai_audit_log').insert({
     user_id: e.userId,
     client_id: e.clientId,
     tool: e.tool.slice(0, 80),
@@ -41,8 +45,10 @@ export async function writeAudit(admin: SupabaseClient, e: AuditEntry): Promise<
           ms: Math.max(0, Math.round(e.usage.ms)),
         }
       : {}),
-  })
+  }).select('id').maybeSingle()
   if (error) throw new Error(`audit log: ${error.message}`)
+  const id = (data as { id?: unknown } | null)?.id
+  return typeof id === 'number' ? id : typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : null
 }
 
 export type AuditRow = { id: number; user_id: string | null; client_id: string | null; tool: string; record_ids: string[]; result: string; detail: string | null; created_at: string }
