@@ -59,6 +59,11 @@ const ATTACKS: Array<[string, unknown]> = [
   ['get_thread', { deal_id: VICTIM_ID }],
   ['list_reports', {}],
   ['list_crews', {}],
+  // AI insights add-on (2026-12-22; the harness turns every default-off switch on, so the add-on is on for both companies).
+  ['what_needs_doing', {}],
+  ['development_summary', { development: 'ALPHA_SECRET' }],
+  ['development_summary', { development: 'Oak Ridge', builder_customer_id: VICTIM_ID }],
+  ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-12-31' }],
 ]
 
 describe('every read tool is read-only and registered', () => {
@@ -100,6 +105,47 @@ describe("company B's person with company A's ids", () => {
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every((o) => o === ORG_B)).toBe(true)
     expect(seen).not.toContain(ORG_A)
+  })
+})
+
+describe('AI insights add-on: field roles and people without the financials permission', () => {
+  it.each(['setter', 'canvasser'])('%s: development_summary and revenue_by_service_and_source are refused', async (role) => {
+    const { ctx } = build(role)
+    const dev = await run(byName('development_summary'), ctx, { development: 'Oak Ridge' })
+    const rev = await run(byName('revenue_by_service_and_source'), ctx, { from: '2026-01-01', to: '2026-12-31' })
+    expect(dev.error).toBe(true)
+    expect(rev.error).toBe(true)
+    expect(rev.text).not.toMatch(/billed|sold_amount/)
+  })
+  it.each(['setter', 'canvasser'])('%s: what_needs_doing answers with only their own Today (no Needs you, no money lists)', async (role) => {
+    const { ctx } = build(role)
+    const res = await run(byName('what_needs_doing'), ctx, {})
+    expect(res.text).not.toMatch(/EXCEPTION/)
+    if (!res.error) {
+      const out = JSON.parse(res.text) as { needs_you: unknown; needs_doing: Array<{ group: string | null }> }
+      expect(out.needs_you).toBeNull()
+      expect(out.needs_doing.map((i) => i.group)).not.toContain('Unpaid invoices')
+    }
+  })
+  it('a sales rep without reports:financials is refused revenue in plain words', async () => {
+    const { ctx } = build('sales_rep')
+    const res = await run(byName('revenue_by_service_and_source'), ctx, { from: '2026-01-01', to: '2026-12-31' })
+    expect(res.error).toBe(true)
+    expect(res.text).toMatch(/financials permission/)
+  })
+  it('the insights tools are read-only and marked as needing the add-on', () => {
+    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source']) {
+      expect(byName(n).readOnly).toBe(true)
+      expect(byName(n).needsFeature).toBe('aiInsights')
+    }
+  })
+  it('add-on off: every insights tool refuses even when called directly', async () => {
+    const { w, ctx } = build('admin')
+    for (const o of w.db.tables.orgs) o.settings = { ...(o.settings as object), features: { ...((o.settings as { features?: object }).features ?? {}), aiInsights: false } }
+    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }]] as Array<[string, unknown]>) {
+      const res = await run(byName(n), ctx, a)
+      expect(`${n}: ${res.error} ${res.text}`).toMatch(/: true .*not turned on/)
+    }
   })
 })
 

@@ -38,7 +38,8 @@ jest.mock('@/lib/ai-connector/tools', () => {
       return { data: { ok: true }, recordIds: [] }
     },
   }
-  const all = [stub, change]
+  const insight = { ...stub, name: 'insight', title: 'Insight', needsFeature: 'aiInsights' as const, run: async () => ({ data: { ok: true }, recordIds: [] }) }
+  const all = [stub, change, insight]
   return { MCP_TOOLS: all, toolByName: (n: string) => all.find((t) => t.name === n) }
 })
 
@@ -50,7 +51,7 @@ const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
 const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 const T0 = Date.UTC(2026, 10, 12, 12, 0, 0)
 
-async function setup(over: { fence?: CompanyFence; featureOn?: boolean; resource?: string; scopes?: string[]; writesOn?: boolean } = {}) {
+async function setup(over: { fence?: CompanyFence; featureOn?: boolean; resource?: string; scopes?: string[]; writesOn?: boolean; addonOn?: boolean } = {}) {
   const db = createFakeDb({
     users: [{ id: USER, org_id: ORG, active: true, role: 'admin', email: 'u@a.test' }],
     ai_oauth_clients: [{ client_id: 'aic_1', client_name: 'Claude', redirect_uris: [CLAUDE], kind: 'dcr', last_seen_at: new Date(T0).toISOString() }],
@@ -60,7 +61,7 @@ async function setup(over: { fence?: CompanyFence; featureOn?: boolean; resource
   const r = await exchangeCode(admin, { code, clientId: 'aic_1', redirectUri: CLAUDE, codeVerifier: VERIFIER, resource: null }, T0 + 1)
   if (!r.ok) throw new Error('setup')
   const state = { fence: over.fence ?? ({ kind: 'org', orgId: ORG, source: 'host' } as CompanyFence), featureOn: over.featureOn ?? true }
-  const deps = { admin, fence: async () => state.fence, featureOn: async () => state.featureOn, writesOn: async () => over.writesOn ?? true, now: T0 + 1000 }
+  const deps = { admin, fence: async () => state.fence, featureOn: async () => state.featureOn, writesOn: async () => over.writesOn ?? true, addonOn: async (_o: string, f: string) => f === 'aiInsights' && (over.addonOn ?? false), now: T0 + 1000 }
   return { db, admin, token: r.tokens.access_token, state, deps }
 }
 const rpc = (token: string | null, body: unknown, headers: Record<string, string> = {}, path = '/mcp') =>
@@ -222,5 +223,23 @@ describe('change tools at the MCP door', () => {
     expect(tools[1].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: false })
     const res = await (await handleMcpPost(rpc(s.token, call('change')), s.deps)).json()
     expect(res.result.isError).toBeFalsy()
+  })
+})
+
+describe('company add-on tools (AI insights): per company, read fresh on every call', () => {
+  const names = async (s: Awaited<ReturnType<typeof setup>>) => ((await (await handleMcpPost(rpc(s.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' }), s.deps)).json()).result.tools as { name: string }[]).map((t) => t.name)
+  it('add-on off: the tool is not listed, and calling it is refused and audited as feature_off', async () => {
+    const s = await setup({ writesOn: false })
+    expect(await names(s)).not.toContain('insight')
+    const res = await (await handleMcpPost(rpc(s.token, call('insight')), s.deps)).json()
+    expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/not turned on for this company/)
+    expect(s.db.tables.ai_audit_log.at(-1)).toMatchObject({ tool: 'insight', result: 'denied', detail: 'feature_off' })
+  })
+  it('add-on on: listed and answered; the plain connector tools are listed either way', async () => {
+    const s = await setup({ writesOn: false, addonOn: true })
+    expect(await names(s)).toEqual(['echo', 'insight'])
+    const res = await (await handleMcpPost(rpc(s.token, call('insight')), s.deps)).json()
+    expect(res.result.isError).toBe(false)
   })
 })

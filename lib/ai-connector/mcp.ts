@@ -15,6 +15,7 @@ import { requestOrigin } from '@/lib/ai-connector/urls'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { ORG_FEATURE_DEFS, type OrgFeature } from '@/lib/org-features'
 
 const MAX_BODY_CHARS = 100_000
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -48,7 +49,7 @@ export function capResult(data: Record<string, unknown>, max = MAX_TOOL_RESULT_C
 
 const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError })
 
-export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admin: SupabaseClient; writesOn?: (orgId: string) => Promise<boolean> }): Promise<Response> {
+export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admin: SupabaseClient; writesOn?: (orgId: string) => Promise<boolean>; addonOn?: (orgId: string, feature: OrgFeature) => Promise<boolean> }): Promise<Response> {
   if (!originAllowed(request)) return Response.json({ error: 'Origin not allowed' }, { status: 403, headers: JSON_HEADERS })
 
   const rate = deps.rate ?? dbRateGate(deps.admin, deps.now)
@@ -64,6 +65,8 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
   // Changes need BOTH the person's own approval on this connection and the company's switch — decided fresh on every call
   // that needs it (turning the switch off, or disconnecting, stops writes on the very next request).
   const writesAllowed = async (): Promise<boolean> => auth.grant.scopes.includes(WRITE_SCOPE) && (await (deps.writesOn ?? ((o: string) => isOrgFeatureOn(o, AI_WRITES_FEATURE)))(ctx.orgId))
+  // Tools of a company add-on (AI insights): the company switch is read fresh on every call that needs it, like writes.
+  const featureOn = (feature: OrgFeature): Promise<boolean> => (deps.addonOn ?? isOrgFeatureOn)(ctx.orgId, feature)
 
   const raw = await request.text()
   if (raw.length > MAX_BODY_CHARS) return rpcError(null, -32600, 'Request too large', 413)
@@ -102,8 +105,11 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
       return rpcResult(id, {})
     case 'tools/list': {
       const canWrite = await writesAllowed()
+      const features = Array.from(new Set(MCP_TOOLS.map((t) => t.needsFeature).filter((f): f is OrgFeature => !!f)))
+      const featuresOn = new Set<OrgFeature>()
+      for (const f of features) if (await featureOn(f)) featuresOn.add(f)
       return rpcResult(id, {
-        tools: MCP_TOOLS.filter((t) => !t.needsWrites || canWrite).map((t) => ({
+        tools: MCP_TOOLS.filter((t) => (!t.needsWrites || canWrite) && (!t.needsFeature || featuresOn.has(t.needsFeature))).map((t) => ({
           name: t.name,
           title: t.title,
           description: t.description,
@@ -124,6 +130,7 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
       let recordIds: string[] = []
       let detail: string | null = null
       try {
+        if (tool.needsFeature && !(await featureOn(tool.needsFeature))) throw new ToolError('denied', `${ORG_FEATURE_DEFS[tool.needsFeature].label} is not turned on for this company.`, 'feature_off')
         if (tool.needsWrites) ctx.writesAllowed = await writesAllowed()
         const out = await tool.run(ctx, parsed.data as never)
         recordIds = out.recordIds ?? []

@@ -27,6 +27,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { INDUSTRY_PROFILES, storedProfileId } from '@/lib/industry-profiles'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { AI_ADDON_NAME } from '@/lib/product'
 
 export const ORG_FEATURES_SETTINGS_KEY = 'features'
 
@@ -129,6 +130,13 @@ export const ORG_FEATURE_DEFS = {
     label: 'AI can make changes',
     description: 'Lets connected AI apps PROPOSE changes (add a note, log a call, add a lead or customer, schedule a visit, add a cost, start a draft invoice or order). The person sees exactly what will change and confirms it first; nothing is sent, paid, deleted or approved. Needs the AI connector on, and each person must also allow it when they connect.',
     defaultOn: false,
+  },
+  // Paid add-on, priced per company (never per person; owner 2026-12-22). The price is the owner's call: none in code.
+  aiInsights: {
+    label: `${AI_ADDON_NAME} (AI insights)`,
+    description: `${AI_ADDON_NAME}: gives connected AI apps three more look-ups: what needs doing today, a development’s lots with their notes and problems, and revenue by service and lead source. Each person still sees only what they can see in the CRM; money needs the financials permission. Needs the AI connector on.`,
+    defaultOn: false,
+    requires: 'aiConnector',
   },
   customerPortal: {
     label: 'Customer portal',

@@ -17,8 +17,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { requireAuth } from '@/lib/auth'
 import { getDateRangeForTimeFrame, getPreviousEqualWeekRange } from '@/lib/date-ranges'
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { loadFinishSetup } from '@/lib/finish-setup'
@@ -30,7 +29,7 @@ import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { opensMyDay, todayKindFor } from '@/lib/today'
+import { opensMyDay } from '@/lib/today'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -44,23 +43,13 @@ import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
-import { loadOrgProfile } from '@/lib/org-profile'
-import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
+import { loadTodayQueues, queuesToNeeds, resolveTodayViewer } from '@/lib/needs-doing'
 
 export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
-  // Permissions, the custom role's name and the company's industry profile depend only on who is signed in: one wait for all three.
-  const customRoleId = (profile as { custom_role_id?: string | null }).custom_role_id
-  const [perms, customRole, orgProfile] = await Promise.all([
-    resolveEffectivePermissionNames(admin, authUser.id, profile),
-    customRoleId
-      ? admin.from('custom_roles').select('name, display_name').eq('id', customRoleId).eq('org_id', profile.org_id).maybeSingle().then((r) => r.data)
-      : Promise.resolve(null),
-    // The company's industry profile (lib/org-profile.ts): feature switches + which Today cards, in what order, with what titles.
-    loadOrgProfile(admin, profile.org_id),
-  ])
-  const kind = todayKindFor({ role: profile.role, customRoleName: (customRole?.name as string | null) ?? null, customRoleDisplayName: (customRole?.display_name as string | null) ?? null, isSuperuser: isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile), canJobBoard: canAccessJobBoardFromPermissionNames(perms) })
+  // Permissions, the company's industry profile and the Today kind: the one resolver (lib/needs-doing.ts), shared with the AI connector.
+  const { perms, orgProfile, kind } = await resolveTodayViewer(admin, authUser.id, profile)
 
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
   const canvassOn = kind === 'setter' && orgProfile.features.canvassing
