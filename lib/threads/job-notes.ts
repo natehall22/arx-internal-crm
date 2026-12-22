@@ -78,7 +78,11 @@ export async function writeJobNote(
   args: { orgId: string; jobId: string; userId: string | null; body: string; kind: 'system' | 'handoff' }
 ): Promise<{ ok: boolean; error?: string }> {
   const { dealId, customerId, leadId, projectId } = await dealIdForJob(admin, args.orgId, args.jobId)
-  if (!dealId && !projectId) return { ok: false, error: 'Job not found' }
+  if (!dealId && !projectId) {
+    // Callers fire and forget: say it loudly, or a lost note is invisible.
+    console.error('[writeJobNote] job not found, note not saved', { orgId: args.orgId, jobId: args.jobId, kind: args.kind })
+    return { ok: false, error: 'Job not found' }
+  }
   const { error } = await admin.from('activities').insert({
     org_id: args.orgId,
     opportunity_id: dealId,
@@ -95,7 +99,11 @@ export async function writeJobNote(
     pinned_at: args.kind === 'handoff' ? new Date().toISOString() : null,
     pin_scope: args.kind === 'handoff' ? 'deal' : null,
   })
-  return error ? { ok: false, error: error.message } : { ok: true }
+  if (error) {
+    console.error('[writeJobNote] insert failed, note not saved', { orgId: args.orgId, jobId: args.jobId, kind: args.kind, error: error.message })
+    return { ok: false, error: error.message }
+  }
+  return { ok: true }
 }
 
 export type JobNote = {

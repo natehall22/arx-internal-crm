@@ -350,12 +350,13 @@ describe('no-deal job notes once the job gets a deal, edits, and double taps', (
   })
 
   it('a double tap with the same client id saves one note and sends one email', async () => {
-    const a = await POST(post({ note: '@Steve Potts over due', client_id: 'c-1' }), lotCtx)
-    const b = await POST(post({ note: '@Steve Potts over due', client_id: 'c-1' }), lotCtx)
+    const a = await POST(post({ note: '@Steve Potts over due', client_id: 'tap-0001-abcd' }), lotCtx)
+    const b = await POST(post({ note: '@Steve Potts over due', client_id: 'tap-0001-abcd' }), lotCtx)
     expect(a.status).toBe(200)
     expect(b.status).toBe(200)
     expect((await a.json()).note.id).toBe((await b.json()).note.id)
     expect(db.tables.activities).toHaveLength(1)
+    expect(db.tables.activities[0].client_id).toBe('job-note:tap-0001-abcd') // opaque, namespaced key
     expect(sendMail).toHaveBeenCalledTimes(1)
   })
 })

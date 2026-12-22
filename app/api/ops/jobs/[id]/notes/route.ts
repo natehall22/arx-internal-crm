@@ -95,7 +95,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
         selectedMentionIds: Array.isArray(body?.mentioned_user_ids) ? body.mentioned_user_ids.filter((x: unknown): x is string => typeof x === 'string') : [],
         source: 'web',
         // A double tap / retry sends the same id: postMessage returns the first note instead of writing a second.
-        clientId: typeof body?.client_id === 'string' && body.client_id.length <= 100 ? body.client_id : null,
+        // It is an opaque key, never a record reference: namespaced so a pasted id of any row is not stored as-is.
+        clientId: typeof body?.client_id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.client_id) ? `job-note:${body.client_id}` : null,
       },
       deal ? {} : { job: { id: job.id, projectId: job.project_id as string, customerId: job.customer_id } }
     )
