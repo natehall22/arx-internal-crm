@@ -125,12 +125,12 @@ export function tapJobChecklist(
 }
 
 /** The super's signature ticks a sign-off item: their name and the signing time stay on the item. A second signature changes nothing. */
-export function signChecklistItem(items: ChecklistItem[], label: unknown, s: { name: string; at: string; by: string }): ChecklistChange | ChecklistRefusal {
+export function signChecklistItem(items: ChecklistItem[], label: unknown, s: { name: string; at: string; by: string; ref?: string }): ChecklistChange | ChecklistRefusal {
   const item = findItem(items, label)
   if (!item) return { ok: false, status: 400, error: 'That item isn’t on this job’s checklist' }
   if (itemKind(item) !== 'signoff') return { ok: false, status: 400, error: 'This item doesn’t need a signature' }
   if (item.done) return { ok: true, value: items, changed: false, item }
-  const value = items.map((c) => (c === item ? { ...c, done: true, by: s.by.slice(0, 120), at: s.at, signoff: { name: s.name.slice(0, 200), at: s.at } } : c))
+  const value = items.map((c) => (c === item ? { ...c, done: true, by: s.by.slice(0, 120), at: s.at, signoff: { name: s.name.slice(0, 200), at: s.at, ...(s.ref ? { ref: s.ref } : {}) } } : c))
   return { ok: true, value, changed: true, item: value.find((c) => checklistKey(c.label) === checklistKey(item.label))! }
 }
 

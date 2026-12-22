@@ -13,7 +13,7 @@
  */
 export type ChecklistKind = 'tick' | 'photo' | 'signoff'
 export const CHECKLIST_KINDS: readonly ChecklistKind[] = ['tick', 'photo', 'signoff']
-export type ChecklistItem = { label: string; done: boolean; kind?: ChecklistKind; by?: string; at?: string; signoff?: { name: string; at: string } }
+export type ChecklistItem = { label: string; done: boolean; kind?: ChecklistKind; by?: string; at?: string; signoff?: { name: string; at: string; ref?: string } }
 
 export const MAX_SERVICE_LINES = 30
 export const MAX_LINE_LENGTH = 60
@@ -80,7 +80,8 @@ function readItemExtras(x: Record<string, unknown>): Partial<ChecklistItem> {
   if (isoLike(x.at)) out.at = x.at
   const s = x.signoff as Record<string, unknown> | null | undefined
   const name = s && typeof s === 'object' ? shortText(s.name, 200) : null
-  if (name && isoLike(s!.at)) out.signoff = { name, at: s!.at as string }
+  const ref = s && typeof s === 'object' && typeof s.ref === 'string' && /^[0-9a-f]{8,64}$/.test(s.ref) ? s.ref : null
+  if (name && isoLike(s!.at)) out.signoff = { name, at: s!.at as string, ...(ref ? { ref } : {}) }
   return out
 }
 

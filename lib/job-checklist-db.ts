@@ -170,7 +170,7 @@ export type ChecklistAction =
   | { type: 'add'; label: unknown; kind?: unknown }
   /** A crew photo tagged `checklist:<key>` reached the job: tick that photo item. */
   | { type: 'photo'; key: string }
-  | { type: 'signoff'; label: unknown; name: string; at: string }
+  | { type: 'signoff'; label: unknown; name: string; at: string; ref?: string }
 
 export type ChecklistWrite = { ok: true; items: ChecklistRow[]; changed: boolean } | ChecklistRefusal | { ok: false; status: 503; error: string }
 
@@ -232,7 +232,7 @@ function decide(items: ChecklistItem[], action: ChecklistAction, ctx: { by: stri
       return tapJobChecklist(items, item.label, true, { by: ctx.by, at: ctx.at, office: ctx.office, hasPhoto: true })
     }
     case 'signoff':
-      return signChecklistItem(items, action.label, { name: action.name, at: action.at, by: ctx.by })
+      return signChecklistItem(items, action.label, { name: action.name, at: action.at, by: ctx.by, ref: action.ref })
   }
 }
 
@@ -262,9 +262,11 @@ export async function tickChecklistFromPhoto(admin: SupabaseClient, a: { orgId: 
 export type SignoffInput = { orgId: string; jobId: string; actor: ChecklistActor; label: unknown; name: string; signature: string; signedAt: string }
 
 /**
- * Saves the signature first (the PDF in the job's documents and the customer's documents, the same object name for the same
- * signature, so a resend files nothing twice), then ticks the item. A storage failure answers 503 (the phone keeps the tap and sends it
- * again); a documents-row failure is logged and the tick still goes (the PDF is stored and the item keeps the name and time).
+ * The tick comes FIRST and decides who signed: the signature's fingerprint (`ref`, a hash of job + item + name + signature) is stored on the
+ * item in the same compare-and-set write. Only the request whose ref is on the item files the PDF (job documents AND the customer's
+ * documents, object names from the ref, so a resend files nothing twice); a second, different signature that lost the race is a no-op
+ * before anything is drawn or stored (no orphan PDF). A storage failure answers 503: the phone sends the same tap again, finds its own
+ * ref already on the item and files again. A documents-row failure is logged (the PDF is stored; the item keeps the name and time).
  */
 export async function saveJobSignoff(admin: SupabaseClient, s: SignoffInput): Promise<ChecklistWrite & { filed?: number }> {
   const db = orgDb(admin, s.orgId)
@@ -277,19 +279,26 @@ export async function saveJobSignoff(admin: SupabaseClient, s: SignoffInput): Pr
   const { items } = jobChecklistOf(job.job_checklist, start)
   const pre = signChecklistItem(items, s.label, { name: s.name, at: s.signedAt, by: s.actor.name })
   if (!pre.ok) return pre
-  if (!pre.changed) return { ok: true, items: withPhotos(items, undefined), changed: false }
+  const label = pre.item.label
+  const ref = createHash('sha256').update(`${s.jobId}\n${checklistKey(label)}\n${s.name}\n${s.signature}`).digest('hex').slice(0, 16)
+
+  // Claim: the one writer ticks the item with this signature's ref (a no-op when the item is already signed).
+  const claim = await applyJobChecklistAction(admin, { orgId: s.orgId, jobId: s.jobId, actor: s.actor, action: { type: 'signoff', label, name: s.name, at: s.signedAt, ref } })
+  if (!claim.ok) return claim
+  const signed = claim.items.find((c) => checklistKey(c.label) === checklistKey(label))
+  if (signed?.signoff?.ref !== ref) return { ...claim, changed: false } // someone else's signature is on it: nothing is filed
+  const signedAt = signed.signoff.at
 
   const tz = await loadOrgTimeZone(admin, s.orgId)
   const brand = await getDocumentBrand(admin, s.orgId)
-  const when = formatDateTimeInTimezone(s.signedAt, tz)
+  const when = formatDateTimeInTimezone(signedAt, tz)
   const { buildJobSignoffPdf } = await import('@/lib/pdf/job-signoff')
-  const pdf = buildJobSignoffPdf({ companyName: brand.name, jobNumber: job.job_number ?? null, address: job.address_text ?? null, item: pre.item.label, name: s.name, when, crew: s.actor.name, signature: s.signature })
-  const stamp = createHash('sha256').update(`${s.jobId}\n${checklistKey(pre.item.label)}\n${s.name}\n${s.signature}`).digest('hex').slice(0, 16)
-  const filename = `Sign-off ${pre.item.label}.pdf`.replace(/[^A-Za-z0-9 ._-]/g, '')
-  const title = `${pre.item.label} — ${s.name}, ${when}`
+  const pdf = buildJobSignoffPdf({ companyName: brand.name, jobNumber: job.job_number ?? null, address: job.address_text ?? null, item: label, name: s.name, when, crew: s.actor.name, signature: s.signature })
+  const filename = `Sign-off ${label}.pdf`.replace(/[^A-Za-z0-9 ._-]/g, '')
+  const title = `${label} — ${s.name}, ${when}`
   const targets = [
-    { jobId: s.jobId as string | null, path: buildJobDocumentStoragePath({ orgId: s.orgId, jobId: s.jobId, documentId: `signoff-${stamp}`, filename: 'signoff.pdf' }) },
-    ...(job.customer_id ? [{ jobId: null as string | null, path: buildCustomerDocumentStoragePath({ orgId: s.orgId, customerId: job.customer_id, documentId: `signoff-${stamp}`, filename: 'signoff.pdf' }) }] : []),
+    { jobId: s.jobId as string | null, path: buildJobDocumentStoragePath({ orgId: s.orgId, jobId: s.jobId, documentId: `signoff-${ref}`, filename: 'signoff.pdf' }) },
+    ...(job.customer_id ? [{ jobId: null as string | null, path: buildCustomerDocumentStoragePath({ orgId: s.orgId, customerId: job.customer_id, documentId: `signoff-${ref}`, filename: 'signoff.pdf' }) }] : []),
   ]
   for (const t of targets) {
     const up = await admin.storage.from(FILES_BUCKET).upload(t.path, pdf, { contentType: 'application/pdf', upsert: true })
@@ -314,7 +323,5 @@ export async function saveJobSignoff(admin: SupabaseClient, s: SignoffInput): Pr
   } catch (e) {
     console.error('[job-checklist] sign-off not filed in documents', s.jobId, e instanceof Error ? e.message : e)
   }
-  const r = await applyJobChecklistAction(admin, { orgId: s.orgId, jobId: s.jobId, actor: s.actor, action: { type: 'signoff', label: pre.item.label, name: s.name, at: s.signedAt } })
-  return r.ok ? { ...r, filed } : r
+  return { ...claim, filed }
 }
-

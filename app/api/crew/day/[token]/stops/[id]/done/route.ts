@@ -30,14 +30,16 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const stop = stops.find((s) => s.id === params.id)
   if (!stop || !stop.lot) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
   if (!(await loadAfterPhotoRules(admin, crew.orgId)).lot) return NextResponse.json({ error: 'Ask the office to mark this one done.' }, { status: 403 })
-  if (stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
-  // "Mark done" is locked until every item of the job's checklist is ticked (lib/job-checklist.ts). Unreadable = try again later.
+  // "Mark done" is locked until every item of the job's checklist is ticked (lib/job-checklist.ts), checked before anything else
+  // answers (a stop completed another way still refuses a crew Done while the checklist is open). Unreadable = try again later.
   const lock = await jobChecklistLock(admin, crew.orgId, stop.jobId)
   if (lock === 'unknown') return NextResponse.json({ error: 'Could not check the job’s checklist. Try again.' }, { status: 503 })
   if (lock) return NextResponse.json({ error: lock, permanent: true }, { status: 409 })
+  if (stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
   const gate = await checkAfterPhotoGate(admin, crew.orgId, stop.id, true)
   if (!gate.ok) return NextResponse.json({ error: gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
   const done = await completeTradeFromCrewPhotos(admin, { orgId: crew.orgId, jobId: stop.jobId, workOrderId: stop.id })
+  if (!done.completed && done.checklist) return NextResponse.json({ error: done.checklist }, { status: 503 })
   if (!done.completed) return NextResponse.json({ error: 'Could not mark it done. Try again, or ask the office.' }, { status: 409 })
   return NextResponse.json({ ok: true })
 }

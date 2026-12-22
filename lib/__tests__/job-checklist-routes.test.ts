@@ -150,6 +150,38 @@ describe('the crew link', () => {
     job().job_checklist = [{ label: 'Final grade done', done: true }]
     expect((await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).status).toBe(200)
   })
+  it('a stop already completed another way still refuses a crew Done while the checklist is open (no early "already done")', async () => {
+    mockStops.mockResolvedValue([{ id: 'wo1', jobId: 'j1', lot: 'Lot 18', tradeLabel: 'Grading', status: 'completed' }])
+    expect((await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).status).toBe(409)
+    job().job_checklist = [{ label: 'Final grade done', done: true }]
+    expect(await (await stopDone(req({}), { params: { token: 't1', id: 'wo1' } })).json()).toEqual({ ok: true, alreadyDone: true })
+  })
+  it('two different signatures: the first files, the second is a no-op before anything is drawn or filed (no orphan PDF)', async () => {
+    const at = '2026-12-22T19:14:00.000Z'
+    const sign = (name: string) => crewChecklist(req({ action: 'signoff', label: 'Super sign-off', name, signature: PNG, at, deviceNow: at }), { params: { token: 't1', jobId: 'j1' } })
+    expect((await sign('Mark Ellis')).status).toBe(200)
+    const uploads = (mockDb as unknown as { uploads: unknown[] }).uploads.length
+    const second = await sign('Someone Else')
+    expect(second.status).toBe(200)
+    const out = await second.json()
+    expect(out.alreadyDone).toBe(true)
+    expect(out.checklist.find((c: { label: string }) => c.label === 'Before photos')).toHaveProperty('hasPhoto', false)
+    expect((mockDb as unknown as { uploads: unknown[] }).uploads.length).toBe(uploads)
+    expect(rows('documents')).toHaveLength(2)
+    expect((job().job_checklist as Array<{ signoff?: { name: string } }>).find((c) => c.signoff)!.signoff!.name).toBe('Mark Ellis')
+  })
+  it('a storage failure answers 503 with the item signed; the resend of the same signature files it', async () => {
+    const at = '2026-12-22T19:14:00.000Z'
+    const body = { action: 'signoff', label: 'Super sign-off', name: 'Mark Ellis', signature: PNG, at, deviceNow: at }
+    const storage = (mockDb as unknown as { storage: { from: () => { upload: unknown } } }).storage
+    const real = storage.from
+    storage.from = () => ({ upload: async () => ({ error: { message: 'down' } }) })
+    expect((await crewChecklist(req(body), { params: { token: 't1', jobId: 'j1' } })).status).toBe(503)
+    expect(rows('documents')).toHaveLength(0)
+    storage.from = real
+    expect((await crewChecklist(req(body), { params: { token: 't1', jobId: 'j1' } })).status).toBe(200)
+    expect(rows('documents')).toHaveLength(2)
+  })
 })
 
 describe('before the migration', () => {
