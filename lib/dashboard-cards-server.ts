@@ -190,7 +190,7 @@ export async function saveDashboardCards(
  * ------------------------------------------------------------------------ */
 
 const TOP_REASONS = 3
-const ROLE_LOADERS = new Set<string>(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit'])
+const ROLE_LOADERS = new Set<string>(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit', 'performance', 'pulse'])
 
 export type DashboardWindow = {
   /** First and last DAY of the week (Sunday..Saturday) and today, in the company's zone. */
@@ -282,7 +282,8 @@ export async function loadDashboardCardData(
   // loaded — the same rule as the page's own filter (cardsForViewer), so a hidden card's loader does not run.
   const allowed = args.cards.filter(({ card }) => cardsForViewer([{ key: card.key, goal: null }], viewer, features).length > 0)
   const once = <T,>(fn: () => Promise<T>) => { let p: Promise<T> | null = null; return () => (p ??= fn()) }
-  const reportCtx = once(async () => narrowCtx(await buildReportContext(admin, profile, args.perms), viewer))
+  const viewerReportCtx = once(() => buildReportContext(admin, profile, args.perms))
+  const reportCtx = once(async () => narrowCtx(await viewerReportCtx(), viewer))
   // Visits this week, narrowed to the crews a crew lead leads (office staff and owners see every crew).
   const visits = once(async (): Promise<VisitView[]> => {
     const all = (await loadVisits(admin, orgId, { from: win.from, to: win.weekEnd, accessNotes: false })).filter((v) => v.status !== 'cancelled')
@@ -324,7 +325,7 @@ export async function loadDashboardCardData(
   const roleCtx: RoleCtx = {
     admin, orgId, profile, viewer, features, win, now,
     visitsToday: once(async () => (await visits()).filter((v) => v.scheduledDate === win.today)),
-    plans, unpaid, reportCtx,
+    plans, unpaid, reportCtx, viewerReportCtx,
     runWeek: async (spec) => runReport(admin, await reportCtx(), spec, { bounds: cardBounds(win, spec.dataset, 'week') }),
     runMonth: async (spec) => runReport(admin, await reportCtx(), spec, { bounds: cardBounds(win, spec.dataset, 'month') }),
     runSpec: async (spec) => runReport(admin, await reportCtx(), spec),

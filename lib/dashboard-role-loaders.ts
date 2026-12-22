@@ -28,8 +28,12 @@ import {
   type LeaderboardData,
   type ListData,
   type ListRow,
+  type PerformanceData,
+  type PulseData,
   type TileData,
 } from '@/lib/dashboard-cards'
+import { loadFinancialPerformance } from '@/lib/financial-performance-server'
+import { loadTodaysCrews } from '@/lib/today-crews'
 import type { DashboardWindow } from '@/lib/dashboard-cards-server'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
@@ -75,6 +79,8 @@ export type RoleCtx = {
   /** The report runner for this calendar month (company zone), with the viewer's own scope. */
   runMonth: (spec: ReportSpec) => Promise<ReportResult>
   reportCtx: () => Promise<ReportContext>
+  /** The viewer's own report scope (what Reports shows them), not narrowed to their own deals: company money cards (Financial performance). */
+  viewerReportCtx?: () => Promise<ReportContext>
   /** The company's role-dashboard settings (goal type per role). Left out = the defaults. */
   roleSettings?: DashboardRoleSettings
   /** Last week's Sunday 00:00 up to this moment's time last week, as instants in the company's zone (right on clock-change days). */
@@ -201,6 +207,8 @@ export async function loadRoleCard(ctx: RoleCtx, card: DashboardCard, goal: numb
     case 'jobsBoard': return jobsBoard(ctx, card, goal, m)
     case 'deals': return dealsByStage(ctx, card)
     case 'profit': return profitMonth(ctx, card)
+    case 'performance': return financialPerformance(ctx, card)
+    case 'pulse': return operationsPulse(ctx, card)
     default: return null
   }
 }
@@ -824,4 +832,28 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
       { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },
     ],
   }
+}
+
+/**
+ * Financial performance (Today, reports:financials only — the catalog's money fence, re-checked by the runner on every read): sold,
+ * collected and gross profit by the company's day, from the same specs as Sold this month / Collected this month / Profit and margin,
+ * with the viewer's own report scope. Target = the company's monthly goal. lib/financial-performance-server.ts.
+ */
+async function financialPerformance(ctx: RoleCtx, card: DashboardCard): Promise<PerformanceData | null> {
+  if (!ctx.viewer.financials) return null
+  const reportCtx = await (ctx.viewerReportCtx ?? ctx.reportCtx)()
+  return loadFinancialPerformance(ctx.admin, {
+    orgId: ctx.orgId, ctx: reportCtx, win: ctx.win, key: card.key, label: card.label,
+    ...(assertGoalsAdminAccess(ctx.profile.role) ? { setTargetHref: '/admin/goals' } : {}),
+  })
+}
+
+/**
+ * Operations pulse (Today): today's work by status and each crew booking, read by Today's crews (the one "who is working where
+ * today" reader, lib/today-crews.ts). Owners and office only (the catalog's audience); a work-category-limited person never gets it
+ * (loadRoleCard returns null for them above: the schedule is company-wide). No money.
+ */
+async function operationsPulse(ctx: RoleCtx, card: DashboardCard): Promise<PulseData> {
+  const r = await loadTodaysCrews(ctx.admin, ctx.orgId, { servicePlans: ctx.features?.servicePlans === true }, ctx.now, { timeZone: ctx.win.timeZone })
+  return { kind: 'pulse', key: card.key, label: card.label, rows: r.rows, total: r.total, counts: r.counts }
 }

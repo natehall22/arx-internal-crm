@@ -1,7 +1,16 @@
 /** Today's crews: the pure, client-safe parts (rows, pills, times). The loader is lib/today-crews.ts. */
 export type CrewPill = 'on_site' | 'scheduled' | 'done' | 'needs_crew'
 export const CREW_PILL_LABEL: Record<CrewPill, string> = { on_site: 'On site', scheduled: 'Scheduled', done: 'Done', needs_crew: 'Needs a crew' }
-export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null }
+export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null; /** The trade's label (install crews only). */ trade?: string | null }
+
+/**
+ * Today's work counted by status, for the Operations pulse donut: one per crew booking or job with no crew row, and one per service
+ * visit (a visit row above stands for several). Same pills as the rows, so the donut and the list never disagree.
+ */
+export type PulseCounts = Record<CrewPill, number>
+export const PULSE_ORDER: readonly CrewPill[] = ['on_site', 'scheduled', 'needs_crew', 'done']
+export const PULSE_LABEL: Record<CrewPill, string> = { on_site: 'In progress', scheduled: 'Scheduled', needs_crew: 'Needs a crew', done: 'Done' }
+export const emptyPulseCounts = (): PulseCounts => ({ on_site: 0, scheduled: 0, needs_crew: 0, done: 0 })
 
 export const TODAYS_CREWS_CAP = 8
 

@@ -37,5 +37,10 @@ describe('today’s crews', () => {
       [null, 'Pafford Lot 22', 'No crew assigned', 'needs_crew'],
     ])
     expect(JSON.stringify(r)).not.toMatch(/\$|amount|price/)
+    // Operations pulse: the donut counts each booking / job with no crew once and each visit once, with the rows' own pills.
+    expect(r.counts).toEqual({ on_site: 1, scheduled: 2, needs_crew: 1, done: 1 })
+    // The trade's name (default names when the company list can't be read).
+    expect(r.rows[0].trade).toBe('Roofing')
+    expect(r.rows.find((x) => x.where === 'Pafford Lot 22')!.trade ?? null).toBeNull()
   })
 })

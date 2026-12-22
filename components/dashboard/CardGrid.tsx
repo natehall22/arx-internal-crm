@@ -203,7 +203,8 @@ export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards:
               : c.kind === 'goal' ? <GoalCard g={c} className={tone === 'themed' ? LOOK_CLASS.card : undefined} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
-              : c.kind === 'widget' || c.kind === 'classic' ? null
+              // Today's panels are Today-only (never on a dashboard list).
+              : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse' ? null
               : <Tile t={c} tone={tone} />}
           </div>
         )
