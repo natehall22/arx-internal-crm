@@ -28,16 +28,38 @@ import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 
 export type TodayRole = DashboardRole
 export const TODAY_ROLE_LABELS: Record<TodayRole, string> = { owner: 'Owners', ops: 'Office / operations', sales: 'Sales' }
-export const MAX_TODAY_CARDS = 6
+export const MAX_TODAY_CARDS = 10
 
-/** The owner's starting cards per role (2026-12-22). Crew keep their own "My day"; setters keep their door numbers. */
-export const TODAY_PRESETS: Record<TodayRole, readonly string[]> = {
+/**
+ * The cards each role starts with on Today (2026-12-22). Owner rule "don't touch working features": every role first keeps EXACTLY
+ * the tiles Today showed it before, then gets the new cards beside them.
+ *   - Old tiles (`oldTodayTiles`): a service company (industry profile `today.ownerTiles`) showed those tiles to every kind but the
+ *     setter; everyone else saw the field-sales week: owners and closers Sits / Sales / Inspections set / Appointments, office Sales.
+ *   - New cards (`TODAY_NEW_CARDS`): owners revenue, margin, quotes out, jobs in progress; office jobs today, not assigned, overdue;
+ *     sales pipeline, quotes out, win rate.
+ * Crew keep My day (+ the profile tiles, drawn by the page's old path), setters their door numbers.
+ */
+export const TODAY_NEW_CARDS: Record<TodayRole, readonly string[]> = {
   owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'],
   ops: ['jobs-today', 'office-not-assigned', 'unpaid-overdue'],
   sales: ['deals-by-stage', 'open-pipeline', 'win-rate'],
 }
+/** The profile's old tile keys (lib/industry-profiles.ts TodayTileKey) → the catalog card that draws the same number. */
+export const PROFILE_TILE_CARD: Readonly<Record<string, string>> = { 'visits-left-today': 'visits-left-today', 'unpaid-invoices': 'unpaid-count', 'billed-week': 'billed-7d' }
+const FIELD_SALES_WEEK = ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week'] as const
 
-/** Office cards include the books cards (overdue invoices): an office person who keeps the books holds both audiences; one who does not never sees them (money fence). */
+/** The tiles Today showed this role before 2026-12-22, as catalog cards. `ownerTiles` = the company profile's `today.ownerTiles`. */
+export function oldTodayTiles(role: TodayRole, ownerTiles: readonly string[] | null | undefined): string[] {
+  // The unpaid tile was drawn only for owners and office (the page loaded the unpaid list for them alone).
+  if (ownerTiles) return ownerTiles.flatMap((k) => (PROFILE_TILE_CARD[k] && !(k === 'unpaid-invoices' && role === 'sales') ? [PROFILE_TILE_CARD[k]] : []))
+  return role === 'ops' ? ['sales-week'] : [...FIELD_SALES_WEEK]
+}
+
+/** A role's standard Today: its old tiles first, then the new cards (no card twice). */
+export function todayPreset(role: TodayRole, ownerTiles: readonly string[] | null | undefined): string[] {
+  return Array.from(new Set([...oldTodayTiles(role, ownerTiles), ...TODAY_NEW_CARDS[role]]))
+}
+
 const ROLE_AUDIENCES: Record<TodayRole, readonly DashboardAudience[]> = { owner: ['owner'], ops: ['office', 'billing'], sales: ['sales'] }
 const SETTING_KEY: Record<TodayRole, string> = { owner: 'todayCardsOwner', ops: 'todayCardsOps', sales: 'todayCardsSales' }
 export const TODAY_MARGIN_TARGET_KEY = 'todayMarginTarget'
@@ -77,8 +99,8 @@ export function readTodaySettings(settings: unknown): TodaySettings {
 }
 
 /** The card keys a role gets on Today: the owner's saved list, else the preset. Not yet cut to what the viewer may see. */
-export function todayCardKeys(role: TodayRole, settings: TodaySettings): string[] {
-  return settings.cards[role] ?? [...TODAY_PRESETS[role]]
+export function todayCardKeys(role: TodayRole, settings: TodaySettings, ownerTiles?: readonly string[] | null): string[] {
+  return settings.cards[role] ?? todayPreset(role, ownerTiles)
 }
 
 /**

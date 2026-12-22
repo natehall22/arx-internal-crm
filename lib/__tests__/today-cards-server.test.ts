@@ -10,6 +10,8 @@ jest.mock('@/lib/dashboard-cards-server', () => ({
 }))
 const mergeOrgSettings = jest.fn(async (..._a: unknown[]) => ({ error: null }))
 jest.mock('@/lib/org-settings', () => ({ mergeOrgSettings: (...a: unknown[]) => mergeOrgSettings(...a) }))
+const writeAudit = jest.fn(async (..._a: unknown[]) => undefined)
+jest.mock('@/lib/ai-connector/audit', () => ({ writeAudit: (...a: unknown[]) => writeAudit(...a) }))
 
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { loadTodayKpis, saveTodaySettings } from '@/lib/today-cards-server'
@@ -31,7 +33,7 @@ describe('loadTodayKpis', () => {
     viewer.financials = false
     await loadTodayKpis({} as never, profile, null, features)
     const args = loadDashboardCardData.mock.calls[0][1] as { cards: Array<{ card: { key: string } }>; compare: boolean }
-    expect(args.cards.map((c) => c.card.key)).toEqual(['open-pipeline', 'projects-active'])
+    expect(args.cards.map((c) => c.card.key)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'open-pipeline', 'projects-active'])
     expect(args.compare).toBe(true)
   })
   it('the owner’s saved list for the role wins over the preset (still cut to what the viewer may see)', async () => {
@@ -44,10 +46,16 @@ describe('loadTodayKpis', () => {
 
 describe('saveTodaySettings', () => {
   it('owner only; writes its own flat keys and removes reset ones', async () => {
-    expect(await saveTodaySettings({} as never, 'o1', { teamStatus: false }, features, { owner: false })).toMatchObject({ ok: false, status: 403 })
+    expect(await saveTodaySettings({} as never, 'o1', { teamStatus: false }, features, { owner: false, actorId: 'u1' })).toMatchObject({ ok: false, status: 403 })
     expect(mergeOrgSettings).not.toHaveBeenCalled()
-    expect(await saveTodaySettings({} as never, 'o1', { teamStatus: false, cards: { ops: null } }, features, { owner: true })).toEqual({ ok: true })
+    expect(await saveTodaySettings({} as never, 'o1', { teamStatus: false, cards: { ops: null } }, features, { owner: true, actorId: 'u1' })).toEqual({ ok: true })
     expect(mergeOrgSettings.mock.calls[0].slice(1)).toEqual(['o1', { teamStatus: false }, { path: ['dashboardCards'], remove: ['todayCardsOps'] }])
-    expect(await saveTodaySettings({} as never, 'o1', { cards: { sales: ['revenue-month'] } }, features, { owner: true })).toMatchObject({ ok: false, status: 400 })
+    expect(writeAudit.mock.calls[0][1]).toMatchObject({ orgId: 'o1', userId: 'u1', tool: 'settings:today', result: 'ok' })
+    // No audit row = no change.
+    writeAudit.mockRejectedValueOnce(new Error('down'))
+    mergeOrgSettings.mockClear()
+    expect(await saveTodaySettings({} as never, 'o1', { teamStatus: true }, features, { owner: true, actorId: 'u1' })).toMatchObject({ ok: false, status: 500 })
+    expect(mergeOrgSettings).not.toHaveBeenCalled()
+    expect(await saveTodaySettings({} as never, 'o1', { cards: { sales: ['revenue-month'] } }, features, { owner: true, actorId: 'u1' })).toMatchObject({ ok: false, status: 400 })
   })
 })

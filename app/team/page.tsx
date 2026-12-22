@@ -11,7 +11,8 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { cn } from '@/lib/cn'
 import { createServiceClient } from '@/lib/supabase/service'
 import { teamSummary, type TeamStatusTone } from '@/lib/team-status'
-import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
+import { canSeeTeamHours, canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 const DOT: Record<TeamStatusTone, string> = { green: 'bg-green-600', amber: 'bg-amber-600', blue: 'bg-blue-600', red: 'bg-red-600', muted: 'bg-stone-500' }
 
@@ -24,7 +25,9 @@ export default async function TeamPage() {
     admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle().then((r) => (r.data as { settings?: unknown } | null)?.settings, () => undefined),
   ])
   if (org === undefined || !(await canViewTeamStatus(admin, profile as never, perms, org))) notFound()
-  const team = await loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited })
+  // Hours this week: only the people who may open Time (payroll admins, money not switched off); everyone else sees status only.
+  const withHours = await canSeeTeamHours(admin, profile, await isOrgFeatureOn(profile.org_id, 'timeTracking').catch(() => false))
+  const team = await loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited, withHours })
   const summary = teamSummary(team.people)
   return (
     <PageShell width="detail">

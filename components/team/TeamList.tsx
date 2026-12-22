@@ -56,7 +56,7 @@ export function TeamList({ people, variant, limit, everyoneHref }: { people: Tea
             </div>
           </div>
           <p className={cn('text-ui-sm font-semibold', TONE[p.status.tone])}>{p.status.text}</p>
-          <p className="flex justify-between border-t border-surface-line pt-2 text-ui-sm text-ink-muted"><span>This week</span><b className="text-ink">{p.hours}</b></p>
+          {p.hours !== null ? <p className="flex justify-between border-t border-surface-line pt-2 text-ui-sm text-ink-muted"><span>This week</span><b className="text-ink">{p.hours}</b></p> : null}
         </li>
       ))}
     </ul>

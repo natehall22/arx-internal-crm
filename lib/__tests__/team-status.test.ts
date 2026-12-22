@@ -31,14 +31,15 @@ describe('status precedence', () => {
 })
 
 describe('clocked in too long', () => {
-  it('over 10 hours is red and asks about the clock-out (even on a break)', () => {
-    const s = teamStatusFor({ clock: { startedAt: ago(11 * 60 + 5), where: 'Lot 2', onBreak: { since: ago(5) } } }, now, NY)
+  it('past the company’s auto-close hours is red and asks about the clock-out (even on a break); default 12', () => {
+    const s = teamStatusFor({ clock: { startedAt: ago(11 * 60 + 5), where: 'Lot 2', onBreak: { since: ago(5) } } }, now, NY, { alertHours: 10 })
     expect(s).toMatchObject({ text: 'Clocked in 11h — forgot to clock out?', tone: 'red', alert: true })
-    expect(teamStatusFor({ clock: { startedAt: ago(9 * 60 + 59), where: null } }, now, NY).alert).toBe(false)
+    expect(teamStatusFor({ clock: { startedAt: ago(11 * 60 + 5), where: null } }, now, NY).alert).toBe(false)
+    expect(teamStatusFor({ clock: { startedAt: ago(12 * 60 + 5), where: null } }, now, NY).text).toBe('Clocked in 12h — forgot to clock out?')
   })
   it('alerts sort first', () => {
     const p = (name: string, s: ReturnType<typeof teamStatusFor>) => ({ name, status: s })
-    const list = sortTeam([p('Ann', teamStatusFor({ lastSeenAt: ago(1) }, now, NY)), p('Bo', teamStatusFor({ clock: { startedAt: ago(700), where: null } }, now, NY)), p('Cy', teamStatusFor({ clock: { startedAt: ago(30), where: null } }, now, NY))])
+    const list = sortTeam([p('Ann', teamStatusFor({ lastSeenAt: ago(1) }, now, NY)), p('Bo', teamStatusFor({ clock: { startedAt: ago(800), where: null } }, now, NY)), p('Cy', teamStatusFor({ clock: { startedAt: ago(30), where: null } }, now, NY))])
     expect(list.map((x) => x.name)).toEqual(['Bo', 'Cy', 'Ann'])
     expect(teamSummary(list).map((s) => s.label)).toEqual(['1 on a job', '1 check clock-out', '1 online'])
   })

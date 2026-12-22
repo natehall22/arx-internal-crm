@@ -63,6 +63,7 @@ import { ReportAccessError, buildReportContext, runReport, type ReportContext, t
 import { SKIP_REASON_LABELS, addDaysYmd, isOneOffPlan, ymdInZone } from '@/lib/service-plans'
 import { loadServicePlans, loadVisits, loadVisitsPage, type VisitView } from '@/lib/service-plans-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { unpaidTotals } from '@/lib/billing-tiles'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { loadCrewSubIds, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -83,7 +84,7 @@ const SALES_ROLES = ['sales_rep', 'closer', 'sales_manager', 'regional_manager']
  * a member of a crew: "My day", never money), billing (money:record). A person can hold several. Field roles get no audience and
  * never money — except a field tech, whose only audience is crew (the money fence is the role's own: nothing is resolved for them).
  */
-export async function resolveDashboardViewer(admin: SupabaseClient, profile: Profile): Promise<DashboardViewerInfo> {
+export async function resolveDashboardViewer(admin: SupabaseClient, profile: Profile, opts: { perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>> } = {}): Promise<DashboardViewerInfo> {
   const none: DashboardViewerInfo = { userId: profile.id, audiences: new Set<DashboardAudience>(), financials: false, books: false, ledSubIds: null }
   // A Field Tech by role slug OR custom-role name (isCrewFieldRole, the same answer Today uses). A failed role-name lookup is "not a tech" (the field-role check below still fences money).
   const customRoleId = (profile as { custom_role_id?: string | null }).custom_role_id
@@ -94,7 +95,7 @@ export async function resolveDashboardViewer(admin: SupabaseClient, profile: Pro
     // Crew only, no money, whatever was granted. A failed crew lookup is "no crew" (fail closed).
     try { return { ...none, audiences: new Set<DashboardAudience>(['crew']), ledSubIds: (await loadCrewSubIds(admin, profile.org_id, profile.id)).all } } catch (e) { console.error('dashboard: crew lookup failed', e); return none }
   }
-  const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
+  const perms = opts.perms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const financials = hasFinancials(perms)
   if (isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)) return { userId: profile.id, audiences: new Set<DashboardAudience>(['owner']), financials, books: financials || hasMoneyRecord(perms), ledSubIds: null }
   // The resolver reads are independent: run them together.
@@ -270,18 +271,18 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
 
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>> }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
   const now = args.now ?? new Date()
-  const win = dashboardWindow(now, await loadOrgTimeZone(admin, orgId))
+  const win = dashboardWindow(now, args.timeZone ?? (await loadOrgTimeZone(admin, orgId)))
 
   // Defense in depth: whatever list the caller passes, a card this viewer may not see (audience, money, season, feature) is never
   // loaded — the same rule as the page's own filter (cardsForViewer), so a hidden card's loader does not run.
   const allowed = args.cards.filter(({ card }) => cardsForViewer([{ key: card.key, goal: null }], viewer, features).length > 0)
   const once = <T,>(fn: () => Promise<T>) => { let p: Promise<T> | null = null; return () => (p ??= fn()) }
-  const reportCtx = once(async () => narrowCtx(await buildReportContext(admin, profile), viewer))
+  const reportCtx = once(async () => narrowCtx(await buildReportContext(admin, profile, args.perms), viewer))
   // Visits this week, narrowed to the crews a crew lead leads (office staff and owners see every crew).
   const visits = once(async (): Promise<VisitView[]> => {
     const all = (await loadVisits(admin, orgId, { from: win.from, to: win.weekEnd, accessNotes: false })).filter((v) => v.status !== 'cancelled')
@@ -343,6 +344,10 @@ export async function loadDashboardCardData(
     try {
       if (src.kind === 'report') {
         const ctx = card.money === 'books' && !viewer.financials && viewer.books ? await booksCtx() : await reportCtx()
+        // Today's trend: the same spec, viewer scope and money fence over the same span one period earlier, read alongside the
+        // current number. A failed earlier read = no trend line.
+        const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
+        const prevP = span ? runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null }) : null
         const r = await runCard(ctx, src)
         if (src.read === 'groups') {
           // One row per salesperson, grouped by user id (two people with the same name stay two rows); the name is only the label.
@@ -366,12 +371,7 @@ export async function loadDashboardCardData(
         }
         const rate = src.spec.metric.kind === 'rate'
         const value = rate ? (r.scanned > 0 ? Number(r.rows[0]?.value ?? 0) : null) : r.summary?.value ?? 0
-        if (args.compare && !rate && src.range !== 'spec') {
-          // The same spec, same viewer scope and money fence, over the same span one period earlier. A failed read = no trend line.
-          const span = previousSpan(now, win.timeZone, src.spec.dataset, src.range)
-          const prev = await runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null })
-          return { ...tile(card, goal, value), previous: prev, vs: span.vs }
-        }
+        if (span && prevP) return { ...tile(card, goal, value), previous: await prevP, vs: span.vs }
         return tile(card, goal, value)
       }
       // An existing screen drawn whole (the operations dashboard): it loads its own numbers through its own gated API. A person
@@ -383,8 +383,11 @@ export async function loadDashboardCardData(
       if (src.loader === 'unpaidInvoices') {
         const loaded = await unpaid()
         if (!loaded) return tile(card, goal, null)
+        // The old Today tile: how many are owing, no amounts.
+        if (src.measure === 'count') return tile(card, goal, loaded.rows.length, loaded.capped ? 'oldest 5,000 checked' : undefined)
         const owed = loaded.rows.reduce((s, r) => s + r.balanceCents, 0) / 100
-        const overdue = loaded.rows.filter((r) => r.dueAt && r.dueAt.slice(0, 10) < win.today).length
+        // Overdue = the one rule the billing tiles, Today's unpaid list and the Needs you strip use (unpaidTotals).
+        const overdue = unpaidTotals(loaded.rows, win.today).overdueCount
         return tile(card, goal, owed, `${loaded.rows.length} unpaid · ${overdue} overdue${loaded.capped ? ' (oldest checked)' : ''}`)
       }
       if (src.loader === 'servicePlans') {

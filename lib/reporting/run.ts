@@ -44,8 +44,9 @@ export type ReportContext = {
 
 type Viewer = { id: string; org_id: string; role: string; category_limit?: string[] | null; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null }
 
-export async function buildReportContext(admin: SupabaseClient, profile: Viewer): Promise<ReportContext> {
-  const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
+/** `perms` = the caller's already-resolved permissions (one resolve per page load); left out, they are resolved here. */
+export async function buildReportContext(admin: SupabaseClient, profile: Viewer, knownPerms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<ReportContext> {
+  const perms = knownPerms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const scope = getReportScopeFromPermissionNames(perms)
   let scopedUserIds: string[] | null = null
   if (scope === 'own') scopedUserIds = [profile.id]

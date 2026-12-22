@@ -49,6 +49,7 @@ import {
   loadCarriedOverVisitsQueue,
   loadCloserQueues,
   loadOpsQueues,
+  loadServiceVisitQueues,
   loadOwnerExceptions,
   loadUnassignedVisitsQueue,
   type Queue,
@@ -358,6 +359,11 @@ async function office(ctx: RoleCtx, card: DashboardCard, measure: string): Promi
       columns: [{ key: 'left', label: 'Left', format: 'count' }, { key: 'done', label: 'Done', format: 'count' }, { key: 'skipped', label: 'Skipped', format: 'count' }],
       rows: Array.from(crews.entries()).sort((a, b) => b[1].left - a[1].left || a[1].name.localeCompare(b[1].name)).map(([id, c]) => ({ id, name: c.name, values: [c.left, c.done, c.skipped] })),
     }
+  }
+  if (measure === 'visitsLeft') {
+    // The old Today tile: Today's own visit list ("todays-visits"), counted. A failed read throws: a dash, never a false 0.
+    const q = (await loadServiceVisitQueues(ctx.admin, ctx.orgId, ctx.now)).find((x) => x.id === 'todays-visits')
+    return tile(card, null, q ? q.count : null)
   }
   if (measure === 'notAssigned') {
     // Today's "Not assigned" (2026-12-22): the SAME lists Today shows, counted — a service company's visits this week with no crew,

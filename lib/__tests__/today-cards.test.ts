@@ -4,17 +4,37 @@
 import { cardsForViewer, dashboardCardByKey, type CardData, type DashboardAudience } from '@/lib/dashboard-cards'
 import { roleForAudiences } from '@/lib/dashboard-roles'
 import { resolveOrgProfile } from '@/lib/org-profile'
-import { TODAY_PRESETS, marginTargetLine, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayCardsOffered, todayTile } from '@/lib/today-cards'
+import { TODAY_NEW_CARDS, oldTodayTiles, todayPreset, marginTargetLine, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayCardsOffered, todayTile } from '@/lib/today-cards'
 
 const features = resolveOrgProfile({ profile: { id: 'roofing', version: 6 } }).features
 const viewer = (aud: DashboardAudience[], financials: boolean, books = financials) => ({ audiences: new Set(aud), financials, books })
 
 describe('role → Today cards', () => {
-  it('starts each role on the owner-approved cards, every one a real catalog card', () => {
-    expect(TODAY_PRESETS.owner).toEqual(['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'])
-    expect(TODAY_PRESETS.ops).toEqual(['jobs-today', 'office-not-assigned', 'unpaid-overdue'])
-    expect(TODAY_PRESETS.sales).toEqual(['deals-by-stage', 'open-pipeline', 'win-rate'])
-    for (const keys of Object.values(TODAY_PRESETS)) for (const k of keys) expect(dashboardCardByKey(k)).toBeDefined()
+  it('each role keeps exactly its old Today tiles first, then gets the new cards (roofing)', () => {
+    expect(todayPreset('owner', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active'])
+    expect(todayPreset('ops', undefined)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned', 'unpaid-overdue'])
+    expect(todayPreset('sales', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'deals-by-stage', 'open-pipeline', 'win-rate'])
+    for (const role of ['owner', 'ops', 'sales'] as const) for (const k of todayPreset(role, ['visits-left-today', 'unpaid-invoices', 'billed-week'])) expect(dashboardCardByKey(k)).toBeDefined()
+  })
+
+  // The tiles app/today/page.tsx drew before 2026-12-22, per kind and profile: a profile with `today.ownerTiles` showed those to every
+  // kind but the setter; otherwise owners and closers saw Sits / Sales / Inspections set / Appointments, office Sales this week.
+  const OLD: Record<string, string> = { 'visits-left-today': 'visits-left-today', 'unpaid-invoices': 'unpaid-count', 'billed-week': 'billed-7d' }
+  it.each(['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder'])('%s: every role\'s default Today ⊇ the tiles it had before, and the viewer still sees them', (id) => {
+    const p = resolveOrgProfile({ profile: { id, version: 6 } })
+    const ownerTiles = p.today.ownerTiles
+    for (const role of ['owner', 'ops', 'sales'] as const) {
+      const old = ownerTiles ? ownerTiles.filter((k) => !(k === 'unpaid-invoices' && role === 'sales')).map((k) => OLD[k]) : role === 'ops' ? ['sales-week'] : ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week']
+      expect(oldTodayTiles(role, ownerTiles)).toEqual(old)
+      const preset = todayPreset(role, ownerTiles)
+      expect(preset).toEqual(expect.arrayContaining([...old, ...TODAY_NEW_CARDS[role]]))
+      // Who saw them before still sees them: money tiles (billed) only with financials, exactly as the old page did.
+      const aud: DashboardAudience[] = role === 'owner' ? ['owner'] : role === 'ops' ? ['office'] : ['sales']
+      const seen = cardsForViewer(preset.map((key) => ({ key, goal: null })), viewer(aud, true), p.features).map((c) => c.card.key)
+      for (const k of old) if (!(k === 'visits-left-today' && !p.features.servicePlans)) expect(seen).toContain(k)
+      // The owner can save the standard list as it is.
+      expect(parseTodaySettingsInput({ cards: { [role]: preset } }, p.features).ok).toBe(true)
+    }
   })
 
   it('maps the dashboard audiences to a role; crew, field roles and bookkeepers get none (they keep what they had)', () => {
@@ -33,13 +53,13 @@ describe('role → Today cards', () => {
     expect(without).not.toContain('profit-month')
     expect(without).toContain('projects-active')
     const withMoney = cardsForViewer(wanted, viewer(['owner'], true), features).map((c) => c.card.key)
-    expect(withMoney).toEqual(TODAY_PRESETS.owner)
+    expect(withMoney).toEqual(todayPreset('owner', undefined))
   })
 
   it('office without the books never gets the overdue-invoice dollars', () => {
     const wanted = todayCardKeys('ops', readTodaySettings(null)).map((key) => ({ key, goal: null }))
-    expect(cardsForViewer(wanted, viewer(['office'], false, false), features).map((c) => c.card.key)).toEqual(['jobs-today', 'office-not-assigned'])
-    expect(cardsForViewer(wanted, viewer(['office', 'billing'], false, true), features).map((c) => c.card.key)).toEqual(TODAY_PRESETS.ops)
+    expect(cardsForViewer(wanted, viewer(['office'], false, false), features).map((c) => c.card.key)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned'])
+    expect(cardsForViewer(wanted, viewer(['office', 'billing'], false, true), features).map((c) => c.card.key)).toEqual(todayPreset('ops', undefined))
   })
 
   it('offers each role only cards built for its audience (no owner money on sales, no widget, no goal ring)', () => {
@@ -48,16 +68,6 @@ describe('role → Today cards', () => {
     expect(sales).not.toContain('revenue-month')
     expect(sales).not.toContain('monthly-goal')
     expect(todayCardsOffered('ops', features).map((c) => c.key)).not.toContain('ops-overview')
-    for (const role of ['owner', 'ops', 'sales'] as const) expect(parseTodaySettingsInput({ cards: { [role]: TODAY_PRESETS[role] } }, features).ok).toBe(true)
-  })
-})
-
-describe('no role loses its old Today numbers', () => {
-  it('the closer / owner field-sales week is offered as cards on door-knocking companies, never on a lawn company', () => {
-    const keys = ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week']
-    for (const role of ['owner', 'sales'] as const) expect(todayCardsOffered(role, features).map((c) => c.key)).toEqual(expect.arrayContaining(keys))
-    const lawn = resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 6 }, features: { canvassing: false } }).features
-    expect(todayCardsOffered('sales', lawn).map((c) => c.key).filter((k) => keys.includes(k))).toEqual([])
   })
 })
 
@@ -67,7 +77,7 @@ describe('the owner’s Today settings', () => {
     expect(t.cards.owner).toEqual(['open-pipeline'])
     expect(t.marginTarget).toBeNull()
     expect(t.teamStatus).toBe(true)
-    expect(todayCardKeys('sales', t)).toEqual(TODAY_PRESETS.sales)
+    expect(todayCardKeys('sales', t)).toEqual(todayPreset('sales', undefined))
     expect(readTodaySettings({ dashboardCards: { teamStatus: false, todayMarginTarget: 35 } })).toMatchObject({ teamStatus: false, marginTarget: 35 })
   })
 

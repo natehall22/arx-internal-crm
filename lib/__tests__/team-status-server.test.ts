@@ -26,7 +26,7 @@ jest.mock('@/lib/supabase/org-db', () => ({
 }))
 jest.mock('@/lib/time-tracking-db', () => ({
   ...jest.requireActual('@/lib/time-tracking-db'),
-  loadClockConfig: async () => ({ timeZone: 'America/New_York', settings: { dayFirst: false }, payWeek: {} }),
+  loadClockConfig: async () => ({ timeZone: 'America/New_York', settings: { dayFirst: false, autoCloseHours: 6 }, payWeek: {} }),
   clockWeekCutoff: async () => new Date('2026-12-26T05:00:00Z'),
   clockWeekPrevCutoff: async () => new Date('2026-12-19T05:00:00Z'),
   loadWhereLabels: async () => new Map([['job:j1', 'Job 26-0141']]),
@@ -65,16 +65,21 @@ describe('loadTeamStatus', () => {
   it('reads the clock, labels the job and adds this week’s hours', async () => {
     tables.users = people
     tables.time_entries = [{ id: 'e1', user_id: 'u1', kind: 'work', started_at: '2026-12-21T12:02:00Z', ended_at: null, production_job_id: 'j1', work_order_id: null, source: 'lead_tap' }]
-    const r = await loadTeamStatus({} as never, 'o1', now)
+    const r = await loadTeamStatus({} as never, 'o1', now, { withHours: true })
     expect(r.heartbeatReady).toBe(true)
     expect(r.people[0]).toMatchObject({ name: 'James Carter', role: 'Field Tech', hours: '7.0 h' })
-    expect(r.people[0].status.text).toBe('On job · Job 26-0141 · since 7:02 AM')
+    // The company's auto-close hours (6 here) decide the clock-out alert.
+    expect(r.people[0].status.text).toBe('Clocked in 6h — forgot to clock out?')
+    // Without the Time page's access, no hours at all.
+    expect((await loadTeamStatus({} as never, 'o1', now)).people[0].hours).toBeNull()
     expect(r.people[1].status).toMatchObject({ tier: 'online', online: true })
   })
   it('hides job names for a category-limited viewer', async () => {
     tables.users = people
     tables.time_entries = [{ id: 'e1', user_id: 'u1', kind: 'work', started_at: '2026-12-21T12:02:00Z', ended_at: null, production_job_id: 'j1', work_order_id: null, source: 'lead_tap' }]
-    expect((await loadTeamStatus({} as never, 'o1', now, { hideWhere: true })).people[0].status.text).toBe('Clocked in · since 7:02 AM')
+    tables.time_entries = [{ id: 'e1', user_id: 'u1', kind: 'work', started_at: '2026-12-21T16:02:00Z', ended_at: null, production_job_id: 'j1', work_order_id: null, source: 'lead_tap' }]
+    expect((await loadTeamStatus({} as never, 'o1', now)).people[0].status.text).toBe('On job · Job 26-0141 · since 11:02 AM')
+    expect((await loadTeamStatus({} as never, 'o1', now, { hideWhere: true })).people[0].status.text).toBe('Clocked in · since 11:02 AM')
   })
   it('before the heartbeat migration: falls back to the other signals and never says Online', async () => {
     missingSeen.on = true

@@ -8,6 +8,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+
 import type { StatTile } from '@/components/ui/stat-tiles'
 import { applyDashboardWords, cardsForViewer, type CardData } from '@/lib/dashboard-cards'
 import { dashboardWindow, loadDashboardCardData, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
@@ -16,6 +18,7 @@ import { DASHBOARD_CARDS_SETTINGS_KEY } from '@/lib/dashboard-cards'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import type { OrgFeatures } from '@/lib/org-features'
 import { mergeOrgSettings } from '@/lib/org-settings'
+import { writeAudit } from '@/lib/ai-connector/audit'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { listBlockedQuotes } from '@/lib/quotes/blocked'
 import { buildReportContext, runReport } from '@/lib/reporting/run'
@@ -35,15 +38,15 @@ export type TodayKpis = { role: TodayRole; tiles: StatTile[]; marginTarget: numb
  * numbers, field roles and bookkeepers what they had). Money cards are dropped by `cardsForViewer` BEFORE anything loads
  * (reports:financials / books), and `loadDashboardCardData` re-filters every card (defence in depth).
  */
-export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, orgSettings: unknown, features: OrgFeatures | null, opts: { now?: Date; terms?: { job: string; jobs: string } } = {}): Promise<TodayKpis | null> {
+export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, orgSettings: unknown, features: OrgFeatures | null, opts: { now?: Date; terms?: { job: string; jobs: string }; /** The profile's old Today tiles (`today.ownerTiles`): part of each role's standard cards. */ ownerTiles?: readonly string[] | null; /** Read once by the page. */ perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; timeZone?: string } = {}): Promise<TodayKpis | null> {
   const now = opts.now ?? new Date()
-  const viewer = await resolveDashboardViewer(admin, profile)
+  const viewer = await resolveDashboardViewer(admin, profile, { perms: opts.perms })
   const role = roleForAudiences(viewer.audiences)
   if (!role) return null
   const settings = readTodaySettings(orgSettings)
-  const wanted = todayCardKeys(role, settings).map((key) => ({ key, goal: null }))
+  const wanted = todayCardKeys(role, settings, opts.ownerTiles).map((key) => ({ key, goal: null }))
   const list = cardsForViewer(wanted, viewer, features)
-  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true })
+  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, perms: opts.perms, timeZone: opts.timeZone })
   // In the company's own words ("Project" for a builder): the same rule as the dashboard and Today's My day.
   const byKey = new Map<string, CardData>((opts.terms ? applyDashboardWords(loaded, opts.terms) : loaded).map((c) => [c.key, c]))
   const tiles = list.flatMap(({ card }) => {
@@ -54,13 +57,15 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
   return { role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials }
 }
 
+export const TODAY_SETTINGS_AUDIT_TOOL = 'settings:today'
+
 /** The ONE writer of Today's settings (flat keys under orgs.settings.dashboardCards; the card list and role keys beside them are untouched). Owner only. */
 export async function saveTodaySettings(
   admin: SupabaseClient,
   orgId: string,
   input: unknown,
   features: OrgFeatures | null,
-  who: { owner: boolean }
+  who: { owner: boolean; actorId: string }
 ): Promise<{ ok: true } | { ok: false; error: string; status: 400 | 403 | 500 }> {
   if (!who.owner) return { ok: false, error: 'Only the owner can change Today', status: 403 }
   const parsed = parseTodaySettingsInput(input, features)
@@ -70,6 +75,13 @@ export async function saveTodaySettings(
   for (const [k, v] of Object.entries(parsed.set)) {
     if (v === null) remove.push(k)
     else set[k] = v
+  }
+  // One audit row per change, written FIRST (the shared audit log, lib/ai-connector/audit.ts): no row, no change.
+  try {
+    await writeAudit(admin, { orgId, userId: who.actorId, clientId: null, tool: TODAY_SETTINGS_AUDIT_TOOL, result: 'ok', args: parsed.set, detail: `Today settings: ${Object.keys(parsed.set).map((k) => `${k}=${JSON.stringify(parsed.set[k])}`).join('; ')}` })
+  } catch (e) {
+    console.error('today settings: audit failed', e)
+    return { ok: false, error: 'Could not save', status: 500 }
   }
   const { error } = await mergeOrgSettings(admin, orgId, set, { path: [DASHBOARD_CARDS_SETTINGS_KEY], remove })
   return error ? { ok: false, error: 'Could not save', status: 500 } : { ok: true }
@@ -91,16 +103,19 @@ export type NeedsYouStripCtx = {
   marginTarget: number | null
   /** A work-category-limited person: no company-wide counts (they are not split by category). */
   categoryLimited: boolean
+  /** Read once by the page. */
+  perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
+  timeZone?: string
 }
 
 /**
  * Margin under target: jobs FINISHED this month with some cost logged (the Profit and margin card's population) whose margin — the
  * Jobs report's own ratio, per job — is under the owner's target. reports:financials only. null = could not be read.
  */
-export async function countJobsUnderMarginTarget(admin: SupabaseClient, profile: Profile, target: number, now = new Date()): Promise<number | null> {
+export async function countJobsUnderMarginTarget(admin: SupabaseClient, profile: Profile, target: number, now = new Date(), known: { perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; timeZone?: string } = {}): Promise<number | null> {
   try {
-    const win = dashboardWindow(now, await loadOrgTimeZone(admin, profile.org_id))
-    const ctx = await buildReportContext(admin, profile as never)
+    const win = dashboardWindow(now, known.timeZone ?? (await loadOrgTimeZone(admin, profile.org_id)))
+    const ctx = await buildReportContext(admin, profile as never, known.perms)
     const spec: ReportSpec = {
       dataset: 'jobs', mode: 'summary', groupBy: 'job_number', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoRatio: ['margin'], date: { preset: 'all' }, sortDesc: true,
       filters: [
@@ -138,7 +153,7 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
   const mayApprovePay = owner && (isSuperAdmin(profile) || isPayrollAdminRole(profile.role))
   const companyWide = !ctx.categoryLimited
   const [margin, bonuses, held] = await Promise.all([
-    owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now) : Promise.resolve(null),
+    owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
     mayApprovePay && companyWide ? countBonusLinesWaiting(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
     owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.length, () => null) : Promise.resolve(null),
   ])

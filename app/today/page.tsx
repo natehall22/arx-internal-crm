@@ -34,6 +34,8 @@ import { opensMyDay, todayKindFor } from '@/lib/today'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { loadBilledLast7Days } from '@/lib/billed-recent'
+import { hasFinancials } from '@/lib/financials-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadNeedsYouStrip, loadTodayKpis } from '@/lib/today-cards-server'
@@ -41,6 +43,7 @@ import { needsYouTotal } from '@/lib/needs-you-strip'
 import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
+import { loadTodaysCrews } from '@/lib/today-crews'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
 
@@ -79,26 +82,18 @@ export default async function TodayPage() {
   // Today's number cards by role (owner decision 2026-12-22): owners, office and sales get their role's catalog cards (the owner
   // sets them per role in Settings); crew keep My day; setters keep their door numbers below. Money cards are cut on the server.
   const roleCards = kind === 'owner' || kind === 'ops' || kind === 'closer'
-  const kpisPromise = roleCards ? orgSettingsPromise.then((settings) => loadTodayKpis(admin, profile, settings, orgProfile.features, { terms: orgProfile.terms })).catch((e) => { console.error('today: role cards failed', e); return null }) : Promise.resolve(null)
-  // Setters: doors and inspections this week, with last week's equal window (the same loader, never a second definition).
-  const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
-  const prevWeek = getPreviousEqualWeekRange(DEFAULT_TIMEZONE)
-  const setterRowsPromise = kind === 'setter'
-    ? Promise.all([
-        fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() }),
-        fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null }),
-      ])
-    : Promise.resolve(null)
+  const kpisPromise = roleCards ? orgSettingsPromise.then((settings) => timeZonePromise.then((timeZone) => loadTodayKpis(admin, profile, settings, orgProfile.features, { terms: orgProfile.terms, ownerTiles: orgProfile.today.ownerTiles, perms, timeZone }))).catch((e) => { console.error('today: role cards failed', e); return null }) : Promise.resolve(null)
   // Who's where: owners and office, company setting on, never field roles (lib/team-status.ts). A failed read hides the card.
   const teamPromise = kind === 'owner' || kind === 'ops'
     ? orgSettingsPromise.then(async (settings) => ((await canViewTeamStatus(admin, profile as never, perms, settings)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
     : Promise.resolve(null)
+  // Today's crews: owners and office (not a category-limited person: the schedule is company-wide). A failed read hides the card.
+  const crewsPromise = (kind === 'owner' || kind === 'ops') && !categoryScopeOf(profile).limited ? loadTodaysCrews(admin, profile.org_id, orgProfile.features).catch((e) => { console.error('today: crews failed', e); return null }) : Promise.resolve(null)
   const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
   const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
   // Waiting for a signature (never rejects; a failed read is an empty queue).
   const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
-  const [setterRows, todayQueues, finishSetup, myDayCards, waiting, signatures, kpis, team, timeZone, canOpenBilling] = await Promise.all([
-    setterRowsPromise,
+  const [todayQueues, finishSetup, myDayCards, waiting, signatures, kpis, team, timeZone, canOpenBilling, crews] = await Promise.all([
     loadTodayQueues(admin, profile, { kind, perms, orgProfile }),
     finishSetupPromise,
     myDayPromise,
@@ -108,19 +103,46 @@ export default async function TodayPage() {
     teamPromise,
     timeZonePromise,
     canOpenBillingPromise,
+    crewsPromise,
   ])
   const { queues, needsYou, needsYouAudience } = todayQueues
   // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
   const strip = await loadNeedsYouStrip(admin, profile, {
     kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: kpis?.financials ?? false,
-    marginTarget: kpis?.marginTarget ?? null, categoryLimited: categoryScopeOf(profile).limited,
+    marginTarget: kpis?.marginTarget ?? null, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
   }).catch((e) => { console.error('today: needs-you strip failed', e); return [] })
-  const opts = { setterLane: true, contactDispositionIdSet: getContactDispositionIdSet(undefined) }
-  const mine = setterRows ? summarizePeriodRows(setterRows[0], new Set([profile.id]), opts) : null
-  const prev = setterRows?.[1] ? summarizePeriodRows(setterRows[1], new Set([profile.id]), opts) : null
-  const vs = 'vs last week'
-  const t = (label: string, cur: number, previous: number | undefined, href?: string): StatTile => ({ key: label.toLowerCase().replace(/\W+/g, '-'), label, value: cur, href, compare: { current: cur, previous, vs } })
-  const tiles: StatTile[] = kpis ? kpis.tiles : mine ? [t('Doors this week', mine.doors, prev?.doors), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet)] : []
+  // People with no role cards (setters, crew, someone whose role resolves to no preset, or a failed role-card load) keep exactly the
+  // tiles Today showed them before 2026-12-22: a service company's profile tiles (`today.ownerTiles`, every kind but the setter),
+  // otherwise the field-sales week with last week's equal window (the same loaders as before, never a second definition).
+  const tiles: StatTile[] = kpis ? kpis.tiles : await (async (): Promise<StatTile[]> => {
+    const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
+    const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+    if (profileTiles) {
+      const billedWeek = profileTiles.includes('billed-week') && hasFinancials(perms) ? await loadBilledLast7Days(admin, profile) : undefined
+      return profileTiles.flatMap<StatTile>((key) => {
+        // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
+        if (key === 'visits-left-today') return todayQueues.visitsOn ? [{ key: 'visits-left', label: `${orgProfile.terms.visits} left today`, value: todayQueues.visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
+        if (key === 'unpaid-invoices') return todayQueues.unpaidInvoices ? [{ key: 'unpaid-invoices', label: 'Unpaid invoices', value: todayQueues.unpaidInvoices.empty.includes('couldn’t load') ? '—' : todayQueues.unpaidInvoices.count }] : []
+        return billedWeek === undefined ? [] : [{ key: 'billed-7d', label: 'Billed, last 7 days', money: true, value: billedWeek === null ? '—' : usd(billedWeek) }]
+      })
+    }
+    if (kind === 'crew') return []
+    const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
+    const prevWeek = getPreviousEqualWeekRange(DEFAULT_TIMEZONE)
+    const [rows, prevRows] = await Promise.all([
+      fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() }),
+      fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null }),
+    ])
+    const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
+    const scope = kind === 'owner' || kind === 'ops' ? null : new Set([profile.id])
+    const mine = summarizePeriodRows(rows, scope, opts)
+    const prev = prevRows ? summarizePeriodRows(prevRows, scope, opts) : null
+    const vs = 'vs last week'
+    const t = (label: string, cur: number, previous: number | undefined): StatTile => ({ key: label.toLowerCase().replace(/\W+/g, '-'), label, value: cur, compare: { current: cur, previous, vs } })
+    if (kind === 'setter') return [t('Doors this week', mine.doors, prev?.doors), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet)]
+    if (kind === 'ops') return [t('Sales this week', mine.sales, prev?.sales)]
+    return [t('Sits this week', mine.sits, prev?.sits), t('Sales this week', mine.sales, prev?.sales), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet), t('Appointments', mine.calendar, prev?.calendar)]
+  })().catch((e) => { console.error('today: tiles failed', e); return [] })
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(myDayCards, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
@@ -152,7 +174,7 @@ export default async function TodayPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} />
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}

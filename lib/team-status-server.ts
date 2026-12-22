@@ -16,11 +16,15 @@ import { readTodaySettings } from '@/lib/today-cards'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { PAY_NOT_A_DOOR_SOURCES } from '@/lib/door-counts'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { financialsSwitchedOff } from '@/lib/financials-access'
+import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { HEARTBEAT_MIN_INTERVAL_MS, KNOCKING_WITHIN_MS, heartbeatDue, hoursLabel, mayViewTeamStatus, sortTeam, teamStatusFor, type TeamSignals, type TeamStatus } from '@/lib/team-status'
 import { clipIntervals, entryFromRow, entryStops, paidTime, totalSeconds, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
 import { clockWeekCutoff, clockWeekPrevCutoff, isTimeTrackingNotReadyError, loadClockConfig, loadWhereLabels } from '@/lib/time-tracking-db'
 
-export type TeamPerson = { userId: string; name: string; role: string; status: TeamStatus; hours: string }
+/** `hours` = this pay week's paid time; null = this viewer may not see hours (payroll admins with money on only, like /admin/time). */
+export type TeamPerson = { userId: string; name: string; role: string; status: TeamStatus; hours: string | null }
 export type TeamStatusLoad = { people: TeamPerson[]; heartbeatReady: boolean; clockReady: boolean; timeZone: string }
 
 type UserRow = { id: string; full_name: string | null; role: string | null; last_seen_at?: string | null }
@@ -37,7 +41,7 @@ async function loadPeople(admin: SupabaseClient, orgId: string): Promise<{ rows:
 }
 
 /** `hideWhere`: a viewer limited to some work categories sees no job / visit names (they are not split by category). */
-export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean } = {}): Promise<TeamStatusLoad> {
+export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean; /** Hours this week (canSeeTeamHours). */ withHours?: boolean } = {}): Promise<TeamStatusLoad> {
   const db = orgDb(admin, orgId)
   const config = await loadClockConfig(admin, orgId)
   const tz = config.timeZone
@@ -48,26 +52,42 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
   // Appointments that could be on now: started in the last 8 hours (the overlap rule's longest sensible appointment) and not after now.
   const apptSince = new Date(now.getTime() - 8 * 3_600_000).toISOString()
 
-  const [people, entriesRes, apptsRes, knocksRes] = await Promise.all([
+  // Running clocks are read on their own (never cut off by a row cap); this week's entries, for hours, are read in full pages.
+  const weekEntries = opts.withHours
+    ? fetchSupabaseAllPages<Record<string, unknown>>((from, to) => db.from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).gte('started_at', new Date(weekFrom - 86_400_000).toISOString()).lte('started_at', now.toISOString()).order('started_at', { ascending: false }).order('id', { ascending: true }).range(from, to) as never)
+        .then((data) => ({ data, error: null as { code?: string; message?: string } | null }), (error) => ({ data: null, error: error as { code?: string; message?: string } }))
+    : Promise.resolve({ data: [] as Record<string, unknown>[], error: null })
+  const [people, runningRes, weekRes, apptsRes, knocksRes] = await Promise.all([
     loadPeople(admin, orgId),
-    db.from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).gte('started_at', new Date(weekFrom - 86_400_000).toISOString()).lte('started_at', now.toISOString()).order('started_at', { ascending: true }).limit(5000),
+    db.from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).is('ended_at', null).in('kind', ['work', 'shift', 'break']).limit(5000),
+    weekEntries,
     db.from('scheduled_appointments').select('id, closer_user_id, scheduled_for, duration_minutes, address_text').eq('status', 'scheduled').gte('scheduled_for', apptSince).lte('scheduled_for', now.toISOString()).limit(500),
     db.from('canvass_knocks').select('user_id, created_at, source').gte('created_at', knockSince).order('created_at', { ascending: false }).limit(1000),
   ])
 
   let clockReady = true
+  let running: TimeEntry[] = []
   let entries: TimeEntry[] = []
-  if (entriesRes.error) {
-    if (!isTimeTrackingNotReadyError(entriesRes.error)) throw entriesRes.error
-    clockReady = false
-  } else entries = ((entriesRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow)
+  for (const res of [runningRes, weekRes]) {
+    if (res.error && !isTimeTrackingNotReadyError(res.error)) throw res.error
+    if (res.error) clockReady = false
+  }
+  if (clockReady) {
+    running = ((runningRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow)
+    // This week's entries plus every running one (a clock started before the window still counts), each once.
+    const byId = new Map<string, TimeEntry>()
+    for (const e of [...((weekRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow), ...running]) byId.set(e.id, e)
+    entries = Array.from(byId.values())
+  }
   if (apptsRes.error) console.error('team status: appointments failed', apptsRes.error)
   if (knocksRes.error) console.error('team status: doors failed', knocksRes.error)
 
-  const open = entries.filter((e) => !e.endedAt && e.userId && (e.kind === 'work' || e.kind === 'shift' || e.kind === 'break'))
+  const open = running.filter((e) => !!e.userId)
   const labels = open.length && !opts.hideWhere ? await loadWhereLabels(admin, orgId, open).catch(() => new Map<string, string>()) : new Map<string, string>()
   const byUser = new Map<string, TimeEntry[]>()
   for (const e of entries) if (e.userId) byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e])
+  const runningByUser = new Map<string, TimeEntry[]>()
+  for (const e of open) runningByUser.set(e.userId as string, [...(runningByUser.get(e.userId as string) ?? []), e])
 
   const apptNow = new Map<string, { startsAt: string; label: string | null }>()
   for (const a of (apptsRes.data ?? []) as Array<{ closer_user_id: string | null; scheduled_for: string; duration_minutes: number | null; address_text: string | null }>) {
@@ -84,23 +104,23 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
 
   const list: TeamPerson[] = people.rows.map((u) => {
     const mine = byUser.get(u.id) ?? []
-    const running = mine.filter((e) => !e.endedAt && (e.kind === 'work' || e.kind === 'shift' || e.kind === 'break'))
+    const mineRunning = runningByUser.get(u.id) ?? []
     let clock: TeamSignals['clock'] = null
-    if (running.length) {
-      const work = running.filter((e) => e.kind === 'work').sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0]
-      const brk = running.find((e) => e.kind === 'break')
-      const startedAt = running.map((e) => e.startedAt).sort()[0]
+    if (mineRunning.length) {
+      const work = mineRunning.filter((e) => e.kind === 'work').sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0]
+      const brk = mineRunning.find((e) => e.kind === 'break')
+      const startedAt = mineRunning.map((e) => e.startedAt).sort()[0]
       const where = work ? entryStops(work).map((st) => labels.get(st.workOrderId ?? '') ?? labels.get(`job:${st.jobId ?? ''}`)).filter(Boolean).join(' + ') || null : null
       clock = { startedAt, where, onBreak: brk ? { since: brk.startedAt } : null }
     }
     const signals: TeamSignals = { clock, appointment: apptNow.get(u.id) ?? null, lastKnockAt: lastKnock.get(u.id) ?? null, ...(people.heartbeatReady ? { lastSeenAt: u.last_seen_at ?? null } : {}) }
-    const paid = mine.length ? totalSeconds(clipIntervals(paidTime(mine, { timeZone: tz, now: now.getTime(), dayFirst: config.settings.dayFirst }).paid, weekFrom, Math.min(weekTo, now.getTime()))) : 0
+    const paid = opts.withHours && mine.length ? totalSeconds(clipIntervals(paidTime(mine, { timeZone: tz, now: now.getTime(), dayFirst: config.settings.dayFirst }).paid, weekFrom, Math.min(weekTo, now.getTime()))) : 0
     return {
       userId: u.id,
       name: u.full_name || 'Unnamed',
       role: u.role ? getRoleDisplayName(u.role as UserRole) : '',
-      status: teamStatusFor(signals, now, tz),
-      hours: clockReady ? hoursLabel(paid) : '—',
+      status: teamStatusFor(signals, now, tz, { alertHours: config.settings.autoCloseHours }),
+      hours: !opts.withHours ? null : clockReady ? hoursLabel(paid) : '—',
     }
   })
   return { people: sortTeam(list), heartbeatReady: people.heartbeatReady, clockReady, timeZone: tz }
@@ -150,4 +170,10 @@ export async function canViewTeamStatus(
     console.error('team status: access check failed', e)
     return false
   }
+}
+
+/** Hours on the Team page: the same people as /admin/time (time clock on, a payroll admin, the owner's money switch not off). */
+export async function canSeeTeamHours(admin: SupabaseClient, profile: { id: string; org_id: string; role: string }, timeTrackingOn: boolean): Promise<boolean> {
+  if (!timeTrackingOn || !isPayrollAdminRole(profile.role)) return false
+  return !(await financialsSwitchedOff(admin, profile as never).catch(() => true))
 }

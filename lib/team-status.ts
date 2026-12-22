@@ -9,7 +9,7 @@
  *   4. Online      — the app open on their screen: heartbeat under 5 minutes (only once `users.last_seen_at` exists)
  *   5. Active X min ago — heartbeat under an hour
  *   6. Offline     — "Last seen <day time>" (company time zone), or just "Offline" when nothing is known
- * Clocked in longer than 10 hours = red "Clocked in 11h — forgot to clock out?".
+ * Clocked in longer than the company's auto-close hours (timeTracking.autoCloseHours, default 12) = red "Clocked in 11h — forgot to clock out?".
  * Who may see it: owners and office (the job board) only, never field roles, and only while the company setting is on
  * (`mayViewTeamStatus`). Rules: docs/rules/time-clock.md → "Team status (2026-12-22)".
  */
@@ -18,7 +18,8 @@ import { formatInTimeZone } from 'date-fns-tz'
 export const ONLINE_WITHIN_MS = 5 * 60_000
 export const ACTIVE_WITHIN_MS = 60 * 60_000
 export const KNOCKING_WITHIN_MS = 15 * 60_000
-export const CLOCKED_IN_ALERT_HOURS = 10
+/** The company's "forgot to clock out" hours (`timeTracking.autoCloseHours`); this is its default when none is given. */
+export const DEFAULT_CLOCKED_IN_ALERT_HOURS = 12
 /** The heartbeat writes at most this often per person (and only while the page is visible). */
 export const HEARTBEAT_MIN_INTERVAL_MS = 60_000
 
@@ -56,7 +57,7 @@ export function lastSeenLabel(iso: string, now: Date, timeZone: string): string 
 const minutes = (n: number) => Math.max(1, Math.round(n / 60_000))
 
 /** Clocked in longer than the alert hours (a day clock or job clock left running). Pure. */
-export function clockedInTooLong(clockStartedAt: string | null | undefined, now: Date, hours = CLOCKED_IN_ALERT_HOURS): number | null {
+export function clockedInTooLong(clockStartedAt: string | null | undefined, now: Date, hours = DEFAULT_CLOCKED_IN_ALERT_HOURS): number | null {
   if (!clockStartedAt) return null
   const h = (now.getTime() - ms(clockStartedAt)) / 3_600_000
   return h > hours ? Math.floor(h) : null
@@ -67,10 +68,10 @@ export function isOnlineNow(lastSeenAt: string | null | undefined, now: Date): b
 }
 
 /** One person's status from their signals, by the precedence above. Times in the company zone. Pure. */
-export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string): TeamStatus {
+export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts: { /** The company's timeTracking.autoCloseHours. */ alertHours?: number } = {}): TeamStatus {
   const online = s.lastSeenAt !== undefined && isOnlineNow(s.lastSeenAt, now)
   if (s.clock) {
-    const over = clockedInTooLong(s.clock.startedAt, now)
+    const over = clockedInTooLong(s.clock.startedAt, now, opts.alertHours ?? DEFAULT_CLOCKED_IN_ALERT_HOURS)
     if (over !== null) return { tier: 'on_job', text: `Clocked in ${over}h — forgot to clock out?`, tone: 'red', online, alert: true }
     if (s.clock.onBreak) return { tier: 'on_break', text: `On break · ${minutes(now.getTime() - ms(s.clock.onBreak.since))} min`, tone: 'amber', online, alert: false }
     const where = s.clock.where ? ` · ${s.clock.where}` : ''

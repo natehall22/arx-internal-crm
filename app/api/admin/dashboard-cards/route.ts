@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     today: (() => {
       const t = readTodaySettings(settings)
       return {
-        cards: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, todayCardKeys(r, t)])),
+        cards: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, todayCardKeys(r, t, orgProfile.today?.ownerTiles)])),
         custom: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, !!t.cards[r]])),
         marginTarget: t.marginTarget,
         teamStatus: t.teamStatus,
@@ -132,7 +132,7 @@ export async function PATCH(request: Request) {
   if (body && typeof body === 'object' && 'today' in body) {
     const admin = createServiceClient()
     const orgProfile = await loadOrgProfile(admin, profile.org_id)
-    const t = await saveTodaySettings(admin, profile.org_id, (body as { today: unknown }).today, orgProfile.features, { owner: isSuperAdmin(profile) })
+    const t = await saveTodaySettings(admin, profile.org_id, (body as { today: unknown }).today, orgProfile.features, { owner: isSuperAdmin(profile), actorId: profile.id })
     if (!t.ok) return NextResponse.json({ error: t.error }, { status: t.status })
     return NextResponse.json({ ok: true })
   }

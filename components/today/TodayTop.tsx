@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 
 import { TeamList } from '@/components/team/TeamList'
 import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
+import { TodaysCrews } from '@/components/today/TodaysCrews'
+import type { TodayCrewRow } from '@/lib/today-crews-view'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import type { NeedsYouStripItem } from '@/lib/needs-you-strip'
@@ -9,10 +11,10 @@ import type { TeamPerson } from '@/lib/team-status-server'
 
 /**
  * The top of Today (2026-12-22, approved layouts Main / PhoneToday): the company's date and a greeting with a one-line summary, the
- * role's number cards, the "Needs you" strip and "Team right now". Phone: Needs you before the numbers; wider screens: the numbers
+ * role's number cards, the "Needs you" strip, "Today's crews" and "Team right now". Phone: Needs you before the numbers; wider screens: the numbers
  * first. Pure markup: the page decides every number and who sees what (lib/today-cards-server.ts, lib/team-status-server.ts).
  */
-export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team }: {
+export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team, crews }: {
   eyebrow: string
   greeting: string
   summary?: string
@@ -21,6 +23,7 @@ export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabe
   tilesLabel: string
   strip: NeedsYouStripItem[]
   team: TeamPerson[] | null
+  crews?: { rows: TodayCrewRow[]; total: number } | null
 }) {
   return (
     <>
@@ -29,7 +32,12 @@ export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabe
         {tiles.length > 0 ? <section aria-label={tilesLabel} className="order-2 sm:order-1"><StatTiles tiles={tiles} /></section> : null}
         {strip.length > 0 ? <div className="order-1 sm:order-2"><NeedsYouStrip items={strip} /></div> : null}
       </div>
-      {team ? <TeamList people={team} variant="compact" limit={6} everyoneHref="/team" /> : null}
+      {crews || team ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {crews ? <TodaysCrews rows={crews.rows} total={crews.total} /> : null}
+          {team ? <TeamList people={team} variant="compact" limit={6} everyoneHref="/team" /> : null}
+        </div>
+      ) : null}
     </>
   )
 }
