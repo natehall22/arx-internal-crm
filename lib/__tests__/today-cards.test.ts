@@ -11,8 +11,8 @@ const viewer = (aud: DashboardAudience[], financials: boolean, books = financial
 
 describe('role → Today cards', () => {
   it('each role keeps exactly its old Today tiles first, then gets the new cards (roofing)', () => {
-    expect(todayPreset('owner', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active'])
-    expect(todayPreset('ops', undefined)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned', 'unpaid-overdue'])
+    expect(todayPreset('owner', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active', 'financial-performance', 'operations-pulse'])
+    expect(todayPreset('ops', undefined)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned', 'unpaid-overdue', 'financial-performance', 'operations-pulse'])
     expect(todayPreset('sales', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'deals-by-stage', 'open-pipeline', 'win-rate'])
     for (const role of ['owner', 'ops', 'sales'] as const) for (const k of todayPreset(role, ['visits-left-today', 'unpaid-invoices', 'billed-week'])) expect(dashboardCardByKey(k)).toBeDefined()
   })
@@ -58,8 +58,10 @@ describe('role → Today cards', () => {
 
   it('office without the books never gets the overdue-invoice dollars', () => {
     const wanted = todayCardKeys('ops', readTodaySettings(null)).map((key) => ({ key, goal: null }))
-    expect(cardsForViewer(wanted, viewer(['office'], false, false), features).map((c) => c.card.key)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned'])
-    expect(cardsForViewer(wanted, viewer(['office', 'billing'], false, true), features).map((c) => c.card.key)).toEqual(todayPreset('ops', undefined))
+    expect(cardsForViewer(wanted, viewer(['office'], false, false), features).map((c) => c.card.key)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned', 'operations-pulse'])
+    // The books open the overdue dollars, never Financial performance (company money = reports:financials only).
+    expect(cardsForViewer(wanted, viewer(['office', 'billing'], false, true), features).map((c) => c.card.key)).toEqual(todayPreset('ops', undefined).filter((k) => k !== 'financial-performance'))
+    expect(cardsForViewer(wanted, viewer(['office'], true, true), features).map((c) => c.card.key)).toEqual(todayPreset('ops', undefined))
   })
 
   it('offers each role only cards built for its audience (no owner money on sales, no widget, no goal ring)', () => {

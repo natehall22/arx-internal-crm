@@ -33,7 +33,7 @@ describe('loadTodayKpis', () => {
     viewer.financials = false
     await loadTodayKpis({} as never, profile, null, features)
     const args = loadDashboardCardData.mock.calls[0][1] as { cards: Array<{ card: { key: string } }>; compare: boolean }
-    expect(args.cards.map((c) => c.card.key)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'open-pipeline', 'projects-active'])
+    expect(args.cards.map((c) => c.card.key)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'open-pipeline', 'projects-active', 'operations-pulse'])
     expect(args.compare).toBe(true)
   })
   it('the owner’s saved list for the role wins over the preset (still cut to what the viewer may see)', async () => {

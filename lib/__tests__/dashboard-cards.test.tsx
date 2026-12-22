@@ -35,7 +35,7 @@ const lawnList = () => resolveDashboard({}, lawn.dashboard.cards)
 describe('catalog: every card reads from an existing source', () => {
   const LOADERS: Record<string, unknown> = { unpaidInvoices: billing.loadUnpaidInvoices, visits: plansDb.loadVisits, servicePlans: plansDb.loadServicePlans, timeWeek: timeDb.loadTimeWeek,
     // the role loaders (lib/dashboard-role-loaders.ts): one switch, each name a branch of loadRoleCard
-    ...Object.fromEntries(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit'].map((n) => [n, loadRoleCard])) }
+    ...Object.fromEntries(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit', 'performance', 'pulse'].map((n) => [n, loadRoleCard])) }
 
   it('keys are unique and every card has a label and a description', () => {
     expect(new Set(DASHBOARD_CARD_KEYS).size).toBe(DASHBOARD_CARDS.length)
