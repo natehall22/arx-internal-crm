@@ -223,6 +223,16 @@ describe('Drawings: crews and trade partners see only current drawings of their 
     expect(await signCrewDrawing(db.client, ORG_A, 'job-done', 'd-done')).toBeNull()
     expect(signed).toHaveLength(0)
   })
+  it('never signs a row whose storage_path points at another company (or escapes its folder)', async () => {
+    const { db, signed } = world()
+    const rows = (db as unknown as { tables: Record<string, Array<Record<string, unknown>>> }).tables.documents
+    const cur = rows.find((r) => r.id === 'd-cur')!
+    cur.storage_path = `${ORG_B}/jobs/job-b/documents/d-b2_f.pdf`
+    expect(await signCrewDrawing(db.client, ORG_A, 'job-1', 'd-cur')).toBeNull()
+    cur.storage_path = `${ORG_A}/../${ORG_B}/jobs/job-b/documents/d-b2_f.pdf`
+    expect(await signCrewDrawing(db.client, ORG_A, 'job-1', 'd-cur')).toBeNull()
+    expect(signed).toHaveLength(0)
+  })
   it('a finished or cancelled job is closed', () => {
     expect(drawingsClosedForJob({ status: 'complete' })).toBe(true)
     expect(drawingsClosedForJob({ status: 'collected' })).toBe(true)
