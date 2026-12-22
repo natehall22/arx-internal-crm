@@ -9,6 +9,7 @@
  */
 import * as React from 'react'
 
+import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import JobPanel from '@/components/ops/JobPanel'
 import { RollChips } from '@/components/schedule/RollButton'
 import { Badge } from '@/components/ui/badge'
@@ -21,6 +22,8 @@ import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, UNASSIGNED, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
+  customerNotices,
+  customerNoticeText,
   daysWaiting,
   dropPreview,
   groupTray,
@@ -33,6 +36,7 @@ import {
   undoRequests,
   waitingTag,
   type BestFit,
+  type CustomerNotice,
   type DropTarget,
   type MoveRequest,
   type PostResult,
@@ -43,6 +47,7 @@ import { INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { tradeColor } from '@/lib/schedule-filters'
+import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { addDaysYmd } from '@/lib/service-plans'
 import type { RollReason } from '@/lib/work-order-rolls'
 
@@ -145,7 +150,7 @@ export const UNDO_MS = 10_000
  * same writers back. A card already being saved is skipped (double drop / retry). Trade moves warn (never block) when the
  * crew's shared calendar shows busy, as the Board always did.
  */
-export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit: boolean; onChanged: () => Promise<unknown> | void; postFn?: (req: MoveRequest) => Promise<PostResult> }) {
+export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit: boolean; onChanged: () => Promise<unknown> | void; postFn?: (req: MoveRequest) => Promise<PostResult>; /** A drop changed homeowners' days: offer "Let <name> know?" (CustomerNoticeSheet). */ onNotice?: (n: CustomerNotice[]) => void }) {
   const [pending, setPending] = React.useState<Record<string, { crew: string | null; start: string }>>({})
   const busy = React.useRef(new Set<string>())
   const last = React.useRef<{ undo: () => Promise<void>; until: number; toastId: string | number | null } | null>(null)
@@ -214,7 +219,9 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
             last.current = null
             await runUndo(done)
           }
-          const toastId = toast.undo(message, () => void undo(), UNDO_MS)
+          const notices = latest.current.onNotice ? customerNotices(done) : []
+          const also = notices.length ? { label: notices.length === 1 ? `Let ${notices[0].firstName} know?` : `Let ${notices.length} customers know?`, onClick: () => latest.current.onNotice?.(notices) } : undefined
+          const toastId = toast.undo(message, () => void undo(), UNDO_MS, also)
           last.current = { undo, until: Date.now() + UNDO_MS, toastId }
           const lb = lastBody as PostResult | null
           if (work.some((w) => w.card.kind === 'trade') && lb?.body) {
@@ -444,8 +451,15 @@ export function ScheduleCard({
                   {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
                 </span>
               </span>
-              <span className="mt-0.5 line-clamp-2 text-ui-sm font-semibold leading-5 text-ink">{title}</span>
-              <span className="block truncate text-ui-sm leading-5 text-ink">{card.what}</span>
+              <span className="mt-0.5 line-clamp-3 break-words text-ui-sm font-semibold leading-5 text-ink">{title}</span>
+              <span className="block text-ui-sm leading-5 text-ink">
+                {card.what.split(' · ').map((part, i) => (
+                  <React.Fragment key={i}>
+                    {i ? ' · ' : ''}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </React.Fragment>
+                ))}
+              </span>
               <span className="mt-1 flex items-center gap-1.5 text-ui-sm leading-5 text-ink">
                 <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
                 <span className="truncate">{saving ? 'Saving…' : card.status}</span>
@@ -823,5 +837,55 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
         <p>This visit isn&apos;t on the screen.</p>
       )}
     </SidePanel>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// "Let Bill know?": the deal's own thread, composer prefilled "To customer". The person reviews and sends; nothing auto-sends.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export function CustomerNoticeSheet({ notices, onClose }: { notices: CustomerNotice[] | null; onClose: () => void }) {
+  const brand = useOrgBrandNames()
+  const [index, setIndex] = React.useState(0)
+  const [deal, setDeal] = React.useState<{ jobId: string; dealId: string | null; customerId: string | null } | null>(null)
+  const list = notices ?? []
+  const current = list[Math.min(index, list.length - 1)]
+  React.useEffect(() => setIndex(0), [notices])
+  React.useEffect(() => {
+    if (!current) return
+    let alive = true
+    setDeal(null)
+    // The job board's own read (job-board access + work categories): its deal and customer.
+    getJson<{ jobs: OpsBoardJob[] }>(`/api/ops/jobs?id=${encodeURIComponent(current.jobId)}`)
+      .then((d) => {
+        const job = d.jobs.find((j) => j.id === current.jobId)
+        const customer = job?.customer as { id?: string } | null | undefined
+        if (alive) setDeal({ jobId: current.jobId, dealId: job?.project?.opportunity_id ?? null, customerId: customer?.id ?? null })
+      })
+      .catch(() => alive && setDeal({ jobId: current.jobId, dealId: null, customerId: null }))
+    return () => {
+      alive = false
+    }
+  }, [current])
+  if (!current) return null
+  const ready = deal && deal.jobId === current.jobId
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={`Let ${current.firstName} know`} description={list.length > 1 ? `${index + 1} of ${list.length} customers. Review the message, then send it.` : 'Review the message, then send it. Nothing is sent until you do.'} showClose className="sm:max-w-xl">
+        {!ready ? (
+          <p className="text-ui-sm text-ink">Loading…</p>
+        ) : deal.dealId && deal.customerId ? (
+          <ThreadPanel key={current.jobId} customerId={deal.customerId} dealId={deal.dealId} variant="sheet" prefill={{ customerBody: customerNoticeText(current, brand.shortName || brand.name) }} />
+        ) : (
+          <p className="rounded-ui border border-surface-line bg-surface-subtle p-3 text-ui-base font-semibold text-ink">No customer thread for this job.</p>
+        )}
+        {list.length > 1 ? (
+          <div className="flex justify-between gap-2">
+            <Button variant="secondary" disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>Previous</Button>
+            <Button variant="secondary" disabled={index >= list.length - 1} onClick={() => setIndex((i) => i + 1)}>Next customer</Button>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   )
 }

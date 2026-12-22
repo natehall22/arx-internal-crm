@@ -11,6 +11,7 @@ import * as React from 'react'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import {
+  CustomerNoticeSheet,
   LoadBar,
   MoveSheet,
   NotAssignedTray,
@@ -38,6 +39,7 @@ import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
 import { cardsByDay, cellLoad, trayCards, unassignedCards, weekDays, weekRows, weekStartOf, type DropPreview } from '@/lib/dispatch-week'
+import type { CustomerNotice } from '@/lib/dispatch-week'
 import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
@@ -122,7 +124,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     })
   }, [read])
 
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: keepScroll })
+  const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: keepScroll, onNotice: setNotices })
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -415,10 +418,13 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                             const isTarget = target?.crew === row.id && target.day === d
                             return (
                               <div key={`cap-${d}`} className={`relative px-2 pt-2 ${isTarget ? 'z-30' : 'z-10'}`} style={{ gridColumn: i + 2, gridRow: 1 }}>
-                                {row.byDay[i].length ? <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} /> : <div className="h-4" />}
                                 {isTarget ? (
-                                  <span role="status" className={`sched-num absolute left-2 right-2 top-7 z-30 rounded-ui px-2 py-1 text-center text-ui-sm font-bold shadow-sm ${target.preview.ok && target.preview.over === 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</span>
-                                ) : null}
+                                  <span role="status" className={`sched-num block rounded-ui px-2 py-0.5 text-center text-ui-sm font-bold shadow-sm ${target.preview.ok && target.preview.over === 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</span>
+                                ) : row.byDay[i].length ? (
+                                  <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} />
+                                ) : (
+                                  <div className="h-5" />
+                                )}
                               </div>
                             )
                           })
@@ -477,6 +483,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         onClose={() => setSheet(null)}
       />
 
+      <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
       <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} />
       <ScheduleVisitPanel
         open={Boolean(panel.id?.startsWith('visit:'))}

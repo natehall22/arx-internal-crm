@@ -10,6 +10,7 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import {
+  CustomerNoticeSheet,
   MoveSheet,
   NotAssignedTray,
   ScheduleJobPanel,
@@ -27,6 +28,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard, type DispatchTone } from '@/lib/dispatch'
 import { trayCards, type DropPreview } from '@/lib/dispatch-week'
+import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
 import { addDaysYmd } from '@/lib/service-plans'
@@ -79,7 +81,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     }
   }, [read, tick])
 
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)) })
+  const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices })
 
   const go = (next: string) => {
     setDay(next)
@@ -298,6 +301,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         }}
         onClose={() => setSheet(null)}
       />
+      <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
       <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} />
       <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} />
     </div>

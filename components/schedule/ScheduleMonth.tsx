@@ -10,6 +10,7 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import {
+  CustomerNoticeSheet,
   MoveSheet,
   NotAssignedTray,
   ScheduleCard,
@@ -34,6 +35,7 @@ import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
 import { barsFor, cardsByDay, dayTone, monthWeeks, shiftMonth, trayCards, unassignedCards, type DayTone, type DropPreview } from '@/lib/dispatch-week'
+import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
@@ -80,7 +82,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   React.useEffect(() => {
     read().catch((e: Error) => setError(e.message))
   }, [read])
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined) })
+  const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices })
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -334,6 +337,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
         }}
         onClose={() => setSheet(null)}
       />
+      <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
       <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} />
       <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={panelCard} crewName={panelCard ? shown?.crews.find((c) => c.id === panelCard.column)?.name ?? (panelCard.columnName || 'Not assigned') : ''} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} />
     </div>

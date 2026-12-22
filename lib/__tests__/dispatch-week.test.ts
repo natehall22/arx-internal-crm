@@ -213,3 +213,21 @@ describe('month day dot', () => {
     expect(dispatchCards).toBeDefined()
   })
 })
+
+describe('Let the customer know (drafted, never sent)', () => {
+  it('one notice per homeowner whose day changed; lots, visits and crew-only moves get none', async () => {
+    const { customerNotices, customerNoticeText } = await import('@/lib/dispatch-week')
+    const home = card([trade({ lot_label: null, customer_name: 'Bill Cox', address_text: '1 Elm', trade: 'roofing' })], 'wo:t1')
+    const lotCard = card([trade({ id: 't5', lot_label: 'Golden · Lot 18' })], 'wo:t5')
+    const v = card([], 'visit:v1', [visit()])
+    const n = customerNotices([
+      { card: home, target: { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' } },
+      { card: home, target: { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' } },
+      { card: lotCard, target: { fromDay: '2027-03-15', day: '2027-03-18', crew: null } },
+      { card: v, target: { fromDay: '2027-03-15', day: '2027-03-18', crew: null } },
+    ])
+    expect(n).toEqual([{ jobId: 'j1', customerName: 'Bill Cox', firstName: 'Bill', trade: 'roofing', day: '2027-03-18', moved: true }])
+    expect(customerNoticeText(n[0], 'ARX Capitol Demo')).toBe('Hi Bill, your roofing work moved to Thursday, Mar 18. Reply here with any questions. – ARX Capitol Demo')
+    expect(customerNotices([{ card: home, target: { fromDay: '2027-03-15', day: '2027-03-15', crew: 'c2' } }])).toEqual([])
+  })
+})

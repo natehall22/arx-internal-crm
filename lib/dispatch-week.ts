@@ -388,3 +388,29 @@ export async function runBatch<C>(moves: ReadonlyArray<{ card: C; reqs: MoveRequ
   }
   return { done, error: null }
 }
+
+export type CustomerNotice = { jobId: string; customerName: string; firstName: string; trade: string; day: string; moved: boolean }
+
+/**
+ * After a drop that changes a homeowner's day: one notice per customer (a batch offers each once). Lot work (a builder's lot) and
+ * visits are left out: a builder is not told by a homeowner message, and a moved visit already gets the company's own visit
+ * reminder (docs/rules/messages.md). Nothing here sends; the person reviews the drafted "To customer" reply and sends it.
+ */
+export function customerNotices(done: ReadonlyArray<{ card: DispatchCard; target: DropTarget }>): CustomerNotice[] {
+  const out = new Map<string, CustomerNotice>()
+  for (const { card, target } of done) {
+    if (card.kind !== 'trade' || !card.jobId || !card.customerName) continue
+    const lot = card.where !== card.address && card.where !== card.customerName
+    if (lot) continue
+    const day = newStartFor(card, target)
+    if (card.start === day) continue
+    if (!out.has(card.jobId)) out.set(card.jobId, { jobId: card.jobId, customerName: card.customerName, firstName: card.customerName.trim().split(/\s+/)[0], trade: card.what.split(' · ')[0], day, moved: card.start !== null })
+  }
+  return Array.from(out.values())
+}
+
+/** The drafted message: short, plain, in the company's own name. The person edits it before sending. */
+export function customerNoticeText(n: CustomerNotice, company: string): string {
+  const when = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${n.day}T12:00:00Z`))
+  return `Hi ${n.firstName}, your ${n.trade.toLowerCase()} work ${n.moved ? 'moved to' : 'is scheduled for'} ${when}. Reply here with any questions. – ${company}`
+}

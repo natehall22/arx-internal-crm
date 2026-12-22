@@ -7,13 +7,13 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/ops/schedule',
   useSearchParams: () => new URLSearchParams(),
 }))
-const undoToasts: Array<{ message: string; onUndo: () => void }> = []
+const undoToasts: Array<{ message: string; onUndo: () => void; also?: { label: string; onClick: () => void } }> = []
 jest.mock('@/components/ui/toast', () => ({
   toast: Object.assign(jest.fn(), {
     success: jest.fn(),
     error: jest.fn(),
     dismiss: jest.fn(),
-    undo: jest.fn((message: string, onUndo: () => void) => (undoToasts.push({ message, onUndo }), 'toast-1')),
+    undo: jest.fn((message: string, onUndo: () => void, _ms?: number, also?: { label: string; onClick: () => void }) => (undoToasts.push({ message, onUndo, also }), 'toast-1')),
   }),
 }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: jest.fn(async () => true) }))
@@ -87,6 +87,17 @@ describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
     await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-22', crew: null } }])))
     expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-22' } }])
     expect(undoToasts[0].message).toBe('Moved to Mon, Mar 22')
+  })
+  it('a homeowner whose day moved gets a "Let Bill know?" offer that only opens the draft (nothing is sent)', async () => {
+    const posts: MoveRequest[] = []
+    const onNotice = jest.fn()
+    const homeCard = dispatchCards({ day: '2027-03-15', today: '2027-03-15', scheduled: [{ ...scheduled, lot_label: null, customer_name: 'Bill Cox', address_text: '1 Elm' }], queue: [], visits: [], tradeLabel: () => 'Roofing' })[0]
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: async (r) => (posts.push(r), ok()), onNotice }))
+    await act(async () => void (await result.current.move([{ card: homeCard, target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c1' } }])))
+    expect(undoToasts[0].also?.label).toBe('Let Bill know?')
+    undoToasts[0].also?.onClick()
+    expect(onNotice).toHaveBeenCalledWith([expect.objectContaining({ firstName: 'Bill', day: '2027-03-17' })])
+    expect(posts).toHaveLength(1)
   })
   it('a person without jobs:edit never writes', async () => {
     const postFn = jest.fn(async () => ok())
