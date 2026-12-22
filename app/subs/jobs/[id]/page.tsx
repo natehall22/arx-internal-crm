@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { createServiceClient } from '@/lib/supabase/service'
-import { drawingsClosedForJob, loadCurrentCrewDrawings, type CrewDrawing } from '@/lib/files/drawings'
+import { loadCurrentCrewDrawings, type CrewDrawing } from '@/lib/files/drawings'
 import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
 import { requireAuth } from '@/lib/auth'
 import { redirect, notFound } from 'next/navigation'
@@ -45,14 +45,12 @@ export default async function SubJobDetailPage({ params }: PageProps) {
     console.error('[subs] run sheet failed', e)
   }
   // Drawings: the job's current Drawings and Permit set (titles + revision dates, never a price or a note), read only after the job is
-  // proven this sub's and open, for its own company. drawingsClosedForJob is the plain done check (KR-130); a failed read shows none.
+  // proven this sub's and open, for its own company (the loader applies the same finished rule again). A failed read shows none.
   let drawings: CrewDrawing[] = []
-  if (!drawingsClosedForJob({ status: r.job.status as string })) {
-    try {
-      drawings = (await loadCurrentCrewDrawings(admin, sub.orgId, [r.job.id]))[r.job.id] ?? []
-    } catch (e) {
-      console.error('[subs] drawings failed', e)
-    }
+  try {
+    drawings = (await loadCurrentCrewDrawings(admin, sub.orgId, [r.job.id]))[r.job.id] ?? []
+  } catch (e) {
+    console.error('[subs] drawings failed', e)
   }
   const { org_id: _org, ...job } = r.job
   void _org

@@ -39,7 +39,7 @@ import { POST as visitPhotoRegister } from '@/app/api/crew/day/[token]/visits/[i
 import { POST as visitChecklist } from '@/app/api/crew/day/[token]/visits/[id]/checklist/route'
 import { POST as jobChecklist } from '@/app/api/crew/day/[token]/jobs/[jobId]/checklist/route'
 import { POST as stopDone } from '@/app/api/crew/day/[token]/stops/[id]/done/route'
-import { GET as subJob } from '@/app/api/subs/jobs/[id]/route'
+import { GET as subJob, PATCH as subJobPatch } from '@/app/api/subs/jobs/[id]/route'
 import { GET as subJobs } from '@/app/api/subs/jobs/route'
 
 const realLoadStops = (jest.requireActual('@/lib/crew-day-projects') as typeof import('@/lib/crew-day-projects')).loadCrewProjectStops
@@ -258,6 +258,59 @@ describe('/subs/jobs (logged-in subs): read on the server, never through the sub
     asUser('u-office', 'org1')
     expect((await at(() => subJobs())).status).toBe(403)
   })
+  it('PATCH: start then finish on the server, audited, project follows; a stale or finished job answers a real error', async () => {
+    asUser('u1', 'org1')
+    const fake = createFakeDb({
+      sub_contractors: [{ id: 'sub1', org_id: 'org1', user_id: 'u1', company_name: 'Green Team' }],
+      production_jobs: [{ id: 'job1', org_id: 'org1', assigned_sub_id: 'sub1', status: 'scheduled', project_id: 'p1', completed_at: null, cancelled_at: null, job_checklist: null }],
+      projects: [{ id: 'p1', org_id: 'org1', status: 'in_progress' }],
+      orgs: [{ id: 'org1', settings: {} }],
+      production_job_changes: [],
+    })
+    mockDb = fake.client
+    mockUserDb = null
+    const patch = (body: unknown, id = 'job1') => at(() => subJobPatch(new Request('http://x', { method: 'PATCH', body: JSON.stringify(body) }) as never, { params: { id } }))
+    const job = () => fake.tables.production_jobs[0]
+    // A move the sub may not make: 400, nothing written.
+    expect((await patch({ status: 'complete' })).status).toBe(400)
+    expect(job().status).toBe('scheduled')
+    const start = await patch({ status: 'in_progress' })
+    expect(start.status).toBe(200)
+    expect(job()).toMatchObject({ status: 'in_progress' })
+    expect(job().started_at).toBeTruthy()
+    expect(fake.tables.production_job_changes[0]).toMatchObject({ job_id: 'job1', changed_by: 'u1', source: 'status', changes: [{ field: 'status', old: 'Scheduled', new: 'In progress' }] })
+    const done = await patch({ status: 'complete', completion_notes: 'All set' })
+    expect(done.status).toBe(200)
+    expect(job()).toMatchObject({ status: 'complete', completion_notes: 'All set' })
+    expect(fake.tables.projects[0].status).not.toBe('in_progress')
+    // Just completed: inside the 2-hour default grace, so not closed yet; completing again is not a move the sub may make (400).
+    expect((await patch({ status: 'complete' })).status).toBe(400)
+    // Past the grace: the job is closed to the sub.
+    job().completed_at = HOURS(3)
+    expect((await patch({ status: 'complete' })).status).toBe(410)
+    // Not this sub's job: 404.
+    expect((await patch({ status: 'in_progress' }, 'nope')).status).toBe(404)
+  })
+  it('PATCH: the conditional update refuses a job changed meanwhile (409, never a fake success)', async () => {
+    asUser('u1', 'org1')
+    const fake = createFakeDb({
+      sub_contractors: [{ id: 'sub1', org_id: 'org1', user_id: 'u1', company_name: 'Green Team' }],
+      production_jobs: [{ id: 'job1', org_id: 'org1', assigned_sub_id: 'sub1', status: 'scheduled', project_id: null, completed_at: null, cancelled_at: null }],
+      orgs: [{ id: 'org1', settings: {} }],
+    })
+    // The office moves the job between the sub's read and its write.
+    const client = fake.client as unknown as { from: (t: string) => unknown }
+    const realFrom = client.from.bind(client)
+    let reads = 0
+    client.from = (t: string) => {
+      if (t === 'production_jobs' && ++reads === 2) fake.tables.production_jobs[0].status = 'on_hold'
+      return realFrom(t)
+    }
+    mockDb = fake.client
+    const r = await at(() => subJobPatch(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ status: 'in_progress' }) }) as never, { params: { id: 'job1' } }))
+    expect(r.status).toBe(409)
+    expect(fake.tables.production_jobs[0].status).toBe('on_hold')
+  })
   it('a sub user from another company resolves only its own company (the sub row is looked up in the user\'s org)', async () => {
     asUser('u1', 'org2')
     mockDb = serverDb({})
@@ -269,6 +322,7 @@ describe('migration 202612220200: the sub database rules are dropped, with an ex
   const fs = jest.requireActual('fs') as typeof import('fs')
   const sql = fs.readFileSync('supabase/migrations/202612220200_sub_portal_server_reads.sql', 'utf8')
   const [up, down] = sql.split('-- ROLLBACK')
+  const DENY_TABLES = ['production_jobs', 'customers', 'files', 'job_files', 'projects', 'proposals', 'proposal_line_items', 'production_job_notes', 'work_orders', 'work_order_photos']
   const POLICIES: Array<[string, string]> = [
     ['production_jobs', 'Subs can view assigned jobs'],
     ['customers', 'Subs can view customers for assigned jobs'],
@@ -288,18 +342,29 @@ describe('migration 202612220200: the sub database rules are dropped, with an ex
       expect(up).toContain(`DROP POLICY IF EXISTS "${name}" ON public.${table};`)
       expect(down).toContain(`-- CREATE POLICY "${name}" ON public.${table}`)
     }
-    expect((up.match(/DROP POLICY/g) ?? []).length).toBe(POLICIES.length)
-    expect(up).not.toMatch(/CREATE POLICY|ALTER TABLE|DROP FUNCTION|DROP TABLE/)
+    expect((up.match(/DROP POLICY IF EXISTS "Subs can/g) ?? []).length).toBe(POLICIES.length)
+    expect(up).not.toMatch(/ALTER TABLE|DROP FUNCTION|DROP TABLE/)
+    // The only policies created are the restrictive sub denies.
+    expect((up.match(/CREATE POLICY/g) ?? []).length).toBe(DENY_TABLES.length)
     // Every rollback line is commented: applying the file never runs it.
     expect(down.split('\n').slice(1).filter((l) => l.trim() && !l.trim().startsWith('--'))).toEqual([])
   })
+  it('adds the sub deny: a SECURITY DEFINER function true only for a linked sub login, and one RESTRICTIVE FOR ALL policy per table (signed-in only); the rollback removes both', () => {
+    expect(up).toMatch(/CREATE OR REPLACE FUNCTION public\.is_sub_user_self\(\)[\s\S]*?SECURITY DEFINER[\s\S]*?SET search_path TO 'public', 'pg_temp'[\s\S]*?auth\.uid\(\) IS NOT NULL AND EXISTS \(SELECT 1 FROM public\.sub_contractors s WHERE s\.user_id = auth\.uid\(\)\)/)
+    expect(up).toContain('REVOKE ALL ON FUNCTION public.is_sub_user_self() FROM anon;')
+    for (const t of DENY_TABLES) {
+      expect(up).toContain(`CREATE POLICY sub_user_deny ON public.${t} AS RESTRICTIVE FOR ALL TO authenticated\n  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));`)
+      expect(down).toContain(`-- DROP POLICY IF EXISTS sub_user_deny ON public.${t};`)
+    }
+    expect(down).toContain('-- DROP FUNCTION IF EXISTS public.is_sub_user_self();')
+    // Restrictive only narrows; never a permissive grant, never a USING that is true for a non-sub's denial.
+    expect(up).not.toMatch(/AS PERMISSIVE/)
+  })
   it('no sub portal page or route reads through the sub\'s own token any more (the dropped rules are not needed)', () => {
-    for (const f of ['app/subs/jobs/page.tsx', 'app/subs/jobs/[id]/page.tsx', 'app/subs/work-orders/page.tsx', 'app/api/subs/jobs/route.ts', 'app/api/subs/work-orders/[id]/complete/route.ts']) {
+    for (const f of ['app/subs/jobs/page.tsx', 'app/subs/jobs/[id]/page.tsx', 'app/subs/work-orders/page.tsx', 'app/api/subs/jobs/route.ts', 'app/api/subs/jobs/[id]/route.ts', 'app/api/subs/work-orders/[id]/complete/route.ts']) {
       expect(fs.readFileSync(f, 'utf8')).not.toMatch(/@\/lib\/supabase\/server/)
     }
-    // The PATCH keeps its (already ineffective: no sub UPDATE rule on production_jobs) user-token update; its reads are server-side.
-    const detail = fs.readFileSync('app/api/subs/jobs/[id]/route.ts', 'utf8')
-    expect(detail).not.toMatch(/rpc\('get_sub_id_for_user'/)
+
   })
 })
 

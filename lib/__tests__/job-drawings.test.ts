@@ -10,7 +10,6 @@ import {
   DRAWING_CATEGORIES,
   JOB_DOCUMENT_CATEGORIES,
   documentCategoryLabel,
-  drawingsClosedForJob,
   groupDocumentVersions,
   isDrawingCategory,
   loadCurrentCrewDrawings,
@@ -233,13 +232,15 @@ describe('Drawings: crews and trade partners see only current drawings of their 
     expect(await signCrewDrawing(db.client, ORG_A, 'job-1', 'd-cur')).toBeNull()
     expect(signed).toHaveLength(0)
   })
-  it('a finished or cancelled job is closed', () => {
-    expect(drawingsClosedForJob({ status: 'complete' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'collected' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'cancelled' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'scheduled', cancelled_at: '2026-12-01' })).toBe(true)
-    expect(drawingsClosedForJob(null)).toBe(true)
-    expect(drawingsClosedForJob({ status: 'in_progress' })).toBe(false)
+  it('a finished or cancelled job is closed (THE crew / sub rule, lib/crew-link.ts crewAccessClosed; KR-130)', async () => {
+    const { crewAccessClosed } = await import('@/lib/crew-link')
+    const now = new Date('2026-12-22T15:00:00Z')
+    expect(crewAccessClosed({ jobStatus: 'complete', jobCompletedAt: '2026-12-22T10:00:00Z' }, now, 2)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'complete', jobCompletedAt: '2026-12-22T14:00:00Z' }, now, 2)).toBe(false)
+    expect(crewAccessClosed({ jobStatus: 'collected' }, now, 2)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'cancelled' }, now, 72)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'scheduled', jobCancelledAt: '2026-12-01' }, now, 72)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'in_progress' }, now, 0)).toBe(false)
   })
 })
 

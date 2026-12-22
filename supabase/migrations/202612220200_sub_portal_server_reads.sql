@@ -16,9 +16,12 @@
 -- Live check before applying: no sub has a login today (`select count(*) from sub_contractors where user_id is not null` = 0 on
 -- 2026-12-22), so nothing a real person uses changes.
 --
--- NOT covered here (flagged to the owner): a sub login is also a `users` row of the company, so the company-wide member rules
--- ("Users can view production jobs in their org" and the like) would still show it every job of the company. Before any sub is given
--- a login, the sub role needs its own restrictive deny (like field_role_money_deny), or the /subs portal is retired.
+-- Part 2, the sub deny: a sub login is also a `users` row of the company, so the company-wide member rules ("Users can view
+-- production jobs in their org" and the like) would still show it every job of the company. `public.is_sub_user_self()` is true ONLY
+-- for a signed-in person linked as a sub (`sub_contractors.user_id = auth.uid()`; false for everyone else, including anon), and one
+-- RESTRICTIVE policy `sub_user_deny` FOR ALL TO authenticated (reads and writes; anon is untouched) on each table refuses those people whatever the member rules grant.
+-- Restrictive policies only ever narrow: for a non-sub the function is false, so `NOT false` changes nothing. The portal reads and
+-- writes through the service client, which skips RLS, so it keeps working for open work.
 
 BEGIN;
 
@@ -35,12 +38,69 @@ DROP POLICY IF EXISTS "Subs can update assigned work orders" ON public.work_orde
 DROP POLICY IF EXISTS "Subs can view their work order photos" ON public.work_order_photos;
 DROP POLICY IF EXISTS "Subs can insert photos for their work orders" ON public.work_order_photos;
 
+-- Part 2: the sub deny ---------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.is_sub_user_self()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+  SELECT auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.sub_contractors s WHERE s.user_id = auth.uid());
+$$;
+REVOKE ALL ON FUNCTION public.is_sub_user_self() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_sub_user_self() FROM anon;
+GRANT EXECUTE ON FUNCTION public.is_sub_user_self() TO authenticated, service_role;
+COMMENT ON FUNCTION public.is_sub_user_self() IS 'True only for a signed-in person linked as a subcontractor login (sub_contractors.user_id). Used by the restrictive sub_user_deny policies (migration 202612220200).';
+
+DROP POLICY IF EXISTS sub_user_deny ON public.production_jobs;
+CREATE POLICY sub_user_deny ON public.production_jobs AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.customers;
+CREATE POLICY sub_user_deny ON public.customers AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.files;
+CREATE POLICY sub_user_deny ON public.files AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.job_files;
+CREATE POLICY sub_user_deny ON public.job_files AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.projects;
+CREATE POLICY sub_user_deny ON public.projects AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.proposals;
+CREATE POLICY sub_user_deny ON public.proposals AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.proposal_line_items;
+CREATE POLICY sub_user_deny ON public.proposal_line_items AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.production_job_notes;
+CREATE POLICY sub_user_deny ON public.production_job_notes AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.work_orders;
+CREATE POLICY sub_user_deny ON public.work_orders AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+DROP POLICY IF EXISTS sub_user_deny ON public.work_order_photos;
+CREATE POLICY sub_user_deny ON public.work_order_photos AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT (SELECT public.is_sub_user_self())) WITH CHECK (NOT (SELECT public.is_sub_user_self()));
+
 COMMIT;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------
 -- ROLLBACK (exact: the live definitions read from pg_policies on 2026-12-22). Run as one block.
 -- ---------------------------------------------------------------------------------------------------------------------------------
 -- BEGIN;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.production_jobs;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.customers;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.files;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.job_files;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.projects;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.proposals;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.proposal_line_items;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.production_job_notes;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.work_orders;
+-- DROP POLICY IF EXISTS sub_user_deny ON public.work_order_photos;
+-- DROP FUNCTION IF EXISTS public.is_sub_user_self();
 -- CREATE POLICY "Subs can view assigned jobs" ON public.production_jobs FOR SELECT TO public
 --   USING ((assigned_sub_id = get_sub_id_for_user(auth.uid())) AND (assigned_sub_id IS NOT NULL));
 -- CREATE POLICY "Subs can view customers for assigned jobs" ON public.customers FOR SELECT TO public
