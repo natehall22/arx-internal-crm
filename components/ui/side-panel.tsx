@@ -1,0 +1,255 @@
+'use client'
+
+/**
+ * THE record panel: a column on the far right (full screen on a phone). No dark scrim: the list behind stays visible and
+ * clickable. One panel at a time. Every drawer in the app is this component; do not build another.
+ */
+import * as React from 'react'
+import Link from 'next/link'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { useSearchParams } from 'next/navigation'
+
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { createPanelGuard, panelUrl, parsePanelState, type PanelGuard, type PanelState } from '@/lib/side-panel'
+
+const askDiscard = () =>
+  confirmDialog({ title: 'Discard unsaved changes?', description: 'What you typed here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true })
+
+const GuardContext = React.createContext<PanelGuard | null>(null)
+
+/** A form inside a panel reports unsaved changes with this. Outside a panel it does nothing. */
+export function useSidePanelDirty(dirty: boolean) {
+  const guard = React.useContext(GuardContext)
+  const key = React.useId()
+  React.useEffect(() => {
+    guard?.set(key, dirty)
+    return () => guard?.set(key, false)
+  }, [guard, key, dirty])
+}
+
+/** Marks a history entry this hook pushed, so closing can go Back instead of leaving a second entry behind. */
+const PUSHED = 'arxSidePanel'
+
+/** Panel state from the URL (?open=&tab=), with the unsaved-changes question on every way of leaving, Back included. */
+export function useSidePanelUrl() {
+  const params = useSearchParams()
+  const wanted = parsePanelState(params)
+  const [shown, setShown] = React.useState<PanelState>(wanted)
+  const shownRef = React.useRef(shown)
+  shownRef.current = shown
+  const [guard] = React.useState(createPanelGuard)
+
+  const write = (state: PanelState, how: 'push' | 'replace') => {
+    const url = panelUrl(window.location.pathname, window.location.search, state)
+    if (how === 'push') window.history.pushState({ [PUSHED]: true }, '', url)
+    else window.history.replaceState(window.history.state?.[PUSHED] ? { [PUSHED]: true } : null, '', url)
+  }
+
+  // The URL moved by itself (Back / Forward, or a shared link): follow it, asking first when something is unsaved.
+  React.useEffect(() => {
+    const now = shownRef.current
+    if (now.id === wanted.id && now.tab === wanted.tab) return
+    let live = true
+    void guard.confirmLeave(askDiscard).then((ok) => {
+      if (!live) return
+      if (ok) setShown({ id: wanted.id, tab: wanted.tab })
+      else write(now, 'push')
+    })
+    return () => {
+      live = false
+    }
+  }, [wanted.id, wanted.tab, guard])
+
+  const go = async (state: PanelState) => {
+    if (!(await guard.confirmLeave(askDiscard))) return
+    const openNow = shownRef.current.id
+    shownRef.current = state
+    setShown(state)
+    if (!state.id && window.history.state?.[PUSHED]) window.history.back()
+    else write(state, state.id && !openNow ? 'push' : 'replace')
+  }
+
+  return {
+    id: shown.id,
+    tab: shown.tab,
+    guard,
+    open: (id: string) => (id === shownRef.current.id ? undefined : void go({ id, tab: null })),
+    setTab: (tab: string) => void go({ id: shownRef.current.id, tab }),
+    close: () => void go({ id: null, tab: null }),
+  }
+}
+
+/** A plain click opens the panel; ctrl / cmd / shift / middle click keep the link's own behaviour (new tab). */
+export function openInPanel(open: () => void) {
+  return (e: React.MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    open()
+  }
+}
+
+// One panel at a time: a panel that opens asks the one already open to close (which respects its unsaved changes).
+let openPanel: { key: string; close: () => Promise<boolean> } | null = null
+
+export type SidePanelTab = { value: string; label: string; content: React.ReactNode }
+
+type Props = {
+  open: boolean
+  onClose: () => void
+  title: React.ReactNode
+  breadcrumb?: React.ReactNode
+  /** Status pill. */
+  status?: React.ReactNode
+  fullPageHref?: string
+  tabs?: SidePanelTab[]
+  tab?: string | null
+  onTabChange?: (tab: string) => void
+  /** Body when there are no tabs. */
+  children?: React.ReactNode
+  /** From useSidePanelUrl; left out = the panel keeps its own. */
+  guard?: PanelGuard
+  /** Changes when the panel shows another record: focus moves back into the panel. */
+  recordKey?: string
+  /** Where focus goes on close (the row). Left out, or not found = whatever had focus when the panel opened. */
+  returnFocusSelector?: string
+  /** A window of the caller's own sits on top: Escape belongs to it. */
+  ignoreEscape?: boolean
+}
+
+export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHref, tabs, tab, onTabChange, children, guard: givenGuard, recordKey, returnFocusSelector, ignoreEscape }: Props) {
+  const [ownGuard] = React.useState(createPanelGuard)
+  const guard = givenGuard ?? ownGuard
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const opener = React.useRef<HTMLElement | null>(null)
+  const selector = React.useRef(returnFocusSelector)
+  if (open) selector.current = returnFocusSelector
+  const me = React.useId()
+
+  const requestClose = React.useCallback(async () => {
+    if (!(await guard.confirmLeave(askDiscard))) return false
+    onClose()
+    return true
+  }, [guard, onClose])
+  const closeRef = React.useRef(requestClose)
+  closeRef.current = requestClose
+
+  React.useEffect(() => {
+    if (!open) return
+    const previous = openPanel
+    const mine = { key: me, close: () => closeRef.current() }
+    openPanel = mine
+    if (previous && previous.key !== me) void previous.close().then((ok) => { if (!ok) void mine.close() })
+    // The page makes room on wide screens so the list is beside the panel, not under it (globals.css).
+    document.documentElement.setAttribute('data-side-panel', me)
+    const warn = (e: BeforeUnloadEvent) => {
+      if (guard.isDirty()) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      if (openPanel === mine) openPanel = null
+      if (document.documentElement.getAttribute('data-side-panel') === me) document.documentElement.removeAttribute('data-side-panel')
+    }
+  }, [open, me, guard])
+
+  React.useEffect(() => {
+    if (open && recordKey) contentRef.current?.focus()
+  }, [open, recordKey])
+
+  const active = tabs?.find((t) => t.value === tab)?.value ?? tabs?.[0]?.value
+  const header = (
+    <div className="shrink-0 px-4 pt-3 sm:px-6 sm:pt-5">
+      {breadcrumb ? <div className="text-ui-sm text-ink">{breadcrumb}</div> : null}
+      <div className="flex items-start gap-2">
+        <DialogPrimitive.Title className="min-w-0 flex-1 break-words text-xl font-bold text-theme-heading">{title}</DialogPrimitive.Title>
+        <button type="button" aria-label="Close" onClick={() => void requestClose()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-theme-edge text-ink">
+          <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>
+      {status || fullPageHref ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">{status}</div>
+          {fullPageHref ? (
+            <Link
+              href={fullPageHref}
+              onClick={(e) => {
+                if (!guard.isDirty()) return
+                e.preventDefault()
+                void guard.confirmLeave(askDiscard).then((ok) => { if (ok) window.location.assign(fullPageHref) })
+              }}
+              className="ml-auto inline-flex min-h-tap items-center rounded-ui border border-theme-edge px-3 text-ui-sm font-semibold text-ink"
+            >
+              Open full page
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+  const body = 'flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6'
+
+  return (
+    <DialogPrimitive.Root open={open} modal={false}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          ref={contentRef}
+          tabIndex={-1}
+          data-testid="side-panel"
+          className="side-panel fixed inset-0 z-50 flex h-[100dvh] flex-col bg-surface bg-theme-card pb-[env(safe-area-inset-bottom)] text-ink focus:outline-none sm:left-auto sm:w-[520px] sm:border-l sm:border-theme-edge sm:shadow-[-18px_0_40px_rgba(20,33,28,0.18)]"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            opener.current = document.activeElement as HTMLElement | null
+            contentRef.current?.focus()
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault()
+            const found = selector.current ? Array.from(document.querySelectorAll<HTMLElement>(selector.current)).find((el) => el.getClientRects().length > 0) : null
+            ;(found ?? (opener.current?.isConnected ? opener.current : null))?.focus()
+          }}
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            e.preventDefault()
+            // An open menu or address list inside the panel takes Escape first.
+            const t = e.target as HTMLElement | null
+            if (ignoreEscape || t?.hasAttribute?.('data-suggest-open') || contentRef.current?.querySelector('[aria-haspopup][aria-expanded="true"]')) return
+            void requestClose()
+          }}
+        >
+          <GuardContext.Provider value={guard}>
+            {header}
+            {tabs?.length ? (
+              <Tabs key={recordKey} value={active} onValueChange={(v) => onTabChange?.(v)} className="flex min-h-0 flex-1 flex-col">
+                <TabsList className="mt-3 shrink-0 border-theme-edge px-4 sm:px-6">
+                  {tabs.map((t) => (
+                    <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabs.map((t) => (
+                  <TabsContent key={t.value} value={t.value} className={`${body} data-[state=inactive]:hidden`}>
+                    {t.content}
+                  </TabsContent>
+                ))}
+              </Tabs>
+            ) : (
+              <div className={`${body} mt-3 border-t border-theme-edge`}>{children}</div>
+            )}
+          </GuardContext.Provider>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  )
+}
+
+/** One fact in a panel's Overview. */
+export function PanelFact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="look-plain min-w-0 rounded-ui border border-theme-edge bg-theme-page p-3 text-ink">
+      <div className="text-ui-sm">{label}</div>
+      <div className="break-words font-semibold">{children}</div>
+    </div>
+  )
+}

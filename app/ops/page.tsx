@@ -12,7 +12,7 @@ import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 import { hasFinancials } from '@/lib/financials-access'
-import { redactProductionJobFinancialSummaryFields, resolveOpsAccess } from '@/lib/ops-access'
+import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
@@ -106,6 +106,8 @@ export default async function OpsPage() {
   const categories = await categoriesPromise
 
   const boardFinancials = hasFinancials(ops.permissions)
+  // The job page's own billing gate, for the panel's Money tab.
+  const { books: canViewJobBilling } = await resolveJobMoneyGates(admin, profile, ops)
 
   const [workBoard, ownerPeople, timeZone] = await boardSettingsPromise
 
@@ -166,6 +168,7 @@ export default async function OpsPage() {
       orgId={profile.org_id}
       canViewProfitability={ops.canViewJobFinancials}
       canViewCompanyTotals={boardFinancials}
+      canViewJobBilling={canViewJobBilling}
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
       orgProfile={clientOrgProfile(await orgProfilePromise)}
       categories={categories}

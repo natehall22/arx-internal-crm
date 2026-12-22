@@ -592,6 +592,18 @@ const SCREENS: Screen[] = [
       { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'done-fold', run: async (p) => { await p.locator('#work-group-done summary').click(); await p.waitForTimeout(200) } },
+      // A row opens in the side panel (the list stays); the address carries it, and Back closes it.
+      { name: 'job-panel', run: async (p) => {
+        await p.getByRole('link', { name: /26-0041/ }).first().click()
+        const panel = p.getByTestId('side-panel')
+        await panel.getByRole('tab', { name: 'Money' }).click()
+        await panel.getByText('Costs', { exact: true }).waitFor()
+        if (!/open=.+&tab=money/.test(p.url())) throw new Error(`panel should be in the address: ${p.url()}`)
+        await p.goBack()
+        await panel.waitFor({ state: 'detached' })
+        await p.getByRole('link', { name: /26-0041/ }).first().click()
+        await panel.getByRole('tab', { name: 'History' }).click()
+      } },
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
@@ -1668,7 +1680,15 @@ const SCREENS: Screen[] = [
       const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (!hrefs.every((h) => h && h.startsWith('/appointments?view='))) throw new Error(`tiles must open a list view: ${hrefs.join(' ')}`)
     } }, { name: 'this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Appointments this week' }); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
-  { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
+  { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
+    // A deal opens in the side panel with Overview and Notes; the list stays.
+    states: [{ name: 'deal-panel', run: async (p) => {
+      await p.locator('a[data-row-link] >> visible=true').filter({ hasText: 'Bill Cox' }).first().click()
+      const panel = p.getByTestId('side-panel')
+      await panel.getByRole('link', { name: 'Open full page' }).waitFor()
+      await panel.getByRole('tab', { name: 'Notes' }).click()
+      await panel.getByLabel('Audience').waitFor()
+    } }] },
   { name: 'list-leads-ticker', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'four-tiles', run: async (p) => {
       // Four ticker tiles with the change vs last week; each opens the list on its window / status; no "Estimate sent" tile.

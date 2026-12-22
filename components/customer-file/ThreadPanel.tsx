@@ -8,6 +8,7 @@ import { useParams } from 'next/navigation'
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import { Badge } from '@/components/ui'
 import { MoreMenu } from '@/components/ui/more-menu'
+import { useSidePanelDirty } from '@/components/ui/side-panel'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
 import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
@@ -279,6 +280,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(m.body)
   const [menu, setMenu] = useState(false)
+  useSidePanelDirty(editing && text !== m.body)
   if (m.deleted) {
     return <li id={`m-${m.id}`} className="text-ui-sm italic text-ink-muted">Message removed</li>
   }
@@ -364,6 +366,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
   const replyStarted = useRef(false) // the composer auto-started as "To customer" for a reply: the section-follow default must not undo it
   const hadReply = useRef(false)
   const textAuto = useRef(false) // Text was pre-selected for a reply to an inbound text
+  useSidePanelDirty(body.trim() !== '')
   useEffect(() => { if (!touched.current && !body && !replyStarted.current && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
   // Replying to the customer's own message (or to one sent to them) starts as "To customer" when this person may write it AND the composer is
   // untouched and empty (a draft already typed, or an audience already picked, is never flipped). The reply ending (sent or cancelled)

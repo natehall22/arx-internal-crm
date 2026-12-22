@@ -37,3 +37,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 ## Nav groups and phone tabs (2026-12-19, Nathan)
 - Sidebar group headers (a section with pages under it) are `<button aria-expanded>`: they only open/close, never navigate; the group holding the current page opens itself; pages inside are `next/link`. A section with no sub-pages stays a Link. Pipeline's own entry (Leads) is the first row of its dropdown (`VisibleSection.home`).
 - Phone bottom bar = the profile's `nav.phoneTabs` (service profiles: Today / Quotes / Customers / Work), else the first four sections of `nav.order`; everything else is under More. Quotes is a main-menu item only when the profile lists `quotes` in `nav.order` and the company has online quote approval on.
+
+## Record side panel (2026-12-22, owner: records open on the far right; the list stays visible and clickable, no dark scrim)
+- `components/ui/side-panel.tsx` (`SidePanel`) is THE drawer: never build another. 520px on the right, full screen under 640px; at 1280px+ the page makes room for it. State is `?open=<id>&tab=` (`useSidePanelUrl`, pure parts in `lib/side-panel.ts`): links are shareable, Back closes. A form inside reports unsaved text with `useSidePanelDirty`, and every way out asks first. Used by the job board, the Pipeline opportunities list and the inside-sales follow-up drawer. A panel reads only data its screen or an existing permission-checked route already serves.
+

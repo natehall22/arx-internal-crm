@@ -9,6 +9,10 @@ import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { customerViewPath } from '@/lib/customer-tiles'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import DealPanel from '@/components/pipeline/DealPanel'
+import { useSidePanelUrl } from '@/components/ui/side-panel'
+import { withoutPanelParams } from '@/lib/side-panel'
+import { dealTypeLabel } from '@/lib/org-profile'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
 import {
@@ -100,7 +104,7 @@ export default function DealsView() {
   // What is ON SCREEN in the table (its own filter state; the URL only holds what the page was opened with).
   // Tagged with the address it was reported under: state from an older address (another tab, a cleared filter) is ignored, so
   // clicking the Opportunities tab from Customers + Won can't read the old 'won' and bounce back.
-  const addressKey = searchParams.toString()
+  const addressKey = withoutPanelParams(searchParams.toString())
   const [reported, setReported] = useState<{ key: string; f: OpportunityListFilters } | null>(null)
   const tableFilters = reported && reported.key === addressKey ? reported.f : null
   const setTableFilters = useCallback((f: OpportunityListFilters) => setReported({ key: addressKey, f }), [addressKey])
@@ -365,6 +369,8 @@ export default function DealsView() {
     }, 300)
     return () => clearTimeout(timer)
   }, [searchInput, filters, pushFiltersToUrl])
+
+  const panel = useSidePanelUrl()
 
   const filteredInsideSalesItems = useMemo(() => {
     const query = deferredFilters.q.trim().toLowerCase()
@@ -867,6 +873,7 @@ export default function DealsView() {
                 </p>
               ) : null}
               <OpportunitiesTable
+              onOpen={panel.open}
                 key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${tileActive ? tile : forecastActive ? forecastId : wonToCustomers ? 'opportunity' : ''}`}
                 tab={wonToCustomers && !tileActive && !forecastActive ? 'opportunity' : null}
                 onFilterState={setTableFilters}
@@ -881,6 +888,20 @@ export default function DealsView() {
           )}
         </div>
       </div>
+      {activeView === 'all' ? (
+        <DealPanel
+          dealId={panel.id}
+          deal={panel.id ? (opportunities.find((o) => o.id === panel.id) ?? null) : null}
+          loading={loading}
+          tab={panel.tab}
+          onTabChange={panel.setTab}
+          onClose={panel.close}
+          guard={panel.guard}
+          outcomeLookup={outcomeLookup}
+          inspectionWord={inspectionWord}
+          typeLabel={(() => { const d = opportunities.find((o) => o.id === panel.id); return d ? dealTypeLabel(orgWords, d.project_type) || null : null })()}
+        />
+      ) : null}
     </>
   )
 }
