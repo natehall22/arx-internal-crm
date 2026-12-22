@@ -51,7 +51,7 @@ export type EnqueueOptions = Pick<QueuedTap, 'method' | 'after' | 'waitFor' | 'l
 /** How many sent taps are kept (only until the page is read again; never note text). */
 export const SENT_KEEP = 40
 /** Free text never kept in the sent list (it outlives the page; a shared truck phone). */
-const SENT_DROP_KEYS = ['note', 'notes', 'problem', 'lat', 'lng', 'checkNumber']
+const SENT_DROP_KEYS = ['note', 'notes', 'problem', 'lat', 'lng', 'checkNumber', 'signature']
 /** The only parts of the server's answer a page reads back (a roll's day, an added line's id). */
 const SENT_RESULT_KEYS = ['ok', 'id', 'to', 'replay', 'alreadyDone', 'existing']
 /** The longest a tap waits for its `waitFor` key (a stop's photos) before it goes anyway. */

@@ -26,6 +26,7 @@ import NightlyScheduleCard from '@/components/service-plans/NightlyScheduleCard'
 import HourlyBillingSettingsCard from '@/components/billing/HourlyBillingSettingsCard'
 import PackagesCard from '@/components/service-plans/PackagesCard'
 import AfterPhotosSettingsCard from '@/components/service-plans/AfterPhotosSettingsCard'
+import JobChecklistTemplatesCard from '@/components/ops/JobChecklistTemplatesCard'
 import ServicePlanTemplatesCard from '@/components/service-plans/ServicePlanTemplatesCard'
 import type { User } from '@/lib/types/database'
 import { loadCheckupSettings } from '@/lib/checkups'
@@ -128,6 +129,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       },
       { anchor: 'packages', render: () => <PackagesCard /> },
       { anchor: 'after-photos', render: () => <AfterPhotosSettingsCard /> },
+      { anchor: 'job-checklists', render: () => <JobChecklistTemplatesCard /> },
       {
         anchor: 'soft-wash',
         render: () => (

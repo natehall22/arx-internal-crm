@@ -14,7 +14,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { formatMoney } from '@/lib/format'
 import { orgDb } from '@/lib/supabase/org-db'
 
-export type JobChangeSource = 'job_edit' | 'status' | 'schedule' | 'cancel' | 'uncancel' | 'billing' | 'owner' | 'category'
+export type JobChangeSource = 'job_edit' | 'status' | 'schedule' | 'cancel' | 'uncancel' | 'billing' | 'owner' | 'category' | 'checklist'
 
 export const JOB_HISTORY_PAGE_SIZE = 50
 

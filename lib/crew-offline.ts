@@ -64,6 +64,8 @@ export type CrewDayOverlay = {
   pallets: Record<string, number>
   /** Pallets loaded on the truck (undefined = no tap). */
   loaded?: number | null
+  /** Job checklist taps per JOB id, by item (any case): ticked / unticked, or signed by the named super. */
+  jobChecklist: Record<string, Record<string, { done: boolean; signedBy?: string }>>
 }
 
 /** The prefix every crew day write of this link starts with. */
@@ -93,7 +95,7 @@ const num = (v: unknown): number | null => {
 /** Fold the taps (oldest first) into what the page should show on top of the server's day. */
 export function crewDayOverlay(items: readonly OutboxItem[], token: string): CrewDayOverlay {
   const prefix = crewApiPrefix(token)
-  const out: CrewDayOverlay = { visits: {}, rolled: [], lastRoll: null, stopsDone: [], pallets: {} }
+  const out: CrewDayOverlay = { visits: {}, rolled: [], lastRoll: null, stopsDone: [], pallets: {}, jobChecklist: {} }
   for (const t of items) {
     if (!t.endpoint.startsWith(prefix) || (t.method && t.method !== 'POST')) continue
     const path = t.endpoint.slice(prefix.length).split('?')[0]
@@ -122,6 +124,11 @@ export function crewDayOverlay(items: readonly OutboxItem[], token: string): Cre
       if (n !== null) out.pallets[b.id] = n
     } else if (parts[0] === 'load') {
       out.loaded = num(b.palletsLoaded)
+    } else if (parts[0] === 'jobs' && parts[1] && parts[2] === 'checklist' && typeof b.label === 'string') {
+      const key = b.label.trim().toLowerCase()
+      const j = (out.jobChecklist[parts[1]] ??= {})
+      if (b.action === 'tick' && typeof b.done === 'boolean') j[key] = { done: b.done }
+      else if (b.action === 'signoff' && typeof b.name === 'string') j[key] = { done: true, signedBy: b.name }
     }
   }
   return out
@@ -134,6 +141,24 @@ export function applyVisitOverlay<V extends { status: string; skipReason: string
   if (o.checklist) next = { ...next, checklist: next.checklist.map((c) => (c.label in o.checklist! ? { ...c, done: o.checklist![c.label] } : c)) }
   if (o.status && next.status === 'scheduled') next = { ...next, status: o.status, accessNotes: null, ...(o.status === 'skipped' ? { skipReason: o.skipReason ?? next.skipReason } : {}) }
   return next
+}
+
+/**
+ * A job's checklist as the crew page shows it: the server's list with the waiting taps on top, and a photo item whose photo is still on
+ * the phone (or uploaded since the page was read) counts as ticked ("sends later"). `waiting` marks what the server has not confirmed.
+ */
+export function applyJobChecklistOverlay<C extends { label: string; done: boolean; kind?: string; signoff?: { name: string; at: string } }>(
+  items: readonly C[],
+  taps: Record<string, { done: boolean; signedBy?: string }> | undefined,
+  photoKeys: ReadonlySet<string>
+): Array<C & { waiting?: boolean; signedBy?: string }> {
+  return items.map((c) => {
+    const key = c.label.trim().toLowerCase()
+    const t = taps?.[key]
+    if (t && t.done !== c.done) return { ...c, done: t.done, waiting: true, ...(t.signedBy ? { signedBy: t.signedBy } : {}) }
+    if (!c.done && c.kind === 'photo' && photoKeys.has(key)) return { ...c, done: true, waiting: true }
+    return c
+  })
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

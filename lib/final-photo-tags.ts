@@ -6,6 +6,7 @@
  * The same four walk-around angles are required PER TRADE: the siding crew
  * shows the siding, the gutter crew shows the gutters.
  */
+import { CHECKLIST_PHOTO_TAG_PREFIX } from '@/lib/job-checklist'
 
 export const REQUIRED_FINAL_PHOTO_TAGS = ['final_front', 'final_back', 'final_left', 'final_right'] as const
 
@@ -27,6 +28,8 @@ export const CREW_PHOTO_TAGS = [...REQUIRED_FINAL_PHOTO_TAGS, 'other_final'] as 
 
 export function finalPhotoTagLabel(tag: string | null | undefined): string | null {
   if (!tag) return null
+  // A job checklist photo item's photo (lib/job-checklist.ts): "Checklist: before photos".
+  if (tag.startsWith(CHECKLIST_PHOTO_TAG_PREFIX)) return `Checklist: ${tag.slice(CHECKLIST_PHOTO_TAG_PREFIX.length)}`
   return FINAL_PHOTO_TAGS.find((t) => t.value === tag)?.label ?? tag
 }
 

@@ -8,6 +8,7 @@ import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { checkAfterPhotoGate, jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
+import { jobChecklistLock } from '@/lib/job-checklist-db'
 
 export async function POST(
   request: NextRequest,
@@ -73,6 +74,14 @@ export async function POST(
     if (workOrder.job_id && workOrder.work_order_type === 'install' && (await loadAfterPhotoRules(serviceClient, workOrder.org_id)).lot && (await jobIsOnLot(serviceClient, workOrder.org_id, workOrder.job_id))) {
       const gate = await checkAfterPhotoGate(serviceClient, workOrder.org_id, workOrder.id, true)
       if (!gate.ok) return NextResponse.json({ error: gate.status === 409 ? `${gate.error} Take the front, back, left and right photos from your crew photo link (the link in your schedule email), then complete this.` : gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
+    }
+
+    // The job's checklist (lib/job-checklist.ts): a sub can't complete while an item is open, like the crew phone (no override here;
+    // the office has the audited "complete anyway").
+    if (workOrder.job_id) {
+      const lock = await jobChecklistLock(serviceClient, workOrder.org_id, workOrder.job_id)
+      if (lock === 'unknown') return NextResponse.json({ error: 'Could not check the job’s checklist. Try again.' }, { status: 503 })
+      if (lock) return NextResponse.json({ error: lock }, { status: 409 })
     }
 
     // Parse form data

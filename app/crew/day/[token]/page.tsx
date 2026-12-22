@@ -23,6 +23,8 @@ import { loadOrgLookStyle } from '@/lib/company-look-server'
 import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
 import { loadCrewDayLoad, loadCrewLotScope, loadCrewStopClock, loadRememberedCrew } from '@/lib/crew-flow-db'
 import { quantityText } from '@/lib/truck-sheet'
+import { loadJobChecklists } from '@/lib/job-checklist-db'
+import type { ChecklistRow } from '@/lib/job-checklist'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
@@ -129,6 +131,15 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // The office's note for THIS crew and today (read by the link's own crew id, never a request value).
   const officeNote = (await loadCrewDayNote(admin, crew.orgId, crew.subId, today))?.note ?? null
   const lookVars = await loadOrgLookStyle(admin, crew.orgId)
+  // Each project job's checklist (items, who ticked, sign-offs; never a price). Null = the database update is not in: no checklist anywhere.
+  // A failed read shows none (the Done route still checks the lock on the server).
+  const checklists: Record<string, ChecklistRow[]> =
+    projects.length > 0
+      ? ((await loadJobChecklists(admin, crew.orgId, projects.map((p) => p.jobId)).catch((e) => {
+          console.error('[crew-day] checklists failed', e)
+          return null
+        })) ?? {})
+      : {}
   // The office's run sheet for each of THIS crew's project stops, today's only, one build per job, at most 12 (job ids come from the crew's own stops, scoped to the link's company).
   // A builder's lot has no quote: its live lot work lines are its crew scope (names and counts, never prices), so the Scope box and the
   // Load list show what the crew lays.
@@ -156,6 +167,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       timeZone={timeZone}
       viewerId={await myDayViewerId(params.token)}
       runSheets={runSheets}
+      checklists={checklists}
       rememberedCrew={rememberedCrew}
       workedToday={Array.from(stopClock.worked)}
       palletsLoaded={{ ready: palletsLoaded.ready, value: palletsLoaded.palletsLoaded }}
