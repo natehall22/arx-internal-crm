@@ -5,14 +5,12 @@ import { useState, useEffect } from 'react'
 interface FeedbackModalProps {
   isOpen: boolean
   onClose: () => void
-  userName: string
-  userEmail: string
 }
 
 type TabType = 'bug' | 'feature'
 type SeverityType = 'low' | 'medium' | 'urgent'
 
-export default function FeedbackModal({ isOpen, onClose, userName, userEmail }: FeedbackModalProps) {
+export default function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('bug')
   const [severity, setSeverity] = useState<SeverityType>('medium')
   const [description, setDescription] = useState('')
@@ -47,8 +45,6 @@ export default function FeedbackModal({ isOpen, onClose, userName, userEmail }: 
           type: activeTab,
           description: description.trim(),
           severity: activeTab === 'bug' ? severity : null,
-          rep_name: userName,
-          rep_email: userEmail,
           page_url: window.location.href,
         }),
       })
@@ -198,27 +194,6 @@ export default function FeedbackModal({ isOpen, onClose, userName, userEmail }: 
             </div>
           )}
 
-          {/* User Info (read-only) */}
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">
-                Your Name
-              </label>
-              <p className="text-sm text-gray-900 bg-gray-50 px-3 py-2 rounded-lg">
-                {userName || 'Unknown'}
-              </p>
-            </div>
-            {activeTab === 'bug' && (
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Your Email
-                </label>
-                <p className="text-sm text-gray-900 bg-gray-50 px-3 py-2 rounded-lg truncate">
-                  {userEmail || 'Unknown'}
-                </p>
-              </div>
-            )}
-          </div>
 
           {/* Error */}
           {error && (

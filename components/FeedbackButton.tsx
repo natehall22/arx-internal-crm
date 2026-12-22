@@ -1,45 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { useState } from 'react'
 import FeedbackModal from './FeedbackModal'
 
 export default function FeedbackButton() {
   const [isOpen, setIsOpen] = useState(false)
-  const [userName, setUserName] = useState('')
-  const [userEmail, setUserEmail] = useState('')
-
-  useEffect(() => {
-    const loadUserInfo = async () => {
-      const supabase = createClientBrowser()
-      const { data: { user } } = await supabase.auth.getUser()
-      
-      if (user) {
-        const email = user.email || ''
-        setUserEmail(email)
-        
-        const { data: profile } = await supabase
-          .from('users')
-          .select('full_name')
-          .eq('id', user.id)
-          .single()
-        
-        if (profile?.full_name) {
-          setUserName(profile.full_name)
-        } else if (email) {
-          // Fallback to email username if no full_name set
-          const emailName = email.split('@')[0]
-          // Capitalize and replace dots/underscores with spaces
-          const formattedName = emailName
-            .replace(/[._]/g, ' ')
-            .replace(/\b\w/g, c => c.toUpperCase())
-          setUserName(formattedName)
-        }
-      }
-    }
-    
-    loadUserInfo()
-  }, [])
 
   return (
     <>
@@ -57,8 +22,6 @@ export default function FeedbackButton() {
       <FeedbackModal
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
-        userName={userName}
-        userEmail={userEmail}
       />
     </>
   )

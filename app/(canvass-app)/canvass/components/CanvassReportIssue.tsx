@@ -5,15 +5,11 @@ import FeedbackModal from '@/components/FeedbackModal'
 import { useBackToClose } from '../lib/useBackToClose'
 
 type Props = {
-  userName?: string
-  userEmail?: string
   /** settings-row = full list item; compact-link = subtle text above bottom nav */
   variant?: 'settings-row' | 'compact-link'
 }
 
 export default function CanvassReportIssue({
-  userName = '',
-  userEmail = '',
   variant = 'settings-row',
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -58,8 +54,6 @@ export default function CanvassReportIssue({
       <FeedbackModal
         isOpen={open}
         onClose={() => setOpen(false)}
-        userName={userName}
-        userEmail={userEmail}
       />
     </>
   )

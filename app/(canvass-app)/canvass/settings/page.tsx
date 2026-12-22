@@ -275,10 +275,7 @@ export default function CanvassSettingsPage() {
             </svg>
           </button>
 
-          <CanvassReportIssue
-            userName={profile?.full_name || ''}
-            variant="settings-row"
-          />
+          <CanvassReportIssue variant="settings-row" />
         </div>
 
         {/* CRM Link */}
