@@ -46,3 +46,8 @@ General POs to any vendor/sub for any trade, on a job or a service visit (`work_
 - **No order email** (Lowes today): the card shows the blocker, View PDF / Download still work and "I sent it myself" records the order.
 - **POs sent before this deploy:** `supabase/data-fixes/2026-12-09_addon_lines_off_sent_orders.sql` (release_backups preview / apply / undo; pass the deploy time as `p_sent_before`) starts the add-on lines EXCLUDED on jobs with a materials PO sent before the deploy (same physical-add-on rule and key numbering as the code), so those POs do not flip to "Changed" for lines they never carried; ops taps Include and picks a supplier. Without it, add-ons with no pick fall to the trade supplier (ABC) and its sent PO shows "Changed since sent".
 - **ABC API:** an add-on line on an ABC API order needs an item-map row for its `addon:<id>` key like any line, otherwise that one PO is "Email the order instead" (other suppliers' POs are unaffected).
+
+## Computed roof lines are per job; second supplier (2026-12-22, Nathan)
+
+- The computed roof list is only for a job with roof work: `jobHasRoofWork` (lib/job-run-sheet.ts) = a sold "Roofing" line or an active roofing crew; a removed roofing crew says no; before any crew, the job type decides. A siding-only job gets its sold add-on lines only. To order roof material for such a job, add a Roofing crew (or a purchase order).
+- "+ Add another supplier" / "+ Add items" on the Supplier orders card opens the Purchase orders card's own new-order editor (`NEW_PURCHASE_ORDER_EVENT`). The card's supplier dropdown REPLACES the supplier.

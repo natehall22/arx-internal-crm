@@ -37,7 +37,9 @@ import {
   resolveJobProposalId,
   type JobSoldScope,
 } from '@/lib/job-sold-scope'
-import { buildMaterialsOrderList } from '@/lib/materials-order-list'
+import { isTradeActive } from '@/lib/job-trades'
+import { buildMaterialsOrderList, MATERIALS_ORDER_LIST_TRADE } from '@/lib/materials-order-list'
+import { loadOrgTrades, primaryTradeForJobType, type OrgTrade } from '@/lib/org-trades'
 import { RUN_SHEET_FOOT } from '@/lib/industry-profiles'
 import { loadHasRoofMaterials, loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import {
@@ -319,20 +321,42 @@ function makeField(
 }
 
 /**
+ * Does THIS job have roof work? The computed roof list (shingles, pipe boots …) is only for jobs that do: a siding or gutter job
+ * on a roofing company has no roof lines. Sold roofing lines or an active roofing crew say yes; a removed roofing crew says no;
+ * before any crew exists the job type decides (mixed / unknown types start on the company's first trade).
+ */
+export function jobHasRoofWork(input: {
+  jobType: string | null | undefined
+  /** The job's trade rows (work_orders with a trade), cancelled ones included. */
+  trades: readonly { trade: string | null; status: string | null }[]
+  soldLines: readonly { category?: string | null }[]
+  orgTrades?: readonly OrgTrade[]
+}): boolean {
+  const roof = MATERIALS_ORDER_LIST_TRADE
+  if (input.soldLines.some((l) => (l.category ?? '').trim().toLowerCase() === roof)) return true
+  const active = input.trades.filter((t) => isTradeActive({ status: String(t.status ?? '') }))
+  if (active.some((t) => t.trade === roof)) return true
+  if (input.trades.some((t) => t.trade === roof)) return false
+  if (String(input.jobType ?? '').trim().toLowerCase() === roof) return true
+  return active.length === 0 && primaryTradeForJobType(input.jobType, input.orgTrades) === roof
+}
+
+/**
  * The job's computed materials list: the roof list, then one line per sold physical add-on (lib/materials-order-addons.ts), each
- * with ops edits applied. A company that is not priced by the roof (lawn, cleaning, builder: `squaresPricing` off) has none: no
+ * with ops edits applied. A job with no roof work (`jobHasRoofWork`) gets the add-on lines only. A company that is not priced by the roof (lawn, cleaning, builder: `squaresPricing` off) has none: no
  * shingles, pipe boots or "no supplier yet" warning on a job with no roof (they order sold lines through general POs).
  */
 export function buildCompanyMaterialOrder(
   roofMaterials: boolean,
   input: Parameters<typeof buildMaterialsOrderList>[0],
   overrides: JobMaterialOrderOverrideRow[],
-  soldLines: readonly SoldAdderLine[] = []
+  soldLines: readonly SoldAdderLine[] = [],
+  roofWork = true
 ): DisplayMaterialsOrderItem[] {
   if (!roofMaterials) return []
   // A sold add-on replaces a computed line only when its price book item says so, unless ops set that line by hand.
   return applyAddOnReplacements(
-    applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides),
+    applyMaterialOrderOverrides([...(roofWork ? buildMaterialsOrderList(input) : []), ...buildAddOnOrderItems(soldLines)], overrides),
     overrides,
     input.coverageOverrides?.addOnReplaces
   )
@@ -392,7 +416,7 @@ export async function buildJobRunSheet(
     ? `job_id.eq.${job.id},and(job_id.is.null,project_id.eq.${job.project_id})`
     : `job_id.eq.${job.id}`
 
-  const [orgRes, scope, overrides, orderOverridesRes, notesRes, changeOrdersRes] = await Promise.all([
+  const [orgRes, scope, overrides, orderOverridesRes, notesRes, changeOrdersRes, tradeRowsRes, orgTrades] = await Promise.all([
     admin
       .from('orgs')
       .select(
@@ -414,6 +438,8 @@ export async function buildJobRunSheet(
       .eq('status', 'completed')
       .or(coFilter)
       .order('created_at', { ascending: true }),
+    admin.from('work_orders').select('trade, status').eq('org_id', orgId).eq('job_id', jobId).not('trade', 'is', null),
+    loadOrgTrades(admin, orgId),
   ])
 
   const coverage = resolveMaterialsCoverageOverrides(orgRes.data as OrgMaterialsCoverageRow | null)
@@ -441,7 +467,13 @@ export async function buildJobRunSheet(
       coverageOverrides: coverage,
     },
     (orderOverridesRes.data ?? []) as JobMaterialOrderOverrideRow[],
-    scope?.line_items ?? []
+    scope?.line_items ?? [],
+    jobHasRoofWork({
+      jobType: job.job_type,
+      trades: (tradeRowsRes.data ?? []) as { trade: string | null; status: string | null }[],
+      soldLines: scope?.line_items ?? [],
+      orgTrades,
+    })
   )
 
   const measurements = buildMeasurementStrip(roofMaterials ? scope : null, materialOrder)

@@ -6,6 +6,7 @@ import PdfPages from '@/components/signing/PdfPages'
 import { supplierDisplayState, type MaterialsState } from '@/lib/job-materials-state'
 import { MATERIAL_ORDER_UPDATED_EVENT } from '@/lib/materials-order-overrides'
 import { isAddOnLineKey } from '@/lib/materials-order-addons'
+import { NEW_PURCHASE_ORDER_EVENT } from '@/lib/purchase-orders'
 import { fetchSupplierOrders, type SupplierOrdersFetch } from '@/lib/supplier-orders-client'
 import type { SupplierOrdersView, SupplierCard, SupplierOrderPreview } from '@/lib/supplier-orders'
 
@@ -209,6 +210,14 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
     }
   }
 
+  /** A second supplier is a purchase order: open the Purchase orders card's own editor. */
+  const addSupplier = () => {
+    const opened = !window.dispatchEvent(new CustomEvent(NEW_PURCHASE_ORDER_EVENT, { detail: { jobId }, cancelable: true }))
+    setError(opened ? null : 'Could not open a new order here. Use the Purchase orders section below.')
+  }
+
+  const hasLines = view.cards.length > 0 || view.nonPo.length > 0 || view.unassigned.length > 0
+
   return (
     <section className="text-[#2c2c2a]" aria-label="Supplier orders">
       <h3 className="mb-2 text-base font-semibold">Supplier orders</h3>
@@ -218,7 +227,8 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
       {view.warnings.map((w) => (
         <p key={w} className="mb-2 text-sm text-[#7a4b00]">{w}</p>
       ))}
-      {view.rollup?.summary && <p className="mb-2 text-sm font-medium">{view.rollup.summary}</p>}
+      {!hasLines && <p className="mb-2 text-sm">Nothing is listed automatically for this job.</p>}
+      {hasLines && view.rollup?.summary && <p className="mb-2 text-sm font-medium">{view.rollup.summary}</p>}
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {view.cards.map((c) => {
           const shown = supplierDisplayState(c)
@@ -297,6 +307,11 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
           )
         })}
       </ul>
+      {view.canSend && !view.jobCancelled && (
+        <button type="button" className={`${btn} mt-3 w-full sm:w-auto`} onClick={addSupplier}>
+          {view.cards.length > 0 ? '+ Add another supplier' : '+ Add items'}
+        </button>
+      )}
       {view.unassigned.some((l) => isAddOnLineKey(l.key)) && (
         <p className="mt-2 rounded-ui bg-amber-50 px-3 py-2 text-sm text-[#7a4b00]">
           No supplier yet: {view.unassigned.filter((l) => isAddOnLineKey(l.key)).map((l) => `${l.label}${l.qty ? ` (${l.qty})` : ''}`).join(', ')}. Pick one under “Order from” on the Materials Order List, or give the item a usual supplier in the price book.
