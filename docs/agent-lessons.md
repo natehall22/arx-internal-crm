@@ -295,3 +295,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-22 · A filter/search URL push rebuilt the query string and dropped unrelated params (the open panel's ?open=&tab=). URL helpers must merge into the current params, not replace them.
 - 2026-12-22 · Dark-mode text turned light on surfaces that kept an inline '#fff'/hex background. When a page's ink becomes a variable, every inline background on that page must become a variable too; the inline-color contrast test now catches style={{color,background}} pairs.
 - 2026-12-22 · Owner rule: dark mode is opt-in per person; light is the default and the device setting is never followed.
+- 2026-12-22 · `loadTodayQueues` returns `unpaidInvoices` BEFORE `scopeQueues`; any count read off it (the Needs you strip's overdue) is company-wide. A category-limited viewer must not get it, or read the scoped queue from `queues`.
+- 2026-12-22 · Replacing Today's tiles per role dropped the office's only tile (Sales this week, company-wide). List every old tile per kind (setter, closer, ops, owner, service profile) and give each a catalog card the owner can add back.

@@ -31,6 +31,7 @@ import { THEME_EVENT } from '@/lib/theme-mode'
 import NotificationBell from './NotificationBell'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import Heartbeat from './Heartbeat'
 import { clearMotionMemory } from '@/lib/count-motion'
 
 export default function Nav() {
@@ -46,6 +47,8 @@ export default function Nav() {
   const [payWeekEnabled, setPayWeekEnabled] = useState(false)
   /** Role dashboards on and this ops-only person has the ops preset: the menu shows "Dashboard" for them (lib/nav-config.ts). */
   const [roleDashboard, setRoleDashboard] = useState(false)
+  /** Team status is on for the company and this person may see it (owners / office): the menu's "Team" (lib/team-status.ts). */
+  const [teamStatus, setTeamStatus] = useState(false)
   const orgBoot = useContext(OrgBootstrapContext)
   const [orgFeatures, setOrgFeatures] = useState<OrgFeatures>(() => firstOrgFeatures(orgBoot))
   // No first-paint flash by construction: the profile only reorders/renames/hides permission-gated entries, and those
@@ -106,6 +109,7 @@ export default function Nav() {
           setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
           setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
           setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
+          setTeamStatus((data as { flags?: { teamStatus?: unknown } }).flags?.teamStatus === true)
           setOrgFeatures(featuresFromEffectivePermissions(data))
           setOrgProfile(profileFromEffectivePermissions(data))
           setBranding(navBrandingFromEffectivePermissions(data))
@@ -233,6 +237,7 @@ export default function Nav() {
       earnsPay: COMMISSION_ROLES.has(userRole ?? ''),
       payWeek: payWeekEnabled,
       roleDashboard,
+      teamStatus,
     },
   })
   const activeId = activeSectionId(pathname, nav)
@@ -256,7 +261,7 @@ export default function Nav() {
     today: Home, dashboard: LayoutDashboard, pipeline: Filter, quotes: FileText, customers: Users, canvass: MapPin, 'inside-sales': PhoneCall,
     appointments: Calendar, partners: Handshake, sisu: Trophy, jobs: Hammer, lots: LayoutGrid, schedule: Calendar, checkups: ClipboardCheck,
     'needs-you': ListChecks, projects: LayoutGrid, invoices: Receipt, payroll: Wallet, reports: BarChart3, 'my-pay': Wallet, bonuses: Gift,
-    time: Clock, 'job-profit': TrendingUp, pricebook: Tag, money: DollarSign,
+    time: Clock, 'job-profit': TrendingUp, pricebook: Tag, money: DollarSign, team: Users,
   }
   const tabs = phoneBar(nav, orgProfile?.nav.phoneTabs)
   const activeTab = tabs.find((t) => t.href === activeHref) ?? tabs.find((t) => t.section === activeId && !tabs.some((o) => o.href === activeHref)) ?? null
@@ -419,6 +424,7 @@ export default function Nav() {
       </Dialog>
       <GlobalSearch />
       <AnnouncementBanner />
+      <Heartbeat />
     </>
   )
 }

@@ -13,6 +13,7 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { opsHasRoleDashboard } from '@/lib/dashboard-cards-server'
+import { canViewTeamStatus } from '@/lib/team-status-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,10 +60,16 @@ export async function GET() {
 
     // The menu's "Dashboard" for an ops-only person: only when role dashboards are on and they get the ops preset. Read only for
     // the operations role (nobody else's menu item depends on it); any failure answers false.
-    const roleDashboard = profile.role === 'operations' && !isSuperAdmin(profile)
-      ? await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-          .then(({ data }) => opsHasRoleDashboard(admin, profile as never, (data as { settings?: unknown } | null)?.settings), () => false)
+    // The company settings are read once, and only for the people whose menu depends on them (operations, owners / office).
+    const needsSettings = profile.role === 'operations' || isSuperAdmin(profile) || fullAccess || permissionNames.has('jobs:view') || permissionNames.has('jobs:edit')
+    const orgSettings = needsSettings
+      ? await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle().then(({ data }) => (data as { settings?: unknown } | null)?.settings, () => undefined)
+      : undefined
+    const roleDashboard = profile.role === 'operations' && !isSuperAdmin(profile) && orgSettings !== undefined
+      ? await opsHasRoleDashboard(admin, profile as never, orgSettings).catch(() => false)
       : false
+    // "Team" in the menu (who's where): owners / office, company setting on, never field roles. Any failure answers false.
+    const teamStatus = orgSettings !== undefined ? await canViewTeamStatus(admin, profile as never, { fullAccess, permissionNames }, orgSettings) : false
 
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)
@@ -77,7 +84,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
+      flags: { roleDashboard, teamStatus, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

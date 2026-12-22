@@ -42,6 +42,8 @@ export type NavContext = {
      * the one case where "Dashboard" appears for them. Missing = false (the menu as it always was).
      */
     roleDashboard?: boolean
+    /** Team status on and this person may see it (owners / office; /api/me/effective-permissions `flags.teamStatus`). Missing = false. */
+    teamStatus?: boolean
   }
 }
 
@@ -119,6 +121,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/ops/developments', label: 'Developments', show: (c) => c.features?.projectTools === true && c.flags.canSeeJobBoard && gated('jobs:view', 'jobs:edit')(c) },
       { href: '/ops/checkups', label: 'Checkups', show: (c) => c.flags.canSeeJobBoard && gated('jobs:view', 'jobs:edit')(c) },
       { href: '/ops/dashboard', label: 'Needs you', show: (c) => c.flags.canSeeOpsDashboard && gated('ops:dashboard:view', 'jobs:view', 'jobs:edit')(c) },
+      // Who's where (2026-12-22): owners and office only, company setting on (mayViewTeamStatus, computed on the server).
+      { href: '/team', label: 'Team', show: (c) => c.flags.teamStatus === true },
       { href: '/projects', label: 'Projects', show: (c) => !c.flags.projectsBarred && gated('projects:view', 'projects:edit')(c) },
     ],
   },
@@ -276,7 +280,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'schedule', from: '/ops/schedule' },
       { key: 'dispatch' },
       { key: 'tasks' },
-      { key: 'team' },
+      { key: 'team', from: '/team' },
       { key: 'checkups', from: '/ops/checkups' },
       { key: 'needs-you', from: '/ops/dashboard' },
       { key: 'projects', from: '/projects' },

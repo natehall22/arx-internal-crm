@@ -1,0 +1,41 @@
+/** @jest-environment node */
+// Today's crews (2026-12-22): rows from the schedule that exists, a status pill, wall-clock times, no money.
+const tables: Record<string, unknown[]> = {}
+jest.mock('@/lib/supabase/org-db', () => ({
+  orgDb: () => ({ from: (table: string) => { const q: Record<string, unknown> = {}; for (const m of ['select', 'eq', 'in', 'not', 'neq', 'limit']) q[m] = () => q; q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(ok); return q } }),
+}))
+jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
+const loadVisits = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => [])
+jest.mock('@/lib/service-plans-db', () => ({ loadVisits: (...a: unknown[]) => loadVisits(...a) }))
+
+import { crewPill, loadTodaysCrews, wallTime } from '@/lib/today-crews'
+
+describe('today’s crews', () => {
+  it('pills and times', () => {
+    expect(wallTime('07:05:00')).toBe('7:05 AM')
+    expect(wallTime('13:30')).toBe('1:30 PM')
+    expect(wallTime(null)).toBeNull()
+    expect(crewPill({ woStatus: 'completed', hasCrew: true })).toBe('done')
+    expect(crewPill({ jobStatus: 'scheduled', hasCrew: false })).toBe('needs_crew')
+    expect(crewPill({ woStatus: 'in_progress', hasCrew: true })).toBe('on_site')
+    expect(crewPill({ woStatus: 'scheduled', jobStatus: 'scheduled', hasCrew: true })).toBe('scheduled')
+  })
+  it('crew rows by time, jobs with no crew row, and a service company’s visits per crew; asks for the company’s today', async () => {
+    tables.work_orders = [
+      { id: 'w2', job_id: 'j2', trade: 'roofing', status: 'scheduled', assigned_sub_id: 's1', scheduled_time_start: '10:30:00' },
+      { id: 'w1', job_id: 'j1', trade: 'roofing', status: 'in_progress', assigned_sub_id: 's1', scheduled_time_start: '07:00:00' },
+    ]
+    tables.production_jobs = [{ id: 'j1', job_number: '26-1', address_text: 'Golden Lot 18', status: 'in_progress' }, { id: 'j2', job_number: '26-2', address_text: 'Lot 42', status: 'scheduled' }, { id: 'j3', job_number: '26-3', address_text: 'Pafford Lot 22', status: 'scheduled' }]
+    tables.sub_contractors = [{ id: 's1', company_name: 'Site Crew A' }]
+    loadVisits.mockResolvedValueOnce([{ status: 'completed', subId: 'c2', subName: 'Cleaning B' }, { status: 'scheduled', subId: 'c2', subName: 'Cleaning B' }])
+    const r = await loadTodaysCrews({} as never, 'o1', { servicePlans: true }, new Date('2026-12-22T03:30:00Z'))
+    expect(loadVisits.mock.calls[0][2]).toMatchObject({ from: '2026-12-21', to: '2026-12-21' })
+    expect(r.rows.map((x) => [x.time, x.where, x.crew, x.pill])).toEqual([
+      ['7:00 AM', 'Golden Lot 18', 'Site Crew A', 'on_site'],
+      ['10:30 AM', 'Lot 42', 'Site Crew A', 'scheduled'],
+      [null, '2 visits · 1 left', 'Cleaning B', 'on_site'],
+      [null, 'Pafford Lot 22', 'No crew assigned', 'needs_crew'],
+    ])
+    expect(JSON.stringify(r)).not.toMatch(/\$|amount|price/)
+  })
+})

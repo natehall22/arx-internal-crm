@@ -10,6 +10,9 @@ import {
   type DashboardMode,
 } from '@/lib/dashboard-cards'
 import { dashboardWindow, saveDashboardCards, saveDashboardRoleSettings } from '@/lib/dashboard-cards-server'
+import { DASHBOARD_ROLES } from '@/lib/dashboard-roles'
+import { readTodaySettings, todayCardKeys, todayCardsOffered } from '@/lib/today-cards'
+import { saveTodaySettings } from '@/lib/today-cards-server'
 import { loadGoalCheck } from '@/lib/dashboard-role-loaders'
 import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -79,6 +82,19 @@ export async function GET(request: Request) {
     canSwitchRoles: ctx.owner,
     canEditRoleGoals: canEditCards(profile),
     goalCheck,
+    // Today by role (lib/today-cards.ts): the cards per role, the margin target and the team-status switch. Everyone who opens
+    // Dashboard settings sees them; only the owner changes them.
+    today: (() => {
+      const t = readTodaySettings(settings)
+      return {
+        cards: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, todayCardKeys(r, t, orgProfile.today?.ownerTiles)])),
+        custom: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, !!t.cards[r]])),
+        marginTarget: t.marginTarget,
+        teamStatus: t.teamStatus,
+      }
+    })(),
+    todayOffered: Object.fromEntries(DASHBOARD_ROLES.map((r) => [r, todayCardsOffered(r, orgProfile.features).map((c) => ({ key: c.key, label: c.label }))])),
+    canEditToday: ctx.owner,
   })
 }
 
@@ -106,12 +122,21 @@ export async function DELETE() {
   return NextResponse.json({ ok: true })
 }
 
-/** PATCH { roleDashboards?, ownerGoalType?, salesGoalType? } — the role-dashboard settings (switch: owner; goal types: owners / admins). */
+/** PATCH { roleDashboards?, ownerGoalType?, salesGoalType? } — the role-dashboard settings (switch: owner; goal types: owners / admins). PATCH { today } — Today by role (owner). */
 export async function PATCH(request: Request) {
   const auth = await authed()
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { profile } = auth
-  const saved = await saveDashboardRoleSettings(createServiceClient(), profile.org_id, await request.json().catch(() => null), { owner: isSuperAdmin(profile), admin: canEditCards(profile) })
+  const body = await request.json().catch(() => null)
+  // { today: … } — Today by role (owner only; lib/today-cards-server.ts saveTodaySettings checks it again).
+  if (body && typeof body === 'object' && 'today' in body) {
+    const admin = createServiceClient()
+    const orgProfile = await loadOrgProfile(admin, profile.org_id)
+    const t = await saveTodaySettings(admin, profile.org_id, (body as { today: unknown }).today, orgProfile.features, { owner: isSuperAdmin(profile), actorId: profile.id })
+    if (!t.ok) return NextResponse.json({ error: t.error }, { status: t.status })
+    return NextResponse.json({ ok: true })
+  }
+  const saved = await saveDashboardRoleSettings(createServiceClient(), profile.org_id, body, { owner: isSuperAdmin(profile), admin: canEditCards(profile) })
   if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
   return NextResponse.json({ ok: true, settings: saved.settings })
 }
