@@ -98,7 +98,7 @@ function beforeMigration(db: ReturnType<typeof seed>) {
   const fail = { data: null, error: { code: '42703', message: 'column work_orders.arrive_start does not exist' } }
   const failing = (): Record<string, unknown> => new Proxy({}, { get: (_t, k) => (k === 'then' ? (f: (v: unknown) => unknown) => Promise.resolve(f(fail)) : () => failing()) })
   return {
-    ...db.client,
+    ...(db.client as object),
     from: (t: string) => {
       const q = real.from(t)
       return new Proxy(q, {
