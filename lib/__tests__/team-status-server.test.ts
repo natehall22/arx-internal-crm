@@ -90,6 +90,6 @@ describe('loadTeamStatus', () => {
     const byName = Object.fromEntries(r.people.map((p) => [p.name, p.status]))
     expect(byName['Morgan Lee']).toMatchObject({ tier: 'knocking' })
     // A bulk CSV import is not a door: James is offline, not knocking, and never "Online".
-    expect(byName['James Carter']).toMatchObject({ tier: 'offline', text: 'Offline', online: false })
+    expect(byName['James Carter']).toMatchObject({ tier: 'offline', text: 'No activity today', online: false })
   })
 })
