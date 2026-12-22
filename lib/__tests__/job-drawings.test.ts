@@ -339,7 +339,7 @@ describe('Drawings: pages', () => {
   const read = (f: string) => readFileSync(path.join(process.cwd(), f), 'utf8')
   it('the crew day page and sub job page pass only CrewDrawing rows (no money, no note)', () => {
     expect(read('app/crew/day/[token]/page.tsx')).toContain('loadCurrentCrewDrawings(admin, crew.orgId, drawingJobIds)')
-    expect(read('app/subs/jobs/[id]/page.tsx')).toContain('loadCurrentCrewDrawings(createServiceClient(), job.org_id as string, [job.id])')
+    expect(read('app/subs/jobs/[id]/page.tsx')).toContain('loadCurrentCrewDrawings(admin, sub.orgId, [r.job.id])')
   })
   it('the job Files card lists categories from the one list and offers a change order only as a prompt', () => {
     const src = read('components/ops/JobFileWorkspaceCard.tsx')
