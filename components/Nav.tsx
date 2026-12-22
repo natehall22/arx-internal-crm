@@ -424,7 +424,7 @@ export default function Nav() {
           </div>
         </DialogContent>
       </Dialog>
-      <GlobalSearch />
+      <GlobalSearch pages={groups.flatMap((g) => g.items)} />
       <AnnouncementBanner />
       <Heartbeat />
     </>

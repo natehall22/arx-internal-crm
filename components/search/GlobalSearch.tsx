@@ -6,12 +6,18 @@ import * as React from 'react'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
+import { matchMenuPages, type MenuItem } from '@/lib/nav-config'
 
 type Hit = { kind: 'customer' | 'job' | 'proposal' | 'opportunity' | 'message'; id: string; title: string; subtitle: string; href: string; matched?: string }
 const KIND_LABEL: Record<Hit['kind'], string> = { customer: 'Customer', job: 'Job', proposal: 'Proposal', opportunity: 'Opportunity', message: 'Note' }
 
-/** Cmd/Ctrl-K (or the search button) opens it; type to search, ↑/↓ to move, Enter to open. */
-export default function GlobalSearch() {
+type Row = { key: string; title: string; kind: string; href: string; subtitle?: string; matched?: string }
+
+/**
+ * Cmd/Ctrl-K (or the search button) opens it; type to search, ↑/↓ to move, Enter to open.
+ * `pages` = this person's menu rows (Nav passes what `visibleNav` allowed, so a hidden page can never be offered); matches list first.
+ */
+export default function GlobalSearch({ pages = [] }: { pages?: readonly MenuItem[] }) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
   const [q, setQ] = React.useState('')
@@ -62,7 +68,12 @@ export default function GlobalSearch() {
     }
   }, [q])
 
-  const go = (h: Hit | undefined) => {
+  const rows: Row[] = [
+    ...matchMenuPages(pages, q).map((i) => ({ key: `page:${i.href}`, title: `Go to ${i.label}`, kind: 'Page', href: i.href })),
+    ...hits.map((h) => ({ ...h, key: `${h.kind}:${h.id}`, kind: KIND_LABEL[h.kind] })),
+  ]
+
+  const go = (h: Row | undefined) => {
     if (!h) return
     setOpen(false)
     setQ('')
@@ -72,26 +83,26 @@ export default function GlobalSearch() {
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setActive((a) => Math.min(a + 1, hits.length - 1))
+      setActive((a) => Math.min(a + 1, Math.max(rows.length - 1, 0)))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setActive((a) => Math.max(a - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      go(hits[active])
+      go(rows[active])
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Search" description="Customers, addresses, phone numbers, job numbers, proposals and the work on a job." className="sm:top-[20%] sm:-translate-y-0">
-        <Input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown} placeholder="Name, address, phone, job #…" aria-label="Search" role="combobox" aria-expanded={hits.length > 0} aria-controls="search-results" />
+      <DialogContent title="Search" description="Pages, customers, addresses, phone numbers, job numbers, proposals and the work on a job." className="sm:top-[20%] sm:-translate-y-0">
+        <Input autoFocus type="search" value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }} onKeyDown={onKeyDown} placeholder="Name, address, phone, job #…" aria-label="Search" role="combobox" aria-expanded={rows.length > 0} aria-controls="search-results" />
         <div id="search-results" role="listbox" aria-label="Results" className="max-h-[50dvh] overflow-y-auto">
           {state === 'error' ? <p className="py-3 text-ui-base text-danger">Search isn&apos;t working right now. Try again.</p> : null}
-          {state === 'idle' && q.trim().length >= 2 && hits.length === 0 ? <p className="py-3 text-ui-base text-ink-muted">No matches for “{q.trim()}”.</p> : null}
-          {hits.map((h, i) => (
+          {state === 'idle' && q.trim().length >= 2 && rows.length === 0 ? <p className="py-3 text-ui-base text-ink-muted">No matches for “{q.trim()}”.</p> : null}
+          {rows.map((h, i) => (
             <button
-              key={`${h.kind}:${h.id}`}
+              key={h.key}
               role="option"
               aria-selected={i === active}
               onMouseEnter={() => setActive(i)}
@@ -100,7 +111,7 @@ export default function GlobalSearch() {
             >
               <span className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-ink">{h.title}</span>
-                <span className="shrink-0 text-ui-sm text-ink-muted">{KIND_LABEL[h.kind]}</span>
+                <span className="shrink-0 text-ui-sm text-ink-muted">{h.kind}</span>
               </span>
               {h.subtitle ? <span className="text-ui-sm text-ink-muted">{h.subtitle}</span> : null}
               {h.matched ? <span className="text-ui-sm font-semibold text-ink">matched: {h.matched}</span> : null}
