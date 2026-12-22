@@ -8,7 +8,8 @@ const BASE_SECURITY_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
-  // Security audit S5 (2026-12-22): HTTPS only for a year on this host and its subdomains (no preload: that is a one-way door).
+  // Security audit S5 (2026-12-22): HTTPS only for a year on this host AND every name under it (no preload: one-way door).
+  // Caveat: anything ever served under a host that sent this must have valid HTTPS (docs/rules/infra-and-tech-debt.md).
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
   // Only our own pages may ask for the camera (crew / job photos) and location (canvass map); nothing uses the microphone.
   { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=(), payment=(self)' },

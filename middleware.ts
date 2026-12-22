@@ -59,6 +59,7 @@ export async function middleware(request: NextRequest) {
       origin: request.headers.get('origin'),
       referer: request.headers.get('referer'),
       hasCookies: request.cookies.getAll().length > 0,
+      secFetchSite: request.headers.get('sec-fetch-site'),
     })
     if (crossSite) return NextResponse.json({ error: crossSite }, { status: 403, headers: { 'cache-control': 'no-store' } })
     return pass()

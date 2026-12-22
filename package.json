@@ -2,6 +2,9 @@
   "name": "arx-internal-crm",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "WATCHPACK_POLLING=1 next dev",
     "build": "next build",
