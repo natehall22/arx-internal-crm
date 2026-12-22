@@ -2085,7 +2085,7 @@ export async function applyVisitAction(
   visitId: string,
   a: VisitAction,
   by: { userId: string | null; subId: string | null },
-  opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string; /** When Done / Skip was TAPPED (a crew phone tap sent late from its offline queue; already clamped by `resolveTapTime`). Stamps completed_at / skipped_at only. */ tappedAt?: Date } = {}
+  opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string; /** The Schedule's Undo: only while the visit is still on this crew (null = no crew), else 409 "Already moved". */ expectSubId?: string | null; /** When Done / Skip was TAPPED (a crew phone tap sent late from its offline queue; already clamped by `resolveTapTime`). Stamps completed_at / skipped_at only. */ tappedAt?: Date } = {}
 ): Promise<VisitActResult> {
   const db = orgDb(admin, orgId)
   let q = db
@@ -2146,6 +2146,8 @@ export async function applyVisitAction(
     results = stepResultKeys(plan?.steps ?? [], r.visit_step)
   }
   if (a.action === 'move' && opts.expectFrom && (r.status !== 'scheduled' || r.scheduled_date !== opts.expectFrom)) return { ok: false, status: 409, error: 'Already moved' }
+  if (opts.expectSubId !== undefined && (r.assigned_sub_id ?? null) !== opts.expectSubId) return { ok: false, status: 409, error: 'Already moved' }
+  if (a.action === 'assign' && opts.expectFrom && r.scheduled_date !== opts.expectFrom) return { ok: false, status: 409, error: 'Already moved' }
   if (a.action === 'move') {
     const st = (await oneOffMoveStates(admin, orgId, [r.service_plan_id])).get(r.service_plan_id)
     if (st?.kind === 'blocked') return { ok: false, status: 409, error: `This one-time plan is ${st.status} — resume or re-open the plan before moving its visit` }
@@ -2163,6 +2165,8 @@ export async function applyVisitAction(
   }
   let upd = db.from('work_orders').update(patch).eq('id', visitId).eq('updated_at', r.updated_at)
   if (a.action === 'move' && opts.expectFrom) upd = upd.eq('scheduled_date', opts.expectFrom).eq('status', 'scheduled')
+  if (a.action === 'assign' && opts.expectFrom) upd = upd.eq('scheduled_date', opts.expectFrom)
+  if (opts.expectSubId !== undefined) upd = opts.expectSubId === null ? upd.is('assigned_sub_id', null) : upd.eq('assigned_sub_id', opts.expectSubId)
   const { data: updated, error } = await upd.select('id')
   // 23514 from work_orders_billed_visit_guard: billed between the check above and this save (same lock as billing).
   if (error) return { ok: false, status: 409, error: error.code === '23514' ? 'This visit is on an invoice — void that invoice first' : 'Could not save' }
@@ -2195,6 +2199,15 @@ export async function applyVisitAction(
       await onSoftWashVisitDone(admin, orgId, visitId, by.userId, opts.now ?? new Date())
     } catch (e) {
       console.error('[service-plans] soft wash done step failed', visitId, e)
+    }
+  }
+  // The crew leads whose today / tomorrow this changed (a person's change only; a crew's own tap or the nightly run has no user).
+  if ((a.action === 'move' || a.action === 'assign') && by.userId) {
+    try {
+      const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
+      await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date })
+    } catch (e) {
+      console.error('[service-plans] crew alert failed', visitId, e)
     }
   }
   if (a.action === 'assign' && (r.assigned_sub_id ?? null) !== a.subId) {

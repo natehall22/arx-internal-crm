@@ -254,16 +254,35 @@ export function moveRequests(card: DispatchCard, t: DropTarget, lengthDays?: num
   return out
 }
 
-/** The writes that put it back, for the requests that DID land (`applied`, in the order sent), newest first. */
-export function undoRequests(card: DispatchCard, applied: readonly MoveRequest[]): MoveRequest[] {
+const crewOrNull = (id: string | null) => (id && id !== UNASSIGNED && !id.startsWith('person:') ? id : null)
+
+/**
+ * The writes that put it back, for the requests that DID land (`applied`, in the order sent), newest first. Each carries
+ * `expect`: where the move left it (crew and day). The writer refuses (409 changed_since) if anyone changed it since, so an
+ * Undo never overwrites a newer change.
+ */
+export function undoRequests(card: DispatchCard, applied: readonly MoveRequest[], target: DropTarget): MoveRequest[] {
   const out: MoveRequest[] = []
+  const newStart = newStartFor(card, target)
+  const newCrew = crewOrNull(crewOf(card, target))
+  const oldCrew = crewOrNull(card.column)
+  if (card.kind === 'trade') {
+    if (!applied.some((r) => r.url === '/api/ops/install-schedule/assign')) return out
+    const expect = { scheduledDate: newStart, subId: newCrew }
+    out.push(card.start && oldCrew ? { url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: oldCrew, scheduledDate: card.start, installDays: card.installDays, expect } } : { url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, expect } })
+    return out
+  }
+  const moved = applied.some((r) => r.body.action === 'move')
+  const assigned = applied.some((r) => r.body.action === 'assign')
+  // Where it is now, walked back one write at a time.
+  const cur = { date: moved ? newStart : card.start, subId: assigned ? newCrew : oldCrew }
   for (const req of [...applied].reverse()) {
-    if (req.url === '/api/ops/install-schedule/assign') {
-      out.push(card.start ? { url: req.url, body: { workOrderId: card.id, subId: card.column, scheduledDate: card.start, installDays: card.installDays } } : { url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id } })
+    if (req.body.action === 'assign') {
+      out.push({ url: req.url, body: { action: 'assign', subId: oldCrew, expect: { ...cur } } })
+      cur.subId = oldCrew
     } else if (req.body.action === 'move' && card.start) {
-      out.push({ url: req.url, body: { action: 'move', date: card.start } })
-    } else if (req.body.action === 'assign') {
-      out.push({ url: req.url, body: { action: 'assign', subId: card.column === UNASSIGNED ? null : card.column } })
+      out.push({ url: req.url, body: { action: 'move', date: card.start, expect: { ...cur } } })
+      cur.date = card.start
     }
   }
   return out

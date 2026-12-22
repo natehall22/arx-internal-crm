@@ -36,7 +36,7 @@ export type AssignInput = {
    * Compare-and-set for one-tap rolls: the write only lands while the order is still scheduled on this day. A second tap, or an
    * office move a moment earlier, then gets 409 "Already moved" instead of rolling twice.
    */
-  expect?: { scheduledDate: string }
+  expect?: { scheduledDate: string; /** Also the crew it must still be on (the Schedule's Undo). */ subId?: string }
 }
 
 export type AssignCtx = {
@@ -123,11 +123,12 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     updatePayload.crew_link_token = newCrewLinkToken()
   }
 
-  if (input.expect && (trade.scheduled_date !== input.expect.scheduledDate || trade.status !== 'scheduled')) {
-    return { status: 409, body: { error: 'Already moved' } }
+  if (input.expect && (trade.scheduled_date !== input.expect.scheduledDate || trade.status !== 'scheduled' || (input.expect.subId !== undefined && trade.assigned_sub_id !== input.expect.subId))) {
+    return { status: 409, body: { error: 'Already moved', code: 'changed_since' } }
   }
   let q = adminClient.from('work_orders').update(updatePayload).eq('id', trade.id).eq('org_id', orgId)
   if (input.expect) q = q.eq('scheduled_date', input.expect.scheduledDate).eq('status', 'scheduled')
+  if (input.expect?.subId !== undefined) q = q.eq('assigned_sub_id', input.expect.subId)
   const { data: updated, error: updateError } = await q.select(JOB_TRADE_COLUMNS).maybeSingle()
 
   if (updateError) {
@@ -136,7 +137,7 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
   }
   // Zero rows with a compare-and-set: someone else moved it between our read and write.
   if (!updated) {
-    return input.expect ? { status: 409, body: { error: 'Already moved' } } : { status: 500, body: { error: 'Failed to assign install' } }
+    return input.expect ? { status: 409, body: { error: 'Already moved', code: 'changed_since' } } : { status: 500, body: { error: 'Failed to assign install' } }
   }
 
   // An already-scheduled order that lands on another day is a move: log it (only now that the row really changed).
@@ -166,6 +167,16 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     await recordJobChanges(adminClient, orgId, job.id, ctx.by?.userId ?? null, 'schedule', changes, ctx.by?.subId && !ctx.by.userId ? 'Moved by the crew (phone link)' : null)
   } catch (e) {
     console.error('[install-schedule assign] history failed', e)
+  }
+
+  // The crew leads whose today / tomorrow this changed (a person's change only: not a crew's own roll or the nightly carry-over).
+  if (ctx.by?.userId && !ctx.by.subId && input.kind !== 'auto_roll') {
+    try {
+      const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
+      await notifyCrewLeads(adminClient, orgId, ctx.by.userId, { workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate })
+    } catch (e) {
+      console.error('[install-schedule assign] crew alert failed', e)
+    }
   }
 
   // An installer-supplied trade counts as covered once its crew is scheduled; if that completes

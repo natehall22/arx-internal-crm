@@ -1,101 +1,140 @@
 /**
- * Crew lead heads-up after the office moves work on the Schedule (Day / Week / Month board): when a move touches a crew's
- * TODAY or TOMORROW (it left that crew-day or landed on it), the crew's lead(s) get ONE bell row and ONE push per batch
- * ("Golden · Lot 18 moved to Thu" or "3 stops changed for today / tomorrow"). Channels are the existing ones: the
- * `notifications` bell and `sendPushToUserBackground` (lib/push-apns.ts). Recipients = `crew_members.is_lead` of the crews
- * involved. The rows are read again here AFTER the move (the truth), and only this company's work orders and crews count.
- * Nothing is sent about a move that leaves today and tomorrow alone. Text is what the crew already sees on its own page
- * (a lot label, else the address); never money, notes or the customer's name.
+ * Crew lead heads-up when a PERSON moves crew work (2026-12-22, owner): when a change touches a crew's TODAY or TOMORROW (the
+ * work left that crew-day or landed on it), the crew's lead(s) (`crew_members.is_lead`) get a bell row and a push. Called by the
+ * writers themselves, after their write landed, with the old and new crew / day they read and wrote (never a client's claim):
+ * `assignInstallTrade` (assign route, job page, Schedule boards, AI `schedule_job_crew`), the unassign route, and
+ * `applyVisitAction` 'move' / 'assign' (Visits board, Schedule boards, AI `reschedule_visit` / `assign_visit_crew`). Not for the
+ * crew's own phone roll or the nightly carry-over (no person moved it).
+ *
+ * Coalesced: a lead's unread `crew_schedule_moved` row from the last {@link COALESCE_MS} is updated (lines merged, one per work
+ * order: the latest wins) instead of a new row, and no second push goes, so drop + drop + undo is one heads-up. A change that
+ * puts a work order back where an unread line said it left drops that line (undo = nothing to tell). Channels are the existing
+ * ones: `notifications` and `sendPushToUserBackground` (lib/push-apns.ts, lazy-loaded). Text is what the crew already sees on
+ * its own page (lot label, else the address); never money, notes or the customer's name. Best effort: never throws.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
 import { addDaysYmd, MY_DAY_TOKEN_PREFIX, weekdayOfYmd } from '@/lib/service-plans'
 
-export type MovedFrom = { workOrderId: string; fromCrew: string | null; fromDay: string | null }
-export type MovedNow = { id: string; crew: string | null; day: string | null; label: string }
+export type CrewChange = { workOrderId: string; fromCrew: string | null; fromDay: string | null; toCrew: string | null; toDay: string | null }
+
+export const COALESCE_MS = 60_000
+export const CREW_ALERT_TYPE = 'crew_schedule_moved'
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const dayWord = (day: string | null, today: string) => (!day ? 'no day' : day === today ? 'today' : day === addDaysYmd(today, 1) ? 'tomorrow' : WEEKDAY[weekdayOfYmd(day)])
 
-/** Per crew: the lines its lead should read. Pure. */
-export function crewAlerts(moves: readonly MovedFrom[], now: readonly MovedNow[], today: string): Map<string, string[]> {
+/** Per crew: the line its lead should read about this one change (pure). Empty when today and tomorrow are untouched. */
+export function crewLinesFor(c: CrewChange, label: string, today: string): Map<string, string> {
+  const out = new Map<string, string>()
+  if (c.fromCrew === c.toCrew && c.fromDay === c.toDay) return out
   const soon = new Set([today, addDaysYmd(today, 1)])
-  const byId = new Map(now.map((n) => [n.id, n]))
-  const out = new Map<string, string[]>()
-  const add = (crew: string | null, line: string) => {
-    if (!crew) return
-    out.set(crew, Array.from(new Set([...(out.get(crew) ?? []), line])))
-  }
-  for (const m of moves) {
-    const n = byId.get(m.workOrderId)
-    if (!n) continue
-    if (m.fromCrew === n.crew && m.fromDay === n.day) continue
-    const leftSoon = m.fromDay !== null && soon.has(m.fromDay)
-    const landsSoon = n.day !== null && soon.has(n.day)
-    if (!leftSoon && !landsSoon) continue
-    if (m.fromCrew && m.fromCrew !== n.crew) {
-      if (leftSoon) add(m.fromCrew, `${n.label} is off your ${dayWord(m.fromDay, today)}`)
-    } else if (m.fromCrew) add(m.fromCrew, `${n.label} moved to ${dayWord(n.day, today)}`)
-    if (n.crew && n.crew !== m.fromCrew && landsSoon) add(n.crew, `${n.label} added for ${dayWord(n.day, today)}`)
-  }
+  const leftSoon = c.fromDay !== null && soon.has(c.fromDay)
+  const landsSoon = c.toDay !== null && soon.has(c.toDay)
+  if (!leftSoon && !landsSoon) return out
+  if (c.fromCrew && c.fromCrew !== c.toCrew) {
+    if (leftSoon) out.set(c.fromCrew, `${label} is off your ${dayWord(c.fromDay, today)}`)
+  } else if (c.fromCrew) out.set(c.fromCrew, `${label} moved to ${dayWord(c.toDay, today)}`)
+  if (c.toCrew && c.toCrew !== c.fromCrew && landsSoon) out.set(c.toCrew, `${label} added for ${dayWord(c.toDay, today)}`)
   return out
 }
 
-/** One bell title + body for a crew's lines (a batch is one summary). */
+export type AlertLines = Record<string, { line: string; fromCrew: string | null; fromDay: string | null }>
+
+/**
+ * Merge one work order's change into a lead's unread lines (keyed by work order id). The first change in the window keeps where the
+ * work STARTED; a later change that puts it back there (an undo) removes the line, so a reverted change leaves nothing.
+ */
+export function mergeLines(prev: AlertLines, c: CrewChange, line: string | null): AlertLines {
+  const next = { ...prev }
+  const start = next[c.workOrderId] ?? { line: '', fromCrew: c.fromCrew, fromDay: c.fromDay }
+  if (c.toCrew === start.fromCrew && c.toDay === start.fromDay) delete next[c.workOrderId]
+  else if (line) next[c.workOrderId] = { ...start, line }
+  return next
+}
+
+/** One bell title + body for a lead's lines (a batch is one summary). */
 export function alertText(lines: readonly string[]): { title: string; body: string } {
   if (lines.length === 1) return { title: 'Schedule change', body: lines[0] }
   return { title: `${lines.length} schedule changes`, body: lines.slice(0, 4).join(' · ') + (lines.length > 4 ? ' · …' : '') }
 }
 
-/** Reads the moved rows (this company only) and sends the heads-ups. Best effort: never throws into the caller. */
-export async function sendCrewMoveAlerts(admin: SupabaseClient, orgId: string, actorId: string, moves: readonly MovedFrom[], today: string): Promise<{ sent: number }> {
+async function labelOf(admin: SupabaseClient, orgId: string, workOrderId: string): Promise<string> {
+  const db = orgDb(admin, orgId)
+  const { data: wo } = await db.from('work_orders').select('job_id, property_id, service_plan_id').eq('id', workOrderId).maybeSingle()
+  const r = wo as { job_id: string | null; property_id: string | null; service_plan_id: string | null } | null
+  if (!r) return 'A stop'
+  let propertyId = r.property_id
+  let address: string | null = null
+  if (r.job_id) {
+    const { data: job } = await db.from('production_jobs').select('address_text, property_id').eq('id', r.job_id).maybeSingle()
+    address = (job as { address_text?: string | null } | null)?.address_text ?? null
+    propertyId = propertyId ?? (job as { property_id?: string | null } | null)?.property_id ?? null
+  }
+  if (!propertyId && r.service_plan_id) {
+    const { data: plan } = await db.from('service_plans').select('property_id').eq('id', r.service_plan_id).maybeSingle()
+    propertyId = (plan as { property_id?: string | null } | null)?.property_id ?? null
+  }
+  if (propertyId) {
+    const { data: p } = await db.from('properties').select('address_text, community, lot').eq('id', propertyId).maybeSingle()
+    const prop = p as { address_text?: string | null; community?: string | null; lot?: string | null } | null
+    if (prop?.lot) return [prop.community, `Lot ${prop.lot}`].filter(Boolean).join(' · ')
+    address = prop?.address_text ?? address
+  }
+  return address ?? 'A stop'
+}
+
+/** Tell the leads of the crews a person's change touched (today / tomorrow only). Never throws; never blocks the change. */
+export async function notifyCrewLeads(admin: SupabaseClient, orgId: string, actorId: string | null, change: CrewChange, now: Date = new Date()): Promise<{ sent: number }> {
   try {
+    if (!actorId) return { sent: 0 }
+    const { loadOrgTimeZone } = await import('@/lib/cron-orgs')
+    const { ymdInZone } = await import('@/lib/service-plans')
+    const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
+    // Cheap test first: nothing on today / tomorrow means no reads at all.
+    if (!crewLinesFor(change, 'x', today).size) return { sent: 0 }
+    const label = await labelOf(admin, orgId, change.workOrderId)
+    const perCrew = crewLinesFor(change, label, today)
     const db = orgDb(admin, orgId)
-    const ids = Array.from(new Set(moves.map((m) => m.workOrderId))).slice(0, 100)
-    if (!ids.length) return { sent: 0 }
-    const { data: rows, error } = await db.from('work_orders').select('id, assigned_sub_id, scheduled_date, status, job_id, property_id, service_plan_id').in('id', ids)
-    if (error || !rows?.length) return { sent: 0 }
-    type Row = { id: string; assigned_sub_id: string | null; scheduled_date: string | null; status: string; job_id: string | null; property_id: string | null; service_plan_id: string | null }
-    const list = rows as Row[]
-    const jobIds = Array.from(new Set(list.map((r) => r.job_id).filter((x): x is string => !!x)))
-    const planIds = Array.from(new Set(list.map((r) => r.service_plan_id).filter((x): x is string => !!x)))
-    const [jobs, plans] = await Promise.all([
-      jobIds.length ? db.from('production_jobs').select('id, address_text, property_id').in('id', jobIds) : Promise.resolve({ data: [] as unknown[] }),
-      planIds.length ? db.from('service_plans').select('id, property_id').in('id', planIds) : Promise.resolve({ data: [] as unknown[] }),
-    ])
-    const jobById = new Map(((jobs.data ?? []) as Array<{ id: string; address_text: string | null; property_id: string | null }>).map((j) => [j.id, j]))
-    const planById = new Map(((plans.data ?? []) as Array<{ id: string; property_id: string | null }>).map((p) => [p.id, p]))
-    const propOf = (r: Row) => r.property_id ?? (r.job_id ? jobById.get(r.job_id)?.property_id : null) ?? (r.service_plan_id ? planById.get(r.service_plan_id)?.property_id : null) ?? null
-    const propIds = Array.from(new Set(list.map(propOf).filter((x): x is string => !!x)))
-    const props = propIds.length ? ((await db.from('properties').select('id, community, lot, address_text').in('id', propIds)).data ?? []) : []
-    const propById = new Map((props as Array<{ id: string; community: string | null; lot: string | null; address_text: string | null }>).map((p) => [p.id, p]))
-    const now: MovedNow[] = list
-      .filter((r) => r.status !== 'cancelled')
-      .map((r) => {
-        const p = propOf(r) ? propById.get(propOf(r) as string) : undefined
-        const lot = p?.lot ? [p.community, `Lot ${p.lot}`].filter(Boolean).join(' · ') : null
-        return { id: r.id, crew: r.assigned_sub_id, day: r.scheduled_date, label: lot ?? p?.address_text ?? (r.job_id ? jobById.get(r.job_id)?.address_text : null) ?? 'A stop' }
-      })
-    const perCrew = crewAlerts(moves, now, today)
-    if (!perCrew.size) return { sent: 0 }
-    // Only crews of THIS company (a crew id from the request is never trusted on its own).
     const crewIds = Array.from(perCrew.keys())
-    const [{ data: crews }, { data: members }] = await Promise.all([
-      db.from('sub_contractors').select('id').in('id', crewIds),
-      db.from('crew_members').select('sub_id, user_id, is_lead').in('sub_id', crewIds).eq('is_lead', true),
-    ])
-    const ours = new Set(((crews ?? []) as Array<{ id: string }>).map((c) => c.id))
-    const { sendPushToUserBackground } = await import('@/lib/push-apns')
+    const { data: members, error } = await db.from('crew_members').select('sub_id, user_id, is_lead').in('sub_id', crewIds).eq('is_lead', true)
+    if (error) return { sent: 0 }
     let sent = 0
     for (const m of (members ?? []) as Array<{ sub_id: string; user_id: string }>) {
-      const lines = perCrew.get(m.sub_id)
-      if (!lines || !ours.has(m.sub_id) || m.user_id === actorId) continue
-      const { title, body } = alertText(lines)
+      if (m.user_id === actorId) continue
+      const line = perCrew.get(m.sub_id) ?? null
       const link = `/crew/day/${MY_DAY_TOKEN_PREFIX}${m.sub_id}`
-      const { error: insErr } = await db.from('notifications').insert({ recipient_user_id: m.user_id, actor_user_id: actorId, type: 'crew_schedule_moved', title, body: body.slice(0, 200), link_url: link, data: { sub_id: m.sub_id } })
-      if (insErr) console.error('[crew alerts] bell failed', insErr)
-      sendPushToUserBackground(m.user_id, title, body.slice(0, 140), { type: 'crew_schedule_moved', url: link })
+      const since = new Date(now.getTime() - COALESCE_MS).toISOString()
+      const { data: open } = await db
+        .from('notifications')
+        .select('id, data')
+        .eq('recipient_user_id', m.user_id)
+        .eq('type', CREW_ALERT_TYPE)
+        .is('read_at', null)
+        .gte('created_at', since)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const existing = open as { id: string; data: { sub_id?: string; lines?: AlertLines } | null } | null
+      if (existing && existing.data?.sub_id === m.sub_id) {
+        const lines = mergeLines(existing.data?.lines ?? {}, change, line)
+        const { title, body } = alertText(Object.values(lines).map((l) => l.line))
+        // Coalesced: the same bell row is updated, and no second push goes inside the window.
+        if (!Object.keys(lines).length) await db.from('notifications').update({ title: 'Schedule change', body: 'A change was undone. Your day is as it was.', data: { sub_id: m.sub_id, lines } }).eq('id', existing.id).eq('recipient_user_id', m.user_id)
+        else await db.from('notifications').update({ title, body: body.slice(0, 200), data: { sub_id: m.sub_id, lines } }).eq('id', existing.id).eq('recipient_user_id', m.user_id)
+        continue
+      }
+      if (!line) continue
+      const lines: AlertLines = { [change.workOrderId]: { line, fromCrew: change.fromCrew, fromDay: change.fromDay } }
+      const { title, body } = alertText([line])
+      const { error: insErr } = await db.from('notifications').insert({ recipient_user_id: m.user_id, actor_user_id: actorId, type: CREW_ALERT_TYPE, title, body: body.slice(0, 200), link_url: link, data: { sub_id: m.sub_id, lines } })
+      if (insErr) {
+        console.error('[crew alerts] bell failed', insErr)
+        continue
+      }
+      const { sendPushToUserBackground } = await import('@/lib/push-apns')
+      sendPushToUserBackground(m.user_id, title, body.slice(0, 140), { type: CREW_ALERT_TYPE, url: link })
       sent++
     }
     return { sent }

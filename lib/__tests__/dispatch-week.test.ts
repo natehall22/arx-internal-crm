@@ -138,19 +138,22 @@ describe('one writer per thing, and Undo through the same writer', () => {
     const t = card([trade({ install_days: 2 })], 'wo:t1')
     expect(moveRequests(t, { fromDay: '2027-03-16', day: '2027-03-19', crew: null })[0].body).toEqual({ workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-18' })
   })
-  it('undo puts back exactly what landed: crew and day (and length), the tray through unassign, a half-done visit move only its day', () => {
+  it('undo puts back exactly what landed, and only while it is still where the move left it (expect)', () => {
     const t = card([trade({ install_days: 1.5 })], 'wo:t1')
-    const applied = moveRequests(t, { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' })
-    expect(undoRequests(t, applied)).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-15', installDays: 1.5 } }])
+    const tt = { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' }
+    expect(undoRequests(t, moveRequests(t, tt), tt)).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-15', installDays: 1.5, expect: { scheduledDate: '2027-03-17', subId: 'c2' } } }])
     const q = trayCards([{ id: 'q', job_id: 'j', job_number: '26-9', trade: 'grading', customer_name: 'B', address_text: null, job_status: 'sold' }], '2027-03-15', (s) => s)[0]
-    expect(undoRequests(q, moveRequests(q, { fromDay: null, day: '2027-03-16', crew: 'c1' }))).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 'q' } }])
+    const qt = { fromDay: null, day: '2027-03-16', crew: 'c1' }
+    expect(undoRequests(q, moveRequests(q, qt), qt)).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 'q', expect: { scheduledDate: '2027-03-16', subId: 'c1' } } }])
     const v = card([], 'visit:v1', [visit({ subId: null, subName: null })])
-    const both = moveRequests(v, { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' })
-    expect(undoRequests(v, both)).toEqual([
-      { url: '/api/ops/visits/v1', body: { action: 'assign', subId: null } },
-      { url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-15' } },
+    const vt = { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' }
+    const both = moveRequests(v, vt)
+    expect(undoRequests(v, both, vt)).toEqual([
+      { url: '/api/ops/visits/v1', body: { action: 'assign', subId: null, expect: { date: '2027-03-18', subId: 'c2' } } },
+      { url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-15', expect: { date: '2027-03-18', subId: null } } },
     ])
-    expect(undoRequests(v, both.slice(0, 1))).toEqual([{ url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-15' } }])
+    // Only the day landed (the crew change was refused): undo moves the day back, expecting the old crew.
+    expect(undoRequests(v, both.slice(0, 1), vt)).toEqual([{ url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-15', expect: { date: '2027-03-18', subId: null } } }])
   })
   it('sends in order and stops at the first refusal; a batch reports what landed so one undo reverts it', async () => {
     const sent: MoveRequest[] = []

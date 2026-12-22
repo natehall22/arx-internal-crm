@@ -48,6 +48,7 @@ import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
 import { addDaysYmd } from '@/lib/service-plans'
 import type { RollReason } from '@/lib/work-order-rolls'
 
@@ -134,13 +135,6 @@ async function post(req: MoveRequest): Promise<PostResult> {
   return { ok: res.ok, status: res.status, body }
 }
 
-/** Crew leads whose today / tomorrow changed get one heads-up per batch (server reads the truth; lib/schedule-crew-alerts.ts). Fire and forget. */
-function alertCrews(moves: Array<{ workOrderId: string; fromCrew: string | null; fromDay: string | null }>) {
-  if (!moves.length) return
-  void fetch('/api/ops/schedule/crew-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ moves }) }).catch(() => undefined)
-}
-const realCrew = (id: string | null) => (id && id !== UNASSIGNED && !id.startsWith('person:') ? id : null)
-
 /** Undo stays on Cmd/Ctrl-Z as long as its toast does. */
 export const UNDO_MS = 10_000
 
@@ -162,15 +156,22 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
 
   const runUndo = React.useCallback(
     async (done: Array<{ card: DispatchCard; applied: MoveRequest[]; target: DropTarget }>) => {
-      const reqs = [...done].reverse().map((d) => ({ card: d.card, reqs: undoRequests(d.card, d.applied) }))
-      const r = await runBatch(reqs, send)
-      alertCrews(r.done.map((u) => {
-        const d = done.find((x) => x.card.key === u.card.key)
-        return { workOrderId: u.card.id, fromCrew: realCrew(d?.target.crew ?? u.card.column), fromDay: d ? newStartFor(d.card, d.target) : null }
-      }))
-      if (r.error) toast.error(`Couldn’t put it all back: ${r.error}`)
-      else toast.success(done.length > 1 ? `Put ${done.length} back` : 'Put back')
-      await latest.current.onChanged()
+      // Undo goes through the same per-card gate as a move: never two writes on one card at once.
+      const free = done.filter((d) => !busy.current.has(d.card.key))
+      if (free.length < done.length) toast('Still saving one of these. Try Undo again in a moment.')
+      for (const d of free) busy.current.add(d.card.key)
+      try {
+        let lastRes: PostResult | null = null
+        const reqs = [...free].reverse().map((d) => ({ card: d.card, reqs: undoRequests(d.card, d.applied, d.target) }))
+        const r = await runBatch(reqs, async (req) => (lastRes = await send(req)))
+        const lr = lastRes as PostResult | null
+        if (r.error && lr?.body?.code === 'changed_since') toast.error('It was changed since you moved it, so it was not undone.')
+        else if (r.error) toast.error(`Couldn’t put it all back: ${r.error}`)
+        else if (free.length) toast.success(free.length > 1 ? `Put ${free.length} back` : 'Put back')
+      } finally {
+        for (const d of free) busy.current.delete(d.card.key)
+        await latest.current.onChanged()
+      }
     },
     [send]
   )
@@ -209,7 +210,6 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           async (req) => (lastBody = await send(req))
         )
         if (r.done.length) {
-          alertCrews(r.done.map((d) => ({ workOrderId: d.card.id, fromCrew: realCrew(d.card.column), fromDay: d.card.start })))
           const t = work[0].target
           const where = [dayLabel(t.day), t.crew ? crewName(t.crew) : null].filter(Boolean).join(' · ')
           const message = r.done.length > 1 ? `Moved ${r.done.length} to ${where}` : `Moved to ${where}`
@@ -846,6 +846,13 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
 
 export function CustomerNoticeSheet({ notices, onClose }: { notices: CustomerNotice[] | null; onClose: () => void }) {
   const brand = useOrgBrandNames()
+  // The draft is written once, in the company's own name: wait for the name (at most 3 s) so it never says the generic one.
+  const [waited, setWaited] = React.useState(false)
+  React.useEffect(() => {
+    const t = setTimeout(() => setWaited(true), 3000)
+    return () => clearTimeout(t)
+  }, [])
+  const brandReady = brand.name !== GENERIC_BRAND_NAMES.name || waited
   const [index, setIndex] = React.useState(0)
   const [deal, setDeal] = React.useState<{ jobId: string; dealId: string | null; customerId: string | null } | null>(null)
   const list = notices ?? []
@@ -868,7 +875,7 @@ export function CustomerNoticeSheet({ notices, onClose }: { notices: CustomerNot
     }
   }, [current])
   if (!current) return null
-  const ready = deal && deal.jobId === current.jobId
+  const ready = deal && deal.jobId === current.jobId && brandReady
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={`Let ${current.firstName} know`} description={list.length > 1 ? `${index + 1} of ${list.length} customers. Review the message, then send it.` : 'Review the message, then send it. Nothing is sent until you do.'} showClose className="sm:max-w-xl">

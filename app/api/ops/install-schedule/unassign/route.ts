@@ -45,7 +45,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { workOrderId } = (body ?? {}) as { workOrderId?: unknown }
+  const { workOrderId, expect: expectRaw } = (body ?? {}) as { workOrderId?: unknown; expect?: unknown }
+  // The Schedule's Undo of a first scheduling: only while the trade is still on that crew and day (else 409, code changed_since).
+  const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
+  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || typeof ex.subId !== 'string')) {
+    return NextResponse.json({ error: 'expect must be { scheduledDate, subId }' }, { status: 400 })
+  }
   if (typeof workOrderId !== 'string' || !workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
   }
@@ -61,7 +66,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'This trade is already complete — reopen it first' }, { status: 400 })
   }
 
-  const { data: updated, error: updateError } = await adminClient
+  if (ex && (trade.scheduled_date !== ex.scheduledDate || trade.assigned_sub_id !== ex.subId || trade.status !== 'scheduled')) {
+    return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
+  }
+  let unassign = adminClient
     .from('work_orders')
     .update({
       scheduled_date: null,
@@ -72,15 +80,24 @@ export async function POST(request: Request) {
     })
     .eq('id', trade.id)
     .eq('org_id', orgId)
-    .select(JOB_TRADE_COLUMNS)
-    .single()
+  if (ex) unassign = unassign.eq('scheduled_date', ex.scheduledDate as string).eq('assigned_sub_id', ex.subId as string).eq('status', 'scheduled')
+  const { data: updated, error: updateError } = await unassign.select(JOB_TRADE_COLUMNS).maybeSingle()
 
+  if (ex && !updateError && !updated) return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
   if (updateError || !updated) {
     console.error('[install-schedule unassign] update failed:', updateError)
     return NextResponse.json({ error: 'Failed to unassign install' }, { status: 500 })
   }
 
   await syncJobScheduleFromTrades(adminClient, orgId, job.id, { revertToMaterials: true, changedBy: profile.id })
+
+  // The crew lead whose today / tomorrow lost this work.
+  try {
+    const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
+    await notifyCrewLeads(adminClient, orgId, authUser.id, { workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: null, toDay: null })
+  } catch (e) {
+    console.error('[install-schedule unassign] crew alert failed', e)
+  }
 
   // The job's history (never blocks the unassign).
   try {

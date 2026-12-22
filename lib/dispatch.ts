@@ -88,7 +88,8 @@ export type ScheduledTradeRow = {
   scheduled_date: string
   scheduled_time_start: string | null
   install_days: number
-  assigned_sub_id: string
+  /** null = dated, no crew yet (shown under Not assigned with its day). */
+  assigned_sub_id: string | null
   status: string
 }
 
@@ -141,7 +142,7 @@ export function dispatchCards(input: {
     const tone: DispatchTone = t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'on_site' : 'scheduled'
     const span = calendarDaySpan(t.install_days)
     out.push({
-      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id, columnName: null, jobId: t.job_id, hours,
+      key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id ?? UNASSIGNED, columnName: null, jobId: t.job_id, hours,
       time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),

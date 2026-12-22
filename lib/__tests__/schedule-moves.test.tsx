@@ -56,13 +56,48 @@ describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(posts[1]).toEqual({ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-15', installDays: 1 } })
+    expect(posts[1]).toEqual({ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-15', installDays: 1, expect: { scheduledDate: '2027-03-17', subId: 'c2' } } })
     // A second Ctrl-Z after the undo does nothing more.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
       await new Promise((r) => setTimeout(r, 0))
     })
     expect(posts).toHaveLength(2)
+  })
+  it('Undo never overwrites a newer change: the writer answers changed_since and the person is told', async () => {
+    const posts: MoveRequest[] = []
+    const onChanged = jest.fn()
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), r.body.expect ? { ok: false, status: 409, body: { error: 'Already moved', code: 'changed_since' } } : ok()) }))
+    await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    await act(async () => {
+      undoToasts[0].onUndo()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(posts).toHaveLength(2)
+    expect(toast.error).toHaveBeenCalledWith('It was changed since you moved it, so it was not undone.')
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+  it('Undo while the same card is still saving another move sends nothing', async () => {
+    const posts: MoveRequest[] = []
+    let release: () => void = () => undefined
+    let n = 0
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: (r) => new Promise((res) => { posts.push(r); if (++n === 1) res(ok()); else release = () => res(ok()) }) }))
+    const c = tradeCard()
+    await act(async () => void (await result.current.move([{ card: c, target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    let second: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      second = result.current.move([{ card: { ...c, start: '2027-03-17', column: 'c2' }, target: { fromDay: '2027-03-17', day: '2027-03-18', crew: 'c2' } }])
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    await act(async () => {
+      undoToasts[0].onUndo()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(posts).toHaveLength(2)
+    await act(async () => {
+      release()
+      await second
+    })
   })
   it('a double drop while the first is saving writes once', async () => {
     const posts: MoveRequest[] = []

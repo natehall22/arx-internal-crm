@@ -157,7 +157,8 @@ export async function GET(request: Request) {
       .eq('org_id', orgId)
       .not('trade', 'is', null)
       .not('job_id', 'is', null)
-      .not('assigned_sub_id', 'is', null)
+      // Dated work with no crew yet is included too (a job scheduled before crews were picked): the Schedule shows it under Not
+      // assigned with its day, as the old production Calendar showed every scheduled job.
       .neq('status', 'cancelled')
       .gte('scheduled_date', lookbackStart)
       .lte('scheduled_date', end),
