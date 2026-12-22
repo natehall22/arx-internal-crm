@@ -1,18 +1,17 @@
 /**
  * Inventory — the ONE server module (service client): readers, writers (create / edit / count / retire), the count history, the
- * restock draft and the Today count. Every write is one function with its permission check and an `ai_audit_log` row
+ * restock list and the Today count. Every write is one function with its permission check and an `ai_audit_log` row
  * (`inventory.*`). Managers only (owner / admin / operations; lib/equipment.ts `canManageStock`). No money: items carry no cost.
  *
  * Counts: typed by people only. A change is CONDITIONAL on the count the person saw (two people counting at once: the second is
  * told it changed), then one history row (who, when, old → new) is written.
  *
- * Restock: low stock → a DRAFT purchase order through the existing PO writer (`savePoDraft`, the same function the AI connector's
- * `draft_purchase_order` uses; create-only, never replaces an order, never sent). A PO in this CRM always belongs to a job or a
- * visit (supplier_orders_belongs_check), so the person picks the job the stock is ordered on.
+ * Restock: low stock → a copyable order list per vendor and one Task (`prepareRestock`). No purchase order: see the note there.
  *
  * Before migration 202612220080: readers `{ ready: false }`, writers 503, the Today count null.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { createHash } from 'crypto'
 
 import { defaultOrderQty, isLowStock, parseCount, parseInventoryInput, sameCount, COUNT_NOTE_MAX, type Fail, type InventoryInput } from '@/lib/equipment'
 import { STOCK_NOT_READY, type StockActor } from '@/lib/equipment-db'
@@ -229,41 +228,46 @@ export async function retireInventoryItem(admin: SupabaseClient, actor: StockAct
   return { ok: true }
 }
 
-/* ---- restock: low stock → a draft PO (the existing writer) --------------------------------------------------------------- */
-
-type RestockProfile = { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null; category_limit?: string[] | null }
-
-/** Open jobs a restock can be ordered on: not cancelled / completed / collected, inside the person's work categories. */
-export async function listRestockJobs(admin: SupabaseClient, profile: RestockProfile): Promise<Array<{ id: string; label: string }>> {
-  const { data } = await orgDb(admin, profile.org_id)
-    .from('production_jobs')
-    .select('id, job_number, address_text, customer_id, category, status')
-    .not('status', 'in', '(cancelled,complete,collected)')
-    .order('created_at', { ascending: false })
-    .limit(100)
-  const { categoryScopeOf, filterJobsToScope } = await import('@/lib/category-scope')
-  const rows = await filterJobsToScope(admin, profile.org_id, categoryScopeOf(profile as never), (data ?? []) as Array<{ id: string; job_number: string | null; address_text: string | null; customer_id: string | null; category?: string | null }>).catch(() => [])
-  return rows.map((j) => ({ id: j.id, label: [j.job_number, j.address_text].filter(Boolean).join(' — ') || 'Job' }))
-}
-
-export type RestockInput = { jobId: unknown; vendorId: unknown; items: unknown }
+/* ---- restock: low stock → a copyable list per vendor + one Task (no purchase order) ---------------------------------------- */
 
 /**
- * Starts ONE draft PO to one vendor on one job with the chosen low-stock items. Gate: manages stock AND may edit purchase orders
- * (`resolvePoAccess`), the job is this company's, inside the person's categories and not cancelled. Never sent; never replaces an
- * order the vendor already has on that job (create-only, like the AI connector's draft).
+ * Why no PO (review 2026-12-22): a PO here must belong to a job or a visit (`supplier_orders_belongs_check`), and a vendor bill on
+ * it writes the job cost ledger (`addJobCostLine`), so shop stock on a customer job would land in that job's margin. Until the PO
+ * system has a "shop stock" kind (owner decision pending), restock builds the order as text the person copies to the vendor, and
+ * (Tasks on) one Task to place it. Nothing is sent, and no money row is written.
  */
-export async function draftRestockOrder(admin: SupabaseClient, actor: StockActor, profile: RestockProfile, input: RestockInput): Promise<{ ok: true; orderId: string; jobId: string } | Fail> {
+export const RESTOCK_MAX_ITEMS = 60
+
+export type RestockInput = { vendorId: unknown; items: unknown }
+
+/** The list as plain text: "Restock — <vendor>" then one "<item>: <qty> <unit>" line each. Pure. */
+export function restockListText(vendorName: string | null, lines: Array<{ name: string; qty: number; unit: string }>): string {
+  const n = (q: number) => (Number.isInteger(q) ? String(q) : String(Math.round(q * 100) / 100))
+  return [`Restock${vendorName ? ` — ${vendorName}` : ''}`, ...lines.map((l) => `${l.name}: ${n(l.qty)} ${l.unit}`)].join('\n')
+}
+
+/** Same person, same company day, same list = the same Task id: a double tap or a retry never makes a second Task. */
+function restockTaskId(orgId: string, userId: string, day: string, text: string): string {
+  const h = createHash('sha256').update(`restock:${orgId}:${userId}:${day}:${text}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`
+}
+
+/**
+ * The ONE restock function (managers only, audited): this company's active items with the amounts typed, an optional vendor of
+ * this company, the copyable text, and, when the company has Tasks on, one Task for the person ("Order from <vendor>: …").
+ */
+export async function prepareRestock(
+  admin: SupabaseClient,
+  actor: StockActor & { name?: string | null },
+  input: RestockInput,
+  opts: { tasksOn: boolean; now?: Date }
+): Promise<{ ok: true; text: string; taskId: string | null } | Fail> {
   if (!actor.manage) return MANAGERS_ONLY
-  const { resolvePoAccess } = await import('@/lib/purchase-orders-access')
-  const access = await resolvePoAccess(admin, actor.id, profile as never)
-  if (!access.canEdit) return { ok: false, status: 403, error: 'You can’t make purchase orders. Ask the office.' }
-  if (!isUuid(input.jobId)) return { ok: false, status: 400, error: 'Pick the job this order is for' }
-  if (!isUuid(input.vendorId)) return { ok: false, status: 400, error: 'Pick who this order is for' }
+  const vendorId = input.vendorId === null || input.vendorId === undefined || input.vendorId === '' ? null : input.vendorId
+  if (vendorId !== null && !isUuid(vendorId)) return { ok: false, status: 400, error: 'Pick a vendor from your list' }
   const wanted = Array.isArray(input.items) ? input.items : []
   if (wanted.length === 0) return { ok: false, status: 400, error: 'Pick at least one item' }
-  const { PO_MAX_LINES, parsePoDraft } = await import('@/lib/purchase-orders')
-  if (wanted.length > PO_MAX_LINES) return { ok: false, status: 400, error: `At most ${PO_MAX_LINES} items on one order` }
+  if (wanted.length > RESTOCK_MAX_ITEMS) return { ok: false, status: 400, error: `At most ${RESTOCK_MAX_ITEMS} items on one list` }
   const lines: Array<{ id: string; qty: number }> = []
   for (const w of wanted) {
     const o = w && typeof w === 'object' ? (w as Record<string, unknown>) : {}
@@ -272,28 +276,35 @@ export async function draftRestockOrder(admin: SupabaseClient, actor: StockActor
     if (lines.some((l) => l.id === o.id)) return { ok: false, status: 400, error: 'An item is listed twice' }
     lines.push({ id: o.id, qty })
   }
-  const { data: items, error } = await orgDb(admin, actor.orgId).from('inventory_items').select('id, name, unit, active').in('id', lines.map((l) => l.id))
+  const db = orgDb(admin, actor.orgId)
+  const { data: items, error } = await db.from('inventory_items').select('id, name, unit, active').in('id', lines.map((l) => l.id))
   if (error) return isMissingTable(error) ? STOCK_NOT_READY : { ok: false, status: 500, error: 'Could not read the items' }
   const byId = new Map(((items ?? []) as Array<{ id: string; name: string; unit: string; active: boolean }>).filter((i) => i.active).map((i) => [i.id, i]))
   if (lines.some((l) => !byId.has(l.id))) return NOT_FOUND
-  const { jobHiddenFrom } = await import('@/lib/category-scope')
-  const { loadPoTarget, savePoDraft } = await import('@/lib/purchase-orders-db')
-  const target = await loadPoTarget(admin, actor.orgId, { jobId: input.jobId })
-  if (!target || (await jobHiddenFrom(admin, profile as never, input.jobId))) return { ok: false, status: 404, error: 'Job not found' }
-  if (target.cancelled) return { ok: false, status: 409, error: 'This job is cancelled, so orders cannot be made.' }
-  const parsed = parsePoDraft({
-    vendorId: input.vendorId,
-    lines: lines.map((l) => {
-      const it = byId.get(l.id)!
-      return { description: it.name, quantity: l.qty, unit: it.unit, unitCost: 0, costType: 'material' }
-    }),
-    date: null,
-    dateKind: 'delivery',
-    note: 'Restock',
-  })
-  if (!parsed.ok) return { ok: false, status: 400, error: parsed.error }
-  const saved = await savePoDraft(admin, target, actor.id, parsed.value, null, { createOnly: true })
-  if (!saved.ok) return { ok: false, status: saved.status, error: saved.message }
-  await audit(admin, actor, 'inventory.draft_po', [saved.id, input.jobId, ...lines.map((l) => l.id)].slice(0, 50), `Draft order with ${lines.length} item(s)`)
-  return { ok: true, orderId: saved.id, jobId: input.jobId }
+  let vendorName: string | null = null
+  if (vendorId) {
+    if (!(await vendorOk(admin, actor.orgId, vendorId))) return { ok: false, status: 400, error: 'Pick a vendor from your list' }
+    vendorName = (await vendorNames(admin, actor.orgId, [vendorId])).get(vendorId) ?? null
+  }
+  const text = restockListText(vendorName, lines.map((l) => ({ name: byId.get(l.id)!.name, qty: l.qty, unit: byId.get(l.id)!.unit })))
+  let taskId: string | null = null
+  if (opts.tasksOn) {
+    const now = opts.now ?? new Date()
+    const { orgTodayYmd } = await import('@/lib/project-tools/org-today')
+    const today = await orgTodayYmd(admin, actor.orgId, now)
+    const id = restockTaskId(actor.orgId, actor.id, today, text)
+    const { data: existing } = await db.from('reminders').select('id').eq('id', id).maybeSingle()
+    if (existing) taskId = id
+    else {
+      const { createReminder, REMINDER_BODY_MAX } = await import('@/lib/reminders')
+      // "Order from Supply Co: Trimmer line: 4 spool; Air filter: 12 each" (item names and amounts only).
+      const body = `Order ${vendorName ? `from ${vendorName}` : 'stock'}: ${text.split('\n').slice(1).join('; ')}`.slice(0, REMINDER_BODY_MAX)
+      const viewer = { userId: actor.id, orgId: actor.orgId, ownerLike: false, jobBoard: false, jobEdit: false, jobFinancials: false, managerLike: false, closerLike: false } as never
+      const made = await createReminder(admin, actor.orgId, { id: actor.id, name: actor.name ?? null, viewer, mayPrivate: false }, { assigneeId: actor.id, dueOn: today, body }, now, { id })
+      if (made.ok) taskId = id
+      else console.error('[inventory] restock task not made', made.error)
+    }
+  }
+  await audit(admin, actor, 'inventory.restock', [...lines.map((l) => l.id), ...(taskId ? [taskId] : [])].slice(0, 50), `Restock list with ${lines.length} item(s)`)
+  return { ok: true, text, taskId }
 }

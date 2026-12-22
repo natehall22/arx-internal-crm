@@ -170,6 +170,9 @@ export const NAV_SECTIONS: NavSection[] = [
   // The setter incentive program, one name everywhere ("Sisu", like the canvass app's tab). Was Insights → Incentives;
   // same rule. Off for companies that switch the incentives feature off. Pay tools (Bonuses) live under Money → Payroll.
   { id: 'sisu', label: 'Sisu', href: '/sisu', children: [], moreOnly: true, show: (c) => featureOn(c, 'incentives') && gated('leads:view')(c) },
+  // "My equipment" (2026-12-22): everyone who does NOT manage equipment (field roles included) reaches the pieces assigned to them.
+  // Same page as the managers' Equipment row; only one of the two ever shows. Switch on only; More-only (never a phone tab).
+  { id: 'equipment', label: 'My equipment', href: '/equipment', children: [], moreOnly: true, show: (c) => c.features?.equipment === true && c.permsReady && !STOCK_MANAGER(c) },
   // TODO(feat/crew-incentives, not merged): add { id: 'crew-bonuses', label: 'Crew bonuses', href: '/crew-bonuses', children: [],
   //   moreOnly: true, show: crewIncentives feature on AND the user is a crew member } here, after Sisu. Do not add until that
   //   branch lands (the page and the 'crewIncentives' feature key do not exist yet).

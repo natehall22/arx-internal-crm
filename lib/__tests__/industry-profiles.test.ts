@@ -277,8 +277,10 @@ describe('definitions stay wired to real things (parity)', () => {
     // Nav: hidden pages exist; order lists every section once.
     const hrefs = new Set(NAV_SECTIONS.flatMap((s) => s.children.map((c) => c.href)))
     for (const h of p.nav.hidden) expect([h, hrefs.has(h)]).toEqual([h, true])
-    // 'quotes' is opt-in (service profiles list it; roofing does not), every other section is listed exactly once.
-    expect([...p.nav.order].filter((id) => id !== 'quotes').sort()).toEqual(NAV_SECTIONS.map((s) => s.id).filter((id) => id !== 'quotes').sort())
+    // 'quotes' is opt-in (service profiles list it; roofing does not); 'equipment' ("My equipment", More-only, sorted last) is in no
+    // profile's order; every other section is listed exactly once.
+    const optIn = (id: string) => id !== 'quotes' && id !== 'equipment'
+    expect([...p.nav.order].filter(optIn).sort()).toEqual(NAV_SECTIONS.map((s) => s.id).filter(optIn).sort())
     expect(p.nav.order.filter((id) => id === 'quotes').length).toBeLessThanOrEqual(1)
     // Reports: every starter key is a template.
     for (const k of p.starterReports ?? []) expect([k, REPORT_TEMPLATES.some((r) => r.key === k)]).toEqual([k, true])

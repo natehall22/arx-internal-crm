@@ -2,11 +2,10 @@
 
 /**
  * Inventory (managers only): items with a counted amount and a low-stock level. One item in the side panel: Count (with the count
- * you saw, so two people counting at once never overwrite each other), Details, History (who, when, old → new) and Order (a DRAFT
- * purchase order through the existing PO writer; never sent from here). No money is shown.
+ * you saw, so two people counting at once never overwrite each other), Details, History (who, when, old → new) and Restock (a list
+ * to copy to the vendor, plus one Task to place it; no purchase order until shop-stock POs exist). No money is shown.
  */
 import * as React from 'react'
-import Link from 'next/link'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,7 +18,7 @@ import { PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components
 import { toast } from '@/components/ui/toast'
 import type { CountChange, InventoryRow } from '@/lib/inventory-db'
 
-export type InventoryData = { ready: boolean; rows: InventoryRow[]; vendors: Array<{ id: string; name: string }>; canOrder: boolean }
+export type InventoryData = { ready: boolean; rows: InventoryRow[]; vendors: Array<{ id: string; name: string }> }
 
 const NEW = 'new'
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''))
@@ -41,8 +40,7 @@ export function InventoryScreen({ initial }: { initial: InventoryData }) {
   const reload = React.useCallback(async () => {
     const res = await fetch('/api/inventory', { cache: 'no-store' })
     if (res.ok) {
-      const j = (await res.json()) as Omit<InventoryData, 'canOrder'>
-      setData((d) => ({ ...d, ...j }))
+      setData((await res.json()) as InventoryData)
     }
   }, [])
   const lowCount = data.rows.filter((r) => r.low).length
@@ -121,7 +119,7 @@ export function InventoryScreen({ initial }: { initial: InventoryData }) {
           open
             ? [
                 { value: 'count', label: 'Count', content: <CountTab key={`c-${open.id}-${open.onHand}`} row={open} onChanged={reload} /> },
-                ...(data.canOrder ? [{ value: 'order', label: 'Order', content: <OrderTab key={`o-${open.id}`} row={open} data={data} /> }] : []),
+                { value: 'restock', label: 'Restock', content: <RestockTab key={`o-${open.id}`} row={open} data={data} /> },
                 { value: 'details', label: 'Details', content: <DetailsTab key={`d-${open.id}`} row={open} vendors={data.vendors} onChanged={reload} onRetired={async () => { await reload(); panel.close() }} /> },
                 { value: 'history', label: 'History', content: <HistoryTab key={`h-${open.id}-${open.onHand}`} id={open.id} unit={open.unit} /> },
               ]
@@ -167,24 +165,13 @@ function CountTab({ row, onChanged }: { row: InventoryRow; onChanged: () => Prom
   )
 }
 
-function OrderTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
+function RestockTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
   const [vendorId, setVendorId] = React.useState(row.defaultVendorId ?? '')
-  const [jobs, setJobs] = React.useState<Array<{ id: string; label: string }> | null>(null)
-  const [jobsFailed, setJobsFailed] = React.useState(false)
-  const [jobId, setJobId] = React.useState('')
-  const [made, setMade] = React.useState<string | null>(null)
+  const [made, setMade] = React.useState<{ text: string; taskId: string | null } | null>(null)
   const [saving, setSaving] = React.useState(false)
-  // This item, plus the other low items that usually come from the same vendor: one order, ticked by default.
+  // This item, plus the other low items that usually come from the same vendor: one list, ticked by default.
   const candidates = data.rows.filter((r) => r.id === row.id || (r.low && vendorId && r.defaultVendorId === vendorId))
   const [picked, setPicked] = React.useState<Record<string, string>>(() => ({ [row.id]: fmt(row.orderQty) }))
-  React.useEffect(() => {
-    let live = true
-    fetch('/api/inventory?jobs=1', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { jobs?: Array<{ id: string; label: string }> }) => { if (live) setJobs(j.jobs ?? []) })
-      .catch(() => { if (live) setJobsFailed(true) })
-    return () => { live = false }
-  }, [])
   React.useEffect(() => {
     setPicked((p) => {
       const next = { ...p }
@@ -197,9 +184,21 @@ function OrderTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
   if (made) {
     return (
       <div className="flex flex-col gap-3 text-ink">
-        <p className="font-semibold">Draft order started. It has not been sent.</p>
-        <p>Open the job to check it, add prices and send it to the vendor.</p>
-        <Button asChild><Link href={`/ops/jobs/${made}`}>Open the job</Link></Button>
+        <p className="font-semibold">{made.taskId ? 'Restock list ready. A task to place the order is in your Tasks.' : 'Restock list ready.'}</p>
+        <pre className="whitespace-pre-wrap break-words rounded-ui border border-surface-line bg-surface p-3 font-sans text-ink">{made.text}</pre>
+        <Button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(made.text)
+              toast.success('Copied')
+            } catch {
+              toast.error('Could not copy. Select the text and copy it.')
+            }
+          }}
+        >
+          Copy list
+        </Button>
+        <Button variant="secondary" onClick={() => setMade(null)}>Back</Button>
       </div>
     )
   }
@@ -212,30 +211,19 @@ function OrderTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
         if (saving) return
         setSaving(true)
         try {
-          const ok = await send(`/api/inventory/${row.id}/order`, 'POST', { jobId, vendorId, items: chosen.map((r) => ({ id: r.id, quantity: picked[r.id] })) })
-          if (ok) {
-            toast.success('Draft order started (not sent)')
-            setMade(jobId)
-          }
+          const ok = await send(`/api/inventory/${row.id}/restock`, 'POST', { vendorId: vendorId || null, items: chosen.map((r) => ({ id: r.id, quantity: picked[r.id] })) })
+          if (ok && typeof ok.text === 'string') setMade({ text: ok.text, taskId: typeof ok.taskId === 'string' ? ok.taskId : null })
         } finally {
           setSaving(false)
         }
       }}
     >
-      <p className="text-ui-sm text-ink">A purchase order always belongs to a job, so pick the job this stock is ordered on. Nothing is sent from here.</p>
+      <p className="text-ui-sm text-ink">Makes a list to send your vendor and a task to place the order. Purchase orders for shop stock are coming.</p>
       <Field label="Vendor">
         {(p) => (
-          <Select {...p} value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
-            <option value="">Pick a vendor</option>
+          <Select {...p} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
+            <option value="">No vendor</option>
             {data.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </Select>
-        )}
-      </Field>
-      <Field label="Job" error={jobsFailed ? 'Could not load the jobs. Close and try again.' : null}>
-        {(p) => (
-          <Select {...p} value={jobId} onChange={(e) => setJobId(e.target.value)} required disabled={!jobs}>
-            <option value="">{jobs ? (jobs.length ? 'Pick a job' : 'No open jobs') : 'Loading jobs…'}</option>
-            {(jobs ?? []).map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
           </Select>
         )}
       </Field>
@@ -262,7 +250,7 @@ function OrderTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
           )
         })}
       </fieldset>
-      <Button type="submit" loading={saving} disabled={!vendorId || !jobId || chosen.length === 0}>Start draft order</Button>
+      <Button type="submit" loading={saving} disabled={chosen.length === 0}>Make restock list</Button>
     </form>
   )
 }

@@ -2,16 +2,9 @@
 /**
  * Equipment and inventory (owner decisions 2026-12-22): who manages (owner / admin / operations, never a field role), field roles
  * see only their own equipment, service due → ONE Task per piece and due day (idempotent), counts keep history (old → new, who),
- * low stock → a draft PO through the existing PO writer, and everything degrades before the migrations are applied.
+ * low stock → a copyable restock list + one Task (no PO, so no stock cost lands on a customer job), and everything degrades before the migrations are applied.
  */
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
-const savePoDraft = jest.fn()
-const loadPoTarget = jest.fn()
-jest.mock('@/lib/purchase-orders-db', () => ({ savePoDraft: (...a: unknown[]) => savePoDraft(...a), loadPoTarget: (...a: unknown[]) => loadPoTarget(...a) }))
-let poCanEdit = true
-jest.mock('@/lib/purchase-orders-access', () => ({ resolvePoAccess: async () => ({ canView: true, canEdit: poCanEdit, canSeeMoney: false, canBill: false, canSeePricebookCost: false }) }))
-let jobHidden = false
-jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: async () => jobHidden }))
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -26,7 +19,7 @@ import {
   serviceTaskId,
   type StockActor,
 } from '@/lib/equipment-db'
-import { draftRestockOrder, listCountHistory, listInventory, setInventoryCount } from '@/lib/inventory-db'
+import { listCountHistory, listInventory, prepareRestock, restockListText, setInventoryCount } from '@/lib/inventory-db'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -72,12 +65,6 @@ const actor = (userId: string, manage: boolean): StockActor => ({ id: userId, or
 const owner = actor(OWNER, true)
 const ops = actor(OPS, true)
 
-beforeEach(() => {
-  savePoDraft.mockReset()
-  loadPoTarget.mockReset()
-  poCanEdit = true
-  jobHidden = false
-})
 
 describe('who manages', () => {
   test('owner, admin, operations and super admins manage; field roles, sales and inactive people do not', () => {
@@ -233,43 +220,33 @@ describe('inventory counts', () => {
   })
 })
 
-describe('low stock → draft purchase order (existing writer)', () => {
-  const profile = { id: OPS, org_id: ORG, role: 'operations' }
-  const target = { orgId: ORG, jobId: JOB, workOrderId: null, reference: '26-0001', customerName: null, address: null, scheduledDate: null, cancelled: false }
-
-  test('one tap starts ONE create-only draft through savePoDraft with the chosen items', async () => {
-    const db = make()
-    loadPoTarget.mockResolvedValue(target)
-    savePoDraft.mockResolvedValue({ ok: true, id: 'po-1', created: true })
-    const r = await draftRestockOrder(db.client as unknown as SupabaseClient, ops, profile, { jobId: JOB, vendorId: VENDOR, items: [{ id: LINE, quantity: 4 }, { id: FILTER, quantity: '12' }] })
-    expect(r).toEqual({ ok: true, orderId: 'po-1', jobId: JOB })
-    expect(savePoDraft).toHaveBeenCalledTimes(1)
-    const [, t, userId, draft, existing, opts] = savePoDraft.mock.calls[0]
-    expect([t, userId, existing, opts]).toEqual([target, OPS, null, { createOnly: true }])
-    expect(draft.vendorId).toBe(VENDOR)
-    expect(draft.lines.map((l: { description: string; quantity: number; unit: string; unitCostCents: number }) => [l.description, l.quantity, l.unit, l.unitCostCents])).toEqual([['Trimmer line', 4, 'spool', 0], ['Air filter', 12, 'each', 0]])
-    expect(db.tables.ai_audit_log.map((a) => a.tool)).toEqual(['inventory.draft_po'])
-  })
-
-  test('refused: no PO access, a hidden or cancelled job, another company\'s item, a field role; the vendor already has an order', async () => {
+describe('low stock → restock list + one Task (no purchase order)', () => {
+  test('builds the list for the vendor, makes ONE Task (a double tap reuses it), writes no PO or cost', async () => {
     const db = make()
     const admin = db.client as unknown as SupabaseClient
-    loadPoTarget.mockResolvedValue(target)
-    const go = (a: StockActor = ops) => draftRestockOrder(admin, a, profile, { jobId: JOB, vendorId: VENDOR, items: [{ id: LINE, quantity: 4 }] })
-    poCanEdit = false
-    expect(await go()).toMatchObject({ ok: false, status: 403 })
-    poCanEdit = true
-    jobHidden = true
-    expect(await go()).toMatchObject({ ok: false, status: 404 })
-    jobHidden = false
-    loadPoTarget.mockResolvedValueOnce({ ...target, cancelled: true })
-    expect(await go()).toMatchObject({ ok: false, status: 409 })
-    expect(await go(actor(TECH, false))).toMatchObject({ ok: false, status: 403 })
-    expect(await draftRestockOrder(admin, { id: OUTSIDER, orgId: ORG_B, manage: true }, { ...profile, org_id: ORG_B }, { jobId: JOB, vendorId: VENDOR, items: [{ id: LINE, quantity: 4 }] })).toMatchObject({ ok: false, status: 404 })
-    expect(savePoDraft).not.toHaveBeenCalled()
-    savePoDraft.mockResolvedValue({ ok: false, status: 409, message: 'This vendor already has an order on this job, so nothing was added. Change that order in the app.' })
-    expect(await go()).toMatchObject({ ok: false, status: 409 })
-    expect(await draftRestockOrder(admin, ops, profile, { jobId: JOB, vendorId: VENDOR, items: [{ id: LINE, quantity: 0 }] })).toMatchObject({ ok: false, status: 400 })
+    const go = () => prepareRestock(admin, { ...ops, name: 'Office' }, { vendorId: VENDOR, items: [{ id: LINE, quantity: 4 }, { id: FILTER, quantity: '12' }] }, { tasksOn: true, now: NOW })
+    const r = await go()
+    expect(r).toMatchObject({ ok: true, text: 'Restock — Supply Co\nTrimmer line: 4 spool\nAir filter: 12 each' })
+    expect(db.tables.reminders).toHaveLength(1)
+    expect(db.tables.reminders[0]).toMatchObject({ assignee_user_id: OPS, due_on: TODAY, body: 'Order from Supply Co: Trimmer line: 4 spool; Air filter: 12 each', org_id: ORG })
+    const again = await go()
+    expect(again.ok && again.taskId).toBe(r.ok && r.taskId)
+    expect(db.tables.reminders).toHaveLength(1)
+    expect(db.tables.supplier_orders ?? []).toEqual([])
+    expect(db.tables.job_cost_lines ?? []).toEqual([])
+    expect(db.tables.ai_audit_log.map((a) => a.tool)).toEqual(['inventory.restock', 'inventory.restock'])
+  })
+
+  test('Tasks off: the list only; refused for non-managers, another company, bad amounts, another company\'s vendor', async () => {
+    const db = make()
+    const admin = db.client as unknown as SupabaseClient
+    expect(await prepareRestock(admin, ops, { vendorId: null, items: [{ id: LINE, quantity: 4 }] }, { tasksOn: false, now: NOW })).toEqual({ ok: true, text: 'Restock\nTrimmer line: 4 spool', taskId: null })
+    expect(db.tables.reminders).toHaveLength(0)
+    expect(await prepareRestock(admin, actor(TECH, false), { vendorId: null, items: [{ id: LINE, quantity: 4 }] }, { tasksOn: true })).toMatchObject({ ok: false, status: 403 })
+    expect(await prepareRestock(admin, { id: OUTSIDER, orgId: ORG_B, manage: true }, { vendorId: null, items: [{ id: LINE, quantity: 4 }] }, { tasksOn: false })).toMatchObject({ ok: false, status: 404 })
+    expect(await prepareRestock(admin, ops, { vendorId: null, items: [{ id: LINE, quantity: 0 }] }, { tasksOn: false })).toMatchObject({ ok: false, status: 400 })
+    expect(await prepareRestock(admin, { id: OUTSIDER, orgId: ORG_B, manage: true }, { vendorId: VENDOR, items: [] }, { tasksOn: false })).toMatchObject({ ok: false, status: 400 })
+    expect(restockListText(null, [{ name: 'A', qty: 1.5, unit: 'bag' }])).toBe('Restock\nA: 1.5 bag')
   })
 })
 

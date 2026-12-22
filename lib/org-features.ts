@@ -152,7 +152,7 @@ export const ORG_FEATURE_DEFS = {
   },
   inventory: {
     label: 'Inventory',
-    description: 'Items you keep in stock with a counted amount, a low-stock level and the usual vendor. Low stock shows on Today and one tap starts a draft purchase order (never sent on its own).',
+    description: 'Items you keep in stock with a counted amount, a low-stock level and the usual vendor. Low stock shows on Today and one tap makes a restock list to send your vendor, plus a task to place the order.',
     defaultOn: false,
   },
   materialOrdering: {
