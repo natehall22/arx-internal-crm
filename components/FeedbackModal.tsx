@@ -194,7 +194,6 @@ export default function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
             </div>
           )}
 
-
           {/* Error */}
           {error && (
             <div className="bg-red-50 border border-red-200 rounded-lg p-3">
