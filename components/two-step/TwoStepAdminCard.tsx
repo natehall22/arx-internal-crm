@@ -98,8 +98,8 @@ export default function TwoStepAdminCard() {
           <div className="flex flex-col gap-3">
             <p className={`text-[16px] ${INK}`}>
               {data.requireInApp
-                ? 'On: the iPhone app asks for two-step sign-in like the website.'
-                : 'Off: the iPhone app does not ask for two-step sign-in yet, so these people keep using it. While off, a password alone opens the app for them.'}
+                ? 'On: people who have not set up two-step sign-in cannot use the iPhone app until they do (on the website).'
+                : 'Off: people who have not set up two-step sign-in can keep using the iPhone app. Anyone who has set it up must enter their code in the app too.'}
             </p>
             <Button
               variant="secondary"
@@ -107,7 +107,7 @@ export default function TwoStepAdminCard() {
               loading={busy === 'app'}
               onClick={() => send('app', 'PUT', { requireInApp: !data.requireInApp }, 'Saved')}
             >
-              {data.requireInApp ? 'Stop requiring it in the iPhone app' : 'Require two-step in the iPhone app'}
+              {data.requireInApp ? 'Stop requiring set-up in the iPhone app' : 'Require two-step set-up in the iPhone app'}
             </Button>
           </div>
         </CardContent>

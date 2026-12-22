@@ -238,24 +238,24 @@ describe('enforcement in requireAuth / requireAuthApi (one place)', () => {
     signIn('own', 'aal2')
     await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'own' }, mfa: { need: 'ok', aal: 'aal2' } })
   })
-  test('iPhone app (Bearer): skipped while "Require two-step in the iPhone app" is off (default); the browser is not', async () => {
+  test('iPhone app (Bearer): someone with an app must enter the code there too, whatever the setting', async () => {
     person('ops', { role: 'operations' }, VERIFIED)
     signIn('ops', 'aal1', 'bearer')
-    await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'ops' } })
-    const client = createClient('u', 'k')
-    expect((await getUserMfaChecked(client, jwt('ops', 'aal1'))).data.user).toMatchObject({ id: 'ops' })
-    signIn('ops', 'aal1', 'cookie')
-    await expect(requireAuthApi()).rejects.toBeInstanceOf(MfaRequiredError)
-    expect((await getUserMfaChecked(client, jwt('ops', 'aal1'))).data.user).toBeNull()
-  })
-  test('iPhone app (Bearer) with the setting on is checked the same way', async () => {
-    orgSettings = { twoStep: { graceDays: 7, graceStartedAt: new Date().toISOString(), requireInApp: true } }
-    person('ops', { role: 'operations' }, VERIFIED)
-    signIn('ops', 'aal1', 'bearer')
+    await expect(requireAuthApi()).rejects.toMatchObject({ need: 'challenge' })
     expect((await getUserMfaChecked(createClient('u', 'k'), jwt('ops', 'aal1'))).data.user).toBeNull()
-    await expect(requireAuthApi()).rejects.toBeInstanceOf(MfaRequiredError)
     signIn('ops', 'aal2', 'bearer')
     await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'ops' } })
+  })
+  test('iPhone app (Bearer): set-up may be deferred while "Require two-step set-up in the iPhone app" is off; never in the browser', async () => {
+    orgSettings = { twoStep: { graceDays: 0, graceStartedAt: new Date(Date.now() - DAY).toISOString() } }
+    person('adm', { role: 'admin' })
+    signIn('adm', 'aal1', 'bearer')
+    await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'adm' } })
+    signIn('adm', 'aal1', 'cookie')
+    await expect(requireAuthApi()).rejects.toMatchObject({ need: 'enroll' })
+    orgSettings = { twoStep: { graceDays: 0, graceStartedAt: new Date(Date.now() - DAY).toISOString(), requireInApp: true } }
+    signIn('adm', 'aal1', 'bearer')
+    await expect(requireAuthApi()).rejects.toMatchObject({ need: 'enroll' })
   })
   test('grace: a required person with no app works while the window is open, then must set one up', async () => {
     person('adm', { role: 'admin' })
@@ -414,11 +414,15 @@ describe('the database migration (not applied)', () => {
   test('restrictive, authenticated only, the documented aal2-or-no-factor check, definer with search_path, exact rollback', () => {
     const fs = jest.requireActual('fs') as typeof import('fs')
     const sql = fs.readFileSync('supabase/migrations/202612220600_two_step_db_enforcement.sql', 'utf8')
-    expect(sql).toMatch(/as restrictive for all to authenticated using \(\(select arx_private\.mfa_level_ok\(\)\)\)/)
+    expect(sql).toMatch(/as restrictive for all to authenticated using \(\(select public\.mfa_level_ok\(\)\)\)/)
+    expect(sql).toMatch(/on storage\.objects as restrictive for all to authenticated/)
+    expect(sql).toMatch(/revoke all on function public\.mfa_level_ok\(\) from anon;/)
+    // live: authenticated has no USAGE on arx_private, so nothing the policies call may live there (supabase/tests/run-two-step-rls.sh)
+    expect(sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')).not.toMatch(/arx_private\./)
     expect(sql).toMatch(/security definer\s+set search_path = ''/)
     expect(sql).toMatch(/\(auth\.jwt\(\) ->> 'aal'\) = 'aal2'/)
     expect(sql).toMatch(/not exists \(\s*select 1 from auth\.mfa_factors f\s+where f\.user_id = auth\.uid\(\) and f\.status = 'verified'/)
     expect(sql).not.toMatch(/to service_role|to anon/)
-    expect(sql).toMatch(/-- ROLLBACK \(exact\):[\s\S]*drop table if exists public\.user_mfa_backup_codes;[\s\S]*drop function if exists arx_private\.mfa_level_ok\(\);/)
+    expect(sql).toMatch(/-- ROLLBACK \(exact\):[\s\S]*drop table if exists public\.user_mfa_backup_codes;[\s\S]*drop function if exists public\.mfa_level_ok\(\);/)
   })
 })

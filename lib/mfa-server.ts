@@ -11,7 +11,6 @@
  * - Audit: `permission_audit` rows with permission_name 'two_step_sign_in' (set up = 'grant', removed / reset = 'default').
  */
 import { createHmac, randomInt, timingSafeEqual } from 'crypto'
-import { headers } from 'next/headers'
 import { AuthError, type SupabaseClient, type User as AuthUser } from '@supabase/supabase-js'
 
 import { hasVerifiedFactor, MFA_BACKUP_CODE_COUNT, readMfaSettings, mfaGraceEndsAt, mfaGraceOpen, tokenAal, type MfaSettings } from '@/lib/mfa'
@@ -19,7 +18,6 @@ import { mergeOrgSettings } from '@/lib/org-settings'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import { createServiceClient } from '@/lib/supabase/service'
 
 export const MFA_AUDIT_PERMISSION = 'two_step_sign_in'
 
@@ -43,7 +41,7 @@ export async function loadMfaSettings(admin: SupabaseClient, orgId: string | nul
   }
 }
 
-/** "Require two-step in the iPhone app" (Bearer requests). Unreadable = off, the setting's default. */
+/** "Require two-step set-up in the iPhone app" (Bearer requests may defer set-up while off). Unreadable = off, the default. */
 export async function mfaRequiredInApp(admin: SupabaseClient, orgId: string | null | undefined): Promise<boolean> {
   return (await loadMfaSettings(admin, orgId)).requireInApp
 }
@@ -74,27 +72,12 @@ export async function getUserMfaChecked(client: { auth: AuthLike }, token?: stri
     t = data.session?.access_token ?? null
   }
   if (tokenAal(t) !== 'aal2') {
-    // The iPhone app's Bearer token skips the rule while the company's "Require two-step in the iPhone app" is off.
-    if (t && bearerToken() === t) {
-      const admin = createServiceClient()
-      // org-scope-ok: the caller's own row by their verified user id, to find their company's setting
-      const { data: me } = await admin.from('users').select('org_id').eq('id', user.id).maybeSingle()
-      if (!(await mfaRequiredInApp(admin, (me as { org_id?: string } | null)?.org_id))) return res
-    }
+    // Never skipped for Bearer (the iPhone app enters the code like the web): this drop-in only ever refuses 'challenge'.
     return { data: { user: null }, error: new AuthError('Two-step sign-in required', 401, 'mfa_required') } as UserResponse
   }
   return res
 }
 
-/** The request's own Bearer token, if it sent one (null outside a request). */
-function bearerToken(): string | null {
-  try {
-    const h = headers().get('authorization') ?? ''
-    return /^bearer\s/i.test(h) ? h.slice(7).trim() : null
-  } catch {
-    return null
-  }
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // GoTrue factor calls with the person's own token.
