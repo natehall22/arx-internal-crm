@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import RoleDashboardSettings, { type GoalCheck } from '@/components/dashboard/RoleDashboardSettings'
+import TodayCardsSettings, { type TodayLoaded, type TodayOffered } from '@/components/dashboard/TodayCardsSettings'
 import type { DashboardMode } from '@/lib/dashboard-cards'
 import type { DashboardRoleSettings } from '@/lib/dashboard-roles'
 
@@ -26,6 +27,9 @@ type Loaded = {
   canSwitchRoles?: boolean
   canEditRoleGoals?: boolean
   goalCheck?: GoalCheck | null
+  today?: TodayLoaded
+  todayOffered?: TodayOffered
+  canEditToday?: boolean
 }
 
 const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
@@ -90,6 +94,9 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
     <>
     {data.roles && (data.canSwitchRoles || data.canEditRoleGoals) ? (
       <RoleDashboardSettings roles={data.roles} canSwitch={!!data.canSwitchRoles} canEditGoals={!!data.canEditRoleGoals} goalCheck={data.goalCheck ?? null} onSaved={() => void load(editingMode)} />
+    ) : null}
+    {data.today && data.todayOffered ? (
+      <TodayCardsSettings today={data.today} offered={data.todayOffered} canEdit={!!data.canEditToday} onSaved={() => void load(editingMode)} />
     ) : null}
     <section className="bg-white rounded-xl shadow-sm p-4 sm:p-6 mb-6" aria-label="Dashboard cards">
       <h2 className="text-lg font-semibold text-gray-900 mb-1">Dashboard cards</h2>

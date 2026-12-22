@@ -22,9 +22,11 @@ describe('roofing is unchanged by the simple-quote / start / tiles work', () => 
   it('an org with nothing stored resolves exactly like roofing', () => {
     expect(clientOrgProfile(resolveOrgProfile({})).hiddenLeadSources).toEqual([])
   })
-  it('today page keeps the roofing tiles verbatim behind the profile branch', () => {
+  it('today keeps the roofing tiles: setters on the page, the closer / owner week as catalog cards the owner can put on any role (2026-12-22)', () => {
     const src = read('app/today/page.tsx')
-    for (const label of ['Sits this week', 'Sales this week', 'Inspections set', 'Appointments', 'Doors this week']) expect(src).toContain(`'${label}'`)
+    for (const label of ['Doors this week', 'Inspections set']) expect(src).toContain(`'${label}'`)
+    const catalog = read('lib/dashboard-cards.ts')
+    for (const label of ['Sits this week', 'Sales this week', 'Inspections set', 'Appointments']) expect(catalog).toContain(`label: '${label}'`)
   })
   it('reports page keeps the roofing KPI row and cards in today’s order', () => {
     const src = read('app/reports/page.tsx')

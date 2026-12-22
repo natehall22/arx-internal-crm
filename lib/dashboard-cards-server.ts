@@ -7,7 +7,7 @@
  *     queue / screen already uses — and a failed read is a dash, never a false 0.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { fromZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 
 import {
   DASHBOARD_CARDS,
@@ -237,9 +237,40 @@ export function cardBounds(win: DashboardWindow, dataset: ReportSpec['dataset'],
   return day ? { start: win.from, end: win.weekEnd } : { start: win.fromIso, end: win.toIso }
 }
 
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * The same span one period earlier, for Today's trend line (2026-12-22): this month so far → the same days of last month (cut
+ * to that month's length), this week so far → the same days and time last week. Instants through the time-zone database
+ * (right on both clock-change days); day-dated views get days. `vs` is what the change line says after the percent.
+ */
+export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['dataset'], range: 'week' | 'month'): { start: string; end: string; vs: string } {
+  const win = dashboardWindow(now, timeZone)
+  const day = DATASETS[dataset].dateColumnIsDay
+  const hms = formatInTimeZone(now, timeZone, 'HH:mm:ss.SSS')
+  if (range === 'week') {
+    const start = addDaysYmd(win.from, -7)
+    const endDay = addDaysYmd(win.today, -7)
+    return day
+      ? { start, end: endDay, vs: 'vs same days last week' }
+      : { start: dayStartIso(start, timeZone), end: fromZonedTime(`${endDay}T${hms}`, timeZone).toISOString(), vs: 'vs same days last week' }
+  }
+  const dom = Number(win.today.slice(8, 10))
+  const prevStart = addDaysYmd(win.monthStart, -1).slice(0, 7) + '-01'
+  const prevLen = Number(addDaysYmd(win.monthStart, -1).slice(8, 10))
+  const days = Math.min(dom, prevLen)
+  const endDay = `${prevStart.slice(0, 8)}${String(days).padStart(2, '0')}`
+  const mon = MONTH_SHORT[Number(prevStart.slice(5, 7)) - 1]
+  const vs = days === 1 ? `vs ${mon} 1` : `vs ${mon} 1–${days}`
+  if (day) return { start: prevStart, end: endDay, vs }
+  // Past the end of a shorter month (Mar 30 vs Feb), the whole of last month counts.
+  const end = dom > prevLen ? new Date(Date.parse(win.monthStartIso) - 1).toISOString() : fromZonedTime(`${endDay}T${hms}`, timeZone).toISOString()
+  return { start: dayStartIso(prevStart, timeZone), end, vs }
+}
+
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
@@ -297,6 +328,7 @@ export async function loadDashboardCardData(
     runMonth: async (spec) => runReport(admin, await reportCtx(), spec, { bounds: cardBounds(win, spec.dataset, 'month') }),
     runSpec: async (spec) => runReport(admin, await reportCtx(), spec),
     roleSettings: args.roleSettings,
+    lastWeekSoFar: () => previousSpan(now, win.timeZone, 'sales', 'week'),
   }
   // The books cards (collected this week): money:record is enough, so the report runs with the money fence open for THIS card
   // only (it reads one collected total, never cost, profit or pay) and over the company, not the viewer's own deals.
@@ -334,6 +366,12 @@ export async function loadDashboardCardData(
         }
         const rate = src.spec.metric.kind === 'rate'
         const value = rate ? (r.scanned > 0 ? Number(r.rows[0]?.value ?? 0) : null) : r.summary?.value ?? 0
+        if (args.compare && !rate && src.range !== 'spec') {
+          // The same spec, same viewer scope and money fence, over the same span one period earlier. A failed read = no trend line.
+          const span = previousSpan(now, win.timeZone, src.spec.dataset, src.range)
+          const prev = await runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null })
+          return { ...tile(card, goal, value), previous: prev, vs: span.vs }
+        }
         return tile(card, goal, value)
       }
       // An existing screen drawn whole (the operations dashboard): it loads its own numbers through its own gated API. A person

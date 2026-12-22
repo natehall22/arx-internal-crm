@@ -1512,7 +1512,7 @@ function dayViews(entries: TimeEntry[], view: (e: TimeEntry) => TimeListEntry, t
 }
 
 /** "Stop label" per work order and "Job 26-0141" per job, for the list. */
-async function loadWhereLabels(admin: SupabaseClient, orgId: string, entries: TimeEntry[]): Promise<Map<string, string>> {
+export async function loadWhereLabels(admin: SupabaseClient, orgId: string, entries: TimeEntry[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const db = orgDb(admin, orgId)
   const woIds = Array.from(new Set(entries.flatMap((e) => entryStops(e).map((st) => st.workOrderId)).filter(Boolean) as string[]))

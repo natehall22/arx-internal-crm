@@ -23,6 +23,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { unpaidTotals } from '@/lib/billing-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { listReminders, reminderHref } from '@/lib/reminders'
@@ -41,7 +42,7 @@ export type TodayKind = 'setter' | 'ops' | 'owner' | 'closer' | 'crew'
 export type QueueItem = { id: string; title: string; detail: string; href: string; ref: string; note: string; phone?: string | null; /** A reminder row: the card shows a Done button for it. */ reminderId?: string
   /** A reminder about a customer / property when the viewer may make visits: what the "Make a visit" sheet starts with. */
   visit?: { customerId: string; propertyId: string | null; date: string; today: string; text: string } }
-export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[] }
+export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number }
 
 export function todayKindFor(args: { role: string | null | undefined; isSuperuser: boolean; canJobBoard: boolean; customRoleName?: string | null; customRoleDisplayName?: string | null }): TodayKind {
   // A super admin is the owner whatever their role slug says (Precision's owner holds role 'operations').
@@ -736,6 +737,7 @@ export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: stri
     // Past the read cap the count is a floor: say so rather than print a wrong exact number.
     title: loaded?.capped ? 'Unpaid invoices (oldest 5,000 checked)' : 'Unpaid invoices',
     count: rows.length,
+    overdue: unpaidTotals(rows, today).overdueCount,
     empty: 'No unpaid invoices.',
     items: rows.slice(0, cap).map((r) => {
       const due = r.dueAt ? r.dueAt.slice(0, 10) : null

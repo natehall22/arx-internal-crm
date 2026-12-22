@@ -73,7 +73,6 @@
     "components/InspectionStatusCard.tsx": 13,
     "components/leads/LeadInspectionScheduleModal.tsx": 3,
     "components/leads/LeadWorkflowInspectionScheduler.tsx": 1,
-    "components/Nav.tsx": 2,
     "components/opportunities/DeleteRoofMeasurementButton.tsx": 1,
     "components/opportunities/InsideSalesFollowUpDrawer.tsx": 8,
     "components/ops/CreateInvoiceModal.tsx": 2,

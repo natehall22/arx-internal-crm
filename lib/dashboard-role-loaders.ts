@@ -76,6 +76,8 @@ export type RoleCtx = {
   reportCtx: () => Promise<ReportContext>
   /** The company's role-dashboard settings (goal type per role). Left out = the defaults. */
   roleSettings?: DashboardRoleSettings
+  /** Last week's Sunday 00:00 up to this moment's time last week, as instants in the company's zone (right on clock-change days). */
+  lastWeekSoFar: () => { start: string; end: string }
 }
 
 const ROW_CAP = 8
@@ -357,6 +359,16 @@ async function office(ctx: RoleCtx, card: DashboardCard, measure: string): Promi
       rows: Array.from(crews.entries()).sort((a, b) => b[1].left - a[1].left || a[1].name.localeCompare(b[1].name)).map(([id, c]) => ({ id, name: c.name, values: [c.left, c.done, c.skipped] })),
     }
   }
+  if (measure === 'notAssigned') {
+    // Today's "Not assigned" (2026-12-22): the SAME lists Today shows, counted — a service company's visits this week with no crew,
+    // otherwise sold jobs with no date (loadOpsQueues' "Jobs to schedule", lots included). A failed read throws: the card shows a dash.
+    if (ctx.features?.servicePlans === true) {
+      const q = await loadUnassignedVisitsQueue(ctx.admin, ctx.orgId, ctx.now, 0)
+      return tile(card, null, q.count, { sub: 'Visits this week with no crew' })
+    }
+    const [q] = await loadOpsQueues(ctx.admin, ctx.orgId, { only: 'jobs-to-schedule' })
+    return tile(card, null, q?.count ?? 0, { sub: 'Sold, no date yet' })
+  }
   // crewsToday is the only office card left as a card (a per-crew table of numbers). The to-do lists it used to carry
   // (visits left from earlier days, skipped visits, unassigned visits and jobs, calls to return) are Today's own queues.
   throw new Error(`unknown office measure: ${measure}`)
@@ -402,6 +414,21 @@ function unsignedQuotes(ctx: RoleCtx): ReturnType<typeof listUnsignedProposals> 
   return p
 }
 
+/** This week's and the same days last week's period rows, read once per page (several week cards share them). */
+const weekRowsRead = new WeakMap<RoleCtx, Promise<{ cur: Awaited<ReturnType<typeof fetchPeriodMetricRows>>; prev: Awaited<ReturnType<typeof fetchPeriodMetricRows>> | null }>>()
+function weekPeriodRows(ctx: RoleCtx) {
+  let p = weekRowsRead.get(ctx)
+  if (!p) {
+    const last = ctx.lastWeekSoFar()
+    p = Promise.all([
+      fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: ctx.win.fromIso, endIso: ctx.win.toIso }),
+      fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: last.start, endIso: last.end }).catch((e) => { console.error('dashboard: last week failed', e); return null }),
+    ]).then(([cur, prev]) => ({ cur, prev }))
+    weekRowsRead.set(ctx, p)
+  }
+  return p
+}
+
 async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
   const { win, viewer } = ctx
   const owner = isOwner(viewer)
@@ -433,6 +460,18 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     if (!showMoney) return tile(card, goal, null, { unavailable: n })
     if (priced.length === 0) return tile(card, goal, null, { sub: `${n} · none has a price` })
     return tile(card, goal, Math.round(total * 100) / 100, { sub: unpriced ? `${n} · ${unpriced} with no price` : n })
+  }
+  if (measure.startsWith('week:')) {
+    // The field-sales week (the numbers Today showed before 2026-12-22): the board's own counts, this week vs the same days last
+    // week, the company's Sunday–Saturday. Owner = the company; anyone else = their own (closer lane, like the old Today tiles).
+    const metric = measure.slice(5) as 'sits' | 'sales' | 'inspectionsSet' | 'calendar'
+    const { cur, prev } = await weekPeriodRows(ctx)
+    // Office saw the company's sales on Today before 2026-12-22 (its only tile): office and owners count the company.
+    const scope = owner || viewer.audiences.has('office') ? null : new Set([ctx.profile.id])
+    const opts = { setterLane: false, contactDispositionIdSet: getContactDispositionIdSet(undefined) }
+    const value = summarizePeriodRows(cur, scope, opts)[metric]
+    const previous = prev ? summarizePeriodRows(prev, scope, opts)[metric] : null
+    return { ...tile(card, goal, value), previous, vs: 'vs same days last week' }
   }
   if (measure === 'winRateMonth') {
     // Win rate (owner, 2026-12-17) = won ÷ (won + lost) for deals CLOSED this calendar month in the company's zone.

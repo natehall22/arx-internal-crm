@@ -44,6 +44,12 @@ import type { TimeWeek } from '@/lib/time-tracking-db'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import AdminUsersPage from '@/app/admin/users/page'
 import { PageHeader } from '@/components/ui/page-header'
+import { TodayTop } from '@/components/today/TodayTop'
+import { TeamList } from '@/components/team/TeamList'
+import { todayTile } from '@/lib/today-cards'
+import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
+import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
+import type { CardData as TodayCardData } from '@/lib/dashboard-cards'
 import WhatsNewView from '@/components/WhatsNewView'
 import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
@@ -475,6 +481,52 @@ function SoftWashHere() {
   const token = 'harness-quote-token-harness-quote-token-ab'
   if (typeof window !== 'undefined') saveRepStep(token, { email: 'pat@example.test', phone: '7045559999', gps: null, sentTo: 'p•••@example.test' })
   return <QuoteClient token={token} view={HARNESS_SOFTWASH_VIEW} />
+}
+
+
+/** Today (2026-12-22) as the server hands it over, per role: cards drawn by the real todayTile, the strip by buildNeedsYouStrip, team by teamStatusFor. */
+function harnessToday(role: 'owner' | 'office' | 'sales' | 'field', teamPage = false) {
+  const now = new Date('2026-12-21T19:00:00Z')
+  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
+  const tz = DEFAULT_TIMEZONE
+  const cards: Record<string, TodayCardData[]> = {
+    owner: [
+      { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21' },
+      { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 40364, goal: null, dialShare: 0.324 },
+      { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub: '7 quotes out, not signed' },
+      { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 9, goal: null },
+    ],
+    office: [
+      { kind: 'tile', key: 'jobs-today', label: 'Jobs on the schedule today', display: 'count', value: 4, goal: null },
+      { kind: 'tile', key: 'office-not-assigned', label: 'Not assigned', display: 'count', value: 1, goal: null, sub: 'Sold, no date yet' },
+      { kind: 'tile', key: 'unpaid-overdue', label: 'Unpaid and overdue', display: 'money', value: 8420, goal: null, sub: '6 unpaid · 2 overdue' },
+    ],
+    sales: [
+      { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote sent yet', values: [4] }, { id: 'quote', name: 'Quote sent, not signed', values: [3] }], empty: '', failed: false },
+      { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 42150, goal: null, sub: '3 quotes out, not signed' },
+      { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null, sub: '3 of 8 closed this month' },
+    ],
+    field: [],
+  }
+  const tiles = role === 'field'
+    ? [{ key: 'doors', label: 'Doors this week', value: 142, compare: { current: 142, previous: 120, vs: 'vs last week' } }, { key: 'sets', label: 'Inspections set', value: 6, compare: { current: 6, previous: 7, vs: 'vs last week' } }]
+    : cards[role].flatMap((c) => { const t = todayTile(c, { marginTarget: 35, href: '#' }); return t ? [t] : [] })
+  const strip = role === 'owner'
+    ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' }, marginUnderTarget: { count: 1, href: '#' }, payApprovals: { count: 3, href: '#' }, aiDrafts: { count: 1, href: '#' } })
+    : role === 'office' ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' } }) : []
+  const person = (userId: string, name: string, r: string, sig: Parameters<typeof teamStatusFor>[0], secs: number) => ({ userId, name, role: r, status: teamStatusFor(sig, now, tz), hours: hoursLabel(secs) })
+  const team = role === 'owner' || role === 'office' ? sortTeam([
+    person('1', 'James Carter', 'Field Tech', { clock: { startedAt: ago(7 * 60 + 58), where: 'Golden Lot 18' }, lastSeenAt: ago(1) }, 36 * 3600),
+    person('2', 'Taylor Reed', 'Field Tech', { clock: { startedAt: ago(11 * 60 + 10), where: 'Pafford Lot 12' } }, 41.5 * 3600),
+    person('3', 'Sam Ellis', 'Field Tech', { clock: { startedAt: ago(300), where: 'Lot 9', onBreak: { since: ago(12) } } }, 28 * 3600),
+    person('4', 'Amelia Duren', 'Sales Rep', { appointment: { startsAt: ago(30), label: null } }, 0),
+    person('5', 'Chris Davis', 'Setter', { lastKnockAt: ago(4) }, 0),
+    person('6', 'Morgan Lee', 'Operations', { lastSeenAt: ago(2) }, 38 * 3600),
+    person('7', 'Jordan Blake', 'Field Tech', { lastSeenAt: ago(60 * 20) }, 35.5 * 3600),
+  ]) : null
+  if (teamPage && team) return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Team" /><TeamList people={team} variant="grid" /></main></div>
+  const summary = role === 'owner' ? '3 on a job · 7 things need you' : role === 'office' ? '4 jobs today · 1 not assigned · 3 on a job · 2 things need you' : ''
+  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} /></main></div>
 }
 
 export default function Harness({ params }: { params: { screen: string } }) {
@@ -942,6 +994,16 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_OFFICE_DASHBOARD} canEdit={false} /></div>
     case 'dashboard-my-day':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Tony" cards={HARNESS_MY_DAY} canEdit={false} /></div>
+    case 'today-owner':
+      return harnessToday('owner')
+    case 'today-office':
+      return harnessToday('office')
+    case 'today-sales':
+      return harnessToday('sales')
+    case 'today-field':
+      return harnessToday('field')
+    case 'team-page':
+      return harnessToday('owner', true)
     case 'dashboard-empty':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_EMPTY_DASHBOARD} canEdit emptyStart /></div>
     case 'dashboard-role-owner':

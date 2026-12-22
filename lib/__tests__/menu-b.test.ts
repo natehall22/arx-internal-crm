@@ -32,7 +32,7 @@ describe('menu B', () => {
     expect(g[1].items.map((i) => i.label).slice(0, 4)).toEqual(['Pipeline', 'Proposals', 'Customers', 'Canvass'])
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
     expect(g[3].items.map((i) => i.label).slice(0, 3)).toEqual(['Invoices', 'Payroll', 'Reports'])
-    expect(UNBUILT_MENU_ITEMS).toEqual(['builders', 'dispatch', 'tasks', 'team', 'equipment', 'inventory'])
+    expect(UNBUILT_MENU_ITEMS).toEqual(['builders', 'dispatch', 'tasks', 'equipment', 'inventory'])
   })
 
   it('a service company keeps its own section order and words inside the groups', () => {
@@ -80,5 +80,15 @@ describe('menu B', () => {
     expect(bar(setter)).toEqual(['Today', 'Pipeline', 'Canvass'])
     expect(bar(crew)).toEqual(['Today'])
     expect(bar(owner, ['today', 'customers', 'jobs'])).toEqual(['Today', 'Customers', 'Jobs', 'Pipeline'])
+  })
+
+  it('Team (who’s where) shows under Run only when the server says this person may see it (owners / office, setting on)', () => {
+    expect(rows(owner)).not.toContain('/team')
+    const withTeam = ctx({ ...owner, flags: { ...owner.flags, teamStatus: true } })
+    const run = menuGroups(visibleNav(withTeam)).find((g) => g.id === 'run')!
+    expect(run.items.map((i) => i.label)).toContain('Team')
+    // Field roles never get the flag (canViewTeamStatus: no job board, field-role deny), so their menu has no Team row.
+    expect(rows(setter)).not.toContain('/team')
+    expect(rows(crew)).not.toContain('/team')
   })
 })

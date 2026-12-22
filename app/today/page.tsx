@@ -12,16 +12,13 @@ import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCar
 import { loadWaitingForSignature } from '@/lib/signing/waiting'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import { NeedsDoingList } from '@/components/today/NeedsDoingList'
-import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import type { StatTile } from '@/components/ui/stat-tiles'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
 import { getDateRangeForTimeFrame, getPreviousEqualWeekRange } from '@/lib/date-ranges'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { hasFinancials } from '@/lib/financials-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
-import { loadBilledLast7Days } from '@/lib/billed-recent'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { loadFinishSetup } from '@/lib/finish-setup'
@@ -33,20 +30,19 @@ import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { opensMyDay, todayKindFor, type TodayKind } from '@/lib/today'
+import { opensMyDay, todayKindFor } from '@/lib/today'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { loadNeedsYouStrip, loadTodayKpis } from '@/lib/today-cards-server'
+import { needsYouTotal } from '@/lib/needs-you-strip'
+import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
+import { todayGreeting } from '@/lib/today-greeting'
+import { TodayTop } from '@/components/today/TodayTop'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
-
-const TITLE: Record<TodayKind, string> = {
-  closer: 'Today',
-  ops: 'Today',
-  owner: 'Today',
-  setter: 'Today',
-  crew: 'Today',
-}
 
 export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
@@ -77,82 +73,86 @@ export default async function TodayPage() {
   const myDayPromise = loadMyDayCards(admin, profile, orgProfile.features).catch((e) => { console.error('today: my day failed', e); return [] as CardData[] })
   // A new company's owner gets a "Finish setup" checklist until every step is done (never the original company; hides itself).
   const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
+  // The company's settings (Today's cards per role, the margin target, team status on / off) and its time zone (greeting, dates).
+  const orgSettingsPromise: Promise<unknown> = Promise.resolve(admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()).then((r) => (r.data as { settings?: unknown } | null)?.settings ?? null, () => null)
+  const timeZonePromise = loadOrgTimeZone(admin, profile.org_id).catch(() => DEFAULT_TIMEZONE)
+  // Today's number cards by role (owner decision 2026-12-22): owners, office and sales get their role's catalog cards (the owner
+  // sets them per role in Settings); crew keep My day; setters keep their door numbers below. Money cards are cut on the server.
+  const roleCards = kind === 'owner' || kind === 'ops' || kind === 'closer'
+  const kpisPromise = roleCards ? orgSettingsPromise.then((settings) => loadTodayKpis(admin, profile, settings, orgProfile.features, { terms: orgProfile.terms })).catch((e) => { console.error('today: role cards failed', e); return null }) : Promise.resolve(null)
+  // Setters: doors and inspections this week, with last week's equal window (the same loader, never a second definition).
   const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
-  // A crew member (Field Tech) has no sales numbers: nothing is read for them.
-  const rowsPromise = kind === 'crew' ? Promise.resolve({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
-  // The ticker's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition). Crew has no numbers.
   const prevWeek = getPreviousEqualWeekRange(DEFAULT_TIMEZONE)
-  const prevRowsPromise = kind === 'crew' || orgProfile.today.ownerTiles ? Promise.resolve(null) : fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
-  // Service companies (industry profile `today.ownerTiles`): this week in their own terms, each number from an existing
-  // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
-  const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
-  const billedWeekPromise = profileTiles?.includes('billed-week') && hasFinancials(perms)
-    ? loadBilledLast7Days(admin, profile)
-    : Promise.resolve(undefined)
+  const setterRowsPromise = kind === 'setter'
+    ? Promise.all([
+        fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() }),
+        fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null }),
+      ])
+    : Promise.resolve(null)
+  // Who's where: owners and office, company setting on, never field roles (lib/team-status.ts). A failed read hides the card.
+  const teamPromise = kind === 'owner' || kind === 'ops'
+    ? orgSettingsPromise.then(async (settings) => ((await canViewTeamStatus(admin, profile as never, perms, settings)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
+    : Promise.resolve(null)
+  const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
   const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
   // Waiting for a signature (never rejects; a failed read is an empty queue).
   const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
-  const [rows, prevRows, todayQueues, billedWeek, finishSetup, myDayCards, waiting, signatures] = await Promise.all([
-    rowsPromise,
-    prevRowsPromise,
+  const [setterRows, todayQueues, finishSetup, myDayCards, waiting, signatures, kpis, team, timeZone, canOpenBilling] = await Promise.all([
+    setterRowsPromise,
     loadTodayQueues(admin, profile, { kind, perms, orgProfile }),
-    billedWeekPromise,
     finishSetupPromise,
     myDayPromise,
     waitingPromise,
     signaturesPromise,
+    kpisPromise,
+    teamPromise,
+    timeZonePromise,
+    canOpenBillingPromise,
   ])
-  const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
-  const mine = summarizePeriodRows(rows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts)
-
-  const prev = prevRows ? summarizePeriodRows(prevRows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts) : null
+  const { queues, needsYou, needsYouAudience } = todayQueues
+  // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
+  const strip = await loadNeedsYouStrip(admin, profile, {
+    kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: kpis?.financials ?? false,
+    marginTarget: kpis?.marginTarget ?? null, categoryLimited: categoryScopeOf(profile).limited,
+  }).catch((e) => { console.error('today: needs-you strip failed', e); return [] })
+  const opts = { setterLane: true, contactDispositionIdSet: getContactDispositionIdSet(undefined) }
+  const mine = setterRows ? summarizePeriodRows(setterRows[0], new Set([profile.id]), opts) : null
+  const prev = setterRows?.[1] ? summarizePeriodRows(setterRows[1], new Set([profile.id]), opts) : null
   const vs = 'vs last week'
-  const { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices } = todayQueues
-  const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-  const profileTileList = (profileTiles ?? []).flatMap<{ key: string; label: string; value: string | number }>((key) => {
-    // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
-    if (key === 'visits-left-today') return visitsOn ? [{ key: 'visits-left', label: `${orgProfile.terms.visits} left today`, value: visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
-    if (key === 'unpaid-invoices') return unpaidInvoices ? [{ key: 'unpaid-invoices', label: 'Unpaid invoices', value: unpaidInvoices.empty.includes('couldn’t load') ? '—' : unpaidInvoices.count }] : []
-    return billedWeek === undefined ? [] : [{ key: 'billed-7d', label: 'Billed, last 7 days', value: billedWeek === null ? '—' : usd(billedWeek) }]
-  })
   const t = (label: string, cur: number, previous: number | undefined, href?: string): StatTile => ({ key: label.toLowerCase().replace(/\W+/g, '-'), label, value: cur, href, compare: { current: cur, previous, vs } })
-  const tiles: StatTile[] =
-    profileTiles
-      ? profileTileList
-      : kind === 'setter'
-      ? [t('Doors this week', mine.doors, prev?.doors), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet)]
-      : kind === 'ops'
-        ? [t('Sales this week', mine.sales, prev?.sales)]
-        : kind === 'crew'
-        ? []
-        : [
-            t('Sits this week', mine.sits, prev?.sits),
-            t('Sales this week', mine.sales, prev?.sales),
-            t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet),
-            t('Appointments', mine.calendar, prev?.calendar),
-          ]
+  const tiles: StatTile[] = kpis ? kpis.tiles : mine ? [t('Doors this week', mine.doors, prev?.doors), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet)] : []
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(myDayCards, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
+  // The hero: the company's day and a greeting, then a one-line summary built from the numbers already on this page.
+  const hello = todayGreeting(new Date(), timeZone, (profile as { full_name?: string | null }).full_name ?? null)
+  const tileValue = (key: string) => { const x = tiles.find((y) => y.key === key); return typeof x?.value === 'number' ? x.value : null }
+  const jobsToday = tileValue('jobs-today')
+  const notAssigned = tileValue('office-not-assigned')
+  const onJob = team ? team.people.filter((p) => p.status.tier === 'on_job' || p.status.tier === 'on_break').length : null
+  const needsCount = needsYouTotal(strip)
+  const summary = [
+    jobsToday !== null ? `${jobsToday} ${jobsToday === 1 ? orgProfile.terms.job.toLowerCase() : orgProfile.terms.jobs.toLowerCase()} today` : null,
+    notAssigned ? `${notAssigned} not assigned` : null,
+    onJob ? `${onJob} on a job` : null,
+    needsCount ? `${needsCount} ${needsCount === 1 ? 'thing needs' : 'things need'} you` : null,
+  ].filter(Boolean).join(' · ')
+  const actions = canvassOn || orgProfile.features.reminders || ledCrews > 0 ? (
+    <>
+      {ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : null}
+      {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
+      {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
+      {orgProfile.features.reminders ? <RemindButton refreshPage /> : null}
+      {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
+      {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
+    </>
+  ) : undefined
 
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <PageHeader
-          title={TITLE[kind]}
-          actions={canvassOn || orgProfile.features.reminders || ledCrews > 0 ? (
-            <>
-              {ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : null}
-              {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
-              {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
-              {orgProfile.features.reminders ? <RemindButton refreshPage /> : null}
-              {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
-              {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
-            </>
-          ) : undefined}
-        />
-        {tiles.length > 0 ? <section aria-label="This week"><StatTiles tiles={tiles} /></section> : null}
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}

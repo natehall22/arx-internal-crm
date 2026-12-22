@@ -147,6 +147,10 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── OFFICE · Today's problems ────────────────────────────────────────────────────────────────────────────────
   L({ key: 'office-crews-today', label: 'Crews today', description: 'Each crew’s visits left and done today, and visits still open from earlier days.', group: 'Problems', audience: ['office'], money: null, season: 'in', requires: 'servicePlans', display: 'leaderboard', loader: 'office', measure: 'crewsToday' }),
 
+  // Today's office cards (2026-12-22): work nobody is on yet — sold jobs with no date (the "Jobs to schedule" list) or, for a
+  // service company, visits this week with no crew (the "Visits with no crew" list). Counted from those same lists.
+  L({ key: 'office-not-assigned', label: 'Not assigned', description: 'Sold jobs with no date yet, or (service companies) visits this week with no crew: the same lists as on Today, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'count', loader: 'office', measure: 'notAssigned' }),
+
   // ── SALES · My numbers ───────────────────────────────────────────────────────────────────────────────────────
   L({ key: 'my-quotes-out', label: 'Quotes waiting on a customer', description: 'Sent quotes still unsigned, oldest first, with the amount and how long they have waited. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'list', loader: 'sales', measure: 'quotesOut' }),
   L({ key: 'won-vs-lost', label: 'Won vs lost', description: 'Deals opened in the last 30 days: how many were won, lost and are still open. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'wonLost' }),
@@ -177,6 +181,16 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   { key: 'dollars-sold-month', label: 'Sold this month', description: 'Signed sales this calendar month. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
   L({ key: 'open-pipeline', label: 'Quotes out (not signed)', description: 'The dollars on sent quotes still waiting on a customer: the same quotes and total as “Quotes waiting on a customer”. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money', loader: 'sales', measure: 'quotesTotal' }),
+  // The field-sales week (the numbers Today showed owners and closers before 2026-12-22), kept as cards so no role loses them: the
+  // owner can put them on any role's Today. The board's own period counts (fetchPeriodMetricRows / summarizePeriodRows), the
+  // company's Sunday–Saturday; an owner sees the company, everyone else their own. Door-knocking companies only.
+  L({ key: 'sits-week', label: 'Sits this week', description: 'Appointments sat this week (the scoreboard’s count). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, requires: 'canvassing', display: 'count', loader: 'sales', measure: 'week:sits' }),
+  L({ key: 'sales-week', label: 'Sales this week', description: 'Sales this week, one per deal (the scoreboard’s count). Owners and office see the company; a salesperson sees their own.', group: 'Sales', audience: ['owner', 'office', 'sales'], money: null, requires: 'canvassing', display: 'count', loader: 'sales', measure: 'week:sales' }),
+  L({ key: 'inspections-set-week', label: 'Inspections set', description: 'Inspections set this week (the scoreboard’s count). A salesperson sees the ones they set.', group: 'Sales', audience: ['owner', 'sales'], money: null, requires: 'canvassing', display: 'count', loader: 'sales', measure: 'week:inspectionsSet' }), // roofing-ok: canvassing-only card
+  L({ key: 'appointments-week', label: 'Appointments', description: 'Appointments on the calendar this week. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, requires: 'canvassing', display: 'count', loader: 'sales', measure: 'week:calendar' }),
+  // Revenue this month (Today's owner card, 2026-12-22): billed, the SAME report and column as "Billed this week", for the calendar month.
+  { key: 'revenue-month', label: 'Revenue this month', description: 'Job contracts and service invoices billed this calendar month, sales tax included (the Revenue report).', group: 'Money', audience: ['owner'], money: 'financials', display: 'money',
+    source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'billed' } }) } },
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
   L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
@@ -336,6 +350,13 @@ export type TileData = {
   group?: CardGroup
   /** Numbers behind the main one, drawn as bars (Profit and margin: sold vs job costs). Same display rules as `value`. */
   parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
+  /**
+   * The same number over the same span one period earlier (Today's trend line: "▲ 12% vs Nov 1–21"), from the same report with
+   * earlier bounds — never a second definition. Absent = no comparison was asked for or this card has none.
+   */
+  previous?: number | null
+  /** What `previous` covers, said after the change ("vs Nov 1–21"). */
+  vs?: string
   /** Only people with reports:financials see this card: said on the card ("Owners only"). */
   ownersOnly?: boolean
   /**
