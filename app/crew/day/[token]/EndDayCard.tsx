@@ -37,13 +37,11 @@ export default function EndDayCard({
   const [step, setStep] = useState<'idle' | 'ask' | 'confirm'>('idle')
   const left = palletsUsed != null ? truckLeftText(palletsLoaded, palletsUsed) : null
   return (
-    <section aria-label="End day" className="look-card flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]" data-testid="end-day">
-      <h2 className="text-lg font-bold">End of day</h2>
-      <ul className="flex flex-col gap-1 text-base" data-testid="end-day-summary">
-        <li>{`${stopsDone} of ${stopsTotal} stop${stopsTotal === 1 ? '' : 's'} done`}</li>
-        {palletsUsed != null ? <li>{`Pallets used ${palletsUsed}${palletsLoaded != null ? ` of ${palletsLoaded} loaded · ${left}` : ''}`}</li> : null}
-        {hoursText ? <li>{hoursText}</li> : null}
-      </ul>
+    <section aria-label="End day" className="look-card flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]" data-testid="end-day">
+      {/* One slim bar (owner 2026-12-22): the summary on one line, then End day. */}
+      <p className="text-base" data-testid="end-day-summary">
+        {[`${stopsDone} of ${stopsTotal} stop${stopsTotal === 1 ? '' : 's'} done`, palletsUsed != null ? `Pallets used ${palletsUsed}${palletsLoaded != null ? ` of ${palletsLoaded} loaded · ${left}` : ''}` : null, hoursText].filter(Boolean).join(' · ')}
+      </p>
       {ended ? <p className="text-base font-bold">Day ended. Nice work.</p> : null}
       {!ended && onEndDay ? (
         step === 'ask' && openStopLabel ? (
@@ -67,7 +65,7 @@ export default function EndDayCard({
             </button>
           </div>
         ) : (
-          <button type="button" className={`${btn} min-h-[56px] w-full bg-[#2c2c2a] text-white`} onClick={() => setStep(openStopLabel ? 'ask' : 'confirm')}>
+          <button type="button" className={`${btn} w-full bg-[#2c2c2a] text-white`} onClick={() => setStep(openStopLabel ? 'ask' : 'confirm')}>
             End day
           </button>
         )

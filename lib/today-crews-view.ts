@@ -3,6 +3,7 @@ import { tradeHoursOn } from '@/lib/dispatch'
 import { addDaysYmd } from '@/lib/service-plans'
 export type CrewPill = 'on_site' | 'scheduled' | 'done' | 'needs_crew'
 export const CREW_PILL_LABEL: Record<CrewPill, string> = { on_site: 'On site', scheduled: 'Scheduled', done: 'Done', needs_crew: 'Needs a crew' }
+<<<<<<< ours
 export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null; /** The trade's label (install crews only). */ trade?: string | null }
 
 /**
@@ -13,6 +14,9 @@ export type PulseCounts = Record<CrewPill, number>
 export const PULSE_ORDER: readonly CrewPill[] = ['on_site', 'scheduled', 'needs_crew', 'done']
 export const PULSE_LABEL: Record<CrewPill, string> = { on_site: 'In progress', scheduled: 'Scheduled', needs_crew: 'Needs a crew', done: 'Done' }
 export const emptyPulseCounts = (): PulseCounts => ({ on_site: 0, scheduled: 0, needs_crew: 0, done: 0 })
+=======
+export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null; /** The crew (sub_contractors id) when the row is one crew's work; Fleet reads it. */ subId?: string | null }
+>>>>>>> theirs
 
 export const TODAYS_CREWS_CAP = 8
 

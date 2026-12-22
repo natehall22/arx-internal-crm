@@ -184,7 +184,9 @@ describe('service due → one Task', () => {
 
   test('before the migration: nothing happens, no error', async () => {
     const db = make()
-    const missing = { from: (t: string) => (t === 'equipment' ? { select: () => ({ eq: () => ({ eq: () => ({ lte: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'relation "equipment" does not exist' } }) }) }) }) }) } : (db.client as unknown as SupabaseClient).from(t)) } as unknown as SupabaseClient
+    // Any chain on equipment answers "relation does not exist" (42P01).
+    const gone = (): unknown => new Proxy(() => undefined, { get: (_t, k) => (k === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: { code: '42P01', message: 'relation "equipment" does not exist' } }) : gone), apply: () => gone() })
+    const missing = { from: (t: string) => (t === 'equipment' ? gone() : (db.client as unknown as SupabaseClient).from(t)) } as unknown as SupabaseClient
     expect(await ensureEquipmentServiceTasks(missing, ORG, NOW)).toEqual({ made: 0, skipped: 0 })
   })
 })
@@ -253,7 +255,7 @@ describe('low stock → restock list + one Task (no purchase order)', () => {
 describe('Today "Needs you"', () => {
   test('service due and low stock show with their counts and lists; zero or unknown is not drawn', () => {
     expect(buildNeedsYouStrip({ serviceDue: { count: 2, href: '/equipment' }, lowStock: { count: 1, href: '/inventory' } })).toEqual([
-      { key: 'service-due', label: 'Equipment services due', count: 2, href: '/equipment', tone: 'warn' },
+      { key: 'service-due', label: 'Equipment items need you', count: 2, href: '/equipment', tone: 'warn' },
       { key: 'low-stock', label: 'Item low on stock', count: 1, href: '/inventory', tone: 'warn' },
     ])
     expect(buildNeedsYouStrip({ serviceDue: { count: 0 }, lowStock: null })).toEqual([])

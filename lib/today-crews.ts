@@ -22,11 +22,16 @@ import { TODAYS_CREWS_CAP, crewPill, emptyPulseCounts, sortCrewRows, wallTime, t
 
 export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, crewRangeView, sortCrewRows, wallTime, type CrewPill, type CrewRangeRow, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
 
+<<<<<<< ours
 /**
  * The scheduled work touching company days [from, to]: crew bookings (a booking that started the day before and runs two days is
  * included; `tradeHoursOn` decides its days), jobs on the schedule in the span, and visits in the span. Throws on a failed read.
  */
 export async function loadCrewWork(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, span: { from: string; to: string }, opts: { /** A long span (week and longer): visits as thin rows (crew, day, status, hours), not the full visit cards. */ thinVisits?: boolean } = {}): Promise<CrewWorkItems> {
+=======
+/** `uncapped` also returns `all` rows (Fleet's "where is this crew today"); Today shows the capped `rows`. */
+export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), opts: { uncapped?: boolean } = {}): Promise<{ rows: TodayCrewRow[]; total: number; all: TodayCrewRow[] }> {
+>>>>>>> theirs
   const db = orgDb(admin, orgId)
   let truncated = false
   const capped = () => { truncated = true }
@@ -58,6 +63,7 @@ export async function loadCrewWork(admin: SupabaseClient, orgId: string, feature
   const bookings: CrewWorkItems['bookings'] = []
   for (const c of crews) {
     const job = c.job_id ? jobById.get(c.job_id) : undefined
+<<<<<<< ours
     if (!job || job.status === 'cancelled' || !c.scheduled_date) continue
     bookings.push({
       id: c.id, jobId: job.id, start: c.scheduled_date, installDays: installDaysOrDefault(c.install_days), time: wallTime(c.scheduled_time_start), where: place(job),
@@ -97,6 +103,12 @@ async function inChunks<T>(ids: readonly string[], read: (ids: string[]) => Prom
     const { data, error } = await read(part)
     if (error) throw error
     out.push(...((data ?? []) as T[]))
+=======
+    if (!job || job.status === 'cancelled') continue
+    covered.add(job.id)
+    const crewName = c.assigned_sub_id ? subById.get(c.assigned_sub_id) ?? 'Crew' : 'No crew assigned'
+    rows.push({ id: c.id, time: wallTime(c.scheduled_time_start), where: place(job), crew: crewName, pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), href: `/ops/jobs/${job.id}`, subId: c.assigned_sub_id })
+>>>>>>> theirs
   }
   return out
 }
@@ -150,13 +162,17 @@ export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayC
   }
   for (const [key, g] of Array.from(byCrew.entries())) {
     const pill: CrewPill = key === 'none' ? 'needs_crew' : g.left === 0 ? 'done' : g.done > 0 ? 'on_site' : 'scheduled'
-    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: '/ops/schedule?view=visits' })
+    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: '/ops/schedule?view=visits', subId: key.startsWith('u:') || key === 'none' ? null : key })
   }
   const sorted = sortCrewRows(rows)
+<<<<<<< ours
   return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, counts }
 }
 
 export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), known: { timeZone?: string } = {}): Promise<{ rows: TodayCrewRow[]; total: number; counts: PulseCounts }> {
   const today = ymdInZone(now, known.timeZone ?? (await loadOrgTimeZone(admin, orgId)))
   return crewDayView(await loadCrewWork(admin, orgId, features, { from: today, to: today }), today)
+=======
+  return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, all: opts.uncapped ? sorted : [] }
+>>>>>>> theirs
 }
