@@ -2,7 +2,7 @@
 // Today's Financial performance card (2026-12-22, from Evan's demo): periods, running totals, the monthly-goal target, the
 // company-day bucketing (March and November clock changes), parity with the existing cards, and who may load it.
 const goals = new Map<string, number | null>()
-jest.mock('@/lib/goals-scorecard', () => ({ getOrgMonthlyGoal: async (_a: unknown, _o: string, month: string) => (goals.has(month) ? { revenue_target: goals.get(month) } : null) }))
+jest.mock('@/lib/goals-scorecard', () => ({ fetchMonthlyGoalRows: async (_a: unknown, _o: string, months: string[]) => months.filter((m) => goals.has(m)).map((m) => ({ month: `${m}-01`, revenue_target: goals.get(m) })) }))
 const loadTodaysCrews = jest.fn()
 jest.mock('@/lib/today-crews', () => ({ loadTodaysCrews: (...a: unknown[]) => loadTodaysCrews(...a) }))
 
@@ -144,6 +144,11 @@ describe('parity: each measure’s month total equals the existing card for the 
     expect(month.profit!.total).toBe(4000)
     // The quarter holds the month; the week is this company week.
     expect(perf.periods.quarter.metrics.profit!.total).toBe(4900)
+    // The year: Jan–Dec, one point a month; it holds November's sale too.
+    expect(perf.periods.year.span).toEqual({ start: '2026-01-01', end: '2026-12-31' })
+    expect(perf.periods.year.points.map((p) => p.label)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+    expect(perf.periods.year.metrics.sold!.total).toBe(20000.55 + 705)
+    expect(perf.periods.year.metrics.sold!.actual[10]).toBe(705)
     expect(perf.periods.week.span).toEqual(performanceSpans(win).week)
     // No goal set: no target line, actual only.
     expect(month.sold!.target).toBeNull()
@@ -160,6 +165,7 @@ describe('parity: each measure’s month total equals the existing card for the 
     expect(perf.periods.month.metrics.collected).toBeNull()
     // The quarter touches Oct and Nov too, which have no goal: no target there.
     expect(perf.periods.quarter.metrics.sold!.target).toBeNull()
+    expect(perf.periods.year.metrics.sold!.target).toBeNull()
   })
 
   it('who may load it: reports:financials only; a work-category-limited person never; office sees their own report scope', async () => {

@@ -1,16 +1,16 @@
 // Today's panels (2026-12-22): Financial performance and the Operations pulse, drawn from numbers the server computed. Plain-word
 // empty states, the "Set a target" link only for people who may set it, "Couldn’t load" never $0, and the pulse replacing Today's crews.
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }))
 
 import { FinancialPerformance } from '@/components/today/FinancialPerformance'
-import { OperationsPulse, pulseArcs } from '@/components/today/OperationsPulse'
+import { OperationsPulse, PULSE_RANGE_KEY, pulseArcs } from '@/components/today/OperationsPulse'
 import { TodayTop } from '@/components/today/TodayTop'
 import type { PulseData } from '@/lib/dashboard-cards'
 import { buildPerformance } from '@/lib/financial-performance'
 
-const spans = { week: { start: '2026-12-20', end: '2026-12-26' }, month: { start: '2026-12-01', end: '2026-12-31' }, quarter: { start: '2026-10-01', end: '2026-12-31' } }
+const spans = { week: { start: '2026-12-20', end: '2026-12-26' }, month: { start: '2026-12-01', end: '2026-12-31' }, quarter: { start: '2026-10-01', end: '2026-12-31' }, year: { start: '2026-01-01', end: '2026-12-31' } }
 const perf = (over: Partial<Parameters<typeof buildPerformance>[0]> = {}) => buildPerformance({
   key: 'financial-performance', label: 'Financial performance', today: '2026-12-22', spans,
   daily: { sold: new Map([['2026-12-02', 12000], ['2026-12-21', 3000]]), collected: new Map(), profit: new Map([['2026-10-20', 900]]) },
@@ -74,6 +74,37 @@ describe('Operations pulse', () => {
     render(<OperationsPulse data={pulse({ rows: [], total: 0, counts: { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } })} />)
     expect(screen.getByText('Nothing on the schedule today.')).toBeTruthy()
     expect(pulseArcs({ on_site: 0, scheduled: 0, needs_crew: 0, done: 0 })).toEqual([])
+  })
+
+  it('Week / Month / Quarter / Year load on tap, show one row per crew, and the choice is remembered on this device', async () => {
+    const week = { range: 'week', rangeLabel: 'Dec 20 – Dec 26', dayHours: 8, total: 3, counts: { on_site: 0, scheduled: 2, needs_crew: 0, done: 1 },
+      crews: [{ id: 's1', crew: 'Site Crew A', jobs: 3, planned: 44, noHours: 0, capacity: 40, done: 1, pct: 100 }] }
+    const fetchMock = jest.fn(async () => ({ ok: true, json: async () => week }))
+    ;(global as unknown as { fetch: unknown }).fetch = fetchMock
+    window.localStorage.removeItem(PULSE_RANGE_KEY)
+    const { unmount } = render(<OperationsPulse data={pulse()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Week' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/today/pulse?range=week', { cache: 'no-store' })
+    await waitFor(() => expect(screen.getByText('Site Crew A')).toBeTruthy())
+    expect(screen.getByText('1 of 3 done')).toBeTruthy()
+    expect(screen.getByText('3 jobs · 44h of 40h planned')).toBeTruthy()
+    expect(window.localStorage.getItem(PULSE_RANGE_KEY)).toBe('week')
+    unmount()
+    // Next open: the remembered range is loaded after the first paint (which shows Today, like the server).
+    render(<OperationsPulse data={pulse()} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Week' }).getAttribute('aria-pressed')).toBe('true'))
+    await waitFor(() => expect(screen.getByText('Site Crew A')).toBeTruthy())
+  })
+
+  it('a failed range says so; blocked storage never breaks the card', async () => {
+    ;(global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }))
+    const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    render(<OperationsPulse data={pulse()} />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Year' })) })
+    await waitFor(() => expect(screen.getByText('Couldn’t load this range. Try again.')).toBeTruthy())
+    getItem.mockRestore()
+    setItem.mockRestore()
   })
 
   it('on Today the pulse takes the place of Today’s crews (one list, never two)', () => {

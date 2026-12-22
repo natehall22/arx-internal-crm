@@ -710,6 +710,24 @@ async function buildForecastHistory(
 }
 
 /**
+ * Every month's goal row for `months` ('YYYY-MM') in ONE query (no "last updated by" join: that is `fetchMonthlyGoal`, the
+ * single-month editor path). Used by the forecast and Today's Financial performance. Throws on a read error.
+ */
+export async function fetchMonthlyGoalRows(supabase: SupabaseClient, orgId: string, months: readonly string[]) {
+  if (months.length === 0) return []
+  const { data, error } = await supabase
+    .from('org_monthly_goals')
+    .select('month, doors_target, sets_target, sits_target, sales_target, revenue_target')
+    .eq('org_id', orgId)
+    .in(
+      'month',
+      months.map((m) => `${m}-01`)
+    )
+  if (error) throw error
+  return data ?? []
+}
+
+/**
  * Goals live on `org_monthly_goals` one row per calendar month, but a forecast range
  * can cover several months (a quarter) or part of one (a custom range). Sum each
  * overlapping month's target, prorated by the share of that month's days the range
@@ -727,19 +745,7 @@ async function fetchGoalsForRange(
   let prorated = false
   let anyTarget = false
 
-  // One query for every month in the range. `fetchMonthlyGoal` is the single-month
-  // editor path — it also joins `users` for the "last updated by" line, which none
-  // of the target arithmetic below reads.
-  const { data: goalRows, error } = await supabase
-    .from('org_monthly_goals')
-    .select('month, doors_target, sets_target, sits_target, sales_target, revenue_target')
-    .eq('org_id', orgId)
-    .in(
-      'month',
-      months.map((m) => `${m}-01`)
-    )
-
-  if (error) throw error
+  const goalRows = await fetchMonthlyGoalRows(supabase, orgId, months)
 
   const goalByMonth = new Map<string, (typeof goalRows)[number]>()
   for (const row of goalRows || []) goalByMonth.set(String(row.month).slice(0, 7), row)

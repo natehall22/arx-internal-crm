@@ -12,6 +12,7 @@
  */
 import type { CardGroup } from '@/lib/dashboard-cards'
 import { addDaysYmd } from '@/lib/service-plans'
+import { TODAY_RANGE_LABEL, daysInMonth, rangeSpan, spanLabel, type DaySpan, type TodayRange } from '@/lib/today-ranges'
 
 export const PERF_METRICS = ['sold', 'collected', 'profit'] as const
 export type PerfMetric = (typeof PERF_METRICS)[number]
@@ -21,12 +22,13 @@ export const PERF_METRIC_NOTE: Record<PerfMetric, string> = {
   collected: 'Payments received, refunds taken off',
   profit: 'Profit before commission on jobs finished with costs logged',
 }
-export const PERF_PERIODS = ['week', 'month', 'quarter'] as const
+/** The shared ranges (lib/today-ranges.ts) this card offers: everything but Today. */
+export const PERF_PERIODS = ['week', 'month', 'quarter', 'year'] as const satisfies readonly TodayRange[]
 export type PerfPeriod = (typeof PERF_PERIODS)[number]
-export const PERF_PERIOD_LABEL: Record<PerfPeriod, string> = { week: 'Week', month: 'Month', quarter: 'Quarter' }
+export const PERF_PERIOD_LABEL: Record<PerfPeriod, string> = TODAY_RANGE_LABEL
 
 /** A period as company days: first and last day (inclusive). */
-export type PerfSpan = { start: string; end: string }
+export type PerfSpan = DaySpan
 
 export type PerfSeries = {
   /** The period's total so far (every day of the period that has a row). */
@@ -66,21 +68,15 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const dayLabel = (ymd: string) => `${MON[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`
 const weekday = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay()
-export const daysInMonth = (ym: string): number => Number(addDaysYmd(`${addDaysYmd(`${ym}-28`, 4).slice(0, 7)}-01`, -1).slice(8, 10))
+export { daysInMonth }
 
-/** The calendar quarter holding `today` (company day). Pure. */
-export function quarterSpan(today: string): PerfSpan {
-  const y = today.slice(0, 4)
-  const q = Math.floor((Number(today.slice(5, 7)) - 1) / 3)
-  const startMonth = String(q * 3 + 1).padStart(2, '0')
-  const endMonth = `${y}-${String(q * 3 + 3).padStart(2, '0')}`
-  return { start: `${y}-${startMonth}-01`, end: `${endMonth}-${String(daysInMonth(endMonth)).padStart(2, '0')}` }
-}
+/** The calendar quarter holding `today` (company day): the shared range helper. Pure. */
+export const quarterSpan = (today: string): PerfSpan => rangeSpan('quarter', today)
 
 /** Every day from start to end inclusive. Pure. */
 export function daysOf(span: PerfSpan): string[] {
   const out: string[] = []
-  for (let d = span.start; d <= span.end && out.length < 400; d = addDaysYmd(d, 1)) out.push(d)
+  for (let d = span.start; d <= span.end && out.length < 367; d = addDaysYmd(d, 1)) out.push(d)
   return out
 }
 
@@ -89,11 +85,12 @@ export function monthsOf(span: PerfSpan): string[] {
   return Array.from(new Set(daysOf(span).map((d) => d.slice(0, 7))))
 }
 
-/** The points of a period: days for a week or month; for a quarter, Sunday-to-Saturday weeks cut to the quarter. Pure. */
+/** The points of a period: days for a week or month; for a quarter, Sunday-to-Saturday weeks cut to the quarter; for a year, months. Pure. */
 export function periodPoints(period: PerfPeriod, span: PerfSpan): Array<{ end: string; label: string }> {
   const days = daysOf(span)
   if (period === 'week') return days.map((d) => ({ end: d, label: DOW[weekday(d)] }))
   if (period === 'month') return days.map((d) => ({ end: d, label: String(Number(d.slice(8, 10))) }))
+  if (period === 'year') return monthsOf(span).map((m) => ({ end: `${m}-${String(daysInMonth(m)).padStart(2, '0')}`, label: MON[Number(m.slice(5, 7)) - 1] }))
   const out: Array<{ end: string; label: string }> = []
   let first = days[0]
   for (const d of days) {
@@ -142,10 +139,8 @@ export function buildSeries(period: PerfPeriod, span: PerfSpan, today: string, d
   }
 }
 
-/** "Dec 1 – Dec 31" (one month), "Nov 29 – Dec 5". Pure. */
-export function rangeLabel(span: PerfSpan): string {
-  return `${dayLabel(span.start)} – ${dayLabel(span.end)}`
-}
+/** "Dec 1 – Dec 31" (one month), "Nov 29 – Dec 5": the shared label. Pure. */
+export const rangeLabel = (span: PerfSpan): string => spanLabel(span)
 
 /** The whole card from the server's reads. `daily[m]` null = that measure failed to load. Pure. */
 export function buildPerformance(input: {

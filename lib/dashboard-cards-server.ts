@@ -9,6 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 
+import { zonedInstant } from '@/lib/timezone'
+
 import {
   DASHBOARD_CARDS,
   DASHBOARD_CARDS_SETTINGS_KEY,
@@ -204,21 +206,20 @@ export type DashboardWindow = {
 }
 
 /** Midnight at the start of a calendar day in a zone, as an instant (the time zone database: right on both clock-change days). */
-const dayStartIso = (ymd: string, timeZone: string): string => fromZonedTime(`${ymd}T00:00:00`, timeZone).toISOString()
 
 export function dashboardWindow(now: Date, timeZone: string): DashboardWindow {
   // The week starts on Sunday, like the classic dashboard's "week" (lib/date-ranges.ts), counted from the company's own today.
   const today = ymdInZone(now, timeZone)
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
   const from = addDaysYmd(today, -weekday)
-  const fromIso = dayStartIso(from, timeZone)
-  const toIso = new Date(Date.parse(dayStartIso(addDaysYmd(from, 7), timeZone)) - 1).toISOString()
+  const fromIso = zonedInstant(from, '00:00', timeZone).toISOString()
+  const toIso = new Date(zonedInstant(addDaysYmd(from, 7), '00:00', timeZone).getTime() - 1).toISOString()
   const monthStart = `${today.slice(0, 7)}-01`
   const nextMonthStart = addDaysYmd(`${today.slice(0, 7)}-28`, 4).slice(0, 7) + '-01'
   return {
     from, today, weekEnd: addDaysYmd(from, 6), monthStart, monthEnd: addDaysYmd(nextMonthStart, -1), timeZone, fromIso, toIso,
-    monthStartIso: dayStartIso(monthStart, timeZone), nextMonthStartIso: dayStartIso(nextMonthStart, timeZone),
-    todayFromIso: dayStartIso(today, timeZone), todayToIso: new Date(Date.parse(dayStartIso(addDaysYmd(today, 1), timeZone)) - 1).toISOString(),
+    monthStartIso: zonedInstant(monthStart, '00:00', timeZone).toISOString(), nextMonthStartIso: zonedInstant(nextMonthStart, '00:00', timeZone).toISOString(),
+    todayFromIso: zonedInstant(today, '00:00', timeZone).toISOString(), todayToIso: new Date(zonedInstant(addDaysYmd(today, 1), '00:00', timeZone).getTime() - 1).toISOString(),
   }
 }
 
@@ -254,7 +255,7 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
     const endDay = addDaysYmd(win.today, -7)
     return day
       ? { start, end: endDay, vs: 'vs same days last week' }
-      : { start: dayStartIso(start, timeZone), end: fromZonedTime(`${endDay}T${hms}`, timeZone).toISOString(), vs: 'vs same days last week' }
+      : { start: zonedInstant(start, '00:00', timeZone).toISOString(), end: fromZonedTime(`${endDay}T${hms}`, timeZone).toISOString(), vs: 'vs same days last week' }
   }
   const dom = Number(win.today.slice(8, 10))
   const prevStart = addDaysYmd(win.monthStart, -1).slice(0, 7) + '-01'
@@ -266,7 +267,7 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
   if (day) return { start: prevStart, end: endDay, vs }
   // Past the end of a shorter month (Mar 30 vs Feb), the whole of last month counts.
   const end = dom > prevLen ? new Date(Date.parse(win.monthStartIso) - 1).toISOString() : fromZonedTime(`${endDay}T${hms}`, timeZone).toISOString()
-  return { start: dayStartIso(prevStart, timeZone), end, vs }
+  return { start: zonedInstant(prevStart, '00:00', timeZone).toISOString(), end, vs }
 }
 
 export async function loadDashboardCardData(

@@ -1,70 +1,142 @@
 /**
- * Today's crews (2026-12-22, the approved Main / PhoneToday layouts): who is working where today, for owners and office. Read only
- * from the schedule that already exists — install crews (`work_orders` with a trade, not service visits), jobs on today's schedule
+ * Today's crews (2026-12-22, the approved Main / PhoneToday layouts): who is working where, for owners and office. Read only
+ * from the schedule that already exists — install crews (`work_orders` with a trade, not service visits), jobs on the schedule
  * with no crew row, and a service company's visits counted per crew. Company time zone. No money, no customer names beyond the
- * job's own address line. Rows: time, where, crew, status pill.
+ * job's own address line.
+ *
+ * ONE reader for a span of company days (`loadCrewWork`): Today's crews / the Operations pulse "Today" view is the span of one day
+ * (rows: time, where, crew, status pill — unchanged), and the pulse's "This week" / "This month" views are per-crew rollups of the
+ * same items (lib/today-crews-view.ts `crewRangeView`).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import type { OrgFeatures } from '@/lib/org-features'
-import { SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
-import { loadVisits } from '@/lib/service-plans-db'
+import { SERVICE_VISIT_TYPE, addDaysYmd, ymdInZone } from '@/lib/service-plans'
+import { loadVisitStatusRows, loadVisits } from '@/lib/service-plans-db'
+import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
-import { TODAYS_CREWS_CAP, crewPill, emptyPulseCounts, sortCrewRows, wallTime, type CrewPill, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
+import { installDaysOrDefault } from '@/lib/job-trades'
+import { TODAYS_CREWS_CAP, crewPill, emptyPulseCounts, sortCrewRows, wallTime, type CrewPill, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
 
-export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, sortCrewRows, wallTime, type CrewPill, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
+export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, crewRangeView, sortCrewRows, wallTime, type CrewPill, type CrewRangeRow, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
 
-export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), known: { timeZone?: string } = {}): Promise<{ rows: TodayCrewRow[]; total: number; counts: PulseCounts }> {
+/**
+ * The scheduled work touching company days [from, to]: crew bookings (a booking that started the day before and runs two days is
+ * included; `tradeHoursOn` decides its days), jobs on the schedule in the span, and visits in the span. Throws on a failed read.
+ */
+export async function loadCrewWork(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, span: { from: string; to: string }, opts: { /** A long span (week and longer): visits as thin rows (crew, day, status, hours), not the full visit cards. */ thinVisits?: boolean } = {}): Promise<CrewWorkItems> {
   const db = orgDb(admin, orgId)
-  const today = ymdInZone(now, known.timeZone ?? (await loadOrgTimeZone(admin, orgId)))
-  const [crewsRes, jobsRes, visits] = await Promise.all([
-    db.from('work_orders').select('id, job_id, trade, status, assigned_sub_id, scheduled_time_start').not('trade', 'is', null).neq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').eq('scheduled_date', today).limit(300),
-    db.from('production_jobs').select('id, job_number, address_text, status').eq('scheduled_date', today).in('status', ['scheduled', 'in_progress', 'complete', 'collected']).limit(300),
-    features.servicePlans ? loadVisits(admin, orgId, { from: today, to: today, accessNotes: false }) : Promise.resolve([]),
+  type CrewRow = { id: string; job_id: string | null; trade: string | null; status: string; assigned_sub_id: string | null; scheduled_date: string | null; scheduled_time_start: string | null; install_days: unknown }
+  type JobRow = { id: string; job_number: string | null; address_text: string | null; status: string; scheduled_date: string | null }
+  const [crews, spanJobs, visits] = await Promise.all([
+    readPages<CrewRow>((a, b) => db.from('work_orders').select('id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days').not('trade', 'is', null).neq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').gte('scheduled_date', addDaysYmd(span.from, -1)).lte('scheduled_date', span.to).order('id').range(a, b)),
+    readPages<JobRow>((a, b) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date').gte('scheduled_date', span.from).lte('scheduled_date', span.to).in('status', ['scheduled', 'in_progress', 'complete', 'collected']).order('id').range(a, b)),
+    !features.servicePlans ? Promise.resolve([] as CrewWorkItems['visits'])
+      : opts.thinVisits ? loadThinVisits(admin, orgId, span)
+      : loadVisits(admin, orgId, { from: span.from, to: span.to, accessNotes: false }).then((vs) => vs.filter((v) => v.status !== 'cancelled').map((v) => ({
+        id: v.id, day: v.scheduledDate, status: v.status, crewKey: v.subId ?? (v.userId ? `u:${v.userId}` : null), crew: v.subName ?? v.userName ?? 'No crew assigned', hours: v.estimatedHours ?? null,
+      }))),
   ])
-  if (crewsRes.error) throw crewsRes.error
-  if (jobsRes.error) throw jobsRes.error
-  const crews = (crewsRes.data ?? []) as Array<{ id: string; job_id: string | null; trade: string | null; status: string; assigned_sub_id: string | null; scheduled_time_start: string | null }>
-  const todaysJobs = (jobsRes.data ?? []) as Array<{ id: string; job_number: string | null; address_text: string | null; status: string }>
-  // Jobs a crew row points at that are not on today's schedule themselves (a crew day of a longer job).
-  const missing = Array.from(new Set(crews.map((c) => c.job_id).filter((id): id is string => !!id && !todaysJobs.some((j) => j.id === id))))
+  // Jobs a crew row points at that are not on the schedule in the span themselves (a crew day of a longer job).
+  const spanIds = new Set(spanJobs.map((j) => j.id))
+  const missing = Array.from(new Set(crews.map((c) => c.job_id).filter((id): id is string => !!id && !spanIds.has(id))))
   const subIds = Array.from(new Set(crews.map((c) => c.assigned_sub_id).filter((v): v is string => !!v)))
   const [moreJobs, subs, trades] = await Promise.all([
-    missing.length ? db.from('production_jobs').select('id, job_number, address_text, status').in('id', missing) : Promise.resolve({ data: [], error: null }),
-    subIds.length ? db.from('sub_contractors').select('id, company_name').in('id', subIds) : Promise.resolve({ data: [], error: null }),
+    inChunks<JobRow>(missing, (ids) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date').in('id', ids)),
+    inChunks<{ id: string; company_name: string | null }>(subIds, (ids) => db.from('sub_contractors').select('id, company_name').in('id', ids)),
     // The company's trade names (a failed read = the default names, never no row).
     crews.length ? loadOrgTrades(admin, orgId).catch(() => undefined) : Promise.resolve(undefined),
   ])
-  if (moreJobs.error) throw moreJobs.error
-  if (subs.error) throw subs.error
-  const jobById = new Map([...todaysJobs, ...((moreJobs.data ?? []) as typeof todaysJobs)].map((j) => [j.id, j]))
-  const subById = new Map(((subs.data ?? []) as Array<{ id: string; company_name: string | null }>).map((x) => [x.id, x.company_name || 'Crew']))
+  const jobById = new Map([...spanJobs, ...moreJobs].map((j) => [j.id, j]))
+  const subById = new Map(subs.map((x) => [x.id, x.company_name || 'Crew']))
   const place = (j: { job_number: string | null; address_text: string | null } | undefined) => j?.address_text || (j?.job_number ? `Job ${j.job_number}` : 'Job')
 
-  const rows: TodayCrewRow[] = []
-  const covered = new Set<string>()
+  const bookings: CrewWorkItems['bookings'] = []
   for (const c of crews) {
     const job = c.job_id ? jobById.get(c.job_id) : undefined
-    if (!job || job.status === 'cancelled') continue
-    covered.add(job.id)
-    const crewName = c.assigned_sub_id ? subById.get(c.assigned_sub_id) ?? 'Crew' : 'No crew assigned'
-    rows.push({ id: c.id, time: wallTime(c.scheduled_time_start), where: place(job), crew: crewName, pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), href: `/ops/jobs/${job.id}`, trade: c.trade ? tradeLabel(c.trade, trades) : null })
+    if (!job || job.status === 'cancelled' || !c.scheduled_date) continue
+    bookings.push({
+      id: c.id, jobId: job.id, start: c.scheduled_date, installDays: installDaysOrDefault(c.install_days), time: wallTime(c.scheduled_time_start), where: place(job),
+      crewKey: c.assigned_sub_id, crew: c.assigned_sub_id ? subById.get(c.assigned_sub_id) ?? 'Crew' : 'No crew assigned',
+      pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), trade: c.trade ? tradeLabel(c.trade, trades) : null,
+    })
   }
-  for (const j of todaysJobs) {
-    if (covered.has(j.id)) continue
-    rows.push({ id: `job-${j.id}`, time: null, where: place(j), crew: 'No crew assigned', pill: crewPill({ jobStatus: j.status, hasCrew: false }), href: `/ops/jobs/${j.id}` })
+  return {
+    bookings,
+    jobs: spanJobs.filter((j) => !!j.scheduled_date).map((j) => ({ id: j.id, day: j.scheduled_date as string, where: place(j), pill: crewPill({ jobStatus: j.status, hasCrew: false }) })),
+    visits,
   }
-  // A service company's visits today, one row per crew (or person): how many are left and done.
+}
+
+const PAGE = 1000
+/** Every page of an ordered read (a year of bookings can pass one page). Throws on a read error. */
+async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, max = 20000): Promise<T[]> {
+  const out: T[] = []
+  for (let from = 0; from < max; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1)
+    if (error) throw error
+    const rows = (data ?? []) as T[]
+    out.push(...rows)
+    if (rows.length < PAGE) break
+  }
+  return out
+}
+
+/** An id list read in `.in()` chunks of ID_CHUNK_SIZE (lib/id-chunks.ts). Throws on a read error. */
+async function inChunks<T>(ids: readonly string[], read: (ids: string[]) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const out: T[] = []
+  for (const part of chunks(ids)) {
+    const { data, error } = await read(part)
+    if (error) throw error
+    out.push(...((data ?? []) as T[]))
+  }
+  return out
+}
+
+/** Visits over a long span as thin rows (the Visits board's own status reader) + crew and person names. */
+async function loadThinVisits(admin: SupabaseClient, orgId: string, span: { from: string; to: string }): Promise<CrewWorkItems['visits']> {
+  const rows = (await loadVisitStatusRows(admin, orgId, { from: span.from, to: span.to })).filter((v) => v.status !== 'cancelled')
+  const db = orgDb(admin, orgId)
+  const subIds = Array.from(new Set(rows.map((v) => v.subId).filter((x): x is string => !!x)))
+  const userIds = Array.from(new Set(rows.filter((v) => !v.subId && v.userId).map((v) => v.userId as string)))
+  const [subs, users] = await Promise.all([
+    inChunks<{ id: string; company_name: string | null }>(subIds, (ids) => db.from('sub_contractors').select('id, company_name').in('id', ids)),
+    inChunks<{ id: string; full_name: string | null }>(userIds, (ids) => db.from('users').select('id, full_name').in('id', ids)),
+  ])
+  const subName = new Map(subs.map((x) => [x.id, x.company_name || 'Crew']))
+  const userName = new Map(users.map((x) => [x.id, x.full_name || 'Staff']))
+  return rows.map((v) => ({
+    id: v.id, day: v.scheduledDate, status: v.status, crewKey: v.subId ?? (v.userId ? `u:${v.userId}` : null),
+    crew: v.subId ? subName.get(v.subId) ?? 'Crew' : v.userId ? userName.get(v.userId) ?? 'Staff' : 'No crew assigned', hours: v.estimatedHours,
+  }))
+}
+
+/** One day's rows (time, where, trade · crew, pill) and its status counts: Today's crews and the pulse's Today view. Pure. */
+export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayCrewRow[]; total: number; counts: PulseCounts } {
+  const rows: TodayCrewRow[] = []
+  const covered = new Set<string>()
+  // A booking shows on the day it starts (unchanged from the first Today's crews).
+  for (const b of items.bookings) {
+    if (b.start !== today) continue
+    covered.add(b.jobId)
+    rows.push({ id: b.id, time: b.time, where: b.where, crew: b.crew, pill: b.pill, href: `/ops/jobs/${b.jobId}`, trade: b.trade })
+  }
+  for (const j of items.jobs) {
+    if (j.day !== today || covered.has(j.id)) continue
+    rows.push({ id: `job-${j.id}`, time: null, where: j.where, crew: 'No crew assigned', pill: j.pill, href: `/ops/jobs/${j.id}` })
+  }
   const counts = emptyPulseCounts()
   for (const r of rows) counts[r.pill] += 1
+  // A service company's visits today, one row per crew (or person): how many are left and done.
   const byCrew = new Map<string, { crew: string; left: number; done: number; total: number }>()
-  for (const v of visits.filter((x) => x.status !== 'cancelled')) {
-    const key = v.subId ?? (v.userId ? `u:${v.userId}` : 'none')
+  for (const v of items.visits) {
+    if (v.day !== today) continue
+    const key = v.crewKey ?? 'none'
     // One per visit: done (finished or skipped), no crew yet, or on someone's list for today.
     counts[v.status === 'completed' || v.status === 'skipped' ? 'done' : key === 'none' ? 'needs_crew' : 'scheduled'] += 1
-    const g = byCrew.get(key) ?? { crew: v.subName ?? v.userName ?? 'No crew assigned', left: 0, done: 0, total: 0 }
+    const g = byCrew.get(key) ?? { crew: v.crew, left: 0, done: 0, total: 0 }
     g.total += 1
     if (v.status === 'scheduled') g.left += 1
     if (v.status === 'completed' || v.status === 'skipped') g.done += 1
@@ -76,4 +148,9 @@ export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, feat
   }
   const sorted = sortCrewRows(rows)
   return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, counts }
+}
+
+export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), known: { timeZone?: string } = {}): Promise<{ rows: TodayCrewRow[]; total: number; counts: PulseCounts }> {
+  const today = ymdInZone(now, known.timeZone ?? (await loadOrgTimeZone(admin, orgId)))
+  return crewDayView(await loadCrewWork(admin, orgId, features, { from: today, to: today }), today)
 }
