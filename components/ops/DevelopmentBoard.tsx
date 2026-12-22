@@ -32,8 +32,9 @@ import {
 } from '@/lib/development-board'
 import { isLandingChipId, landingChips, type LandingChip, type LandingChipId } from '@/lib/development-landing'
 import { builderLineOf } from '@/lib/builder-customer'
-import { LOT_STAGE_LABELS, progressText, type DevelopmentProgress, type LotStage } from '@/lib/lot-stage'
+import { progressText, type DevelopmentProgress, type LotStage } from '@/lib/lot-stage'
 import { developmentKey, lotLabel } from '@/lib/properties'
+import { Chip, StageChip } from '@/components/ops/LotStageChip'
 
 const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
   none: () => '—',
@@ -52,14 +53,6 @@ const CHIP_GREEN = 'border-emerald-700 bg-emerald-100 text-ink'
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const lots = (n: number) => `${n} lot${n === 1 ? '' : 's'}`
-
-function Chip({ tone, children, testId }: { tone: string; children: React.ReactNode; testId?: string }) {
-  return (
-    <span className={`inline-flex min-h-[1.75rem] items-center rounded-full border px-3 text-ui-sm font-semibold ${tone}`} data-testid={testId}>
-      {children}
-    </span>
-  )
-}
 
 /** Stage colors: finished work green, work under way brand blue, waiting amber-free gray. Text is always dark. */
 const STAGE_BAR: Record<LotStage, string> = {
@@ -85,19 +78,6 @@ function ProgressBar({ p }: { p: DevelopmentProgress }) {
       <span className="break-words text-ui-sm text-ink" data-testid="progress-text">{progressText(p)}</span>
     </span>
   )
-}
-
-const STAGE_CHIP: Record<LotStage, string> = {
-  not_started: 'border-gray-400 bg-gray-100 text-ink',
-  scheduled: 'border-brand-800 bg-brand-50 text-ink',
-  in_progress: 'border-brand-800 bg-brand-100 text-ink',
-  done: 'border-emerald-700 bg-emerald-100 text-ink',
-  mowing: 'border-emerald-700 bg-emerald-100 text-ink',
-  invoiced: 'border-emerald-700 bg-emerald-100 text-ink',
-  paid: 'border-emerald-700 bg-emerald-100 text-ink',
-}
-function StageChip({ stage }: { stage: LotStage }) {
-  return <Chip tone={STAGE_CHIP[stage]} testId="lot-stage">{LOT_STAGE_LABELS[stage]}</Chip>
 }
 
 /**

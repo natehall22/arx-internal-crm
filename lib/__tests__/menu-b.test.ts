@@ -29,10 +29,10 @@ describe('menu B', () => {
   it('groups the owner menu as Sell / Run / Money; unbuilt items are hidden', () => {
     const g = menuGroups(visibleNav(owner))
     expect(g.map((x) => x.label)).toEqual([null, 'Sell', 'Run', 'Money'])
-    expect(g[1].items.map((i) => i.label).slice(0, 4)).toEqual(['Pipeline', 'Proposals', 'Customers', 'Canvass'])
+    expect(g[1].items.map((i) => i.label).slice(0, 5)).toEqual(['Pipeline', 'Proposals', 'Builders', 'Customers', 'Canvass'])
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
     expect(g[3].items.map((i) => i.label).slice(0, 3)).toEqual(['Invoices', 'Payroll', 'Reports'])
-    expect(UNBUILT_MENU_ITEMS).toEqual(['builders', 'dispatch', 'tasks', 'equipment', 'inventory'])
+    expect(UNBUILT_MENU_ITEMS).toEqual(['dispatch', 'tasks', 'equipment', 'inventory'])
   })
 
   it('a service company keeps its own section order and words inside the groups', () => {
