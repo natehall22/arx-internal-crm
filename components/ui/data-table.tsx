@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input, Select } from '@/components/ui/field'
+import { openInPanel } from '@/components/ui/side-panel'
 import { FilterBar } from '@/components/ui/filter-bar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
@@ -125,6 +126,8 @@ type Props<T> = {
   getRowId?: (row: T) => string
   /** Whole row (and card) links here. */
   getRowHref?: (row: T) => string
+  /** A plain click on a row opens it here (the side panel) instead of following the link; new-tab clicks still use the link. */
+  onRowOpen?: (row: T) => void
   searchPlaceholder?: string
   empty?: { title: string; body?: string; action?: React.ReactNode }
   toolbar?: React.ReactNode
@@ -162,7 +165,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -368,7 +371,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
                         <td key={cell.id} className={cn('px-3 py-2 align-middle', m.align === 'right' && 'text-right tabular-nums', getRowHref && ROW_LINK_TD)}>
-                          {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
+                          {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
                         </td>
                       )
                     })}
@@ -402,7 +405,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               )
               return (
                 <li key={row.id}>
-                  {getRowHref ? <Link href={getRowHref(row.original)} data-row-link className="block min-h-tap text-ink">{body}</Link> : body}
+                  {getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap text-ink">{body}</Link> : body}
                   {rowActions ? <div className="mt-1 flex justify-end">{rowActions(row.original)}</div> : null}
                 </li>
               )

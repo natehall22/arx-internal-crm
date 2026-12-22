@@ -8,6 +8,7 @@ import { useState } from 'react'
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatMoney } from '@/lib/format'
+import { openInPanel } from '@/components/ui/side-panel'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import { jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-status'
@@ -40,6 +41,8 @@ export type WorkListContext = {
   scheduleHref: string
   /** A search or chip filter is on: development cards open by themselves. */
   filtering?: boolean
+  /** Open a job in the side panel. Left out = rows go to the job page. */
+  onOpen?: (jobId: string) => void
 }
 
 /** The one thing to do with a job from the list. */
@@ -113,13 +116,15 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
       window.open(`/ops/jobs/${job.id}`, '_blank', 'noopener')
       return
     }
-    router.push(`/ops/jobs/${job.id}`)
+    if (ctx.onOpen) ctx.onOpen(job.id)
+    else router.push(`/ops/jobs/${job.id}`)
   }
+  const inPanel = ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined
   return (
     <li data-job-id={job.id} data-stuck={stuck ? 'true' : undefined} onClick={openJob} className="flex cursor-pointer flex-col gap-2 px-3 py-3 hover:bg-gray-50 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-[#2c2c2a]">
-          <Link href={`/ops/jobs/${job.id}`} className="font-mono text-base font-semibold hover:underline">{job.priority === 'urgent' ? 'Urgent · ' : ''}{job.job_number}</Link>
+          <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="font-mono text-base font-semibold hover:underline">{job.priority === 'urgent' ? 'Urgent · ' : ''}{job.job_number}</Link>
           <span className="text-base">{job.customer?.name || '—'}</span>
         </p>
         <p className="truncate text-sm text-[#2c2c2a]">{job.address_text}</p>
@@ -157,7 +162,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
         ) : group === 'to_collect' && !paid ? (
           <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
         ) : (
-          <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>{paid ? 'Close out' : 'Open'}</Link>
+          <Link href={`/ops/jobs/${job.id}`} onClick={paid ? undefined : inPanel} className={BUTTON}>{paid ? 'Close out' : 'Open'}</Link>
         )}
         {group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status) ? (
           <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link>
@@ -248,13 +253,13 @@ export function WorkList({
             {done.map((job) => (
               <li key={job.id} data-job-id={job.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[#2c2c2a]"><Link href={`/ops/jobs/${job.id}`} className="font-mono text-base font-semibold hover:underline">{job.job_number}</Link> <span className="text-base">{job.customer?.name || '—'}</span></p>
+                  <p className="text-[#2c2c2a]"><Link href={`/ops/jobs/${job.id}`} onClick={ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined} className="font-mono text-base font-semibold hover:underline">{job.job_number}</Link> <span className="text-base">{job.customer?.name || '—'}</span></p>
                   <p className="truncate text-sm text-[#2c2c2a]">{job.address_text}</p>
                 </div>
                 {job.sale_amount ? <p className="text-base font-semibold tabular-nums text-[#2c2c2a] sm:w-24 sm:text-right">{formatMoney(job.sale_amount)}</p> : null}
                 <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
                   {job.status === 'collected' ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link> : null}
-                  <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>Open</Link>
+                  <Link href={`/ops/jobs/${job.id}`} onClick={ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined} className={BUTTON}>Open</Link>
                 </div>
               </li>
             ))}
