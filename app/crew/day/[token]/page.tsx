@@ -28,6 +28,7 @@ import { loadJobChecklists } from '@/lib/job-checklist-db'
 import type { ChecklistRow } from '@/lib/job-checklist'
 import { tomorrowLine } from '@/lib/crew-tomorrow'
 import { addDaysYmd } from '@/lib/service-plans'
+import { visitWindowLabel } from '@/lib/visit-window'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
@@ -230,6 +231,9 @@ export default async function CrewDayPage({ params }: { params: { token: string 
         checklist: v.checklist,
         money: money[v.id] ?? null,
         rolls: v.rolls,
+        // The office's arrival window (company clock, as people say it) and the Emergency flag; none = any time, as before.
+        ...(visitWindowLabel(v) ? { arrive: visitWindowLabel(v) } : {}),
+        ...(v.emergency ? { emergency: true } : {}),
       }))}
     />
   )

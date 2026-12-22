@@ -13,6 +13,7 @@ import { renderCustomerEmail, type EmailCompany } from '@/lib/customer-email-lay
 import { formatCents } from '@/lib/format'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
 import { hourInZone } from '@/lib/timezone'
+import { visitWindowLabel, visitWindowPhrase, type VisitTime } from '@/lib/visit-window'
 
 export const CUSTOMER_MESSAGES_SETTINGS_KEY = 'customerMessages'
 
@@ -345,7 +346,8 @@ function finish(ctx: MessageContext, subject: string, sms: string, body: Omit<Pa
   return { subject, html, text, sms: `${ctx.company.name}: ${sms}` }
 }
 
-export type ReminderVisit = { address: string | null; what: string }
+/** `arrive` = the visit's own arrival window (company-zone wall-clock), when the office set one. */
+export type ReminderVisit = { address: string | null; what: string; arrive?: Pick<VisitTime, 'arriveStart' | 'arriveEnd'> | null }
 
 export function renderVisitReminder(
   ctx: MessageContext,
@@ -353,11 +355,16 @@ export function renderVisitReminder(
 ): RenderedMessage {
   const when = dayPhrase(v.today, v.day)
   const one = v.visits.length === 1
-  const timing = v.window ? ` ${v.window}` : ''
+  // A visit's own arrival window wins over the company-wide text. One shared window = the sentence says it; different windows
+  // (several visits that day) = each stop gets its own "Arrives" row and the sentence keeps the company text.
+  const own = Array.from(new Set(v.visits.map((x) => visitWindowLabel(x.arrive))))
+  const shared = own.length === 1 && own[0] ? visitWindowPhrase(v.visits[0].arrive) : ''
+  const timing = shared ? ` ${shared}` : v.window ? ` ${v.window}` : ''
   const lead = `We’ll be at ${one ? 'your property' : 'your properties'} ${when}${timing}.`
   const rows = v.visits.flatMap((x, i) => [
     ...(v.visits.length > 1 ? [{ label: `Stop ${i + 1}`, value: x.address ?? '' }] : x.address ? [{ label: 'Where', value: x.address }] : []),
     { label: 'What', value: x.what },
+    ...(!shared && visitWindowLabel(x.arrive) ? [{ label: 'Arrives', value: visitWindowLabel(x.arrive) }] : []),
   ])
   const subject = `Reminder: we’ll see you ${when}`
   return finish(ctx, subject, `${lead}${v.note ? ` ${v.note}` : ''}`, {
@@ -369,13 +376,15 @@ export function renderVisitReminder(
   })
 }
 
-export function renderOnTheWay(ctx: MessageContext, v: { address: string | null; what: string }): RenderedMessage {
+/** `arrive` = the visit's own arrival window (shown as a row, and in the text message), when the office set one. */
+export function renderOnTheWay(ctx: MessageContext, v: { address: string | null; what: string; arrive?: Pick<VisitTime, 'arriveStart' | 'arriveEnd'> | null }): RenderedMessage {
   const lead = `Our crew is on the way${v.address ? ` to ${v.address}` : ''}.`
-  return finish(ctx, 'We’re on our way', lead, {
+  const window = visitWindowLabel(v.arrive)
+  return finish(ctx, 'We’re on our way', window ? `${lead} Arrival window: ${window}.` : lead, {
     preheader: lead,
     heading: 'We’re on our way',
     paragraphs: [hi(ctx.customerName), lead],
-    rows: [{ label: 'What', value: v.what }],
+    rows: [{ label: 'What', value: v.what }, ...(window ? [{ label: 'Arrival window', value: window }] : [])],
     footnote: ctx.company.phone ? `Questions? Call ${ctx.company.phone}.` : null,
   })
 }

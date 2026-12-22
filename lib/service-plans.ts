@@ -650,6 +650,8 @@ export type VisitAction =
   | { action: 'reopen' }
   | { action: 'move'; date: string; reason?: RollReason }
   | { action: 'assign'; subId: string | null }
+  /** Arrival window (company-zone wall-clock 'HH:MM', both or neither) + Emergency. Checked in full (DST, past) by applyVisitAction. */
+  | { action: 'time'; arriveStart: string | null; arriveEnd: string | null; emergency: boolean }
 
 /**
  * Which actions a crew phone link may take through the generic visit route (never reopen / move / reassign — those are the office's).
@@ -680,6 +682,12 @@ export function parseVisitAction(body: unknown): VisitAction | { error: string }
       }
     case 'assign':
       return { action: 'assign', subId: typeof b.subId === 'string' && b.subId ? b.subId : null }
+    case 'time': {
+      const t = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 8) : null)
+      if ((b.arriveStart !== undefined && b.arriveStart !== null && typeof b.arriveStart !== 'string') || (b.arriveEnd !== undefined && b.arriveEnd !== null && typeof b.arriveEnd !== 'string')) return { error: 'Pick the arrival times' }
+      if (b.emergency !== undefined && typeof b.emergency !== 'boolean') return { error: 'Emergency must be yes or no' }
+      return { action: 'time', arriveStart: t(b.arriveStart), arriveEnd: t(b.arriveEnd), emergency: b.emergency === true }
+    }
     default:
       return { error: 'Unknown action' }
   }
@@ -736,6 +744,10 @@ export function visitPatch(
     case 'assign':
       if (!open) return { error: 'Only a scheduled visit can change crew' }
       return { assigned_sub_id: a.subId, stop_order: null }
+    case 'time':
+      if (!open) return { error: 'Only a scheduled visit can change its arrival time' }
+      // Already cleaned by applyVisitAction (cleanVisitTime: both or neither, end after start, DST, not over).
+      return { arrive_start: a.arriveStart, arrive_end: a.arriveEnd, emergency: a.emergency }
   }
 }
 

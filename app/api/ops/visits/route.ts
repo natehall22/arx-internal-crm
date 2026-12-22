@@ -10,6 +10,8 @@ import { loadCrewIncentivesState, loadVisitMarks } from '@/lib/crew-incentives-d
 import { canSeeAllReminders, checkReminderForVisit, setReminderDone } from '@/lib/reminders'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgTrades, tradeOptions } from '@/lib/org-trades'
+import { visitTimesReady } from '@/lib/visit-window-db'
+import { VISIT_TIMES_NOT_READY } from '@/lib/visit-window'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,10 +37,11 @@ export async function GET(request: Request) {
   // The horizon top-up runs on the first page only (a "Load more" never re-runs it).
   if (offset === 0) await ensureServiceVisits(ctx.admin, ctx.orgId, { timeZone }).catch((e) => console.error('[visits] ensure failed', e))
   const filter = crew === 'mine' ? { from, to, userId: ctx.userId, accessNotes: true, scope: categoryScopeOf(ctx.profile) } : { from, to, subId: crew === 'none' ? null : crew || undefined, accessNotes: true, scope: categoryScopeOf(ctx.profile) }
-  const [page, subs, linked] = await Promise.all([
+  const [page, subs, linked, timesReady] = await Promise.all([
     loadVisitsPage(ctx.admin, ctx.orgId, { ...filter, offset }),
     orgDb(ctx.admin, ctx.orgId).from('sub_contractors').select('id, company_name, phone').eq('active', true).order('company_name'),
     crewDayLinkSubIds(ctx.admin, ctx.orgId),
+    visitTimesReady(ctx.admin, ctx.orgId),
   ])
   // Crew incentives (lawn_landscape companies that turned them on): the staff marks shown on each finished visit. Absent otherwise.
   const incentivesOn = ctx.access.edit && (await loadCrewIncentivesState(ctx.admin, ctx.orgId)).active
@@ -55,6 +58,8 @@ export async function GET(request: Request) {
     hasMore: page.hasMore,
     offset,
     canEdit: ctx.access.edit,
+    /** Arrival windows + Emergency can be set (false until migration 202612220210 is applied: the screen hides them with a note). */
+    timesReady,
     /** The company's trades (the trade chips on the filter bar). */
     orgTrades: tradeOptions(await loadOrgTrades(ctx.admin, ctx.orgId)),
     // Phone only for editors (they send the crew its link by text).
@@ -64,7 +69,7 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/ops/visits — a ONE-OFF visit for a customer's property (the Visits board and the customer page share it).
- * body: { customer_id, property_id, trade, date, name?, service_lines?, price?, taxable?, sub_id?, notes? }. It is a plan that
+ * body: { customer_id, property_id, trade, date, name?, service_lines?, price?, taxable?, sub_id?, notes?, arrive_start?, arrive_end?, emergency? }. It is a plan that
  * starts and ends that day (lib/service-plans-db.ts createOneOffVisit), so the visit has a visit code, a crew-day stop and a
  * price like any plan visit and is billed the same way. Needs the same permission as starting a plan.
  * Optional `reminder_id`: a visit made from a reminder (Today "Make a visit"). The reminder is checked BEFORE anything is made (this
@@ -90,10 +95,10 @@ export async function POST(request: Request) {
     reminderAlreadyDone = ok.alreadyDone
   }
   const result = await createOneOffVisit(ctx.admin, ctx.orgId, ctx.userId, customerId, body)
-  if (!result.ok) return NextResponse.json({ error: result.status === 503 ? SERVICE_PLANS_NOT_READY : result.error }, { status: result.status })
+  if (!result.ok) return NextResponse.json({ error: result.status === 503 && result.error !== VISIT_TIMES_NOT_READY ? SERVICE_PLANS_NOT_READY : result.error }, { status: result.status })
   let reminderDone: boolean | undefined
   if (typeof reminderId === 'string' && reminderId && !reminderAlreadyDone) {
     reminderDone = (await setReminderDone(ctx.admin, ctx.orgId, actor, reminderId, true)).ok
   }
-  return NextResponse.json({ visitId: result.visitId, workOrderNumber: result.workOrderNumber, date: result.date, ...(reminderDone === undefined ? {} : { reminderDone }) }, { status: 201 })
+  return NextResponse.json({ visitId: result.visitId, workOrderNumber: result.workOrderNumber, date: result.date, ...(result.warning ? { warning: result.warning } : {}), ...(reminderDone === undefined ? {} : { reminderDone }) }, { status: 201 })
 }

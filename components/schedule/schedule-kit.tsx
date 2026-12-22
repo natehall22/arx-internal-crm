@@ -11,6 +11,7 @@ import * as React from 'react'
 
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import JobPanel from '@/components/ops/JobPanel'
+import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import { RollChips } from '@/components/schedule/RollButton'
 import { Badge } from '@/components/ui/badge'
@@ -357,6 +358,13 @@ const timeText = (time: string | null) => {
   return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`
 }
 
+/** "8am–10am" for a visit's arrival window, "7am" for a timed card, null with no time. */
+export const cardTimeText = (card: Pick<DispatchCard, 'time' | 'timeEnd'>): string | null => {
+  const a = timeText(card.time)
+  const b = card.timeEnd ? timeText(card.timeEnd) : null
+  return a && b ? `${a}–${b}` : a
+}
+
 /** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
 const TONE_DOT: Record<DispatchTone, string> = { waiting: 'bg-amber-500', scheduled: 'bg-emerald-600', on_site: 'bg-blue-600', done: 'bg-gray-400', skipped: 'bg-gray-400' }
 
@@ -411,7 +419,7 @@ export function ScheduleCard({
   style?: React.CSSProperties
 }) {
   const dur = hoursText(card, dayHours)
-  const time = timeText(card.time)
+  const time = cardTimeText(card)
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
   const when = time ?? (card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
@@ -444,6 +452,7 @@ export function ScheduleCard({
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
             <span className="block truncate text-ui-sm leading-5 text-ink">
+              {card.emergency ? <span className="font-bold text-red-900">Emergency · </span> : null}
               {time ? <span className="sched-num font-semibold">{time} </span> : null}
               <span className="font-semibold">{title}</span>
             </span>
@@ -457,6 +466,7 @@ export function ScheduleCard({
                   {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
                 </span>
               </span>
+              {card.emergency ? <EmergencyBadge className="mt-1 self-start" /> : null}
               <span className="mt-0.5 line-clamp-3 break-words text-ui-sm font-semibold leading-5 text-ink">{title}</span>
               <span className="block text-ui-sm leading-5 text-ink">
                 {card.what.split(' · ').map((part, i) => (
@@ -838,6 +848,8 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
             <PanelFact label="Status">{card.status}</PanelFact>
             <PanelFact label="Visit">{card.workOrderNumber ?? 'Visit'}</PanelFact>
           </div>
+          {card.emergency ? <EmergencyBadge className="self-start" /> : null}
+          <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
           <PanelFact label="Address">{card.address || 'No address'}</PanelFact>
         </div>

@@ -15,6 +15,9 @@ import { uploadVisitPhotos } from '@/lib/visit-photo-upload'
 import VisitIncentiveMarks from '@/components/service-plans/VisitIncentiveMarks'
 import CrewDayNote from '@/components/service-plans/CrewDayNote'
 import VisitMachines from '@/components/service-plans/VisitMachines'
+import VisitTime from '@/components/service-plans/VisitTime'
+import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
+import { visitWindowLabel } from '@/lib/visit-window'
 import { checklistSummary } from '@/lib/visit-checklist'
 import MoveHistory from '@/components/schedule/MoveHistory'
 import RollButton from '@/components/schedule/RollButton'
@@ -27,7 +30,7 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
-type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
+type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; /** Arrival windows + Emergency can be set (migration 202612220210 applied). */ timesReady?: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
 type Sheet =
   | { kind: 'done'; visit: VisitView; result: string | null; notes: string; /** Unassigned visit: who did it (a door soft wash must have one). */ crewId?: string }
   | { kind: 'skip'; visit: VisitView; reason: SkipReason | ''; notes: string }
@@ -383,6 +386,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                             )}
                           </p>
                           <Badge tone={STATUS_TONE[v.status] ?? 'neutral'}>{VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status}</Badge>
+                          {v.emergency ? <EmergencyBadge /> : null}
+                          {visitWindowLabel(v) ? <Badge tone="info">Arrive {visitWindowLabel(v)}</Badge> : null}
                           {v.result ? <span className={`rounded-full px-2.5 py-0.5 text-ui-sm font-semibold ${RESULT_TONE_CLASS[v.result.tone]}`}>{v.result.label}</span> : null}
                           {v.moved ? <Badge tone="warning">Moved from {formatDateWeekday(v.plannedDate)}</Badge> : null}
                           <MoveHistory workOrderId={v.id} rolls={v.rolls} />
@@ -449,6 +454,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                                 ))}
                               </Select>
                             ) : null}
+                            {v.status === 'scheduled' ? <VisitTime visitId={v.id} initial={v} ready={d.timesReady === true} onSaved={() => void load()} /> : null}
                             {v.status === 'scheduled' && v.step === SERVICE_STEP ? <VisitMachines visitId={v.id} onSaved={() => void load()} /> : null}
                             {d.incentiveMarks && v.status === 'completed' ? (
                               <VisitIncentiveMarks workOrderId={v.id} initial={d.incentiveMarks[v.id] ?? { review: false, callback: false }} onChanged={() => void load()} />

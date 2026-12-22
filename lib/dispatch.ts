@@ -60,8 +60,12 @@ export type DispatchCard = {
   jobId: string | null
   /** null = no hours set. */
   hours: number | null
-  /** 'HH:MM' or null. */
+  /** 'HH:MM' or null. A visit's = its arrival window start (company-zone wall clock). */
   time: string | null
+  /** A visit's arrival window end ('HH:MM'); absent / null = no window. */
+  timeEnd?: string | null
+  /** An Emergency visit: red badge, first in Not assigned. */
+  emergency?: boolean
   where: string
   what: string
   status: string
@@ -121,6 +125,10 @@ export type DayVisitRow = {
   userId: string | null
   userName: string | null
   estimatedHours?: number | null
+  /** Arrival window ('HH:MM', company zone) and Emergency; absent before migration 202612220210 = any time, not an emergency. */
+  arriveStart?: string | null
+  arriveEnd?: string | null
+  emergency?: boolean
 }
 
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s)
@@ -183,7 +191,8 @@ export function dispatchCards(input: {
     const person = !v.subId && v.userId ? v.userId : null
     out.push({
       key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
-      jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: null,
+      jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: v.arriveStart && v.arriveEnd ? v.arriveStart : null,
+      ...(v.arriveStart && v.arriveEnd ? { timeEnd: v.arriveEnd } : {}), ...(v.emergency ? { emergency: true } : {}),
       where: v.address || v.customerName || 'Visit',
       what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
@@ -213,6 +222,8 @@ export function dispatchColumns(crews: ReadonlyArray<{ id: string; name: string 
     }
     col.cards.push(card)
   }
+  // Emergencies first in Not assigned (stable: the rest keep their order).
+  waiting.cards.sort((a, b) => Number(!!b.emergency) - Number(!!a.emergency))
   return [...cols, waiting]
 }
 

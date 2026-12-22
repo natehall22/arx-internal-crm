@@ -95,6 +95,8 @@ import { SERVICE_STEP, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
+import { loadVisitTimes } from '@/lib/visit-window-db'
+import { visitWindowLabel } from '@/lib/visit-window'
 import { CLAIM_STAGES, homeownerClaimWords, type ClaimMessageStage } from '@/lib/insurance-claims/rules'
 import type { InsuranceStage } from '@/lib/types/database'
 import { orgTimeZone } from '@/lib/timezone'
@@ -748,8 +750,12 @@ async function buildVisitReminder(ctx: SendContext, row: MessageRow): Promise<Bu
   const refusal = await recipientRefusal(ctx, customer, to)
   if (refusal) return { send: false, status: 'skipped', reason: refusal.reason, to }
   const what = await describeVisits(ctx, visits)
-  // Same address listed once per thing being done there.
-  const lines = visits.map((v) => what.get(v.id)!).filter((x, i, a) => a.findIndex((y) => y.address === x.address && y.what === x.what) === i)
+  // Each visit's own arrival window (display read: before the migration, or on a failed read, none = the company-wide text).
+  const times = (await loadVisitTimes(ctx.admin, ctx.orgId, visits.map((v) => v.id))).by
+  // Same address listed once per thing being done there (and per arrival window).
+  const lines = visits
+    .map((v) => ({ ...what.get(v.id)!, arrive: times.get(v.id) ?? null }))
+    .filter((x, i, a) => a.findIndex((y) => y.address === x.address && y.what === x.what && visitWindowLabel(y.arrive) === visitWindowLabel(x.arrive)) === i)
   return {
     send: true,
     customerId,
@@ -780,6 +786,7 @@ async function buildVisitEvent(ctx: SendContext, row: MessageRow): Promise<Built
   const refusal = await recipientRefusal(ctx, customer, to)
   if (refusal) return { send: false, status: 'skipped', reason: refusal.reason, to }
   const info = (await describeVisits(ctx, [v])).get(v.id)!
+  const arrive = done ? null : ((await loadVisitTimes(ctx.admin, ctx.orgId, [v.id])).by.get(v.id) ?? null)
   let photos = false
   if (done && ctx.settings.visitDonePhotos) {
     const { count } = await orgDb(ctx.admin, ctx.orgId).from('photos').select('id', { count: 'exact', head: true }).eq('work_order_id', v.id).is('deleted_at', null)
@@ -792,7 +799,7 @@ async function buildVisitEvent(ctx: SendContext, row: MessageRow): Promise<Built
     render: (links) =>
       done
         ? renderVisitDone(msgCtx(ctx, customer, links), { address: info.address, what: info.what, day: v.scheduled_date, photosUrl: photos ? links.page : null })
-        : renderOnTheWay(msgCtx(ctx, customer, links), { address: info.address, what: info.what }),
+        : renderOnTheWay(msgCtx(ctx, customer, links), { address: info.address, what: info.what, arrive }),
   }
 }
 
