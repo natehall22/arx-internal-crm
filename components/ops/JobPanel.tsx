@@ -23,7 +23,8 @@ type Props = {
   onTabChange: (tab: string) => void
   onClose: () => void
   guard: PanelGuard
-  ownerName: string | null
+  /** Left out = the screen does not know owners, so the line is not shown. */
+  ownerName?: string | null
   /** `jobs:financials:view` and `money:record`, decided on the server (the job page's two money gates). */
   canViewCosts: boolean
   canViewBilling: boolean
@@ -64,7 +65,7 @@ export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard,
 /** The id comes from the address: keep it from breaking the selector. */
 const CSS_ESCAPE = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, '')
 
-function Overview({ job, ownerName }: { job: OpsBoardJob; ownerName: string | null }) {
+function Overview({ job, ownerName }: { job: OpsBoardJob; ownerName?: string | null }) {
   const scope = handoffPreviewForJobBoard(job.project ?? null)
   return (
     <div className="flex flex-col gap-3">
@@ -72,7 +73,7 @@ function Overview({ job, ownerName }: { job: OpsBoardJob; ownerName: string | nu
         <PanelFact label="Crew">{job.assigned_crew?.name || job.assigned_sub?.company_name || 'Not assigned'}</PanelFact>
         <PanelFact label="Scheduled">{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>
         <PanelFact label="Phone"><PhoneLink value={job.customer?.phone} empty="No phone" className="inline-flex min-h-tap items-center underline" /></PanelFact>
-        <PanelFact label="Owner">{ownerName ?? 'No owner'}</PanelFact>
+        {ownerName !== undefined ? <PanelFact label="Owner">{ownerName ?? 'No owner'}</PanelFact> : null}
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
         {job.sale_amount ? <PanelFact label="Price">{formatMoney(job.sale_amount)}</PanelFact> : null}
       </div>

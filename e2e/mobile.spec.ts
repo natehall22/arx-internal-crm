@@ -917,6 +917,23 @@ const SCREENS: Screen[] = [
     await p.route('**/api/customers/*/service-plans', (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, plans: [] })))
   },
     states: [{ name: 'put-on-plan', run: async (p) => { await p.getByRole('button', { name: 'Put on a plan' }).click(); await p.waitForSelector('[role=dialog] >> text=Plan template') } }] },
+  { name: 'dispatch', path: '/dev-harness/dispatch', ready: 'text=Golden · Lot 18', mock: async (p) => {
+    const t = (id: string, sub: string, lot: string, days: number, status: string) => ({ id, job_id: `j-${id}`, job_number: `26-0${id.length}${lot.length}`, trade: 'grading', customer_name: 'DR Horton', address_text: '412 Very Long Oak Ridge Road Extension, Concord NC', lot_label: lot, scheduled_date: '2026-11-10', scheduled_time_start: days === 0.5 ? '07:00:00' : null, install_days: days, assigned_sub_id: sub, status })
+    await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json({
+      subs: [{ id: 's1', company_name: 'Site Crew A' }, { id: 's2', company_name: 'Landscape Crew A' }, { id: 's3', company_name: 'Landscape Crew B' }],
+      scheduled: [t('a', 's1', 'Golden · Lot 18', 1, 'scheduled'), t('b', 's1', 'Golden · Lot 19', 0.5, 'scheduled'), t('c', 's2', 'Pafford · Lot 12', 0.5, 'in_progress')],
+      unscheduled: [{ id: 'q', job_id: 'j-q', job_number: '26-0022', trade: 'grading', customer_name: 'DR Horton', address_text: null, lot_label: 'Pafford · Lot 22', job_status: 'sold' }],
+      orgTrades: [{ slug: 'grading', label: 'Grading' }],
+    })))
+    await p.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [{ id: 'v1', workOrderNumber: 'V-101', planName: 'Final clean', stepLabel: null, step: 'service', status: 'completed', scheduledDate: '2026-11-10', customerName: 'DR Horton', address: 'DR Horton · Lot 42', subId: 's2', subName: 'Landscape Crew A', userId: null, userName: null, estimatedHours: 3 }] })))
+    await p.route('**/api/ops/jobs?id=*', (route) => route.fulfill(json({ jobs: [{ id: 'j-a', project_id: 'p', job_number: '26-0115', status: 'scheduled', job_type: 'grading', address_text: '412 Oak Ridge Rd', sale_amount: null, sale_date: null, scheduled_date: '2026-11-10', materials_status: 'pending', permit_status: 'none', priority: 'normal', customer: { id: 'c', name: 'DR Horton', phone: '7045550101' } }] })))
+    await p.route('**/api/ops/install-schedule/availability*', (route) => route.fulfill(json({ subs: [] })))
+    await p.route('**/api/ops/install-schedule/assign', (route) => route.fulfill(json({ calendar: 'synced', subNotified: true })))
+  },
+    states: [
+      { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: 'Move to crew…' }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
+      { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
+    ] },
   { name: 'all-work', path: '/dev-harness/all-work', ready: 'button[aria-label^="Tue, Nov 10: 3 items"]', mock: async (p) => {
     await p.route('**/api/ops/all-work*', (route) => route.fulfill(json(HARNESS_ALL_WORK)))
     await p.route('**/api/table-views*', (route) => route.fulfill(json({ views: [], view: { id: 'v', name: 'x', state: { sorting: [], search: '', filters: {} } } })))

@@ -1621,6 +1621,8 @@ export async function ensureServiceVisits(
 
 export type VisitView = {
   id: string
+  /** work_orders.estimated_hours; null = nobody set it. */
+  estimatedHours?: number | null
   workOrderNumber: string | null
   planId: string
   planName: string
@@ -1665,7 +1667,7 @@ export type VisitView = {
 }
 
 const VISIT_COLS =
-  'id, work_order_number, service_plan_id, visit_step, step_result, status, scheduled_date, service_planned_date, trade, customer_id, property_id, assigned_sub_id, assigned_user_id, skip_reason, completion_notes, completed_at, updated_at, address, title, description, visit_checklist, stop_order'
+  'id, work_order_number, service_plan_id, visit_step, step_result, status, scheduled_date, service_planned_date, trade, customer_id, property_id, assigned_sub_id, assigned_user_id, skip_reason, completion_notes, completed_at, updated_at, address, title, description, visit_checklist, stop_order, estimated_hours'
 
 /** Visits on [from, to] (by the day they sit on), ordered by day, then the crew's stop number, then address. */
 export type VisitFilter = {
@@ -1917,6 +1919,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       subId: (r.assigned_sub_id as string | null) ?? null,
       subName: r.assigned_sub_id ? (subBy.get(String(r.assigned_sub_id)) ?? null) : null,
       routePosition: (r.stop_order as number | null | undefined) ?? plan?.route_position ?? null,
+      estimatedHours: num(r.estimated_hours),
       step: String(r.visit_step ?? SERVICE_STEP),
       ...(() => {
         const st = plan?.steps.find((x) => x.key === r.visit_step)
@@ -2051,10 +2054,11 @@ async function oneOffMoveStates(admin: SupabaseClient, orgId: string, planIds: s
     const ended = list.filter((p) => p.one_off && p.status === 'ended').map((p) => p.id)
     const autoEnded = new Set<string>()
     if (ended.length) {
-      const { data: ch } = await db.from('service_plan_changes').select('plan_id, action, changed_at').in('plan_id', ended).order('changed_at', { ascending: false }).limit(2000)
+      const { data: ch } = await db.from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', ended).order('changed_at', { ascending: false }).limit(2000)
       const seen = new Set<string>()
-      for (const c of (ch ?? []) as Array<{ plan_id: string; action: string }>) {
-        if (seen.has(c.plan_id)) continue
+      for (const c of (ch ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
+        // A visit's crew change says nothing about how the plan ended.
+        if (seen.has(c.plan_id) || c.changes?.[0]?.field === VISIT_CREW_FIELD) continue
         seen.add(c.plan_id)
         if (c.action === 'auto_ended') autoEnded.add(c.plan_id)
       }
@@ -2193,12 +2197,40 @@ export async function applyVisitAction(
       console.error('[service-plans] soft wash done step failed', visitId, e)
     }
   }
+  if (a.action === 'assign' && (r.assigned_sub_id ?? null) !== a.subId) {
+    await recordVisitCrewChange(admin, orgId, { planId: r.service_plan_id, day: r.scheduled_date, from: r.assigned_sub_id ?? null, to: a.subId, userId: by.userId })
+  }
   if (a.action === 'move') {
     await recordWorkOrderMoves(admin, orgId, [{ workOrderId: visitId, from: r.scheduled_date, to: a.date, reason: a.reason ?? null, kind: opts.moveKind ?? 'move', userId: by.userId, subId: by.subId }])
     const errs = await syncOneOffPlansAfterMove(admin, orgId, [visitId])
     if (errs.length) return { ok: false, status: 409, error: errs[0] }
   }
   return { ok: true }
+}
+
+/** The plan-history field of a visit's crew change. It is history only: plan-status readers skip it. */
+export const VISIT_CREW_FIELD = 'visit_crew'
+
+/** Who moved a visit from which crew to which, in the plan's history. Best-effort: never fails or undoes the change. */
+async function recordVisitCrewChange(
+  admin: SupabaseClient,
+  orgId: string,
+  c: { planId: string; day: string | null; from: string | null; to: string | null; userId: string | null }
+): Promise<void> {
+  try {
+    const ids = [c.from, c.to].filter((x): x is string => !!x)
+    const { data } = ids.length ? await orgDb(admin, orgId).from('sub_contractors').select('id, company_name').in('id', ids) : { data: [] }
+    const names = new Map(((data ?? []) as Array<{ id: string; company_name: string | null }>).map((s) => [s.id, s.company_name]))
+    const name = (id: string | null) => (id ? (names.get(id) ?? 'Another crew') : 'No crew')
+    await writeChange(admin, orgId, {
+      plan_id: c.planId,
+      action: 'updated',
+      changed_by: c.userId,
+      changes: [{ field: VISIT_CREW_FIELD, label: c.day ? `Crew for the ${c.day} visit` : 'Visit crew', old: name(c.from), new: name(c.to) }],
+    })
+  } catch (e) {
+    console.error('[service-plans] visit crew history failed', e)
+  }
 }
 
 /** After a visit is done: the plan's next step (e.g. the inspector's visit after a cleaning), once per slot and step. */
