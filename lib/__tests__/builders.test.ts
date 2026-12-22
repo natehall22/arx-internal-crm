@@ -1,4 +1,4 @@
-import { builderCardOf, builderContactsOf, parseBuilderContacts, shapeBuilderDrill, type DrillJob, type DrillProperty } from '@/lib/builders'
+import { builderCardOf, builderContactsOf, parseBuilderContacts, redactDrill, shapeBuilderDrill, type DrillJob, type DrillProperty } from '@/lib/builders'
 import type { LotFacts, LotJobFact } from '@/lib/lot-stage'
 import type { BoardCrew } from '@/lib/development-board'
 
@@ -88,5 +88,22 @@ describe('builder contacts (customers.contacts, migration 202612220050)', () => 
     ])
     expect(parseBuilderContacts({ name: 'x' })).toEqual([])
     expect(parseBuilderContacts([{ name: { a: 1 } }])).toEqual([])
+  })
+})
+
+describe('redactDrill (closers: "show it exists, no details")', () => {
+  it('blanks hidden jobs, the stage of their lot and the percent of their development; visible ones stay', () => {
+    const props = [prop('p1', 'Oak', '1'), prop('p2', 'Oak', '2'), prop('p3', 'Elm', '3')]
+    const jobs = [job('ja', 'p1', { status: 'complete', completed_at: '2026-12-01' }), job('jb', 'p2'), job('jc', 'p3'), job('jd', null)]
+    const facts = new Map<string, LotFacts>(jobs.filter((j) => j.property_id).map((j) => [j.property_id as string, { jobs: [fact(j)], crews: [], mowing: false }]))
+    const d = redactDrill(shapeBuilderDrill(props, jobs, facts, labels), new Set(['ja', 'jc']))
+    const oak = d.developments.find((x) => x.name === 'Oak')!
+    expect(oak.percentDone).toBeNull()
+    expect(oak.lots[0]).toMatchObject({ stage: 'done', jobs: [{ id: 'ja' }] })
+    expect(oak.lots[1]).toMatchObject({ stageHidden: true, detail: '1 job', jobs: [{ name: 'Job', hidden: true }] })
+    expect(d.developments.find((x) => x.name === 'Elm')!.percentDone).toBe(0)
+    expect(d.percentDone).toBeNull()
+    expect(d.jobsWithoutLot[0]).toMatchObject({ hidden: true })
+    expect(JSON.stringify(d)).not.toMatch(/"jb"|"jd"|JB|JD/)
   })
 })

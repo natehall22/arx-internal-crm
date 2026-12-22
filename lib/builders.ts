@@ -22,7 +22,8 @@ export function builderStatusOf(liveJobCount: number): BuilderStatus {
   return liveJobCount > 0 ? 'active' : 'prospect'
 }
 
-export type BuilderMoney = { owedCents: number; overdueCents: number; count: number }
+/** `capped` = the unpaid list hit its read cap: the amount is a floor (shown "$X+"). */
+export type BuilderMoney = { owedCents: number; overdueCents: number; count: number; capped?: boolean }
 
 export type BuilderCard = {
   id: string
@@ -32,6 +33,10 @@ export type BuilderCard = {
   lotCount: number
   /** Whole percent of development lots finished (developmentProgress). null = no lots yet. */
   percentDone: number | null
+  /** A deal-scoped viewer (closer): lots exist, progress is not shown (production). */
+  progressHidden?: boolean
+  /** The board's cap cut this builder's lots short: counts are a floor. */
+  lotsShort?: boolean
   /** Office / owners only (decided on the server). Missing = the viewer may not see money; null = it could not be read. */
   owes?: BuilderMoney | null
 }
@@ -68,9 +73,13 @@ export type JobRow = {
   detail: string
   stage: LotStage
   stageLabel: string
+  /** Exists only: the viewer may not see this job's production (number, work, dates, stage are blanked; no link). */
+  hidden?: boolean
 }
-export type LotRow = { propertyId: string; name: string; address: string; stage: LotStage; stageLabel: string; jobs: JobRow[]; detail: string }
-export type DevelopmentRow = { key: string; name: string; lots: LotRow[]; percentDone: number; detail: string }
+/** `stageHidden` = a job on the lot is hidden from this viewer, so the lot's stage is not shown. */
+export type LotRow = { propertyId: string; name: string; address: string; stage: LotStage; stageLabel: string; jobs: JobRow[]; detail: string; stageHidden?: boolean }
+/** `percentDone` null = hidden (a lot in it has a job this viewer may not see). */
+export type DevelopmentRow = { key: string; name: string; lots: LotRow[]; percentDone: number | null; detail: string }
 
 export type BuilderDrill = {
   developments: DevelopmentRow[]
@@ -160,6 +169,26 @@ export function shapeBuilderDrill(properties: readonly DrillProperty[], jobs: re
     jobsWithoutLot: loose.map((j) => jobRowOf(j, undefined, labels)).sort((a, b) => naturally(a.name, b.name)),
     percentDone: devLots.length ? developmentProgress(devLots).percent : null,
   }
+}
+
+/**
+ * Pure: blank every job the viewer may not see the production of (owner decision for closers: "show it exists, no details"). A lot with
+ * such a job loses its stage; a development / the builder with such a lot loses its percent. `visible` = job ids the viewer may see.
+ */
+export function redactDrill(d: BuilderDrill, visible: ReadonlySet<string>): BuilderDrill {
+  let n = 0
+  const job = (j: JobRow): JobRow => (visible.has(j.id) ? j : { id: `hidden-${++n}`, name: 'Job', detail: 'Details are for the job’s team', stage: 'not_started', stageLabel: '', hidden: true })
+  const lot = (l: LotRow): LotRow => {
+    const jobs = l.jobs.map(job)
+    return jobs.some((j) => j.hidden) ? { ...l, jobs, stage: 'not_started', stageLabel: '', stageHidden: true, detail: countWord(jobs.length, 'job') } : { ...l, jobs }
+  }
+  const developments = d.developments.map((dev) => {
+    const lots = dev.lots.map(lot)
+    return { ...dev, lots, percentDone: lots.some((l) => l.stageHidden) ? null : dev.percentDone }
+  })
+  const lotsWithoutDevelopment = d.lotsWithoutDevelopment.map(lot)
+  const anyHidden = developments.some((x) => x.percentDone === null && x.lots.length > 0)
+  return { developments, lotsWithoutDevelopment, jobsWithoutLot: d.jobsWithoutLot.map(job), percentDone: anyHidden ? null : d.percentDone }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

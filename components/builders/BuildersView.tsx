@@ -30,7 +30,7 @@ export default function BuildersView({ list }: { list: BuildersList }) {
   return (
     <>
       <PageHeader title="Builders" subtitle={countWord(list.builders.length, 'builder')} />
-      {list.truncated ? <p className="text-ui-sm text-ink">This company has more lots than one screen holds: lot counts may be short.</p> : null}
+      {list.truncated ? <p className="text-ui-sm text-ink">Some builders have more lots than one screen holds: their lot counts (marked +) may be short.</p> : null}
       {list.builders.length === 0 ? (
         <EmptyState title="No builders yet" body="A customer whose work category is New build shows here." />
       ) : (
@@ -59,11 +59,11 @@ function BuilderCardLink({ b, active, onOpen }: { b: BuilderCard; active: boolea
         <span className="min-w-0 break-words text-ui-lg font-semibold text-ink">{b.name}</span>
         <Badge tone={b.status === 'active' ? 'success' : 'neutral'}>{BUILDER_STATUS_LABELS[b.status]}</Badge>
       </span>
-      <span className="text-ui-sm text-ink">{countWord(b.developmentCount, 'development')} · {countWord(b.lotCount, 'lot')}</span>
+      <span className="text-ui-sm text-ink">{countWord(b.developmentCount, 'development')} · {countWord(b.lotCount, 'lot')}{b.lotsShort ? '+' : ''}</span>
       {b.percentDone !== null ? <FillBar share={b.percentDone / 100} /> : null}
       <span className="flex flex-wrap items-center justify-between gap-2 text-ui-sm text-ink">
-        <span>{b.percentDone === null ? 'No lots yet' : `${b.percentDone}% of lots done`}</span>
-        {b.owes !== undefined ? <span className="font-semibold" data-testid="builder-owes">{b.owes === null ? 'Owes: couldn’t load' : `Owes ${formatCents(b.owes.owedCents)}`}</span> : null}
+        <span>{b.progressHidden ? '' : b.percentDone === null ? 'No lots yet' : `${b.percentDone}% of lots done`}</span>
+        {b.owes !== undefined ? <span className="font-semibold" data-testid="builder-owes">{b.owes === null ? 'Owes: couldn’t load' : `Owes ${formatCents(b.owes.owedCents)}${b.owes.capped ? '+' : ''}`}</span> : null}
       </span>
     </Link>
   )
@@ -105,7 +105,7 @@ function BuilderSidePanel({ id, card, onClose, guard }: { id: string | null; car
   if (lot) crumbs.push({ label: lot.name })
 
   const title = lot ? lot.name : dev ? dev.name : name
-  const status = lot ? <StageChip stage={lot.stage} /> : dev ? <Badge tone="neutral">{dev.percentDone}% done</Badge> : p ? <Badge tone={p.status === 'active' ? 'success' : 'neutral'}>{BUILDER_STATUS_LABELS[p.status]}</Badge> : null
+  const status = lot ? (lot.stageHidden ? null : <StageChip stage={lot.stage} />) : dev ? (dev.percentDone === null ? null : <Badge tone="neutral">{dev.percentDone}% done</Badge>) : p ? <Badge tone={p.status === 'active' ? 'success' : 'neutral'}>{BUILDER_STATUS_LABELS[p.status]}</Badge> : null
 
   return (
     <SidePanel
@@ -181,7 +181,7 @@ function JobRows({ jobs, canOpen }: { jobs: JobRow[]; canOpen: boolean }) {
   return (
     <ul className="flex flex-col gap-2">
       {jobs.map((j) => (
-        <li key={j.id}><DrillRow name={j.name} detail={j.detail} chip={<StageChip stage={j.stage} />} href={canOpen ? `/ops/jobs/${j.id}` : null} /></li>
+        <li key={j.id}><DrillRow name={j.name} detail={j.detail} chip={j.hidden ? null : <StageChip stage={j.stage} />} href={canOpen && !j.hidden ? `/ops/jobs/${j.id}` : null} /></li>
       ))}
     </ul>
   )
@@ -191,7 +191,7 @@ function LotRows({ lots, onLot }: { lots: LotRow[]; onLot: (propertyId: string) 
   return (
     <ul className="flex flex-col gap-2">
       {lots.map((l) => (
-        <li key={l.propertyId}><DrillRow name={l.name} detail={l.detail} chip={<StageChip stage={l.stage} />} onOpen={() => onLot(l.propertyId)} /></li>
+        <li key={l.propertyId}><DrillRow name={l.name} detail={l.detail} chip={l.stageHidden ? null : <StageChip stage={l.stage} />} onOpen={() => onLot(l.propertyId)} /></li>
       ))}
     </ul>
   )
@@ -206,7 +206,7 @@ function BuilderLevel({ p, onDev, onLot }: { p: BuilderPanel; onDev: (key: strin
         {p.changeOrders ? <PanelFact label="Change orders">{p.changeOrders.length}</PanelFact> : null}
         {p.money !== undefined ? (
           <PanelFact label="Owes (office)">
-            <span data-testid="panel-owes">{p.money === null ? 'Couldn’t load' : formatCents(p.money.owedCents)}</span>
+            <span data-testid="panel-owes">{p.money === null ? 'Couldn’t load' : `${formatCents(p.money.owedCents)}${p.money.capped ? '+' : ''}`}</span>
           </PanelFact>
         ) : null}
       </div>
@@ -218,7 +218,7 @@ function BuilderLevel({ p, onDev, onLot }: { p: BuilderPanel; onDev: (key: strin
         {d.developments.length ? (
           <ul className="flex flex-col gap-2">
             {d.developments.map((dev) => (
-              <li key={dev.key}><DrillRow name={dev.name} detail={dev.detail} chip={<Badge tone="neutral">{dev.percentDone}% done</Badge>} onOpen={() => onDev(dev.key)} /></li>
+              <li key={dev.key}><DrillRow name={dev.name} detail={dev.detail} chip={dev.percentDone === null ? null : <Badge tone="neutral">{dev.percentDone}% done</Badge>} onOpen={() => onDev(dev.key)} /></li>
             ))}
           </ul>
         ) : null}
@@ -308,7 +308,7 @@ function DevelopmentLevel({ dev, p, onLot }: { dev: DevelopmentRow; p: BuilderPa
 
 function LotLevel({ p, lot, dev }: { p: BuilderPanel; lot: LotRow; dev: DevelopmentRow | null }) {
   // Lot work is added on the lot's job page (the lot job card): the first job not finished, else the newest.
-  const target = lot.jobs.find((j) => j.stage !== 'done' && j.stage !== 'invoiced' && j.stage !== 'paid' && j.stage !== 'mowing') ?? lot.jobs[0] ?? null
+  const target = lot.jobs.filter((j) => !j.hidden).find((j) => j.stage !== 'done' && j.stage !== 'invoiced' && j.stage !== 'paid' && j.stage !== 'mowing') ?? lot.jobs.find((j) => !j.hidden) ?? null
   return (
     <div className="flex flex-col gap-4">
       <p className="text-ink">{[dev?.name, p.name].filter(Boolean).join(' · ')}{lot.address ? ` · ${lot.address}` : ''}</p>

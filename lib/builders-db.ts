@@ -10,9 +10,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
-import { builderCardOf, builderContactsOf, shapeBuilderDrill, type BuilderCard, type BuilderContact, type BuilderDrill, type BuilderMoney, type BuilderStatus, builderStatusOf, type DrillJob } from '@/lib/builders'
+import { builderCardOf, builderContactsOf, redactDrill, shapeBuilderDrill, type BuilderCard, type BuilderContact, type BuilderDrill, type BuilderMoney, type BuilderStatus, builderStatusOf, type DrillJob } from '@/lib/builders'
 import { unpaidTotals } from '@/lib/billing-tiles'
-import { applyCategoryScope } from '@/lib/category-scope'
+import { applyCategoryScope, categoryScopeOf } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { tabsFor } from '@/lib/customer-file/access'
@@ -39,7 +39,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefsFor, getTimeline, loadDeal } from '@/lib/threads/get-thread'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
-import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
+import { canSeeProduction, isFieldRole, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 
 /** At most this many builders on the page (a builder company has a handful; the cap keeps a bad category bulk-edit from loading thousands). */
@@ -58,13 +58,17 @@ type Profile = ViewerProfile & { org_id: string; role: string; custom_role_id?: 
 
 /**
  * Who may open the Builders view: anyone who may see customers today (customers:view / customers:edit), with property tools on,
- * EXCEPT field roles (setters, canvassers, inside sales, field techs: the deny runs first; the view shows job progress).
+ * EXCEPT field roles (setters, canvassers, inside sales, field techs: the deny runs first; the view shows job progress) and people
+ * limited to some work categories (refused, like the Developments board).
  * null = no view (pages answer 404).
  */
 export async function resolveBuilderViewAccess(admin: SupabaseClient, profile: Profile, authUserId: string): Promise<BuilderViewAccess | null> {
   const viewer = await resolveThreadViewer(admin, profile)
   // THE field-role classification (fieldRoleLike: setters, canvassers, inside sales, field techs, by slug or custom-role name), plus the thread rule.
   if (viewer.fieldRoleLike === true || isFieldRole(viewer)) return null
+  // A person limited to some work categories does not get this view, the same rule as the Developments board
+  // (app/ops/developments/page.tsx): lots, jobs and invoices here are not split by category.
+  if (categoryScopeOf(profile).limited || viewer.categoryScope?.limited) return null
   const [perms, tools] = await Promise.all([resolveEffectivePermissionNames(admin, authUserId, profile), isOrgFeatureOn(profile.org_id, 'projectTools')])
   if (!tools || !canAccessCustomerRecordsFromPermissionNames(perms)) return null
   const [money, canStatement] = await Promise.all([
@@ -90,16 +94,67 @@ async function readableBuilders(admin: SupabaseClient, viewer: ThreadViewer, ids
   }
   const rows = (data ?? []) as BuilderRow[]
   if (viewer.ownerLike || viewer.jobBoard || viewer.managerLike) return rows
-  // Closers and the like: only builders whose file they may open (the Customer File's own rule, one builder at a time).
-  const access = await Promise.all(rows.map((r) => resolveCustomerAccess(admin, viewer, r.id).catch(() => null)))
-  return rows.filter((_, i) => access[i]?.read === true)
+  // Closers and the like: only builders whose file they may open. The Customer File's rule (`resolveCustomerAccess`: read = can open
+  // at least one of the customer's deals, `canOpenDeal`), read for every builder at once instead of one builder at a time.
+  const open = new Set<string>()
+  try {
+    for (const part of chunks(rows.map((r) => r.id))) {
+      const { data: deals, error: dealError } = await db.from('opportunities').select('id, customer_id, owner_user_id, setter_user_id').in('customer_id', part)
+      if (dealError) throw new Error(dealError.message)
+      const list = (deals ?? []) as Array<{ id: string; customer_id: string; owner_user_id: string | null; setter_user_id: string | null }>
+      for (const ids of chunks(list.map((d) => d.id))) {
+        const refs = await dealRefsFor(admin, viewer.orgId, ids)
+        for (const d of list) if (ids.includes(d.id) && canOpenDeal(viewer, refs.get(d.id) ?? d)) open.add(d.customer_id)
+      }
+    }
+  } catch (e) {
+    // Fails closed: a failed read shows no builders rather than every builder.
+    console.error('builders: deal access read failed', e)
+    return []
+  }
+  return rows.filter((r) => open.has(r.id))
+}
+
+/** Sees every builder's production (the job side): owners, the job board, managers (canSeeProduction's company-wide branch). */
+export function seesAllProduction(v: ThreadViewer): boolean {
+  return !isFieldRole(v) && (v.ownerLike || v.jobBoard || v.managerLike)
+}
+
+/**
+ * The jobs whose production this viewer may see: all for company-wide viewers; otherwise only jobs whose deal (job → project →
+ * opportunity) passes `canSeeProduction` (a closer who owns that deal). Anything else shows as "exists" only. Fails closed.
+ */
+async function productionJobIds(admin: SupabaseClient, viewer: ThreadViewer, jobs: ReadonlyArray<{ id: string; project_id?: string | null }>): Promise<Set<string>> {
+  if (seesAllProduction(viewer)) return new Set(jobs.map((j) => j.id))
+  const out = new Set<string>()
+  const db = orgDb(admin, viewer.orgId)
+  try {
+    const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((x): x is string => !!x)))
+    const dealOf = new Map<string, string>()
+    for (const part of chunks(projectIds)) {
+      const { data, error } = await db.from('projects').select('id, opportunity_id').in('id', part)
+      if (error) throw new Error(error.message)
+      for (const p of (data ?? []) as Array<{ id: string; opportunity_id: string | null }>) if (p.opportunity_id) dealOf.set(p.id, p.opportunity_id)
+    }
+    const refs = new Map<string, DealRef>()
+    for (const part of chunks(Array.from(new Set(dealOf.values())))) (await dealRefsFor(admin, viewer.orgId, part)).forEach((v, k) => refs.set(k, v))
+    for (const j of jobs) {
+      const deal = j.project_id ? dealOf.get(j.project_id) : undefined
+      const ref = deal ? refs.get(deal) : undefined
+      if (ref && canSeeProduction(viewer, ref)) out.add(j.id)
+    }
+  } catch (e) {
+    console.error('builders: production access read failed', e)
+    return new Set()
+  }
+  return out
 }
 
 /** Live (not cancelled) jobs per builder. A missing property_id column reads the jobs without it (no lot part). */
-async function liveJobsOf(admin: SupabaseClient, orgId: string, customerIds: string[]): Promise<Array<DrillJob & { customer_id: string }>> {
+async function liveJobsOf(admin: SupabaseClient, orgId: string, customerIds: string[]): Promise<Array<DrillJob & { customer_id: string; project_id?: string | null }>> {
   if (customerIds.length === 0) return []
   const db = orgDb(admin, orgId)
-  const cols = (withProperty: boolean) => `id, customer_id, job_number, status, cancelled_at, scheduled_date, started_at, completed_at, created_at${withProperty ? ', property_id' : ''}`
+  const cols = (withProperty: boolean) => `id, customer_id, project_id, job_number, status, cancelled_at, scheduled_date, started_at, completed_at, created_at${withProperty ? ', property_id' : ''}`
   const out: Array<DrillJob & { customer_id: string; cancelled_at: string | null }> = []
   for (const part of chunks(customerIds)) {
     let { data, error } = await db.from('production_jobs').select(cols(true)).in('customer_id', part).limit(5000)
@@ -111,7 +166,7 @@ async function liveJobsOf(admin: SupabaseClient, orgId: string, customerIds: str
 }
 
 /** Each builder's unpaid invoices by the one list (company-wide read, grouped), or null when it could not be read. */
-async function owedByCustomer(admin: SupabaseClient, orgId: string, today: string): Promise<Map<string, BuilderMoney> | null> {
+async function owedByCustomer(admin: SupabaseClient, orgId: string, today: string): Promise<{ byId: Map<string, BuilderMoney>; capped: boolean } | null> {
   const loaded = await loadUnpaidInvoices(admin, orgId).catch((e) => {
     console.error('builders: unpaid invoices failed', e)
     return null
@@ -122,9 +177,9 @@ async function owedByCustomer(admin: SupabaseClient, orgId: string, today: strin
   const out = new Map<string, BuilderMoney>()
   rows.forEach((list, id) => {
     const t = unpaidTotals(list, today)
-    out.set(id, { owedCents: t.owedCents, overdueCents: t.overdueCents, count: t.count })
+    out.set(id, { owedCents: t.owedCents, overdueCents: t.overdueCents, count: t.count, ...(loaded.capped ? { capped: true } : {}) })
   })
-  return out
+  return { byId: out, capped: loaded.capped }
 }
 
 export type BuildersList = { builders: BuilderCard[]; /** The lot read hit the board's cap: counts may be partial. */ truncated: boolean; money: boolean }
@@ -137,22 +192,40 @@ export async function loadBuildersList(admin: SupabaseClient, access: BuilderVie
   const ids = builders.map((b) => b.id)
   const tz = await loadOrgTimeZone(admin, orgId)
   const today = ymdInZone(new Date(), tz)
-  const [board, jobs, owed] = await Promise.all([
-    // The Developments board's own reader (active development lots, each with its stage). No money: the card's dollars come from the unpaid list.
-    loadDevelopmentBoard(admin, orgId, ids.length === 1 ? { customerId: ids[0] } : {}),
+  const [boards, jobs, owed] = await Promise.all([
+    // The Developments board's own reader (active development lots, each with its stage), only these builders' lots. No money: the
+    // card's dollars come from the unpaid list.
+    Promise.all(chunks(ids).map((part) => loadDevelopmentBoard(admin, orgId, { customerIds: part }))),
     liveJobsOf(admin, orgId, ids),
     access.money ? owedByCustomer(admin, orgId, today) : Promise.resolve(undefined),
   ])
-  const lotsBy = new Map<string, typeof board.lots>()
-  for (const l of board.lots) lotsBy.set(l.customerId, [...(lotsBy.get(l.customerId) ?? []), l])
+  const lots = boards.flatMap((b) => b.lots)
+  const lotsBy = new Map<string, typeof lots>()
+  for (const l of lots) lotsBy.set(l.customerId, [...(lotsBy.get(l.customerId) ?? []), l])
+  // Over the board's cap: which builders' lots were cut short (an exact count per builder, only then).
+  const short = boards.some((b) => b.truncated) ? await shortBuilders(admin, orgId, ids, lotsBy) : new Set<string>()
   const jobCount = new Map<string, number>()
   for (const j of jobs) jobCount.set(j.customer_id, (jobCount.get(j.customer_id) ?? 0) + 1)
+  const allProduction = seesAllProduction(viewer)
   const cards = builders.map((b) => {
-    const card = builderCardOf({ id: b.id, name: b.name, liveJobCount: jobCount.get(b.id) ?? 0 }, lotsBy.get(b.id) ?? [])
+    const base = builderCardOf({ id: b.id, name: b.name, liveJobCount: jobCount.get(b.id) ?? 0 }, lotsBy.get(b.id) ?? [])
+    // Progress is production: a deal-scoped viewer (closer) sees that lots exist, not how far along they are.
+    const card: BuilderCard = { ...base, ...(allProduction ? {} : { percentDone: null, progressHidden: true }), ...(short.has(b.id) ? { lotsShort: true } : {}) }
     if (!access.money) return card
-    return { ...card, owes: owed === null || owed === undefined ? null : owed.get(b.id) ?? { owedCents: 0, overdueCents: 0, count: 0 } }
+    return { ...card, owes: owed === null || owed === undefined ? null : owed.byId.get(b.id) ?? { owedCents: 0, overdueCents: 0, count: 0, ...(owed.capped ? { capped: true } : {}) } }
   })
-  return { builders: cards, truncated: board.truncated, money: access.money }
+  return { builders: cards, truncated: short.size > 0, money: access.money }
+}
+
+/** Builders whose active development lots number more than the board returned for them. */
+async function shortBuilders(admin: SupabaseClient, orgId: string, ids: string[], loaded: Map<string, unknown[]>): Promise<Set<string>> {
+  const out = new Set<string>()
+  const db = orgDb(admin, orgId)
+  await Promise.all(ids.map(async (id) => {
+    const { count, error } = await db.from('properties').select('id', { count: 'exact', head: true }).eq('customer_id', id).eq('active', true).not('community', 'is', null).neq('community', '')
+    if (error || (count ?? 0) > (loaded.get(id)?.length ?? 0)) out.add(id)
+  }))
+  return out
 }
 
 export type BuilderQuote = { id: string; number: string | null; status: string; href: string }
@@ -221,7 +294,9 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
   ])
   const facts = await loadLotFacts(admin, orgId, props.properties.map((p) => p.id), today)
   const tradeName = new Map(trades.map((t) => [t.slug, t.label]))
-  const drill = shapeBuilderDrill(props.properties, jobs, facts, { trade: (s) => tradeName.get(s) ?? s, day: formatYmdWeekday })
+  // Production (job numbers, work, dates, stages) only where the viewer may see it (canSeeProduction per deal); the rest shows as "exists".
+  const visibleJobs = await productionJobIds(admin, viewer, jobs)
+  const drill = redactDrill(shapeBuilderDrill(props.properties, jobs, facts, { trade: (s) => tradeName.get(s) ?? s, day: formatYmdWeekday }), visibleJobs)
 
   // The builder's deals this viewer may open (the Customer File's rule), newest first; the main one is the file's default deal.
   type DealRow = { id: string; status: string | null; owner_user_id: string | null; setter_user_id: string | null; address_text: string | null; lead_id: string | null }
@@ -234,7 +309,7 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
   const jobIds = jobs.map((j) => j.id)
   const [quotes, changeOrders, notes, money] = await Promise.all([
     quotesOn ? readOpenQuotes(admin, orgId, openable.map((d) => d.id)) : Promise.resolve(null),
-    quotesOn ? readWaitingChangeOrders(admin, orgId, jobIds) : Promise.resolve(null),
+    quotesOn ? readWaitingChangeOrders(admin, orgId, jobIds.filter((id) => visibleJobs.has(id))) : Promise.resolve(null),
     main ? readNotes(admin, viewer, main.id, tz) : Promise.resolve(null),
     // Money: never read for someone who may not see it.
     access.money
@@ -243,7 +318,7 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
             if (!loaded) return null
             const t = unpaidTotals(loaded.rows, today)
             const invoices = loaded.rows.map((r) => ({ id: r.id, number: r.invoiceNumber, balanceCents: r.balanceCents, due: r.dueAt ? formatYmdWeekday(String(r.dueAt).slice(0, 10)) : null, overdue: unpaidTotals([r], today).overdueCount > 0 }))
-            return { owedCents: t.owedCents, overdueCents: t.overdueCents, count: t.count, invoices }
+            return { owedCents: t.owedCents, overdueCents: t.overdueCents, count: t.count, invoices, ...(loaded.capped ? { capped: true } : {}) }
           })
           .catch((e) => { console.error('builders: unpaid failed', e); return null })
       : Promise.resolve(undefined),

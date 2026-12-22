@@ -29,9 +29,10 @@ jest.mock('@/lib/lot-stage-db', () => ({ loadLotFacts: async () => new Map() }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/org-trades', () => ({ loadOrgTrades: async () => [], activeTrades: (t: unknown[]) => t }))
 jest.mock('@/lib/properties-db', () => ({ loadCustomerProperties: async () => ({ ready: true, properties: [] }) }))
-jest.mock('@/lib/customer-file/customer-access', () => ({ resolveCustomerAccess: async (_a: unknown, v: ThreadViewer) => ({ read: v.ownerLike || v.jobBoard || v.managerLike, edit: true, accessNotes: true, documents: true, editDocuments: true }) }))
-jest.mock('@/lib/threads/get-thread', () => ({ dealRefsFor: async () => new Map(), loadDeal: async () => null, getTimeline: async () => ({ messages: [] }) }))
-jest.mock('@/lib/threads/api', () => ({ canOpenDeal: () => true }))
+jest.mock('@/lib/customer-file/customer-access', () => ({ resolveCustomerAccess: async (_a: unknown, v: ThreadViewer) => ({ read: v.ownerLike || v.jobBoard || v.managerLike || (v.closerLike && v.userId === 'u1'), edit: true, accessNotes: true, documents: true, editDocuments: true }) }))
+const refs = { current: new Map<string, { owner_user_id: string | null; setter_user_id: string | null; closer_user_ids: string[]; extra_user_ids: string[] }>() }
+jest.mock('@/lib/threads/get-thread', () => ({ dealRefsFor: async (_a: unknown, _o: string, ids: string[]) => new Map(Array.from(refs.current).filter(([k]) => ids.includes(k))), loadDeal: async () => null, getTimeline: async () => ({ messages: [] }) }))
+jest.mock('@/lib/threads/api', () => ({ canOpenDeal: (x: ThreadViewer, ref: { owner_user_id?: string | null } | null) => x.ownerLike || x.jobBoard || x.managerLike || ref?.owner_user_id === x.userId }))
 
 import { loadBuilderPanel, loadBuildersList, resolveBuilderViewAccess } from '@/lib/builders-db'
 
@@ -46,7 +47,19 @@ const seed = () => ({
     { id: HOMEOWNER, org_id: ORG, name: 'Homeowner', phone: null, email: null, category: 'residential' },
     { id: OTHER_ORG_BUILDER, org_id: 'org-b', name: 'Other co builder', phone: null, email: null, category: 'new_build' },
   ],
-  production_jobs: [{ id: 'j1', org_id: ORG, customer_id: B1, job_number: '26-0001', property_id: null, status: 'sold', cancelled_at: null, scheduled_date: null, started_at: null, completed_at: null, created_at: '2026-12-01' }],
+  production_jobs: [
+    { id: 'j1', org_id: ORG, customer_id: B1, project_id: 'pr1', job_number: '26-0001', property_id: null, status: 'sold', cancelled_at: null, scheduled_date: null, started_at: null, completed_at: null, created_at: '2026-12-01' },
+    { id: 'j2', org_id: ORG, customer_id: B1, project_id: 'pr2', job_number: '26-0002', property_id: null, status: 'sold', cancelled_at: null, scheduled_date: '2026-12-29', started_at: null, completed_at: null, created_at: '2026-12-02' },
+  ],
+  opportunities: [
+    { id: 'd1', org_id: ORG, customer_id: B1, owner_user_id: 'u1', setter_user_id: null, status: 'won', address_text: null, lead_id: null, created_at: '2026-11-01' },
+    { id: 'd2', org_id: ORG, customer_id: B1, owner_user_id: 'u-other', setter_user_id: null, status: 'won', address_text: null, lead_id: null, created_at: '2026-11-02' },
+  ],
+  projects: [{ id: 'pr1', org_id: ORG, opportunity_id: 'd1' }, { id: 'pr2', org_id: ORG, opportunity_id: 'd2' }],
+  job_change_orders: [
+    { id: 'co1', org_id: ORG, job_id: 'j1', co_number: 'CO-001', description: 'Mine', status: 'pending_customer' },
+    { id: 'co2', org_id: ORG, job_id: 'j2', co_number: 'CO-002', description: 'Not mine', status: 'pending_customer' },
+  ],
 })
 
 /** The fake db, plus an optional "column does not exist" answer for customers.contacts (before migration 202612220050). */
@@ -69,6 +82,7 @@ function client(preMigration = false) {
 }
 
 beforeEach(() => {
+  refs.current = new Map([['d1', { owner_user_id: 'u1', setter_user_id: null, closer_user_ids: [], extra_user_ids: [] }], ['d2', { owner_user_id: 'u-other', setter_user_id: null, closer_user_ids: [], extra_user_ids: [] }]])
   viewerMock.current = owner
   perms.current = { fullAccess: false, permissionNames: new Set(['customers:view']) }
   features.projectTools = true
@@ -132,7 +146,7 @@ describe('money is gated on the server', () => {
     expect(without!.actions.statement).toBe(false)
     expect(unpaid).not.toHaveBeenCalled()
     const withMoney = await loadBuilderPanel(client(), access(true), B1)
-    expect(unpaid).toHaveBeenCalledWith(expect.anything(), ORG, { customerId: B1, jobIds: ['j1'] })
+    expect(unpaid).toHaveBeenCalledWith(expect.anything(), ORG, { customerId: B1, jobIds: ['j1', 'j2'] })
     expect(withMoney!.money).toMatchObject({ owedCents: 319000, count: 1, invoices: [{ number: 'INV-1', overdue: true }] })
   })
 
@@ -153,8 +167,9 @@ describe('ids are loaded company-scoped and checked', () => {
     expect(unpaid).not.toHaveBeenCalled()
   })
 
-  it('a viewer who may not read the builder gets nothing', async () => {
-    const closer = v({ closerLike: true })
+  it('a viewer who may not read the builder gets nothing (no deal of theirs on it)', async () => {
+    refs.current = new Map()
+    const closer = v({ closerLike: true, userId: 'u-nobody' })
     expect(await loadBuilderPanel(client(), { ...access, viewer: closer }, B1)).toBeNull()
     expect((await loadBuildersList(client(), { ...access, viewer: closer })).builders).toEqual([])
   })
@@ -174,9 +189,50 @@ describe('contacts before the migration', () => {
 })
 
 describe('actions are hidden when no function backs them for this viewer', () => {
-  it('no deal = no New quote and no Log a call; ops flags decide job links', async () => {
+  it('ops flags decide job links; a manager sees every job', async () => {
     const p = await loadBuilderPanel(client(), { viewer: v({ managerLike: true }), orgId: ORG, money: false, canStatement: false }, B1)
-    expect(p!.actions).toEqual({ quoteHref: null, logDealId: null, statement: false, openJobs: false, addLotWork: false })
-    expect(p!.drill.jobsWithoutLot.map((j) => j.id)).toEqual(['j1'])
+    expect(p!.actions).toMatchObject({ statement: false, openJobs: false, addLotWork: false })
+    expect(p!.drill.jobsWithoutLot.map((j) => j.id)).toEqual(['j1', 'j2'])
+  })
+})
+
+describe('category-limited people are refused (the Developments board rule)', () => {
+  it('a work-category limit closes the view, whatever else they hold', async () => {
+    viewerMock.current = v({ jobBoard: true, categoryScope: { limited: true, allowed: new Set(['residential']) } as never })
+    expect(await resolveBuilderViewAccess(client(), profile, 'u1')).toBeNull()
+    viewerMock.current = v({ jobBoard: true })
+    expect(await resolveBuilderViewAccess(client(), { ...profile, role: 'operations', category_limit: ['residential'] } as never, 'u1')).toBeNull()
+    expect(await resolveBuilderViewAccess(client(), { ...profile, role: 'operations' } as never, 'u1')).not.toBeNull()
+  })
+})
+
+describe('closers see production only on deals they own (canSeeProduction)', () => {
+  const closer = v({ closerLike: true, userId: 'u1' })
+  it('their job shows in full; another rep’s job shows as exists-only; change orders only on their job', async () => {
+    const p = await loadBuilderPanel(client(), { viewer: closer, orgId: ORG, money: false, canStatement: false }, B1)
+    const [a, b] = p!.drill.jobsWithoutLot
+    expect(a).toMatchObject({ id: 'j1', name: 'Job 26-0001' })
+    expect(b).toMatchObject({ name: 'Job', hidden: true, stageLabel: '' })
+    expect(JSON.stringify(p!.drill)).not.toMatch(/j2|26-0002|Dec 29/)
+    expect(p!.changeOrders!.map((c) => c.id)).toEqual(['co1'])
+  })
+  it('the list hides progress for a closer and shows it for the job board', async () => {
+    const access = { orgId: ORG, money: false, canStatement: false }
+    const asCloser = await loadBuildersList(client(), { ...access, viewer: closer })
+    expect(asCloser.builders.find((x) => x.id === B1)).toMatchObject({ percentDone: null, progressHidden: true })
+    const asOps = await loadBuildersList(client(), { ...access, viewer: v({ jobBoard: true }) })
+    expect(asOps.builders.find((x) => x.id === B1)).toMatchObject({ percentDone: 50 })
+    expect(board).toHaveBeenCalledWith(expect.anything(), ORG, { customerIds: expect.arrayContaining([B1, B2]) })
+  })
+})
+
+describe('the unpaid list’s cap shows as a floor', () => {
+  it('capped = "+" on the card and the panel', async () => {
+    unpaid.mockResolvedValue({ capped: true, rows: [{ id: 'i1', invoiceNumber: 'INV-1', customerId: B1, balanceCents: 1000, dueAt: null, issuedAt: null, jobId: 'j1', jobNumber: null, jobCancelled: false, customerName: 'Pafford' }] })
+    const access = { viewer: owner, orgId: ORG, money: true, canStatement: true }
+    const list = await loadBuildersList(client(), access)
+    expect(list.builders.find((x) => x.id === B1)!.owes).toMatchObject({ owedCents: 1000, capped: true })
+    expect(list.builders.find((x) => x.id === B2)!.owes).toMatchObject({ owedCents: 0, capped: true })
+    expect((await loadBuilderPanel(client(), access, B1))!.money).toMatchObject({ capped: true })
   })
 })
