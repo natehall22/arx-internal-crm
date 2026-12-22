@@ -40,7 +40,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefsFor, getTimeline, loadDeal } from '@/lib/threads/get-thread'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
-import { canSeeProduction, isFieldRole, isOwnRecordsOnly, seesCompanyRecords, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
+import { jobBoardOnCheckedRecord, canSeeProduction, isFieldRole, isOwnRecordsOnly, seesCompanyRecords, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 
 /** At most this many builders on the page (a builder company has a handful; the cap keeps a bad category bulk-edit from loading thousands). */
@@ -348,7 +348,7 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
       quoteHref: main && mayQuote(tabsFor(viewer, { hasJob }), viewer) ? quoteBuilderHref({ opportunityId: main.id, customerName: builder.name, customerAddress: main.address_text }) : null,
       logDealId: main?.id ?? null,
       statement: access.canStatement,
-      openJobs: viewer.ownerLike || viewer.jobBoard,
+      openJobs: jobBoardOnCheckedRecord(viewer), // each job page runs its own gate (jobHiddenFrom)
       addLotWork: viewer.ownerLike || viewer.jobEdit,
     },
   }

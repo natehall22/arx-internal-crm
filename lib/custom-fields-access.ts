@@ -5,7 +5,7 @@ import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import type { CustomFieldEntity } from '@/lib/custom-fields'
 import { loadProperty } from '@/lib/properties-db'
 import { orgDb } from '@/lib/supabase/org-db'
-import { isFieldRole, isOwnRecordsOnly, type ThreadViewer } from '@/lib/threads/visibility'
+import { jobBoardOnCheckedRecord, isFieldRole, isOwnRecordsOnly, type ThreadViewer } from '@/lib/threads/visibility'
 import { jobHiddenFromOwnScope, ownScopeOfViewer } from '@/lib/closer-scope'
 
 /**
@@ -28,7 +28,7 @@ export async function customFieldRecordAccess(admin: SupabaseClient, v: ThreadVi
   if (!job || isFieldRole(v)) return { read: false, edit: false }
   // Closers: only jobs they sold (lib/closer-scope.ts), whatever job-board grant they hold.
   if (isOwnRecordsOnly(v) && (await jobHiddenFromOwnScope(admin, ownScopeOfViewer(v), recordId))) return { read: false, edit: false }
-  const read = v.ownerLike || v.jobBoard
+  const read = jobBoardOnCheckedRecord(v) // the closer check above ran first
   return { read, edit: read && (v.ownerLike || v.jobEdit) }
 }
 

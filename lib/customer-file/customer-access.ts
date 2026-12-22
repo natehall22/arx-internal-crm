@@ -14,7 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { dealRefsFor } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { isFieldRole, isOwnRecordsOnly, seesCompanyRecords, type ThreadViewer } from '@/lib/threads/visibility'
-import { closerCustomerIds, ownScopeOfViewer } from '@/lib/closer-scope'
+import { closerCustomerIds, ownScopeOfViewer, type OwnScope } from '@/lib/closer-scope'
 import { customerInScope } from '@/lib/category-scope'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -26,6 +26,8 @@ export type CustomerAccess = {
   documents: boolean
   /** May upload / file documents (read documents + not a field role). */
   editDocuments: boolean
+  /** Closers' own-records scope (lib/closer-scope.ts): readers of things filed on the customer (documents, texts) filter by it. */
+  own?: OwnScope
 }
 
 /** Pure part (tested): what a viewer may do, given whether they can open any deal of the customer. */
@@ -59,5 +61,5 @@ export async function resolveCustomerAccess(admin: SupabaseClient, viewer: Threa
     const refs = await dealRefsFor(admin, viewer.orgId, rows.map((d) => d.id))
     canOpenAnyDeal = rows.some((d) => canOpenDeal(viewer, refs.get(d.id) ?? d))
   }
-  return { customerId, ...customerAccessFor(viewer, canOpenAnyDeal) }
+  return { customerId, ...customerAccessFor(viewer, canOpenAnyDeal), own: ownScopeOfViewer(viewer) }
 }

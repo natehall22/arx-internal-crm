@@ -98,6 +98,22 @@ export function seesCompanyRecords(v: Pick<ThreadViewer, 'closerLike' | 'ownerLi
   return !isOwnRecordsOnly(v) && (v.jobBoard || v.managerLike)
 }
 
+/**
+ * The job board company-wide (owners, ops): photo / document sharing, job reminders and the like on ANY job. A closer's jobs:view
+ * grant never counts here (they see only jobs they sold).
+ */
+export function seesCompanyJobBoard(v: Pick<ThreadViewer, 'closerLike' | 'ownerLike' | 'jobBoard'>): boolean {
+  return v.ownerLike || (v.jobBoard && !isOwnRecordsOnly(v))
+}
+
+/**
+ * The job board on a record the caller has ALREADY proven is the viewer's to open (their own deal's job, a job past `jobHiddenFrom`):
+ * there a closer's jobs:view grant counts. Never use it on a job that was not checked first.
+ */
+export function jobBoardOnCheckedRecord(v: Pick<ThreadViewer, 'ownerLike' | 'jobBoard'>): boolean {
+  return v.ownerLike || v.jobBoard
+}
+
 export function ownsDeal(v: Pick<ThreadViewer, 'userId'>, deal: DealRef): boolean {
   return (
     !!deal &&

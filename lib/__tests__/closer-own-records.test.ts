@@ -16,6 +16,10 @@ import { canOpenDeal } from '@/lib/threads/api'
 import { canSeeProduction, isOwnRecordsOnly, seesCompanyRecords, type ThreadViewer } from '@/lib/threads/visibility'
 import { ownSearchHits } from '@/lib/global-search'
 import { findCustomer, findJob } from '@/lib/ai-connector/tools/search'
+import { findCustomerDocument, loadCustomerDocuments } from '@/lib/customer-documents'
+import { textLink, visibleTextIds } from '@/lib/closer-scope'
+import { readFileSync, readdirSync, statSync } from 'fs'
+import { join } from 'path'
 
 const ORG = 'o1'
 const A = 'closer-a'
@@ -47,6 +51,16 @@ function seed() {
       { id: 'j3', org_id: ORG, customer_id: 'c2', project_id: 'p3', salesperson_id: B, job_type: 'roofing', status: 'scheduled', sale_amount: 9999 },
     ],
     scheduled_appointments: [],
+    contracts: [{ id: 'k1', org_id: ORG, project_id: 'p1' }],
+    job_change_orders: [{ id: 'co2', org_id: ORG, job_id: 'j2', project_id: 'p2' }],
+    activities: [{ id: 'a2', org_id: ORG, opportunity_id: 'd2', project_id: null }],
+    leads: [{ id: 'l9', org_id: ORG, closer_user_id: A }],
+    documents: [
+      { id: 'doc-own', org_id: ORG, customer_id: 'c1', job_id: null, deleted_at: null, linked_record_type: 'contract', linked_record_id: 'k1', document_role: 'signed_executed', category: 'contract', filename: 'a.pdf', storage_path: 's/a', created_at: '2026-12-01' },
+      { id: 'doc-other', org_id: ORG, customer_id: 'c1', job_id: null, deleted_at: null, linked_record_type: 'change_order', linked_record_id: 'co2', document_role: 'signed_executed', category: 'contract', filename: 'b.pdf', storage_path: 's/b', created_at: '2026-12-02' },
+      { id: 'doc-misc', org_id: ORG, customer_id: 'c1', job_id: null, deleted_at: null, linked_record_type: null, linked_record_id: null, document_role: null, category: 'misc', filename: 'c.pdf', storage_path: 's/c', created_at: '2026-12-03' },
+      { id: 'doc-import', org_id: ORG, customer_id: 'c1', job_id: null, deleted_at: null, linked_record_type: null, linked_record_id: null, document_role: 'signed_executed', category: 'contract', import_source: 'docusign', filename: 'd.pdf', storage_path: 's/d', created_at: '2026-12-04' },
+    ],
   }).client as unknown as { from: (t: string) => unknown; rpc: (n: string, a: Record<string, unknown>) => unknown }
 }
 
@@ -188,5 +202,77 @@ describe('search and the AI connector respect it', () => {
     // The same tools for the office: everything search_all found.
     const officeCtx = { ...ctx, profile: officeProfile as never, userId: 'ops' }
     expect((await findJob.run(officeCtx, { query: 'job' } as never)).recordIds).toEqual(['j1', 'j2'])
+  })
+})
+
+describe('things filed on the customer follow the work they belong to', () => {
+  it('documents: own contract and untied file shown; another rep’s change order and an untied imported agreement hidden', async () => {
+    const db = seed()
+    const own = ownScopeOfViewer(closer)
+    expect((await loadCustomerDocuments(db as never, ORG, 'c1', own)).map((d) => d.id).sort()).toEqual(['doc-misc', 'doc-own'])
+    expect(await findCustomerDocument(db as never, ORG, 'c1', 'doc-other', own)).toBeNull()
+    expect(await findCustomerDocument(db as never, ORG, 'c1', 'doc-import', own)).toBeNull()
+    expect(await findCustomerDocument(db as never, ORG, 'c1', 'doc-own', own)).toEqual({ id: 'doc-own', storage_path: 's/a' })
+    // The office: everything, unchanged.
+    expect((await loadCustomerDocuments(db as never, ORG, 'c1', ownScopeOfViewer(office))).map((d) => d.id).sort()).toEqual(['doc-import', 'doc-misc', 'doc-other', 'doc-own'])
+    expect((await loadCustomerDocuments(db as never, ORG, 'c1')).length).toBe(4)
+  })
+  it('the customer gate hands its scope to the readers', async () => {
+    expect((await resolveCustomerAccess(seed() as never, closer, 'c1'))?.own).toEqual({ scoped: true, userId: A, orgId: ORG })
+    expect((await resolveCustomerAccess(seed() as never, office, 'c1'))?.own?.scoped).toBe(false)
+  })
+  it('texts: on their own job or tied to nothing shown; on another rep’s job or deal hidden', async () => {
+    const rows = [
+      { id: 'own', link: textLink({ jobId: 'j1' }) },
+      { id: 'other-job', link: textLink({ jobId: 'j2' }) },
+      { id: 'other-deal', link: textLink(null, 'a2') },
+      { id: 'visit', link: textLink({ visitId: 'v1' }) },
+    ]
+    expect(await visibleTextIds(seed() as never, ownScopeOfViewer(closer), rows)).toEqual(new Set(['own', 'visit']))
+    expect((await visibleTextIds(seed() as never, ownScopeOfViewer(office), rows)).size).toBe(4)
+    const broken = { from: () => { throw new Error('down') } }
+    expect(await visibleTextIds(broken as never, ownScopeOfViewer(closer), rows)).toEqual(new Set(['visit']))
+  })
+})
+
+describe('own deal = the database rule (assigned rep, lead closer)', () => {
+  it('a deal assigned to them, or whose lead they close, makes the customer theirs', async () => {
+    const db = createFakeDb({
+      customers: [{ id: 'c5', org_id: ORG }, { id: 'c6', org_id: ORG }, { id: 'c7', org_id: ORG }],
+      opportunities: [
+        { id: 'd5', org_id: ORG, customer_id: 'c5', owner_user_id: B, setter_user_id: null, assigned_user_id: A, lead_id: null, status: 'open' },
+        { id: 'd6', org_id: ORG, customer_id: 'c6', owner_user_id: B, setter_user_id: null, assigned_user_id: null, lead_id: 'l9', status: 'open' },
+        { id: 'd7', org_id: ORG, customer_id: 'c7', owner_user_id: B, setter_user_id: null, assigned_user_id: null, lead_id: null, status: 'open' },
+      ],
+      leads: [{ id: 'l9', org_id: ORG, closer_user_id: A }],
+    }).client
+    expect(await closerCustomerIds(db as never, ownScopeOfViewer(closer))).toEqual(new Set(['c5', 'c6']))
+    expect(await closerCustomerIds(db as never, ownScopeOfViewer(closer), ['c5', 'c6', 'c7'])).toEqual(new Set(['c5', 'c6']))
+  })
+})
+
+describe('guard: the company-wide test is written once', () => {
+  it('no raw "ownerLike || jobBoard / managerLike" outside lib/threads/visibility.ts (use seesCompanyRecords / seesCompanyJobBoard)', () => {
+    const root = process.cwd()
+    const bad: string[] = []
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (name === 'node_modules' || name === '__tests__' || name.startsWith('.')) continue
+        if (statSync(p).isDirectory()) walk(p)
+        else if (/\.(ts|tsx)$/.test(name) && !p.endsWith(join('lib', 'threads', 'visibility.ts'))) {
+          const text = readFileSync(p, 'utf8')
+          if (/ownerLike\s*\|\|\s*(?:[\w.]+\.)?(?:jobBoard|managerLike)\b|(?:jobBoard|managerLike)\s*\|\|\s*(?:[\w.]+\.)?ownerLike\b/.test(text)) bad.push(p.slice(root.length + 1))
+        }
+      }
+    }
+    for (const d of ['app', 'lib', 'components']) walk(join(root, d))
+    expect(bad).toEqual([])
+  })
+  it('the guard pattern catches the expression it guards', () => {
+    const re = /ownerLike\s*\|\|\s*(?:[\w.]+\.)?(?:jobBoard|managerLike)\b|(?:jobBoard|managerLike)\s*\|\|\s*(?:[\w.]+\.)?ownerLike\b/
+    expect(re.test('viewer.ownerLike || viewer.managerLike || viewer.jobBoard')).toBe(true)
+    expect(re.test('ctx.viewer.jobBoard || ctx.viewer.ownerLike')).toBe(true)
+    expect(re.test('seesCompanyRecords(viewer)')).toBe(false)
   })
 })

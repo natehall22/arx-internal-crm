@@ -26,7 +26,7 @@ import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-serve
 import { loadCustomerTextingState } from '@/lib/sms/customer-state'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
-import type { ThreadViewer } from '@/lib/threads/visibility'
+import { seesCompanyRecords, type ThreadViewer } from '@/lib/threads/visibility'
 
 /** Automatic emails card (the "don't email this customer" switch): only for a company sending them, only for people who can open the customer. */
 async function loadCustomerMessagesCard(viewer: ThreadViewer, customerId: string) {
@@ -44,7 +44,7 @@ async function loadTextingCard(viewer: ThreadViewer, customerId: string) {
   const admin = createServiceClient()
   const access = await resolveCustomerAccess(admin, viewer, customerId)
   if (!access?.read || !access.edit) return null
-  return loadCustomerTextingState(admin, viewer.orgId, customerId)
+  return loadCustomerTextingState(admin, viewer.orgId, customerId, access.own)
 }
 
 async function loadTaxExemptionCard(orgId: string, customerId: string) {
@@ -106,7 +106,7 @@ export default async function CustomerCards({
   // The same two gates the customer APIs use: referrals need records access (as /api/referrals does), editing needs customers:edit (as PATCH /api/customers/[id]).
   const canAccessRecords = canAccessCustomerRecordsFromPermissionNames(perms)
   const canEditRecords = canEditCustomerRecordsFromPermissionNames(perms)
-  const companyWide = viewer.ownerLike || viewer.managerLike || viewer.jobBoard
+  const companyWide = seesCompanyRecords(viewer)
   const features = await getOrgFeatures(viewer.orgId)
   const [taxExemption, priceList, messages, texting, portalState] = await Promise.all([
     // Sales tax exemption / price list: billing staff only.

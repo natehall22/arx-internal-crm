@@ -5,6 +5,7 @@ import { crossSiteWrite } from '@/lib/online-payments/access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { inviteCustomerToPortal, removeCustomerPortalAccess } from '@/lib/portal/invite'
 import { threadAuth } from '@/lib/threads/api'
+import { seesCompanyRecords } from '@/lib/threads/visibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,7 +15,7 @@ async function staff(request: Request) {
   if (ctx instanceof NextResponse) return ctx
   const { viewer } = ctx
   // Same people as "Sign out of portal": owners, managers, ops.
-  if (!(viewer.ownerLike || viewer.managerLike || viewer.jobBoard)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!seesCompanyRecords(viewer)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (!(await isOrgFeatureOn(viewer.orgId, 'customerPortal'))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return ctx
 }

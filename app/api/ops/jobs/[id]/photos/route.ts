@@ -5,6 +5,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { crewPhotosShared } from '@/lib/portal/sharing'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 export const runtime = 'nodejs'
 
@@ -73,7 +74,7 @@ export async function GET(
     // "Show to customer" is offered only when the company uses the portal, and only to people who may open the job's Files.
     const portalOn = await isOrgFeatureOn(profile.org_id, 'customerPortal')
     const viewer = portalOn ? await resolveThreadViewer(supabase, profile) : null
-    const canShare = !!viewer && (viewer.ownerLike || viewer.jobBoard)
+    const canShare = !!viewer && seesCompanyJobBoard(viewer)
     let sharedIds: string[] = []
     if (canShare) {
       // `shared_with_customer` exists once migration 202611150010 is applied; before it nothing is shared.

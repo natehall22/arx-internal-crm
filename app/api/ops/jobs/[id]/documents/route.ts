@@ -6,6 +6,7 @@ import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { DocumentRole, LinkedRecordType, newDocumentInsert } from '@/lib/files/documents'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 export const runtime = 'nodejs'
 
@@ -58,7 +59,7 @@ export async function GET(
     // "Show to customer" is offered only when the company uses the portal, and only to people who may open the job's Files.
     const portalOn = await isOrgFeatureOn(profile.org_id, 'customerPortal')
     const viewer = portalOn ? await resolveThreadViewer(supabase, profile) : null
-    const canShare = !!viewer && (viewer.ownerLike || viewer.jobBoard)
+    const canShare = !!viewer && seesCompanyJobBoard(viewer)
 
     return NextResponse.json({ documents: documents || [], portal: { on: portalOn, canShare } })
   } catch (error: any) {

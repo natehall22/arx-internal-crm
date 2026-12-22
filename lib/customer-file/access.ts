@@ -1,4 +1,4 @@
-import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
+import { jobBoardOnCheckedRecord, isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
 
 /**
  * Customer File tabs + who lands where. Pure and client-safe; permission-shaped (no role-slug
@@ -35,7 +35,7 @@ export function tabsFor(v: ThreadViewer, input: FileAccessInput): FileTab[] {
   // The Job tab is the existing job page, which itself requires job-board access.
   // Field roles (setters, canvassers, inside sales) never get Job or Money, even with a custom grant: deny first.
   const field = isFieldRole(v)
-  if (input.hasJob && !field && (v.ownerLike || v.jobBoard)) tabs.push('job')
+  if (input.hasJob && !field && jobBoardOnCheckedRecord(v)) tabs.push('job') // the file's deal is one the viewer may open; the job page gates again
   if (input.hasJob && !field && (v.ownerLike || v.jobFinancials)) tabs.push('money')
   // Contracts and pricing PDFs live in Files: pricing-barred roles (setters, inside sales) don't get it.
   if (!v.pricingBarred) tabs.push('files')

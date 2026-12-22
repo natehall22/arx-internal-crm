@@ -1,5 +1,5 @@
 import { isRepLikeCustomerRecordRole } from '@/lib/permissions'
-import type { ThreadViewer } from '@/lib/threads/visibility'
+import { seesCompanyRecords, type ThreadViewer } from '@/lib/threads/visibility'
 
 /**
  * Who sees the header's "New deal" (ONE rule for the deal page and the no-deal page): the Account card's old audience (company-wide viewers:
@@ -7,8 +7,8 @@ import type { ThreadViewer } from '@/lib/threads/visibility'
  * field role (as `mayQuote`) and never a rep-like role (the route lets them in only for their own records, which the header does not look up).
  * The route (POST /api/customers/[id]/add-on-opportunity) still decides.
  */
-export function mayStartDeal(viewer: Pick<ThreadViewer, 'ownerLike' | 'managerLike' | 'jobBoard' | 'fieldRoleLike'>, canEditCustomer: boolean, role: string | null | undefined): boolean {
-  return canEditCustomer && !viewer.fieldRoleLike && !isRepLikeCustomerRecordRole(role) && !!(viewer.ownerLike || viewer.managerLike || viewer.jobBoard)
+export function mayStartDeal(viewer: Pick<ThreadViewer, 'ownerLike' | 'managerLike' | 'jobBoard' | 'fieldRoleLike'> & { closerLike?: boolean }, canEditCustomer: boolean, role: string | null | undefined): boolean {
+  return canEditCustomer && !viewer.fieldRoleLike && !isRepLikeCustomerRecordRole(role) && seesCompanyRecords({ ...viewer, closerLike: viewer.closerLike === true })
 }
 
 /**
