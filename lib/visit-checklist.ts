@@ -5,7 +5,15 @@
  * Prices are never part of it. Server side: lib/visit-checklist-db.ts. Migration 202611240030.
  */
 
-export type ChecklistItem = { label: string; done: boolean }
+/**
+ * One line of a checklist. Visits use `{ label, done }` only. A JOB checklist (lib/job-checklist.ts, `production_jobs.job_checklist`)
+ * uses the same item with the optional fields: `kind` (a photo item needs its photo before it ticks; a sign-off item is ticked only by
+ * the super's signature), who ticked it and when (`by`, `at`), and the sign-off's name and time. The label is the item's identity
+ * (any case), on visits and jobs alike.
+ */
+export type ChecklistKind = 'tick' | 'photo' | 'signoff'
+export const CHECKLIST_KINDS: readonly ChecklistKind[] = ['tick', 'photo', 'signoff']
+export type ChecklistItem = { label: string; done: boolean; kind?: ChecklistKind; by?: string; at?: string; signoff?: { name: string; at: string } }
 
 export const MAX_SERVICE_LINES = 30
 export const MAX_LINE_LENGTH = 60
@@ -13,6 +21,8 @@ export const MAX_LINE_LENGTH = 60
 export const MAX_VISIT_CHECKLIST = 40
 
 const keyOf = (label: string) => label.trim().toLowerCase()
+/** The identity of a checklist line (any case, trimmed). */
+export const checklistKey = keyOf
 
 /**
  * A plan's / template's service lines from a form or API body: an array of strings, or one text with a line per service.
@@ -53,8 +63,24 @@ export function readChecklist(raw: unknown): ChecklistItem[] {
     const label = typeof (x as { label?: unknown }).label === 'string' ? (x as { label: string }).label.trim().slice(0, MAX_LINE_LENGTH) : ''
     if (!label || seen.has(keyOf(label))) continue
     seen.add(keyOf(label))
-    out.push({ label, done: (x as { done?: unknown }).done === true })
+    out.push({ label, done: (x as { done?: unknown }).done === true, ...readItemExtras(x as Record<string, unknown>) })
   }
+  return out
+}
+
+const isoLike = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v))
+const shortText = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+
+/** The job-checklist fields, only when present and well formed (a visit's stored list has none, so it reads exactly as before). */
+function readItemExtras(x: Record<string, unknown>): Partial<ChecklistItem> {
+  const out: Partial<ChecklistItem> = {}
+  if (x.kind === 'photo' || x.kind === 'signoff') out.kind = x.kind
+  const by = shortText(x.by, 120)
+  if (by) out.by = by
+  if (isoLike(x.at)) out.at = x.at
+  const s = x.signoff as Record<string, unknown> | null | undefined
+  const name = s && typeof s === 'object' ? shortText(s.name, 200) : null
+  if (name && isoLike(s!.at)) out.signoff = { name, at: s!.at as string }
   return out
 }
 

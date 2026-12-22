@@ -1547,3 +1547,28 @@ export const HARNESS_SISU_STORE = {
   canRunStore: true,
   canEditItems: true,
 }
+
+/** Job checklists (lib/job-checklist.ts) on the crew day page: lot 14's job, two items ticked, a photo item, the super's sign-off still to do. */
+export const HARNESS_JOB_CHECKLISTS = {
+  'job-lot-1': [
+    { label: 'Before photos', done: true, kind: 'photo' as const, hasPhoto: true, by: 'Green Team', at: '2026-11-10T13:05:00.000Z' },
+    { label: 'Confirm elevations', done: true, by: 'Green Team', at: '2026-11-10T13:20:00.000Z' },
+    { label: 'Final grade done', done: false },
+    { label: 'Ditch cleaned out', done: false },
+    { label: 'After photos', done: false, kind: 'photo' as const, hasPhoto: false },
+    { label: 'Super sign-off', done: false, kind: 'signoff' as const },
+  ],
+}
+/** The office's view of the same checklist (GET /api/ops/jobs/[id]/checklist), times already in the company zone. */
+export const HARNESS_JOB_CHECKLIST_API = {
+  ready: true,
+  started: true,
+  canEdit: true,
+  items: [
+    { label: 'Confirm materials on site', done: true, by: 'Dana Harness', at: '2026-11-10T12:00:00.000Z', atText: 'Tue, Nov 10 at 7:00 AM', signedText: null },
+    { label: 'Before photos', done: true, kind: 'photo', hasPhoto: true, by: 'Green Team', at: '2026-11-10T13:05:00.000Z', atText: 'Tue, Nov 10 at 8:05 AM', signedText: null },
+    { label: 'Work done to scope', done: false, atText: null, signedText: null },
+    { label: 'After photos', done: false, kind: 'photo', hasPhoto: false, atText: null, signedText: null },
+    { label: 'Super sign-off', done: true, kind: 'signoff', by: 'Green Team', at: '2026-11-10T20:14:00.000Z', signoff: { name: 'Mark Ellis', at: '2026-11-10T20:14:00.000Z' }, atText: 'Tue, Nov 10 at 3:14 PM', signedText: 'Tue, Nov 10 at 3:14 PM' },
+  ],
+}

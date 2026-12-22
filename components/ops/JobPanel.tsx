@@ -4,6 +4,7 @@
 import * as React from 'react'
 
 import JobHistoryList from '@/components/ops/JobHistoryList'
+import JobChecklistTab from '@/components/ops/JobChecklistTab'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import PhoneLink from '@/components/PhoneLink'
 import { PanelFact, SidePanel } from '@/components/ui/side-panel'
@@ -26,13 +27,16 @@ type Props = {
   /** `jobs:financials:view` and `money:record`, decided on the server (the job page's two money gates). */
   canViewCosts: boolean
   canViewBilling: boolean
+  /** Job checklists on (decided on the server): a Checklist tab between Overview and Money. */
+  checklists?: boolean
 }
 
-export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling }: Props) {
+export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling, checklists = false }: Props) {
   const status = job ? JOB_STATUS_CONFIG[job.status] : null
   const tabs = job
     ? [
         { value: 'overview', label: 'Overview', content: <Overview job={job} ownerName={ownerName} /> },
+        ...(checklists ? [{ value: 'checklist', label: 'Checklist', content: <JobChecklistTab key={job.id} jobId={job.id} /> }] : []),
         ...(canViewCosts || canViewBilling ? [{ value: 'money', label: 'Money', content: <Money key={job.id} job={job} canViewCosts={canViewCosts} canViewBilling={canViewBilling} /> }] : []),
         { value: 'history', label: 'History', content: <JobHistoryList key={job.id} jobId={job.id} /> },
       ]

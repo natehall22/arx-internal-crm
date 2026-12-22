@@ -29,7 +29,7 @@ export default function FinishSheet({
   /** A lot with pallets: the scope (sold) count and what was saved before. Null = no pallets question. */
   pallets: { sold: number; used: number | null } | null
   photos: ReactNode
-  /** What Done would say while photos are missing; null = all in (or not required). */
+  /** What Done would say while photos are missing or the job's checklist is still open; null = nothing missing. */
   photosMissing: string | null
   allowNote: boolean
   results?: StepResultOption[]

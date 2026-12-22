@@ -22,6 +22,8 @@ import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
 import { loadJobOwnerCandidates } from '@/lib/job-owner'
 import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { jobChecklistsReady } from '@/lib/job-checklist-db'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
   enrichOpsJobsWithSoldSquares,
@@ -46,6 +48,8 @@ export default async function OpsPage() {
     loadOrgTimeZone(admin, profile.org_id),
   ])
   const orgProfilePromise = loadOrgProfile(admin, profile.org_id)
+  // The job panel's Checklist tab: crews see job checklists on the crew day page (service plans on) once the database update is in.
+  const checklistsPromise = isOrgFeatureOn(profile.org_id, 'servicePlans').then((on) => (on ? jobChecklistsReady(admin, profile.org_id) : false)).catch(() => false)
   // Settle the early reads even if the jobs read below throws first (no unobserved rejection); they are awaited for real further down.
   for (const p of [categoriesPromise, boardSettingsPromise, orgProfilePromise] as Promise<unknown>[]) p.catch(() => undefined)
 
@@ -177,6 +181,7 @@ export default async function OpsPage() {
       canEditJobs={ops.canEditJobs}
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}
+      checklists={await checklistsPromise}
     />
   )
 }

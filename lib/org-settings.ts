@@ -81,6 +81,8 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('insuranceClaims' in set || remove.includes('insuranceClaims'))) return { error: 'insuranceClaims is saved at path [insuranceClaims]' } // roofing-ok: insurance-gated
   // Measure yard materials settings (mulch depth, pine straw coverage) are only ever written at path ['areaMeasure'] (owners, /api/area-measure/settings).
   if (path.length === 0 && ('areaMeasure' in set || remove.includes('areaMeasure'))) return { error: 'areaMeasure is saved at path [areaMeasure]' }
+  // Job checklist templates (one key per trade) are only ever written at path ['jobChecklists'] (owners and admins, /api/admin/job-checklists).
+  if (path.length === 0 && ('jobChecklists' in set || remove.includes('jobChecklists'))) return { error: 'jobChecklists is saved per trade at path [jobChecklists]' }
   // The company look (staff colors) is only ever written at path ['look'] (owners, PATCH /api/admin/settings type 'look').
   if (path.length === 0 && ('look' in set || remove.includes('look'))) return { error: 'look is saved at path [look]' }
   // Signing choices (consent step, reminders, copies) are only ever written at path ['signing'] (owners, /api/admin/signing).

@@ -6,6 +6,7 @@ import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { crewTapDay } from '@/lib/crew-offline'
+import { jobChecklistLock } from '@/lib/job-checklist-db'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -30,6 +31,10 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!stop || !stop.lot) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
   if (!(await loadAfterPhotoRules(admin, crew.orgId)).lot) return NextResponse.json({ error: 'Ask the office to mark this one done.' }, { status: 403 })
   if (stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
+  // "Mark done" is locked until every item of the job's checklist is ticked (lib/job-checklist.ts). Unreadable = try again later.
+  const lock = await jobChecklistLock(admin, crew.orgId, stop.jobId)
+  if (lock === 'unknown') return NextResponse.json({ error: 'Could not check the job’s checklist. Try again.' }, { status: 503 })
+  if (lock) return NextResponse.json({ error: lock, permanent: true }, { status: 409 })
   const gate = await checkAfterPhotoGate(admin, crew.orgId, stop.id, true)
   if (!gate.ok) return NextResponse.json({ error: gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
   const done = await completeTradeFromCrewPhotos(admin, { orgId: crew.orgId, jobId: stop.jobId, workOrderId: stop.id })
