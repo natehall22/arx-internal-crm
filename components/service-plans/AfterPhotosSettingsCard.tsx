@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react'
 
 import { Button, Card } from '@/components/ui'
 
-type Rules = { lot: boolean; visits: boolean; startAway: boolean }
+type Rules = { lot: boolean; visits: boolean; startAway: boolean; jobs: boolean }
 
 /** Only the boxes that differ from what the server answered (null = nothing changed). */
 export function changedRules(loaded: Rules | null, now: Rules): Partial<Rules> | null {
   const out: Partial<Rules> = {}
-  for (const k of ['lot', 'visits', 'startAway'] as const) if (!loaded || loaded[k] !== now[k]) out[k] = now[k]
+  for (const k of ['lot', 'visits', 'startAway', 'jobs'] as const) if (!loaded || loaded[k] !== now[k]) out[k] = now[k]
   return Object.keys(out).length ? out : null
 }
 
@@ -26,7 +26,7 @@ export default function AfterPhotosSettingsCard() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return
-        const r = { lot: (d as Rules).lot === true, visits: (d as Rules).visits === true, startAway: (d as Rules).startAway === true }
+        const r = { lot: (d as Rules).lot === true, visits: (d as Rules).visits === true, startAway: (d as Rules).startAway === true, jobs: (d as Rules).jobs === true }
         setS(r)
         setLoaded(r)
       })
@@ -43,6 +43,10 @@ export default function AfterPhotosSettingsCard() {
       <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
         <input type="checkbox" className="h-6 w-6" checked={s.visits} onChange={(e) => setS({ ...s, visits: e.target.checked })} />
         <span className="font-semibold text-[#2c2c2a]">Service visits</span>
+      </label>
+      <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
+        <input type="checkbox" className="h-6 w-6" checked={s.jobs} onChange={(e) => setS({ ...s, jobs: e.target.checked })} />
+        <span className="font-semibold text-[#2c2c2a]">Finished jobs (each crew on a job)</span>
       </label>
       <h3 className="mt-2 text-base font-bold text-[#2c2c2a]">Job starts</h3>
       <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">

@@ -30,6 +30,7 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
 import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
+import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -692,6 +693,8 @@ export async function loadDataHealthWithRows(
     loadJobInvoiceFacts(admin, loadedJobIds),
   ])
   // Only crews of jobs still in play: collected / cancelled jobs are history and never flagged, so their photos are not fetched.
+  // A company that requires no job photos is never chased for them.
+  const jobPhotos = await loadJobPhotosRequired(admin, orgId)
   const liveJobIds = new Set(jobs.filter((j) => j.status !== 'collected' && j.status !== 'cancelled').map((j) => j.id))
   const doneTradeIds = trades.filter((t) => t.status === 'completed' && liveJobIds.has(t.job_id)).map((t) => t.id)
   const donePhotos = await selectIn<{ work_order_id: string; photo_tag: string | null }>(doneTradeIds, (chunk) =>
@@ -721,7 +724,7 @@ export async function loadDataHealthWithRows(
   const costCountByJob = new Map<string, number>()
   for (const line of costLines) costCountByJob.set(line.job_id, (costCountByJob.get(line.job_id) ?? 0) + 1)
   const tradesByJob = groupBy(
-    trades.map((t) => ({ ...t, photoTags: t.status === 'completed' && liveJobIds.has(t.job_id) ? photoTagsByTrade.get(t.id) ?? [] : undefined })),
+    trades.map((t) => ({ ...t, photoTags: jobPhotos && t.status === 'completed' && liveJobIds.has(t.job_id) ? photoTagsByTrade.get(t.id) ?? [] : undefined })),
     (t) => t.job_id
   )
 

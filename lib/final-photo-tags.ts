@@ -23,13 +23,17 @@ export const FINAL_PHOTO_TAGS: { value: string; label: string }[] = [
   { value: 'other_final', label: 'Other' },
 ]
 
+/** The one optional photo where a company requires none: a crew adding it says its part is done. */
+export const WORK_DONE_PHOTO_TAG = 'final_done'
+
 /** Crews can only use these — never arbitrary tags. */
-export const CREW_PHOTO_TAGS = [...REQUIRED_FINAL_PHOTO_TAGS, 'other_final'] as const
+export const CREW_PHOTO_TAGS = [...REQUIRED_FINAL_PHOTO_TAGS, 'other_final', WORK_DONE_PHOTO_TAG] as const
 
 export function finalPhotoTagLabel(tag: string | null | undefined): string | null {
   if (!tag) return null
   // A job checklist photo item's photo (lib/job-checklist.ts): "Checklist: before photos".
   if (tag.startsWith(CHECKLIST_PHOTO_TAG_PREFIX)) return `Checklist: ${tag.slice(CHECKLIST_PHOTO_TAG_PREFIX.length)}`
+  if (tag === WORK_DONE_PHOTO_TAG) return 'Work done'
   return FINAL_PHOTO_TAGS.find((t) => t.value === tag)?.label ?? tag
 }
 

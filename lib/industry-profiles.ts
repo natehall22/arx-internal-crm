@@ -248,6 +248,11 @@ export type IndustryProfile = {
    * (the owner-approved list): they are skipped until a source exists.
    */
   dashboard?: { cards: readonly string[] | null }
+  /**
+   * 'optional' = a crew's part of a job needs no photos to be done (one optional "work done" photo instead). Left out = the four
+   * walk-around photos. The company's own setting wins (`orgs.settings.afterPhotos.jobs`, lib/after-photos.ts).
+   */
+  jobPhotos?: 'optional'
 }
 
 /** Today's add-on units, in the order the add-on form shows them (app/admin/proposals/page.tsx). */
@@ -644,6 +649,9 @@ const homeBuilder: IndustryProfile = {
   scheduleTemplates: HOME_BUILDER_SCHEDULE_TEMPLATES,
 }
 
+/** Lawn's hidden entries, except Financing programs: trades sell installs and replacements on lender financing. */
+const SERVICE_TRADES_SETTINGS_HIDDEN = LAWN_SETTINGS_HIDDEN.filter((h) => h !== '/admin/financing-programs')
+
 /**
  * Plumbing, HVAC and electrical. Starts from the lawn profile's switches, without yard measuring and with reminders,
  * equipment, inventory and online payments on. Texting is not set: the company turns it on once a number is registered.
@@ -681,7 +689,8 @@ const serviceTrades: IndustryProfile = {
   },
   // Schedule (dispatch) is a page of the Jobs section, so Jobs sits right after Today.
   nav: { order: ['today', 'jobs', 'customers', 'quotes', 'dashboard', 'pipeline', 'money', 'reports', 'sisu'], hidden: SERVICE_NAV_HIDDEN, phoneTabs: ['today', 'jobs', 'customers', 'quotes'] },
-  settingsHidden: LAWN_SETTINGS_HIDDEN,
+  settingsHidden: SERVICE_TRADES_SETTINGS_HIDDEN,
+  jobPhotos: 'optional',
   outcomeText: {
     no_problems_found: { label: 'Nothing needed', description: 'Everything checked out; no work needed' },
     needs_repair: { label: 'Small job', description: 'A small fix, not a full job' },
