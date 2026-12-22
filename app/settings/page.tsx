@@ -29,15 +29,12 @@ interface UserSettings {
   working_hours_start: string
   working_hours_end: string
   working_days: number[]
-  ai_enabled: boolean
-  ai_suggestions_enabled: boolean
   theme: string
 }
 
 interface UserProfile {
   role: string
   full_name: string
-  aiAssistantAvailable?: boolean
   isOwner?: boolean
 }
 
@@ -59,8 +56,6 @@ const defaultSettings: UserSettings = {
   working_hours_start: '08:00',
   working_hours_end: '20:00',
   working_days: [1, 2, 3, 4, 5],
-  ai_enabled: false,
-  ai_suggestions_enabled: true,
   theme: 'light',
 }
 
@@ -73,10 +68,9 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [settings, setSettings] = useState<UserSettings>(defaultSettings)
-  const [aiEnabled, setAiEnabled] = useState(defaultSettings.ai_enabled)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
-  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'ai' | 'connect' | 'reports' | 'announcements' | 'display'>('notifications')
+  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'reports' | 'announcements' | 'display'>('notifications')
   const [calendarMessage, setCalendarMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
@@ -88,8 +82,7 @@ export default function SettingsPage() {
       tab === 'calendar' ||
       tab === 'reports' ||
       tab === 'display' ||
-      tab === 'connect' ||
-      (tab === 'ai' && userProfile?.aiAssistantAvailable)
+      tab === 'connect'
     ) {
       setActiveTab(tab)
     }
@@ -152,11 +145,8 @@ export default function SettingsPage() {
           working_hours_start: data.userSettings.working_hours_start || '08:00',
           working_hours_end: data.userSettings.working_hours_end || '20:00',
           working_days: data.userSettings.working_days || [1, 2, 3, 4, 5],
-          ai_enabled: data.userSettings.ai_enabled ?? defaultSettings.ai_enabled,
-          ai_suggestions_enabled: data.userSettings.ai_suggestions_enabled ?? defaultSettings.ai_suggestions_enabled,
           theme: data.userSettings.theme || 'light',
         })
-        setAiEnabled(data.userSettings.ai_enabled ?? defaultSettings.ai_enabled)
       }
 
       if (data.googleToken) {
@@ -177,10 +167,7 @@ export default function SettingsPage() {
       const response = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...settings,
-          ai_enabled: aiEnabled,
-        }),
+        body: JSON.stringify(settings),
       })
 
       if (!response.ok) {
@@ -217,13 +204,9 @@ export default function SettingsPage() {
     )
   }
 
-  const aiAssistantAvailable = userProfile?.aiAssistantAvailable ?? false
   const settingsTabs = [
     { id: 'notifications', label: 'Notifications', icon: '🔔' },
     { id: 'calendar', label: 'Calendar', icon: '📅' },
-    ...(aiAssistantAvailable
-      ? [{ id: 'ai', label: 'AI Assistant', icon: '🤖' }]
-      : []),
     ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI', icon: '🔌' }] : []),
     { id: 'reports', label: 'My Reports', icon: '📊' },
     ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements', icon: '📣' }] : []),
@@ -488,45 +471,6 @@ export default function SettingsPage() {
             <p className="text-base text-ink">Your company has not turned on AI apps. Ask an owner to turn on the AI connector in Settings.</p>
           </div>
         ))}
-
-        {/* AI Tab */}
-        {activeTab === 'ai' && aiAssistantAvailable && (
-          <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-2">AI Assistant</h2>
-              <p className="text-gray-700 text-sm mb-4">
-                A read-only assistant for CRM navigation and guidance — it does not edit records, send messages, or write notes on your behalf.
-              </p>
-
-              <div className="space-y-4">
-                <label className="flex items-center justify-between p-4 bg-gradient-to-r from-purple-50 to-brand-50 rounded-lg border border-brand-100">
-                  <div>
-                    <p className="font-medium text-gray-900">Enable AI Assistant</p>
-                    <p className="text-sm text-gray-700">Turn on the chat assistant for CRM navigation and workflow guidance</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={aiEnabled}
-                    onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="w-5 h-5 rounded border-gray-300 text-brand-700"
-                  />
-                </label>
-
-                {aiEnabled && (
-                  <div className="p-4 bg-brand-50 rounded-lg border border-brand-100">
-                      <h3 className="font-medium text-brand-900 mb-2">What the assistant actually does:</h3>
-                      <ul className="text-sm text-brand-800 space-y-1">
-                        <li>• Answers questions about where things are in the CRM</li>
-                        <li>• Explains CRM workflows and suggests next steps</li>
-                        <li>• Shows read-only context for the lead, opportunity, project, or job you have open</li>
-                        <li>• Never edits records, sends messages, or writes notes for you</li>
-                      </ul>
-                    </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Reports Tab */}
         {activeTab === 'reports' && (

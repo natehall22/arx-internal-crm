@@ -7,8 +7,6 @@ import InAppHistoryTracker from '@/components/InAppHistoryTracker'
 import AppointmentFeedbackPrompt from '@/components/AppointmentFeedbackPrompt'
 import SetterFeedbackPrompt from '@/components/SetterFeedbackPrompt'
 import DailyWelcome from '@/components/DailyWelcome'
-import { AIAssistantProvider } from '@/components/AIAssistantProvider'
-import AIAssistantWrapper from '@/components/AIAssistantWrapper'
 import SessionKeepalive from '@/components/SessionKeepalive'
 import SessionOnly from '@/components/SessionOnly'
 import { Toaster } from '@/components/ui/toast'
@@ -111,20 +109,17 @@ export default async function RootLayout({
       <body className="overscroll-none">
         <SupportBanner />
         <OrgBootstrapProvider value={orgBootstrap}>
-        <AIAssistantProvider>
-          {children}
-          <ServiceWorkerRegistration />
-          <InAppHistoryTracker />
-          <Toaster />
-          <ConfirmHost />
-          <SessionOnly>
-            <SessionKeepalive />
-            <AppointmentFeedbackPrompt />
-            <SetterFeedbackPrompt />
-            <DailyWelcome />
-            <AIAssistantWrapper />
-          </SessionOnly>
-        </AIAssistantProvider>
+        {children}
+        <ServiceWorkerRegistration />
+        <InAppHistoryTracker />
+        <Toaster />
+        <ConfirmHost />
+        <SessionOnly>
+          <SessionKeepalive />
+          <AppointmentFeedbackPrompt />
+          <SetterFeedbackPrompt />
+          <DailyWelcome />
+        </SessionOnly>
         </OrgBootstrapProvider>
       </body>
     </html>

@@ -1,18 +1,17 @@
 /**
- * THE AI door (server only). Every AI call the CRM makes goes through `runAi` (one answer) or `streamAi` (chat), and
+ * THE AI door (server only). Every AI call the CRM makes goes through `runAi`, and
  * every check happens here, in this order:
  *   1. kill switch   env AI_DOOR=off stops every task at once;
  *   2. company       feature switch `aiTasks` (lib/org-features.ts; plan entitlements included);
- *   3. person        the person's own "AI assistant" switch (user_settings.ai_enabled) for tasks that need it;
- *   4. permission    the task's gate, resolved with the EXISTING permission model (lib/ops-access.ts, lib/sales-doc-access.ts);
- *   5. demo          a demo company runs on its own small monthly limit; an unknown demo status refuses;
- *   6. load          the caller's loader reads and checks the records (the task itself never gets a database client);
- *   7. size          the worst-case cost of this run must fit the task's per-run limit (refused, never trimmed);
- *   8. reserve       SQL `ai_spend_reserve` holds the worst case against the company's HARD monthly limit (row lock);
- *   9. call          the task's pinned provider + model, with a timeout;
- *  10. settle        SQL `ai_spend_settle` books the real cost (from the provider's token counts);
- *  11. schema        the answer must fit the task's schema, or it is refused;
- *  12. audit         one `ai_audit_log` row through the ONE writer (`writeAudit`): who, task, records read, tokens,
+ *   3. permission    the task's gate, resolved with the EXISTING permission model (lib/ops-access.ts, lib/sales-doc-access.ts);
+ *   4. demo          a demo company runs on its own small monthly limit; an unknown demo status refuses;
+ *   5. load          the caller's loader reads and checks the records (the task itself never gets a database client);
+ *   6. size          the worst-case cost of this run must fit the task's per-run limit (refused, never trimmed);
+ *   7. reserve       SQL `ai_spend_reserve` holds the worst case against the company's HARD monthly limit (row lock);
+ *   8. call          the task's pinned provider + model, with a timeout;
+ *   9. settle        SQL `ai_spend_settle` books the real cost (from the provider's token counts);
+ *  10. schema        the answer must fit the task's schema, or it is refused;
+ *  11. audit         one `ai_audit_log` row through the ONE writer (`writeAudit`): who, task, records read, tokens,
  *                    cost, time. Prompts and answers are NEVER stored. An answer that cannot be audited is not given.
  * Before migration 202612020110 the reserve call fails and every task answers "AI is not set up yet".
  */
@@ -39,9 +38,7 @@ export type AiCaller = {
 export type AiRefusalCode =
   | 'door_off'
   | 'feature_off'
-  | 'user_off'
   | 'forbidden'
-  | 'role_off'
   | 'rate_limited'
   | 'demo_unknown'
   | 'not_found'
@@ -65,9 +62,7 @@ export type AiLoaded<I> = { input: I; recordIds?: string[] } | { notFound: true 
 const REFUSALS: Record<AiRefusalCode, { status: number; message: string }> = {
   door_off: { status: 503, message: 'AI is turned off right now. Try again later.' },
   feature_off: { status: 403, message: 'AI helpers are turned off for this company.' },
-  user_off: { status: 403, message: 'AI assistant is not enabled. Enable it in Settings.' },
   forbidden: { status: 403, message: 'Forbidden' },
-  role_off: { status: 403, message: 'The AI assistant is not available for your role.' },
   rate_limited: { status: 429, message: 'Too many AI requests right now. Try again in a few minutes.' },
   demo_unknown: { status: 503, message: 'AI is not available right now. Try again in a minute.' },
   not_found: { status: 404, message: 'Not found' },
@@ -110,8 +105,6 @@ export function aiDoorHealth(): { door: 'on' | 'off'; providerConfigured: boolea
 
 async function permits(admin: SupabaseClient, caller: AiCaller, permission: AiPermission): Promise<boolean> {
   switch (permission) {
-    case 'signed_in':
-      return true
     case 'job_board':
       return (await resolveOpsAccess(admin, caller.userId, caller.profile)).canJobBoard
     case 'sales_docs':
@@ -119,15 +112,14 @@ async function permits(admin: SupabaseClient, caller: AiCaller, permission: AiPe
   }
 }
 
-/** The person's own "AI assistant" switch. A read error is "off" (fail closed). */
-export async function userAiEnabled(admin: SupabaseClient, userId: string): Promise<boolean> {
-  const { data, error } = await admin.from('user_settings').select('ai_enabled').eq('user_id', userId).maybeSingle()
-  if (error) return false
-  return (data as { ai_enabled?: boolean } | null)?.ai_enabled === true
+/** Are the one-click helpers on CRM screens offered to this person? Company has AI on and they are not a field role. */
+export async function aiHelpersAvailable(profile: { role: string; org_id: string; custom_role_id?: string | null }): Promise<boolean> {
+  if (!(await isOrgFeatureOn(profile.org_id, 'aiTasks'))) return false
+  return !(await resolveIsFieldRole(createServiceClient(), profile))
 }
 
 /**
- * Steps 1–5 without spending anything: what a screen or route asks before loading records (e.g. "show the assistant?").
+ * Steps 1–4 without spending anything: what a screen or route asks before loading records (e.g. "show the button?").
  * Returns null when the task may run, else the refusal.
  */
 export async function checkAiAccess(task: AiTaskDef<unknown, unknown>, caller: AiCaller, admin: SupabaseClient = createServiceClient()): Promise<AiRefusal | null> {
@@ -137,10 +129,6 @@ export async function checkAiAccess(task: AiTaskDef<unknown, unknown>, caller: A
 async function gate(task: AiTaskDef<unknown, unknown>, caller: AiCaller, admin: SupabaseClient): Promise<{ refusal: AiRefusal | null; isDemo: boolean }> {
   if (aiDoorOff()) return { refusal: refusal('door_off'), isDemo: false }
   if (!(await isOrgFeatureOn(caller.profile.org_id, 'aiTasks'))) return { refusal: refusal('feature_off'), isDemo: false }
-  if (task.needsUserOptIn && !(await userAiEnabled(admin, caller.userId))) return { refusal: refusal('user_off'), isDemo: false }
-  // Field roles (setter / canvasser / inside sales / field tech, the ONE resolver) are refused before anything else is
-  // read, even with their own AI setting on (owner decision 2026-12-02, for the assistant).
-  if (task.refuseFieldRoles && (await resolveIsFieldRole(admin, caller.profile))) return { refusal: refusal('role_off'), isDemo: false }
   if (!(await permits(admin, caller, task.permission))) return { refusal: refusal('forbidden'), isDemo: false }
   const demo = await demoStatusOf(admin, caller.profile.org_id)
   if (demo === 'unknown') return { refusal: refusal('demo_unknown'), isDemo: false }
@@ -233,10 +221,10 @@ async function audit(
 }
 
 /** Refusals worth a line in the log (someone tried and was stopped by a gate or a limit). */
-const AUDITED_REFUSALS = new Set<AiRefusalCode>(['forbidden', 'role_off', 'run_cap', 'monthly_cap', 'rate_limited'])
+const AUDITED_REFUSALS = new Set<AiRefusalCode>(['forbidden', 'run_cap', 'monthly_cap', 'rate_limited'])
 
 async function refuse(admin: SupabaseClient, caller: AiCaller, task: AiTaskDef<unknown, unknown>, r: AiRefusal, recordIds: string[] = []): Promise<AiRefusal> {
-  if (AUDITED_REFUSALS.has(r.code)) await audit(admin, caller, task, r.code === 'forbidden' || r.code === 'role_off' ? 'denied' : 'rate_limited', r.code, recordIds)
+  if (AUDITED_REFUSALS.has(r.code)) await audit(admin, caller, task, r.code === 'forbidden' ? 'denied' : 'rate_limited', r.code, recordIds)
   return r
 }
 
@@ -330,66 +318,4 @@ export async function runAi<I, O>(
   if (!logged.ok) return refusal('audit_failed')
   // aiRunId = this run's audit row: the screen hands it back with the person's thumbs / outcome (lib/ai/feedback.ts).
   return { ok: true, output: parsed.data, aiRunId: logged.id, ...meter }
-}
-
-/**
- * A streamed answer (chat). Returns once the provider has accepted the request, so a refused or failed start can still
- * fall back to something else. Spend is settled and the audit row written when the stream ends (or is abandoned);
- * by then the text has been shown, so a failed audit is logged, not refused.
- */
-export async function streamAi<I>(
-  task: AiTaskDef<I, string>,
-  caller: AiCaller,
-  load: () => Promise<AiLoaded<I>>
-): Promise<{ ok: true; tokens: AsyncGenerator<string, void, undefined> } | AiRefusal> {
-  const admin = createServiceClient()
-  const anyTask = task as unknown as AiTaskDef<unknown, unknown>
-  const prepared = await prepare(task, caller, load, admin)
-  if ('ok' in prepared) return prepared
-  const p: Prepared<I> = prepared
-
-  const started = Date.now()
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), task.timeoutMs)
-  let stream: Awaited<ReturnType<ReturnType<typeof getAiProvider>['stream']>>
-  try {
-    stream = await getAiProvider(task.provider).stream({
-      model: task.model,
-      messages: p.messages,
-      maxOutputTokens: task.maxOutputTokens,
-      temperature: task.temperature,
-      json: task.json,
-      signal: controller.signal,
-    })
-  } catch (e) {
-    clearTimeout(timer)
-    // Same rule as runAi: a timeout may have spent tokens (book the reservation), a refused start spent nothing.
-    const meter = meterOf(anyTask, null, e instanceof AiProviderError && e.kind === 'timeout' ? p.reservation.amount : 0, Date.now() - started)
-    await settle(admin, caller.profile.org_id, p.reservation, meter.costMicroUsd)
-    await audit(admin, caller, anyTask, 'error', e instanceof AiProviderError ? e.kind : 'error', p.recordIds, meter)
-    return providerRefusal(e)
-  }
-
-  async function* tokens(): AsyncGenerator<string, void, undefined> {
-    let text = ''
-    let failed: string | null = null
-    try {
-      for await (const t of stream.chunks) {
-        text += t
-        yield t
-      }
-    } catch (e) {
-      failed = controller.signal.aborted ? 'timeout' : 'stream_error'
-      throw e
-    } finally {
-      clearTimeout(timer)
-      // Consumer stopped early (the person closed the chat): stop the provider's stream too.
-      if (!controller.signal.aborted) controller.abort()
-      const meter = meterOf(anyTask, stream.usage(), p.reservation.amount, Date.now() - started)
-      await settle(admin, caller.profile.org_id, p.reservation, meter.costMicroUsd)
-      const okText = task.schema.safeParse(text).success
-      await audit(admin, caller, anyTask, failed || !okText ? 'error' : 'ok', failed ?? (okText ? null : 'bad_output'), p.recordIds, meter)
-    }
-  }
-  return { ok: true, tokens: tokens() }
 }

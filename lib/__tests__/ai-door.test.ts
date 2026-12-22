@@ -76,11 +76,11 @@ jest.mock('@/lib/ai/providers', () => ({
   }),
 }))
 
-import { runAi, streamAi, checkAiAccess } from '@/lib/ai/door'
+import { runAi, checkAiAccess, aiHelpersAvailable } from '@/lib/ai/door'
 import { stripFenceTags, UNTRUSTED_NOTICE } from '@/lib/ai/fence'
 import { costMicroUsd, MODEL_PRICES, monthlyCapMicroUsd } from '@/lib/ai/pricing'
 import { AiProviderError } from '@/lib/ai/providers/types'
-import { AI_TASKS, chatTask, estimateMatchTask, exteriorScanTask, jobPacketTask, notesSummaryTask } from '@/lib/ai/tasks'
+import { AI_TASKS, estimateMatchTask, exteriorScanTask, jobPacketTask, notesSummaryTask } from '@/lib/ai/tasks'
 
 const ORG = 'aaaaaaaa-0000-4000-8000-0000000000aa'
 const caller = { userId: 'u1', profile: { id: 'u1', org_id: ORG, role: 'operations' } }
@@ -130,13 +130,9 @@ describe('task registry', () => {
     expect(exteriorScanTask.permission).toBe('job_board')
     expect(estimateMatchTask.permission).toBe('sales_docs')
   })
-  it('the chat and job helpers need the person’s own switch; the measure tools do not (unchanged)', () => {
-    expect(chatTask.needsUserOptIn && notesSummaryTask.needsUserOptIn && jobPacketTask.needsUserOptIn).toBe(true)
-    expect(exteriorScanTask.needsUserOptIn || estimateMatchTask.needsUserOptIn).toBe(false)
-  })
   it('the models and limits are the ones the routes used before the door', () => {
-    expect([notesSummaryTask.model, jobPacketTask.model, exteriorScanTask.model, estimateMatchTask.model, chatTask.model]).toEqual(['gpt-4o', 'gpt-4o', 'gpt-4o', 'gpt-4o', 'gpt-4o-mini'])
-    expect([notesSummaryTask.maxOutputTokens, exteriorScanTask.maxOutputTokens, estimateMatchTask.maxOutputTokens, chatTask.maxOutputTokens]).toEqual([1024, 1200, 1800, 600])
+    expect([notesSummaryTask.model, jobPacketTask.model, exteriorScanTask.model, estimateMatchTask.model]).toEqual(['gpt-4o', 'gpt-4o', 'gpt-4o', 'gpt-4o'])
+    expect([notesSummaryTask.maxOutputTokens, exteriorScanTask.maxOutputTokens, estimateMatchTask.maxOutputTokens]).toEqual([1024, 1200, 1800])
   })
 })
 
@@ -216,12 +212,12 @@ describe('runAi', () => {
     expect(mockState.providerCalls).toHaveLength(0)
   })
 
-  it('company switch off → feature_off; the person’s switch off → user_off (only for tasks that need it)', async () => {
+  it('company switch off → feature_off; nobody needs a personal switch (the old assistant setting is not read)', async () => {
     mockState.featureOn = false
     expect(await runAi(notesSummaryTask, caller, load)).toMatchObject({ ok: false, code: 'feature_off' })
     mockState.featureOn = true
     mockState.aiEnabled = false
-    expect(await runAi(notesSummaryTask, caller, load)).toMatchObject({ ok: false, code: 'user_off' })
+    expect(await runAi(notesSummaryTask, caller, load)).toMatchObject({ ok: true })
     expect(await checkAiAccess(exteriorScanTask, caller)).toBeNull()
   })
 
@@ -331,17 +327,13 @@ describe('runAi', () => {
 })
 
 describe('owner decisions and limits', () => {
-  it('field roles are refused the assistant even with their own AI setting on (and it is audited)', async () => {
+  it('the helper buttons are offered with the company switch on, never to field roles', async () => {
+    expect(await aiHelpersAvailable(caller.profile)).toBe(true)
     mockState.fieldRole = true
-    mockState.aiEnabled = true
-    const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 's', messages: [] } }))
-    expect(r).toMatchObject({ ok: false, code: 'role_off', status: 403 })
-    expect(mockState.providerCalls).toHaveLength(0)
-    expect(mockState.audits[0]).toMatchObject({ result: 'denied', detail: 'role_off' })
-  })
-  it('the field-role rule is only on the assistant (job tasks are already closed to field roles by the job board)', () => {
-    expect(chatTask.refuseFieldRoles).toBe(true)
-    expect(notesSummaryTask.refuseFieldRoles).toBeFalsy()
+    expect(await aiHelpersAvailable(caller.profile)).toBe(false)
+    mockState.fieldRole = false
+    mockState.featureOn = false
+    expect(await aiHelpersAvailable(caller.profile)).toBe(false)
   })
   it('per-person and per-company call limits use the connector counters and refuse with 429', async () => {
     await runAi(notesSummaryTask, caller, load)
@@ -355,34 +347,5 @@ describe('owner decisions and limits', () => {
     mockState.jobBoard = false
     await runAi(notesSummaryTask, caller, load)
     expect(mockState.rateKeys).toEqual([])
-  })
-})
-
-describe('streamAi', () => {
-  it('streams tokens, then settles the real cost and audits', async () => {
-    const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 'sys', messages: [{ role: 'user', content: 'hi' }] }, recordIds: [] }))
-    if (!r.ok) throw new Error(r.code)
-    const out: string[] = []
-    for await (const t of r.tokens) out.push(t)
-    expect(out.join('')).toBe('Hello there')
-    expect(mockState.providerCalls[0]).toMatchObject({ model: 'gpt-4o-mini', maxOutputTokens: 600 })
-    expect(mockState.rpcCalls.find((c) => c.name === 'ai_spend_settle')?.args.p_actual).toBe(costMicroUsd('gpt-4o-mini', 1000, 10))
-    expect(mockState.audits[0]).toMatchObject({ tool: 'ai:chat', result: 'ok' })
-  })
-  it('the person leaving mid-stream stops the provider, books what was used and audits', async () => {
-    const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 'sys', messages: [{ role: 'user', content: 'hi' }] } }))
-    if (!r.ok) throw new Error(r.code)
-    const first = await r.tokens.next()
-    expect(first.value).toBe('Hello')
-    await r.tokens.return(undefined)
-    expect(mockState.rpcCalls.filter((c) => c.name === 'ai_spend_settle')).toHaveLength(1)
-    expect(mockState.audits).toHaveLength(1)
-  })
-
-  it('chat keeps only the last 10 messages', () => {
-    const messages = Array.from({ length: 14 }, (_, i) => ({ role: 'user' as const, content: `m${i}` }))
-    const msgs = chatTask.buildPrompt({ systemPrompt: 's', messages })
-    expect(msgs).toHaveLength(11)
-    expect(msgs[1].content).toBe('m4')
   })
 })

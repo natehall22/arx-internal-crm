@@ -167,5 +167,33 @@
   {
     "old": "**Not built:** a signed-in \"My day\" screen — a Field Tech's day is the crew phone link (`/crew/day/[token]`).",
     "reason": "Built by owner decision 2026-12-20 (crew leads sign in and land on /my-day): docs/rules/access-and-permissions.md Field Tech entry and service-plans-and-visits.md My day."
+  },
+  {
+    "old": "- **`reports:financials` is the one financial-data permission (added 2026-10-25).** Revenue, sale amounts, payments, job costs, profit/margin, commission, pay and pricebook cost in reports, CSV export, scheduled emails (each recipient is run as themselves), the forecast, Today totals, the AI assistant, pricebook/roofing-type cost columns and the job page Financials card all need it (`lib/financials-access.ts`;",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "ONE door, `runAi` / `streamAi` in `lib/ai/door.ts`;",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "a plan map without the key = off) → the person's own `user_settings.ai_enabled` (tasks that need it) → field roles refused for the assistant (`resolveIsFieldRole`, owner 2026-12-02, even with their setting on) → the task's permission (EXISTING gates only:",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "`job_board` = resolveOpsAccess.canJobBoard, `sales_docs` = !resolveSalesDocAccessBarred, `signed_in`) → demo (own $2 limit;",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "model PINNED in code (no picker), zod schema, permission, opt-in, `buildPrompt` fencing every typed string.",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "the 4 unused actions deleted), `/api/ai/chat` (navigation-guide fallback kept), `/api/ai/extract-exterior-measure`, `/api/ai/generate-estimate` (a refusal = the price-book draft, with a flag for limits;",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "The 3-email allow-list is deleted (`lib/ai/chat-access.ts`).",
+    "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
   }
 ]

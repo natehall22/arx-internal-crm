@@ -23,9 +23,6 @@ export type AiUsage = { inputTokens: number; outputTokens: number }
 
 export type AiCallResult = { text: string; usage: AiUsage | null }
 
-/** A stream that already got an OK answer from the provider. `usage` resolves after the last chunk (null if not sent). */
-export type AiStream = { chunks: AsyncIterable<string>; usage: () => AiUsage | null }
-
 export class AiProviderError extends Error {
   constructor(
     message: string,
@@ -42,5 +39,4 @@ export interface AiProvider {
   /** True when the server has what it needs to call this provider (its key). */
   configured(): boolean
   complete(req: AiCallRequest): Promise<AiCallResult>
-  stream(req: AiCallRequest): Promise<AiStream>
 }

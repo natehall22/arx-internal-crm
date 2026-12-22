@@ -8,7 +8,6 @@ import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import LeadAIHelper from '@/components/LeadAIHelper'
 import LeadReferralInfo from '@/components/LeadReferralInfo'
 import DeleteLeadButton from '@/components/DeleteLeadButton'
 import CreateOpportunityFromLeadButton from '@/components/leads/CreateOpportunityFromLeadButton'
@@ -1252,9 +1251,6 @@ export default async function LeadView({
           </div>
         </div>
       </div>
-
-      {/* AI Assistant */}
-      <LeadAIHelper leadId={params.id} />
 
       <div className="mt-20 pt-10 border-t border-gray-100">
         <CreateOpportunityFromLeadButton

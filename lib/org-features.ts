@@ -119,7 +119,7 @@ export const ORG_FEATURE_DEFS = {
   },
   aiTasks: {
     label: 'AI helpers in the CRM',
-    description: 'The AI assistant, “Summarize notes”, the AI crew briefing, the AI exterior photo scan and the AI estimate draft. Each person still turns the assistant on in their own Settings. Spending has a monthly limit per company.',
+    description: '“Summarize notes”, the AI crew briefing, the AI exterior photo scan and the AI estimate draft. Spending has a monthly limit per company.',
   },
   aiConnector: {
     label: 'AI connector (Claude, ChatGPT)',

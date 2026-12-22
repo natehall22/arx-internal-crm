@@ -3,7 +3,7 @@
  * The routes moved onto the AI door keep their response shapes (provider mocked):
  *  - /api/ai: only notes_summary + job_packet_summary; the server loads the job itself (browser context ignored);
  *    the other company's job is "not found"; field roles are refused; `{ result: <JSON string> }` as before.
- *  - /api/ai/chat: the navigation-guide fallback still answers when the model is unavailable; company switch off = 403.
+ *  - /api/ai/chat*: retired 2026-12-22; every method answers 410 and writes nothing.
  *  - /api/ai/extract-exterior-measure: `{ estimates, aiRunId, photoCount, stitched, scaleApplied }` (aiRunId: draft feedback).
  *  - /api/ai/generate-estimate: now makes a draft quote; its tests are in estimate-to-quote.test.ts.
  */
@@ -88,14 +88,13 @@ jest.mock('@/lib/ai/providers', () => ({
       if (!s.providerUp) throw new Error('down')
       return { text: s.providerText, usage: { inputTokens: 500, outputTokens: 40 } }
     },
-    stream: async () => {
-      throw new Error('down')
-    },
   }),
 }))
 
 import { POST as aiPost } from '@/app/api/ai/route'
-import { POST as chatPost } from '@/app/api/ai/chat/route'
+import * as chat from '@/app/api/ai/chat/route'
+import * as chatConversations from '@/app/api/ai/chat/conversations/route'
+import * as chatFeedback from '@/app/api/ai/chat/feedback/route'
 import { POST as exteriorPost } from '@/app/api/ai/extract-exterior-measure/route'
 
 const req = (url: string, body: unknown) => new Request(`http://x${url}`, { method: 'POST', body: JSON.stringify(body) })
@@ -159,42 +158,27 @@ describe('/api/ai', () => {
     expect((await aiPost(req('/api/ai', { action: 'notes_summary', jobId: 'not-a-uuid' }))).status).toBe(400)
   })
 
-  it('company switch off / person switch off → 403', async () => {
+  it('company switch off → 403; no personal switch is needed', async () => {
     s.featureOn = false
     expect((await aiPost(req('/api/ai', { action: 'notes_summary', jobId: JOB_A }))).status).toBe(403)
     s.featureOn = true
     s.aiEnabled = false
     seed()
-    expect((await aiPost(req('/api/ai', { action: 'notes_summary', jobId: JOB_A }))).status).toBe(403)
+    expect((await aiPost(req('/api/ai', { action: 'notes_summary', jobId: JOB_A }))).status).toBe(200)
   })
 })
 
-describe('/api/ai/chat', () => {
-  it('model unavailable → the navigation guide answers (JSON, as before)', async () => {
-    const res = await chatPost(req('/api/ai/chat', { message: 'where do I enter labor cost?' }) as never)
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { response: string }
-    expect(typeof body.response).toBe('string')
-    expect(body.response.length).toBeGreaterThan(10)
-  })
-  it('a setter is refused the assistant even with their AI setting on (owner decision), and gets no Settings tab', async () => {
-    s.profile = { id: 'u1', org_id: ORG_A, role: 'setter' }
-    const res = await chatPost(req('/api/ai/chat', { message: 'hi' }) as never)
-    expect(res.status).toBe(403)
+describe('/api/ai/chat (retired)', () => {
+  it('every method answers 410 with a plain message and writes nothing', async () => {
+    const handlers = [chat.GET, chat.POST, chatConversations.GET, chatConversations.DELETE, chatFeedback.POST]
+    for (const handler of handlers) {
+      const res = await handler()
+      expect(res.status).toBe(410)
+      expect(await res.json()).toEqual({ error: expect.stringContaining('retired') })
+    }
     expect(s.prompts).toHaveLength(0)
-    const { aiAssistantAvailable } = await import('@/lib/ai/chat-access')
-    expect(await aiAssistantAvailable({ role: 'setter', org_id: ORG_A })).toBe(false)
-    expect(await aiAssistantAvailable({ role: 'operations', org_id: ORG_A })).toBe(true)
-  })
-  it('company switch off → 403, the person’s switch off → 403 needsEnable', async () => {
-    s.featureOn = false
-    expect((await chatPost(req('/api/ai/chat', { message: 'hi' }) as never)).status).toBe(403)
-    s.featureOn = true
-    s.aiEnabled = false
-    seed()
-    const res = await chatPost(req('/api/ai/chat', { message: 'hi' }) as never)
-    expect(res.status).toBe(403)
-    expect(await res.json()).toMatchObject({ needsEnable: true })
+    expect(db.tables.ai_conversations ?? []).toHaveLength(0)
+    expect(db.tables.ai_message_feedback ?? []).toHaveLength(0)
   })
 })
 

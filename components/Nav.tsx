@@ -22,10 +22,9 @@ import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav
 import type { OrgFeatures } from '@/lib/org-features'
 import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFeatures, firstOrgProfile, OrgBootstrapContext, navBrandingFromEffectivePermissions, profileFromEffectivePermissions, type NavBranding } from '@/hooks/useOrgFeatures'
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
-import { useAIAssistantLauncher } from '@/components/AIAssistantProvider'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import GlobalSearch from '@/components/search/GlobalSearch'
-import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filter, Gift, Hammer, Handshake, Home, LayoutDashboard, LayoutGrid, Lightbulb, ListChecks, MapPin, MoreHorizontal, PhoneCall, Receipt, Search, Settings, Tag, TrendingUp, Trophy, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filter, Gift, Hammer, Handshake, Home, LayoutDashboard, LayoutGrid, ListChecks, MapPin, MoreHorizontal, PhoneCall, Receipt, Search, Settings, Tag, TrendingUp, Trophy, Users, Wallet, type LucideIcon } from 'lucide-react'
 import ThemeToggle from './ThemeToggle'
 import { THEME_EVENT } from '@/lib/theme-mode'
 import NotificationBell from './NotificationBell'
@@ -37,7 +36,6 @@ import { clearMotionMemory } from '@/lib/count-motion'
 
 export default function Nav() {
   const pathname = usePathname()
-  const aiLauncher = useAIAssistantLauncher()
   const router = useRouter()
   const supabaseRef = useRef<ReturnType<typeof createClientBrowser> | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
@@ -314,12 +312,6 @@ export default function Nav() {
               Settings
             </Link>
             <Link href="/whats-new" className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
-            {aiLauncher?.available && (
-              <button onClick={aiLauncher.open} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>
-                <Lightbulb className="h-5 w-5 shrink-0" aria-hidden />
-                Ask AI
-              </button>
-            )}
             <button onClick={handleLogout} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>Logout</button>
           </div>
         </nav>
@@ -351,11 +343,6 @@ export default function Nav() {
                 <span className="text-xl leading-none sm:hidden" aria-hidden>+</span>
                 <span className="hidden sm:inline">+ Partner</span>
               </Link>
-            )}
-            {aiLauncher?.available && (
-              <button onClick={aiLauncher.open} aria-label="Ask AI" className="look-topicon inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-200 hover:bg-gray-700 md:hidden">
-                <Lightbulb className="h-5 w-5" aria-hidden />
-              </button>
             )}
             <FeedbackButton />
             <ThemeToggle />

@@ -18,7 +18,7 @@ describe('pipeline lead rule', () => {
     expect(migration).toMatch(/create or replace view rpt_leads[\s\S]*where public\.lead_in_pipeline\(l\)/)
   })
 
-  it.each(['app/api/leads/route.ts', 'app/dashboard/page.tsx', 'lib/ai/chat-aggregates.ts'])('%s filters on lead_in_pipeline', (f) => {
+  it.each(['app/api/leads/route.ts', 'app/dashboard/page.tsx'])('%s filters on lead_in_pipeline', (f) => {
     expect(read(f)).toContain("lead_in_pipeline")
   })
 
