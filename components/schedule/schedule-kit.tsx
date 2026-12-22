@@ -358,11 +358,11 @@ const timeText = (time: string | null) => {
   return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`
 }
 
-/** "8am–10am" for a visit's arrival window, "7am" for a timed card, null with no time. */
+/** "8am–10am" for a visit's arrival window ("10pm–2am next day" overnight), "7am" for a timed card, null with no time. */
 export const cardTimeText = (card: Pick<DispatchCard, 'time' | 'timeEnd'>): string | null => {
   const a = timeText(card.time)
   const b = card.timeEnd ? timeText(card.timeEnd) : null
-  return a && b ? `${a}–${b}` : a
+  return a && b ? `${a}–${b}${card.time && card.timeEnd && card.timeEnd < card.time ? ' next day' : ''}` : a
 }
 
 /** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
@@ -422,7 +422,7 @@ export function ScheduleCard({
   const time = cardTimeText(card)
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
-  const when = time ?? (card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
+  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
   const lock = canEdit ? card.locked : null
   return (
     <LockableArticle
@@ -849,7 +849,7 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
             <PanelFact label="Visit">{card.workOrderNumber ?? 'Visit'}</PanelFact>
           </div>
           {card.emergency ? <EmergencyBadge className="self-start" /> : null}
-          <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : 'Any time'}</PanelFact>
+          <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
           <PanelFact label="Address">{card.address || 'No address'}</PanelFact>
         </div>

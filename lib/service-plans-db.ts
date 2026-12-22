@@ -71,8 +71,8 @@ import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-
 import { loadEquipmentNames, loadPlanEquipment, machinesRefusal, savePlanEquipment } from '@/lib/truck-sheet-db'
 import { cleanEquipmentIds, sameIds } from '@/lib/truck-sheet'
 import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
-import { loadVisitTimes, visitTimesReady } from '@/lib/visit-window-db'
-import { NO_VISIT_TIME, VISIT_TIMES_NOT_READY, asksForVisitTime, cleanVisitTime, sameVisitTime, visitTimeHistoryText, type VisitTime } from '@/lib/visit-window'
+import { emergencyReady, loadVisitTimes } from '@/lib/visit-window-db'
+import { EMERGENCY_NOT_READY, NO_VISIT_TIME, asksForVisitTime, cleanVisitTime, sameVisitTime, visitTimeHistoryText, type VisitTime } from '@/lib/visit-window'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
@@ -867,7 +867,7 @@ export type OneOffVisitResult = { ok: true; visitId: string | null; workOrderNum
  * A one-off visit for a customer's property: a plan that starts and ends on the day (lib/service-plans.ts `isOneOffPlan`), so
  * the visit is a normal `service_visit` work order — visit code, checklist, price snapshot for invoicing, crew-day stop.
  * Same plan writer (`createServicePlan`) and generator as every plan; nothing new is stored.
- * Optional `arrive_start` / `arrive_end` ('HH:MM', company zone) and `emergency` (2026-12-22): checked BEFORE anything is made, then
+ * Optional `arrive_start` / `arrive_end` ('HH:MM', company zone; stored in scheduled_time_start / _end) and `emergency` (2026-12-22): checked BEFORE anything is made, then
  * saved through applyVisitAction 'time' (the one visit-time writer: history row, and the crew lead's alert for an emergency today).
  */
 export async function createOneOffVisit(admin: SupabaseClient, orgId: string, userId: string, customerId: string, body: unknown, now = new Date()): Promise<OneOffVisitResult> {
@@ -894,7 +894,7 @@ export async function createOneOffVisit(admin: SupabaseClient, orgId: string, us
   const wantsTime = asksForVisitTime(timeRaw)
   let time: VisitTime | null = null
   if (wantsTime) {
-    if (!(await visitTimesReady(admin, orgId))) return { ok: false, status: 503, error: VISIT_TIMES_NOT_READY }
+    if (timeRaw.emergency === true && !(await emergencyReady(admin, orgId))) return { ok: false, status: 503, error: EMERGENCY_NOT_READY }
     const checked = cleanVisitTime(timeRaw, clean.value.date, timeZone, now)
     if (!checked.ok) return { ok: false, status: 400, error: checked.error }
     time = checked.value
@@ -1887,7 +1887,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     selectInChunks<{ work_order_id: string }>(admin, orgId, 'photos', 'work_order_id', 'work_order_id', ids, (q) => q.is('deleted_at', null)),
     selectInChunks<{ id: string; full_name: string | null }>(admin, orgId, 'users', 'id, full_name', 'id', uniq('assigned_user_id')),
     loadWorkOrderRollCounts(admin, orgId, ids),
-    // Display only, never throws: before the migration (or on a failed read) every visit reads as "any time".
+    // Display only, never throws: a failed read = every visit "any time"; before the Emergency migration no visit is an emergency.
     loadVisitTimes(admin, orgId, ids),
   ])
   const plans = { data: plansData }
@@ -2186,10 +2186,12 @@ export async function applyVisitAction(
   // over); refused until the database update is in. Nothing changed = nothing written, so a double tap writes once and alerts once.
   let timeBefore: VisitTime | null = null
   let timeToday: string | null = null
+  let timeEmergencyMissing = false
   if (a.action === 'time') {
     if (r.status !== 'scheduled') return { ok: false, status: 400, error: 'Only a scheduled visit can change its arrival time' }
     const read = await loadVisitTimes(admin, orgId, [visitId])
-    if (!read.ready) return { ok: false, status: 503, error: VISIT_TIMES_NOT_READY }
+    if (a.emergency && !read.emergencyReady) return { ok: false, status: 503, error: EMERGENCY_NOT_READY }
+    timeEmergencyMissing = !read.emergencyReady
     if (read.failed) return { ok: false, status: 503, error: 'Could not read this visit. Try again.' }
     timeBefore = read.by.get(visitId) ?? NO_VISIT_TIME
     const timeZone = await loadOrgTimeZone(admin, orgId)
@@ -2203,6 +2205,8 @@ export async function applyVisitAction(
   const patch = visitPatch({ ...r, results }, a, by, (a.action === 'done' || a.action === 'skip' ? opts.tappedAt : undefined) ?? opts.now ?? new Date())
   if ('error' in patch) return { ok: false, status: 400, error: patch.error as string }
   if (doneCrew) (patch as Record<string, unknown>).assigned_sub_id = doneCrew
+  // Before the Emergency migration a window still saves; the flag column is left out of the write (asking for it was refused above).
+  if (a.action === 'time' && timeEmergencyMissing) delete (patch as Record<string, unknown>).emergency
   // Done: keep the whole list as it stood (checked AND not), in the same save, so the office sees what was left undone and a
   // later plan edit cannot rewrite what this visit was.
   if (a.action === 'done' && (r.visit_step ?? SERVICE_STEP) === SERVICE_STEP) {

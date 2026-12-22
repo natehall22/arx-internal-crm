@@ -30,7 +30,7 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
-type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; /** Arrival windows + Emergency can be set (migration 202612220210 applied). */ timesReady?: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
+type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; /** Emergency can be set (migration 202612220210 applied); windows always. */ emergencyReady?: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
 type Sheet =
   | { kind: 'done'; visit: VisitView; result: string | null; notes: string; /** Unassigned visit: who did it (a door soft wash must have one). */ crewId?: string }
   | { kind: 'skip'; visit: VisitView; reason: SkipReason | ''; notes: string }
@@ -454,7 +454,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                                 ))}
                               </Select>
                             ) : null}
-                            {v.status === 'scheduled' ? <VisitTime visitId={v.id} initial={v} ready={d.timesReady === true} onSaved={() => void load()} /> : null}
+                            {v.status === 'scheduled' ? <VisitTime visitId={v.id} initial={v} emergencyReady={d.emergencyReady === true} onSaved={() => void load()} /> : null}
                             {v.status === 'scheduled' && v.step === SERVICE_STEP ? <VisitMachines visitId={v.id} onSaved={() => void load()} /> : null}
                             {d.incentiveMarks && v.status === 'completed' ? (
                               <VisitIncentiveMarks workOrderId={v.id} initial={d.incentiveMarks[v.id] ?? { review: false, callback: false }} onChanged={() => void load()} />

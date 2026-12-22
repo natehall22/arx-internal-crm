@@ -864,7 +864,7 @@ const plan = (over: Record<string, unknown>) => ({
 export const HARNESS_SERVICE_PLANS = {
   ready: true,
   canEdit: true,
-  visitTimes: true,
+  emergencyReady: true,
   prices: true,
   properties: [{ id: 'prop-1', name: 'Main office · 2410 Crawfordville Hwy' }, { id: 'prop-2', name: 'Rental on Oak · 88 Oak Ridge Rd' }],
   trades: HARNESS_PLAN_TEMPLATES.trades,
@@ -890,7 +890,7 @@ export const HARNESS_VISITS = {
   from: '2026-11-10',
   to: '2026-11-16',
   canEdit: true,
-  timesReady: true,
+  emergencyReady: true,
   crews: [{ id: 'sub-1', name: 'Green Team', hasPhoneLink: true, phone: '(850) 555-0101' }, { id: 'sub-2', name: 'Blue Team', hasPhoneLink: false, phone: null }],
   visits: [
     // A same-day emergency with an arrival window (Service trades, 2026-12-22).

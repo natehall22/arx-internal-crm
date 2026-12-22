@@ -355,11 +355,12 @@ export function renderVisitReminder(
 ): RenderedMessage {
   const when = dayPhrase(v.today, v.day)
   const one = v.visits.length === 1
-  // A visit's own arrival window wins over the company-wide text. One shared window = the sentence says it; different windows
-  // (several visits that day) = each stop gets its own "Arrives" row and the sentence keeps the company text.
+  // A visit's own arrival window wins over the company-wide text. One shared window = the sentence says it. Different windows (or
+  // only some visits with one) = each stop's own "Arrives" row and NO company-wide text, which could contradict a row.
   const own = Array.from(new Set(v.visits.map((x) => visitWindowLabel(x.arrive))))
   const shared = own.length === 1 && own[0] ? visitWindowPhrase(v.visits[0].arrive) : ''
-  const timing = shared ? ` ${shared}` : v.window ? ` ${v.window}` : ''
+  const anyOwn = own.some(Boolean)
+  const timing = shared ? ` ${shared}` : !anyOwn && v.window ? ` ${v.window}` : ''
   const lead = `We’ll be at ${one ? 'your property' : 'your properties'} ${when}${timing}.`
   const rows = v.visits.flatMap((x, i) => [
     ...(v.visits.length > 1 ? [{ label: `Stop ${i + 1}`, value: x.address ?? '' }] : x.address ? [{ label: 'Where', value: x.address }] : []),

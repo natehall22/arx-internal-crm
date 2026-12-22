@@ -66,6 +66,8 @@ export type DispatchCard = {
   timeEnd?: string | null
   /** An Emergency visit: red badge, first in Not assigned. */
   emergency?: boolean
+  /** A still-to-do visit with no window that was moved / rolled, or an Emergency: the card says "Set a time". */
+  needsTime?: boolean
   where: string
   what: string
   status: string
@@ -129,6 +131,9 @@ export type DayVisitRow = {
   arriveStart?: string | null
   arriveEnd?: string | null
   emergency?: boolean
+  /** Sits on another day than planned / times rolled (a move clears the window). */
+  moved?: boolean
+  rolls?: number
 }
 
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s)
@@ -193,6 +198,9 @@ export function dispatchCards(input: {
       key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
       jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: v.arriveStart && v.arriveEnd ? v.arriveStart : null,
       ...(v.arriveStart && v.arriveEnd ? { timeEnd: v.arriveEnd } : {}), ...(v.emergency ? { emergency: true } : {}),
+      // "Set a time": a still-to-do visit with no window that was moved or rolled (a day change clears it), or an Emergency (a one-off's
+      // plan moves with its visit, so `moved` alone misses it; an emergency with no time is exactly when one matters).
+      ...((v.moved || (v.rolls ?? 0) > 0 || v.emergency) && !(v.arriveStart && v.arriveEnd) && v.status === 'scheduled' ? { needsTime: true } : {}),
       where: v.address || v.customerName || 'Visit',
       what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,

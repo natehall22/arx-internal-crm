@@ -10,8 +10,8 @@ import { loadCrewIncentivesState, loadVisitMarks } from '@/lib/crew-incentives-d
 import { canSeeAllReminders, checkReminderForVisit, setReminderDone } from '@/lib/reminders'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgTrades, tradeOptions } from '@/lib/org-trades'
-import { visitTimesReady } from '@/lib/visit-window-db'
-import { VISIT_TIMES_NOT_READY } from '@/lib/visit-window'
+import { emergencyReady } from '@/lib/visit-window-db'
+import { EMERGENCY_NOT_READY } from '@/lib/visit-window'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,11 +37,11 @@ export async function GET(request: Request) {
   // The horizon top-up runs on the first page only (a "Load more" never re-runs it).
   if (offset === 0) await ensureServiceVisits(ctx.admin, ctx.orgId, { timeZone }).catch((e) => console.error('[visits] ensure failed', e))
   const filter = crew === 'mine' ? { from, to, userId: ctx.userId, accessNotes: true, scope: categoryScopeOf(ctx.profile) } : { from, to, subId: crew === 'none' ? null : crew || undefined, accessNotes: true, scope: categoryScopeOf(ctx.profile) }
-  const [page, subs, linked, timesReady] = await Promise.all([
+  const [page, subs, linked, emergencyOn] = await Promise.all([
     loadVisitsPage(ctx.admin, ctx.orgId, { ...filter, offset }),
     orgDb(ctx.admin, ctx.orgId).from('sub_contractors').select('id, company_name, phone').eq('active', true).order('company_name'),
     crewDayLinkSubIds(ctx.admin, ctx.orgId),
-    visitTimesReady(ctx.admin, ctx.orgId),
+    emergencyReady(ctx.admin, ctx.orgId),
   ])
   // Crew incentives (lawn_landscape companies that turned them on): the staff marks shown on each finished visit. Absent otherwise.
   const incentivesOn = ctx.access.edit && (await loadCrewIncentivesState(ctx.admin, ctx.orgId)).active
@@ -58,8 +58,8 @@ export async function GET(request: Request) {
     hasMore: page.hasMore,
     offset,
     canEdit: ctx.access.edit,
-    /** Arrival windows + Emergency can be set (false until migration 202612220210 is applied: the screen hides them with a note). */
-    timesReady,
+    /** Emergency can be set (false until migration 202612220210 is applied: the screen hides the box with a note). Windows always work. */
+    emergencyReady: emergencyOn,
     /** The company's trades (the trade chips on the filter bar). */
     orgTrades: tradeOptions(await loadOrgTrades(ctx.admin, ctx.orgId)),
     // Phone only for editors (they send the crew its link by text).
@@ -95,7 +95,7 @@ export async function POST(request: Request) {
     reminderAlreadyDone = ok.alreadyDone
   }
   const result = await createOneOffVisit(ctx.admin, ctx.orgId, ctx.userId, customerId, body)
-  if (!result.ok) return NextResponse.json({ error: result.status === 503 && result.error !== VISIT_TIMES_NOT_READY ? SERVICE_PLANS_NOT_READY : result.error }, { status: result.status })
+  if (!result.ok) return NextResponse.json({ error: result.status === 503 && result.error !== EMERGENCY_NOT_READY ? SERVICE_PLANS_NOT_READY : result.error }, { status: result.status })
   let reminderDone: boolean | undefined
   if (typeof reminderId === 'string' && reminderId && !reminderAlreadyDone) {
     reminderDone = (await setReminderDone(ctx.admin, ctx.orgId, actor, reminderId, true)).ok

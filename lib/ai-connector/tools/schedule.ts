@@ -4,6 +4,7 @@
  *   book_one_off_visit → createOneOffVisit (POST /api/ops/visits, the "one-off visit" sheet) with the screen's gate
  *   schedule_job_crew  → assignInstallTradeAsStaff (POST /api/ops/install-schedule/assign: /ops/schedule, the job page's crews card)
  *   assign_visit_crew  → applyVisitAction 'assign' (POST /api/ops/visits/[id], the Visits board crew picker)
+ *   set_visit_time     → applyVisitAction 'time' (POST /api/ops/visits/[id], the Visits board "Arrival time" sheet)
  * plus the read tool list_crews (active crews + the company's work types, so the AI has ids to pass).
  * Whatever the screen's writer sets off (crew calendar invites, crew photo links, the company's automatic customer messages) is
  * said plainly in the preview and happens only after Approve, exactly as from the screen. Days are the company's calendar days
@@ -29,12 +30,15 @@ import { applyVisitAction, createOneOffVisit, loadVisitsPage } from '@/lib/servi
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { emergencyReady } from '@/lib/visit-window-db'
+import { cleanVisitTime, visitTimeHistoryText, EMERGENCY_NOT_READY } from '@/lib/visit-window'
 import { isFieldRole } from '@/lib/threads/visibility'
 
 const REFUSED = 'You do not have permission to make this change in the app, so the AI cannot either.'
 const NO_CUSTOMER_MESSAGE = 'No message is sent to the customer.'
 const link = (label: string, path: string) => ({ label, path })
 const ymd = z.string().refine(isYmd, 'Use YYYY-MM-DD')
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/
 const optName = z
   .string()
   .max(320)
@@ -133,6 +137,9 @@ const oneOffSchema = z
     date: ymd,
     crew_id: z.string().regex(ID).optional(),
     name: optName,
+    arrive_start: z.string().regex(HM).optional(),
+    arrive_end: z.string().regex(HM).optional(),
+    emergency: z.boolean().optional(),
   })
   .strict()
 type OneOffArgs = z.infer<typeof oneOffSchema>
@@ -161,7 +168,17 @@ async function oneOffGate(ctx: ToolContext, a: OneOffArgs) {
   if (a.date > visitHorizon(today).to) throw new ToolError('bad_input', 'Pick a day within the next 6 weeks.', 'too_far')
   const crew = a.crew_id ? await activeCrew(ctx, a.crew_id) : null
   const { data: same } = await db.from('work_orders').select('id').eq('work_order_type', SERVICE_VISIT_TYPE).eq('property_id', prop.id).eq('scheduled_date', a.date).eq('status', 'scheduled').limit(1)
-  return { customer: cust as { id: string; name: string | null }, prop, trade, crew, today, duplicate: (same ?? []).length > 0 }
+  // The arrival window / Emergency: the same check the writer runs (company clock, overnight, DST, already over).
+  const time = await timeFor(ctx, { start: a.arrive_start, end: a.arrive_end, emergency: a.emergency }, a.date)
+  return { customer: cust as { id: string; name: string | null }, prop, trade, crew, today, time, duplicate: (same ?? []).length > 0 }
+}
+
+/** A window + flag for a visit on `day`, checked as the writer checks it; Emergency refused until its database update is in. */
+async function timeFor(ctx: ToolContext, raw: { start?: string; end?: string; emergency?: boolean }, day: string, previous?: Parameters<typeof cleanVisitTime>[4]) {
+  const clean = cleanVisitTime(raw, day, await loadOrgTimeZone(ctx.admin, ctx.orgId), new Date(ctx.now ?? Date.now()), previous)
+  if (!clean.ok) throw new ToolError('bad_input', clean.error, 'bad_time')
+  if (clean.value.emergency && !(await emergencyReady(ctx.admin, ctx.orgId))) throw new ToolError('bad_input', EMERGENCY_NOT_READY, 'emergency_not_ready')
+  return clean.value
 }
 
 /** The writer's own double-submit key, made from the change id: the same approval can never make a second visit. */
@@ -179,6 +196,9 @@ export const bookOneOffVisit = writeTool({
       work_type: { type: 'string', description: 'Work type slug from list_crews' },
       date: { type: 'string', description: 'Day, YYYY-MM-DD (today or later, within 6 weeks)' },
       crew_id: { type: 'string', description: 'Crew id from list_crews (optional)' },
+      arrive_start: { type: 'string', description: 'Arrival window start, HH:MM on the company clock (optional; with arrive_end)' },
+      arrive_end: { type: 'string', description: 'Arrival window end, HH:MM (earlier than the start = overnight, ends the next day)' },
+      emergency: { type: 'boolean', description: 'Mark it Emergency (red on the schedule; booked for today on a crew, its lead is alerted)' },
       name: { type: 'string', maxLength: 80, description: 'Short name for the visit, e.g. "Spring cleanup" (optional). The customer sees it in reminders.' },
     },
     required: ['customer_id', 'work_type', 'date'],
@@ -194,6 +214,7 @@ export const bookOneOffVisit = writeTool({
       warnings.push(g.crew ? `It goes on ${g.crew.name}'s day list and crew phone page. The crew is not emailed or texted.` : 'No crew yet: it waits on the Visits board for a crew.')
       warnings.push('No price is set. Add one on the visit if it should be billed.')
       if (g.duplicate) warnings.push('This property already has a visit scheduled that day.')
+      if (g.time.emergency && g.crew && a.date === g.today) warnings.push(`${g.crew.name}'s crew lead gets an Emergency alert on their phone.`)
       return {
         title: 'Book a one-off visit',
         lines: [
@@ -203,6 +224,7 @@ export const bookOneOffVisit = writeTool({
           ...(a.name ? [{ label: 'Name (the customer sees it)', value: a.name }] : []),
           { label: 'Day', value: dayWords(a.date) },
           { label: 'Crew', value: g.crew?.name ?? 'None yet' },
+          ...(g.time.arriveStart || g.time.emergency ? [{ label: 'Arrival', value: visitTimeHistoryText(g.time) }] : []),
         ],
         links: [link('Open the customer', `/c/${g.customer.id}`)],
         recordIds: [g.customer.id, g.prop.id, ...(g.crew ? [g.crew.id] : [])],
@@ -211,10 +233,10 @@ export const bookOneOffVisit = writeTool({
     },
     async apply(ctx, a, changeId) {
       const g = await oneOffGate(ctx, a)
-      const body = { property_id: g.prop.id, trade: g.trade.slug, date: a.date, ...(a.name ? { name: a.name } : {}), ...(g.crew ? { sub_id: g.crew.id } : {}), idempotency_key: oneOffKeyOf(changeId) }
+      const body = { property_id: g.prop.id, trade: g.trade.slug, date: a.date, ...(a.name ? { name: a.name } : {}), ...(g.crew ? { sub_id: g.crew.id } : {}), ...(g.time.arriveStart || g.time.emergency ? { arrive_start: g.time.arriveStart, arrive_end: g.time.arriveEnd, emergency: g.time.emergency } : {}), idempotency_key: oneOffKeyOf(changeId) }
       const res = await createOneOffVisit(ctx.admin, ctx.orgId, ctx.userId, g.customer.id, body, new Date(ctx.now ?? Date.now()))
       if (!res.ok) throw new ToolError(res.status === 404 ? 'not_found' : 'bad_input', res.error, 'one_off_refused')
-      return { summary: `Visit booked for ${dayWords(res.date)}${res.workOrderNumber ? ` (${res.workOrderNumber})` : ''}.`, links: [link('Open the customer', `/c/${g.customer.id}`)], recordIds: [g.customer.id, ...(res.visitId ? [res.visitId] : [])] }
+      return { summary: `Visit booked for ${dayWords(res.date)}${res.workOrderNumber ? ` (${res.workOrderNumber})` : ''}.${res.warning ? ` ${res.warning}` : ''}`, links: [link('Open the customer', `/c/${g.customer.id}`)], recordIds: [g.customer.id, ...(res.visitId ? [res.visitId] : [])] }
     },
   },
 })
@@ -392,4 +414,71 @@ export const assignVisitCrew = writeTool({
   },
 })
 
-export const SCHEDULE_WRITE_TOOLS: readonly McpTool[] = [bookOneOffVisit, scheduleJobCrew, assignVisitCrew] as unknown as readonly McpTool[]
+/* ---- set_visit_time → applyVisitAction 'time' ------------------------------------------------------------------------- */
+
+const visitTimeSchema = z
+  .object({ visit_id: z.string().regex(ID), arrive_start: z.string().regex(HM).nullable().optional(), arrive_end: z.string().regex(HM).nullable().optional(), emergency: z.boolean().optional() })
+  .strict()
+type VisitTimeArgs = z.infer<typeof visitTimeSchema>
+
+/** The Visits board's door (POST /api/ops/visits/[id]): service plans on + visit editing, the visit in the person's categories. */
+async function visitTimeGate(ctx: ToolContext, a: VisitTimeArgs) {
+  await refuseFieldRole(ctx)
+  const access = await resolveServicePlanAccess(ctx.admin, ctx.userId, ctx.profile)
+  if (!access.feature || !access.edit) throw new ToolError('denied', REFUSED, 'no_permission')
+  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [a.visit_id], accessNotes: false, limit: 1, scope: categoryScopeOf(ctx.profile) })
+  const visit = page.visits[0]
+  if (!visit) throw new ToolError('not_found')
+  if (visit.status !== 'scheduled') throw new ToolError('bad_input', 'Only a scheduled visit can change its arrival time.', 'not_scheduled')
+  const before = { arriveStart: visit.arriveStart, arriveEnd: visit.arriveEnd, emergency: visit.emergency }
+  // Left out = keep what the visit has; null = clear the window.
+  const raw = { start: a.arrive_start === undefined ? before.arriveStart ?? undefined : a.arrive_start ?? undefined, end: a.arrive_end === undefined ? before.arriveEnd ?? undefined : a.arrive_end ?? undefined, emergency: a.emergency ?? before.emergency }
+  const time = await timeFor(ctx, raw, visit.scheduledDate, before)
+  return { visit, before, time, today: await companyToday(ctx) }
+}
+
+export const setVisitTime = writeTool({
+  name: 'set_visit_time',
+  title: 'Set a visit\'s arrival time or Emergency',
+  description: 'Sets (or clears) the arrival window of one scheduled service visit (from list_visits) on the company clock, and/or marks it Emergency. An end earlier than the start is overnight (ends the next day). Same as "Arrival time" on the Visits board. A later move of the visit to another day clears the window.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      visit_id: { type: 'string', description: 'Visit id from list_visits' },
+      arrive_start: { type: ['string', 'null'], description: 'HH:MM, or null to clear the window (left out = keep)' },
+      arrive_end: { type: ['string', 'null'], description: 'HH:MM, or null to clear the window (left out = keep)' },
+      emergency: { type: 'boolean', description: 'Mark or unmark Emergency (left out = keep)' },
+    },
+    required: ['visit_id'],
+    additionalProperties: false,
+  },
+  schema: visitTimeSchema,
+  write: {
+    async prepare(ctx, a): Promise<ChangePreview> {
+      const { visit: v, before, time, today } = await visitTimeGate(ctx, a)
+      const warnings = [time.arriveStart ? 'The customer\'s visit reminder and "on the way" message say this window when the company has them on.' : NO_CUSTOMER_MESSAGE]
+      if (time.emergency && !before.emergency && v.subId && v.scheduledDate === today) warnings.push(`${v.subName ?? 'The crew'}'s crew lead gets an Emergency alert on their phone.`)
+      return {
+        title: 'Set a visit\'s arrival time',
+        lines: [
+          { label: 'Visit', value: `${v.workOrderNumber ?? 'Visit'} — ${v.planName}` },
+          { label: 'Customer', value: v.customerName ?? 'Unknown' },
+          { label: 'Day', value: dayWords(v.scheduledDate) },
+          { label: 'From', value: visitTimeHistoryText(before) },
+          { label: 'To', value: visitTimeHistoryText(time) },
+        ],
+        links: v.customerId ? [link('Open the customer', `/c/${v.customerId}`)] : [],
+        recordIds: [v.id],
+        warnings,
+      }
+    },
+    async apply(ctx, a) {
+      const { visit: v, time } = await visitTimeGate(ctx, a)
+      const res = await applyVisitAction(ctx.admin, ctx.orgId, v.id, { action: 'time', ...time }, { userId: ctx.userId, subId: null })
+      if (!res.ok) throw new ToolError(res.status === 404 ? 'not_found' : 'bad_input', res.error, 'time_refused')
+      return { summary: `Arrival set: ${visitTimeHistoryText(time)}.`, links: v.customerId ? [link('Open the customer', `/c/${v.customerId}`)] : [], recordIds: [v.id] }
+    },
+  },
+})
+
+export const SCHEDULE_WRITE_TOOLS: readonly McpTool[] = [bookOneOffVisit, scheduleJobCrew, assignVisitCrew, setVisitTime] as unknown as readonly McpTool[]

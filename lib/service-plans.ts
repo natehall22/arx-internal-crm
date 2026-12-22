@@ -650,7 +650,7 @@ export type VisitAction =
   | { action: 'reopen' }
   | { action: 'move'; date: string; reason?: RollReason }
   | { action: 'assign'; subId: string | null }
-  /** Arrival window (company-zone wall-clock 'HH:MM', both or neither) + Emergency. Checked in full (DST, past) by applyVisitAction. */
+  /** Arrival window (company-zone wall-clock 'HH:MM', both or neither; end < start = overnight) + Emergency. Checked in full (DST, past) by applyVisitAction. */
   | { action: 'time'; arriveStart: string | null; arriveEnd: string | null; emergency: boolean }
 
 /**
@@ -739,15 +739,17 @@ export function visitPatch(
       return { status: 'scheduled', completed_at: null, completed_by: null, completed_by_sub_id: null, skip_reason: null, skipped_at: null, step_result: null }
     case 'move':
       if (!open) return { error: 'Only a scheduled visit can be moved' }
-      // The stop number was for the old day / crew; the visit falls back to its plan's number there.
-      return { scheduled_date: a.date, stop_order: null }
+      // The stop number was for the old day / crew; the visit falls back to its plan's number there. An arrival window was promised
+      // for the old day only (owner, 2026-12-22): every day change clears it (office move, roll, auto-roll, rain shift all come here).
+      return { scheduled_date: a.date, stop_order: null, scheduled_time_start: null, scheduled_time_end: null }
     case 'assign':
       if (!open) return { error: 'Only a scheduled visit can change crew' }
       return { assigned_sub_id: a.subId, stop_order: null }
     case 'time':
       if (!open) return { error: 'Only a scheduled visit can change its arrival time' }
       // Already cleaned by applyVisitAction (cleanVisitTime: both or neither, end after start, DST, not over).
-      return { arrive_start: a.arriveStart, arrive_end: a.arriveEnd, emergency: a.emergency }
+      // The window is the work order's existing scheduled_time_start / _end (company-zone wall clock); end < start = overnight.
+      return { scheduled_time_start: a.arriveStart, scheduled_time_end: a.arriveEnd, emergency: a.emergency }
   }
 }
 

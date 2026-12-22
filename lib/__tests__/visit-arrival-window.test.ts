@@ -6,8 +6,9 @@ jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { fakeServicePlanRpc } from '@/lib/test-helpers/fake-service-plan-rpc'
 import { applyVisitAction, createOneOffVisit, loadVisits, VISIT_TIME_FIELD } from '@/lib/service-plans-db'
-import { parseVisitAction } from '@/lib/service-plans'
-import { cleanVisitTime, readVisitTime, visitWindowInstants, visitWindowLabel, visitWindowPhrase, VISIT_TIMES_NOT_READY } from '@/lib/visit-window'
+import { parseVisitAction, visitPatch } from '@/lib/service-plans'
+const visitPatchOf = (date: string) => visitPatch({ status: 'scheduled', scheduled_date: '2026-11-10' }, { action: 'move', date }, { userId: null, subId: null }, new Date())
+import { cleanVisitTime, readVisitTime, visitWindowInstants, visitWindowLabel, visitWindowOver, visitWindowPhrase, EMERGENCY_NOT_READY } from '@/lib/visit-window'
 import { loadVisitTimes } from '@/lib/visit-window-db'
 import { dispatchCards, dispatchColumns, UNASSIGNED } from '@/lib/dispatch'
 import { sortTray } from '@/lib/dispatch-week'
@@ -23,11 +24,12 @@ const NOW = new Date('2026-11-10T15:00:00Z')
 const TODAY = '2026-11-10'
 
 describe('arrival window rules (company clock, DST-safe)', () => {
-  it('both times or neither; the end after the start', () => {
+  it('both times or neither; start and end differ (an earlier end = overnight)', () => {
     expect(cleanVisitTime({}, TODAY, TZ, NOW)).toEqual({ ok: true, value: { arriveStart: null, arriveEnd: null, emergency: false } })
     expect(cleanVisitTime({ start: '', end: '', emergency: true }, TODAY, TZ, NOW)).toEqual({ ok: true, value: { arriveStart: null, arriveEnd: null, emergency: true } })
     expect(cleanVisitTime({ start: '11:00' }, TODAY, TZ, NOW).ok).toBe(false)
-    expect(cleanVisitTime({ start: '13:00', end: '11:00' }, TODAY, TZ, NOW).ok).toBe(false)
+    expect(cleanVisitTime({ start: '13:00', end: '13:00' }, TODAY, TZ, NOW).ok).toBe(false)
+    expect(cleanVisitTime({ start: '22:00', end: '02:00' }, TODAY, TZ, NOW)).toEqual({ ok: true, value: { arriveStart: '22:00', arriveEnd: '02:00', emergency: false } })
     expect(cleanVisitTime({ start: '25:00', end: '26:00' }, TODAY, TZ, NOW).ok).toBe(false)
     expect(cleanVisitTime({ start: '11:00:00', end: '13:00' }, TODAY, TZ, NOW)).toEqual({ ok: true, value: { arriveStart: '11:00', arriveEnd: '13:00', emergency: false } })
   })
@@ -57,8 +59,23 @@ describe('arrival window rules (company clock, DST-safe)', () => {
     expect(visitWindowLabel({ arriveStart: '08:00', arriveEnd: '10:30' })).toBe('8:00 AM – 10:30 AM')
     expect(visitWindowPhrase({ arriveStart: '13:00', arriveEnd: '15:00' })).toBe('between 1:00 PM and 3:00 PM')
     expect(visitWindowLabel({ arriveStart: null, arriveEnd: null })).toBe('')
-    expect(readVisitTime({ arrive_start: '08:00:00', arrive_end: '10:00:00', emergency: true })).toEqual({ arriveStart: '08:00', arriveEnd: '10:00', emergency: true })
-    expect(readVisitTime({ arrive_start: '08:00:00', arrive_end: null, emergency: null })).toEqual({ arriveStart: null, arriveEnd: null, emergency: false })
+    expect(readVisitTime({ scheduled_time_start: '08:00:00', scheduled_time_end: '10:00:00', emergency: true })).toEqual({ arriveStart: '08:00', arriveEnd: '10:00', emergency: true })
+    expect(readVisitTime({ scheduled_time_start: '08:00:00', scheduled_time_end: null, emergency: null })).toEqual({ arriveStart: null, arriveEnd: null, emergency: false })
+  })
+  it('overnight: ends the next day in company time, across both DST changes; a skipped 2:30 AM end is refused', () => {
+    const t = { arriveStart: '22:00', arriveEnd: '02:00' }
+    expect(visitWindowLabel(t)).toBe('10:00 PM – 2:00 AM (next day)')
+    // Oct 31 → Nov 1 2026 (fall back at 2 AM): 10 PM EDT = 02:00Z; 2 AM EST = 07:00Z (five real hours).
+    const nov = visitWindowInstants(t, '2026-10-31', TZ)!
+    expect([nov.start.toISOString(), nov.end.toISOString()]).toEqual(['2026-11-01T02:00:00.000Z', '2026-11-01T07:00:00.000Z'])
+    // Mar 13 → 14 2027 (spring forward): 2:30 AM does not exist on the 14th; 3:30 AM does (EDT, 07:30Z).
+    expect(cleanVisitTime({ start: '22:00', end: '02:30' }, '2027-03-13', TZ, NOW).ok).toBe(false)
+    expect(visitWindowInstants({ arriveStart: '22:00', arriveEnd: '03:30' }, '2027-03-13', TZ)!.end.toISOString()).toBe('2027-03-14T07:30:00.000Z')
+    // Still ahead at 1 AM the next morning, over at 2:01 AM.
+    expect(visitWindowOver(t, TODAY, TZ, new Date('2026-11-11T06:00:00Z'))).toBe(false)
+    expect(visitWindowOver(t, TODAY, TZ, new Date('2026-11-11T07:01:00Z'))).toBe(true)
+    // Booked at 11 PM tonight it is not "already over".
+    expect(cleanVisitTime({ start: '22:00', end: '02:00' }, TODAY, TZ, new Date('2026-11-11T04:00:00Z')).ok).toBe(true)
   })
   it('the action parses; the crew route never accepts it (only done / skip)', () => {
     expect(parseVisitAction({ action: 'time', arriveStart: '08:00', arriveEnd: '10:00', emergency: true })).toEqual({ action: 'time', arriveStart: '08:00', arriveEnd: '10:00', emergency: true })
@@ -92,10 +109,10 @@ const book = (db: ReturnType<typeof seed>, extra: Record<string, unknown>, key =
   createOneOffVisit(db.client, ORG, 'u1', 'c1', { property_id: 'p1', trade: 'plumbing', date: TODAY, sub_id: 's1', idempotency_key: key, ...extra }, NOW)
 const visit = (db: ReturnType<typeof seed>) => (db.tables.work_orders as Array<Record<string, unknown>>)[0]
 
-/** The same client, but the three columns are not there yet (migration not applied): selects or writes naming them fail 42703. */
+/** The same client, but the `emergency` column is not there yet (migration not applied): selects or writes naming it fail 42703. */
 function beforeMigration(db: ReturnType<typeof seed>) {
   const real = db.client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }
-  const fail = { data: null, error: { code: '42703', message: 'column work_orders.arrive_start does not exist' } }
+  const fail = { data: null, error: { code: '42703', message: 'column work_orders.emergency does not exist' } }
   const failing = (): Record<string, unknown> => new Proxy({}, { get: (_t, k) => (k === 'then' ? (f: (v: unknown) => unknown) => Promise.resolve(f(fail)) : () => failing()) })
   return {
     ...(db.client as object),
@@ -103,7 +120,7 @@ function beforeMigration(db: ReturnType<typeof seed>) {
       const q = real.from(t)
       return new Proxy(q, {
         get: (target, k) => {
-          if (t === 'work_orders' && (k === 'select' || k === 'update')) return (arg: unknown, ...rest: unknown[]) => (JSON.stringify(arg ?? '').includes('arrive_') ? failing() : (target[k as string] as (...a: unknown[]) => unknown)(arg, ...rest))
+          if (t === 'work_orders' && (k === 'select' || k === 'update')) return (arg: unknown, ...rest: unknown[]) => (JSON.stringify(arg ?? '').includes('emergency') ? failing() : (target[k as string] as (...a: unknown[]) => unknown)(arg, ...rest))
           return target[k as string]
         },
       })
@@ -118,7 +135,7 @@ describe('booking and editing a visit time (applyVisitAction "time", the one wri
     const db = seed()
     const r = await book(db, {})
     expect(r).toMatchObject({ ok: true })
-    expect(visit(db)).not.toHaveProperty('arrive_start')
+    expect(visit(db).scheduled_time_start ?? null).toBeNull()
     expect(visit(db)).not.toHaveProperty('emergency')
     expect(db.tables.service_plan_changes.filter((c) => (c.changes as Array<{ field: string }>)?.[0]?.field === VISIT_TIME_FIELD)).toHaveLength(0)
     expect(pushes).toHaveLength(0)
@@ -129,7 +146,7 @@ describe('booking and editing a visit time (applyVisitAction "time", the one wri
   it('a window saves as company wall clock, shows the same on read, and is in the plan history', async () => {
     const db = seed()
     expect(await book(db, { arrive_start: '11:00', arrive_end: '13:00' })).toMatchObject({ ok: true })
-    expect(visit(db)).toMatchObject({ arrive_start: '11:00', arrive_end: '13:00', emergency: false })
+    expect(visit(db)).toMatchObject({ scheduled_time_start: '11:00', scheduled_time_end: '13:00', emergency: false })
     const [v] = await loadVisits(db.client, ORG, { from: TODAY, to: TODAY, accessNotes: false })
     expect(visitWindowLabel(v)).toBe('11:00 AM – 1:00 PM')
     expect(db.tables.service_plan_changes.at(-1)).toMatchObject({ action: 'updated', changed_by: 'u1', changes: [{ field: VISIT_TIME_FIELD, label: `Arrival for the ${TODAY} visit`, old: 'Any time', new: '11:00 AM – 1:00 PM' }] })
@@ -170,7 +187,7 @@ describe('booking and editing a visit time (applyVisitAction "time", the one wri
     await book(db, { arrive_start: '11:00', arrive_end: '13:00' })
     const id = visit(db).id as string
     expect(await applyVisitAction(db.client, OTHER, id, { action: 'time', arriveStart: '14:00', arriveEnd: '15:00', emergency: true }, { userId: 'intruder', subId: null }, { now: NOW })).toMatchObject({ ok: false, status: 404 })
-    expect(visit(db)).toMatchObject({ arrive_start: '11:00', arrive_end: '13:00', emergency: false })
+    expect(visit(db)).toMatchObject({ scheduled_time_start: '11:00', scheduled_time_end: '13:00', emergency: false })
     expect((await loadVisitTimes(db.client, OTHER, [id])).by.size).toBe(0)
     expect(pushes).toHaveLength(0)
   })
@@ -182,17 +199,42 @@ describe('booking and editing a visit time (applyVisitAction "time", the one wri
     expect(await applyVisitAction(db.client, ORG, visit(db).id as string, { action: 'time', arriveStart: '11:00', arriveEnd: '12:00', emergency: false }, { userId: 'u1', subId: null }, { now: NOW })).toMatchObject({ ok: false, status: 400 })
   })
 
-  it('before the migration: reads are "any time", a save says it needs the database update, and a booking with a time makes nothing', async () => {
+  it('before the Emergency migration: windows read and save (existing columns), Emergency is refused and makes nothing', async () => {
     const db = seed()
     await book(db, {})
     const pre = beforeMigration(db)
     const id = visit(db).id as string
-    expect(await loadVisitTimes(pre, ORG, [id])).toEqual({ ready: false, by: new Map() })
-    expect(await applyVisitAction(pre, ORG, id, { action: 'time', arriveStart: '11:00', arriveEnd: '12:00', emergency: false }, { userId: 'u1', subId: null }, { now: NOW })).toEqual({ ok: false, status: 503, error: VISIT_TIMES_NOT_READY })
-    expect(await createOneOffVisit(pre, ORG, 'u1', 'c1', { property_id: 'p1', trade: 'plumbing', date: TODAY, idempotency_key: 'key-premigr1', emergency: true }, NOW)).toEqual({ ok: false, status: 503, error: VISIT_TIMES_NOT_READY })
+    expect(await loadVisitTimes(pre, ORG, [id])).toMatchObject({ emergencyReady: false })
+    expect(await applyVisitAction(pre, ORG, id, { action: 'time', arriveStart: '11:00', arriveEnd: '12:00', emergency: true }, { userId: 'u1', subId: null }, { now: NOW })).toEqual({ ok: false, status: 503, error: EMERGENCY_NOT_READY })
+    expect(await applyVisitAction(pre, ORG, id, { action: 'time', arriveStart: '11:00', arriveEnd: '12:00', emergency: false }, { userId: 'u1', subId: null }, { now: NOW })).toEqual({ ok: true })
+    expect(visit(db)).toMatchObject({ scheduled_time_start: '11:00', scheduled_time_end: '12:00' })
+    expect(visit(db)).not.toHaveProperty('emergency')
+    expect((await loadVisitTimes(pre, ORG, [id])).by.get(id)).toEqual({ arriveStart: '11:00', arriveEnd: '12:00', emergency: false })
+    expect(await createOneOffVisit(pre, ORG, 'u1', 'c1', { property_id: 'p1', trade: 'plumbing', date: TODAY, idempotency_key: 'key-premigr1', emergency: true }, NOW)).toEqual({ ok: false, status: 503, error: EMERGENCY_NOT_READY })
     expect(db.tables.work_orders).toHaveLength(1)
-    // A booking without the new fields still works exactly as before.
-    expect(await createOneOffVisit(pre, ORG, 'u1', 'c1', { property_id: 'p1', trade: 'plumbing', date: TODAY, idempotency_key: 'key-premigr2' }, NOW)).toMatchObject({ ok: true })
+    expect(await createOneOffVisit(pre, ORG, 'u1', 'c1', { property_id: 'p1', trade: 'plumbing', date: TODAY, idempotency_key: 'key-premigr2', arrive_start: '14:00', arrive_end: '16:00' }, NOW)).toMatchObject({ ok: true })
+  })
+
+  it('a time promised for one day is not promised for another: any day change clears the window (Emergency stays)', async () => {
+    const db = seed()
+    await book(db, { arrive_start: '11:00', arrive_end: '13:00', emergency: true }, 'key-moveclr1')
+    const id = visit(db).id as string
+    expect(await applyVisitAction(db.client, ORG, id, { action: 'move', date: '2026-11-12' }, { userId: 'u1', subId: null }, { now: NOW })).toEqual({ ok: true })
+    expect(visit(db)).toMatchObject({ scheduled_date: '2026-11-12', scheduled_time_start: null, scheduled_time_end: null, emergency: true })
+    const [v] = await loadVisits(db.client, ORG, { from: '2026-11-12', to: '2026-11-12', accessNotes: false })
+    expect(v).toMatchObject({ arriveStart: null, arriveEnd: null, emergency: true })
+    // The board says "Set a time" for it.
+    const [card] = dispatchCards({ day: '2026-11-12', today: TODAY, scheduled: [], queue: [], visits: [v], tradeLabel: (x) => x })
+    expect(card).toMatchObject({ time: null, needsTime: true })
+    // An ordinary visit: "Set a time" only once it was moved or rolled; never for a visit that just has no window.
+    const plain = { id: 'x', workOrderNumber: null, planName: 'Mow', stepLabel: null, step: 'service', status: 'scheduled', scheduledDate: TODAY, customerName: null, address: 'a', subId: null, subName: null, userId: null, userName: null }
+    expect(dispatchCards({ day: TODAY, today: TODAY, scheduled: [], queue: [], visits: [plain], tradeLabel: (x) => x })[0]).not.toHaveProperty('needsTime')
+    expect(dispatchCards({ day: TODAY, today: TODAY, scheduled: [], queue: [], visits: [{ ...plain, rolls: 1 }], tradeLabel: (x) => x })[0]).toMatchObject({ needsTime: true })
+  })
+
+  it('the rain-day shift (bulk) clears windows too, through the same patch', () => {
+    expect(parseVisitAction({ action: 'move', date: '2026-11-12' })).toEqual({ action: 'move', date: '2026-11-12' })
+    expect(visitPatchOf('2026-11-12')).toMatchObject({ scheduled_date: '2026-11-12', scheduled_time_start: null, scheduled_time_end: null })
   })
 })
 
@@ -227,6 +269,14 @@ describe('boards and messages', () => {
     expect(withWindow.sms).not.toContain('5 PM')
     const plain = renderVisitReminder(ctx, { today: TODAY, day: '2026-11-11', visits: [{ address: '1 Oak', what: 'Leak' }], window: 'between 8 AM and 5 PM', note: '' })
     expect(plain.sms).toContain('tomorrow between 8 AM and 5 PM.')
+    // Mixed day (one stop with a window, one without): per-stop rows only, never the company-wide text that could contradict them.
+    const mixed = renderVisitReminder(ctx, { today: TODAY, day: '2026-11-11', visits: [{ address: '1 Oak', what: 'Leak', arrive: { arriveStart: '08:00', arriveEnd: '10:00' } }, { address: '2 Elm', what: 'Drain' }], window: 'between 8 AM and 5 PM', note: '' })
+    expect(mixed.sms).toBe('Co: We’ll be at your properties tomorrow.')
+    expect(mixed.text).toContain('8:00 AM – 10:00 AM')
+    expect(mixed.text).not.toContain('5 PM')
+    const twoWindows = renderVisitReminder(ctx, { today: TODAY, day: '2026-11-11', visits: [{ address: '1 Oak', what: 'Leak', arrive: { arriveStart: '08:00', arriveEnd: '10:00' } }, { address: '2 Elm', what: 'Drain', arrive: { arriveStart: '13:00', arriveEnd: '15:00' } }], window: 'between 8 AM and 5 PM', note: '' })
+    expect(twoWindows.text).toContain('1:00 PM – 3:00 PM')
+    expect(twoWindows.text).not.toContain('5 PM')
     expect(renderOnTheWay(ctx, { address: '1 Oak', what: 'Leak', arrive: { arriveStart: '13:00', arriveEnd: '15:00' } }).sms).toContain('Arrival window: 1:00 PM – 3:00 PM.')
     expect(renderOnTheWay(ctx, { address: '1 Oak', what: 'Leak' }).sms).toBe('Co: Our crew is on the way to 1 Oak.')
   })
