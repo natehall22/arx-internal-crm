@@ -70,8 +70,11 @@ describe('company time zone', () => {
 
 describe('before the heartbeat column exists', () => {
   it('no Online / Active / Last seen: lastSeenAt is absent and status comes from the other signals', () => {
-    expect(teamStatusFor({}, now, NY)).toMatchObject({ tier: 'offline', text: 'Offline', online: false })
+    expect(teamStatusFor({}, now, NY)).toMatchObject({ tier: 'offline', text: 'No activity today', tone: 'muted', online: false })
     expect(teamStatusFor({ lastKnockAt: ago(3) }, now, NY).tier).toBe('knocking')
+    // People with a live status come first; the unknown ones last.
+    const p = (name: string, sig: Parameters<typeof teamStatusFor>[0]) => ({ name, status: teamStatusFor(sig, now, NY) })
+    expect(sortTeam([p('Ann', {}), p('Bo', { lastKnockAt: ago(3) }), p('Cy', { clock: { startedAt: ago(30), where: null } })]).map((x) => x.name)).toEqual(['Cy', 'Bo', 'Ann'])
   })
 })
 
