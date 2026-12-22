@@ -75,6 +75,12 @@ INSERT INTO production_jobs (id, org_id, address_text, job_number, customer_id, 
 INSERT INTO leads (id, org_id, owner_user_id) VALUES ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000a0d0');
 INSERT INTO scheduled_appointments (id, org_id, scheduled_for, lead_id, opportunity_id, closer_user_id, canvasser_user_id) VALUES
   ('00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a1', now() + interval '3 days', '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-00000000a0c1', '00000000-0000-0000-0000-00000000a0c0');
+-- c5: closer A2's deal, but closer A wrote the proposal on it (closer_own_deals parity: the proposal creator sees the deal and customer)
+INSERT INTO customers (id, org_id) VALUES ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000a1');
+INSERT INTO opportunities (id, org_id, owner_user_id, customer_id)
+  VALUES ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000a0c1', '00000000-0000-0000-0000-0000000000c5');
+INSERT INTO proposals (id, org_id, created_by, customer_name, customer_address, proposal_number, opportunity_id)
+  VALUES ('00000000-0000-0000-0000-0000000000a7', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000a0c0', 'Pat', '5 Main', 'P-9005', '00000000-0000-0000-0000-0000000000e5');
 INSERT INTO lead_sources (id, org_id, name, source_type) VALUES ('00000000-0000-0000-0000-0000000000a6', '00000000-0000-0000-0000-0000000000a1', 'Web', 'website');
 
 DO $t$
@@ -109,18 +115,21 @@ BEGIN
   ASSERT pg_temp.rows_changed(admin_a, 'authenticated', $$UPDATE production_jobs SET sale_amount = 1$$) = 0, 'H4 admin JWT cannot change a sale amount';
   ASSERT pg_temp.count_as(admin_a, 'authenticated', 'SELECT count(*) FROM production_jobs') = 1, 'H4 admin still reads jobs';
 
+  ASSERT NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('commissions', 'production_jobs', 'referrals') AND policyname LIKE '%(read)'),
+    'H4 no redundant read copies where a broader SELECT exists';
+
   -- M2 customers / price books
   ASSERT pg_temp.rows_changed(closer_a, 'authenticated', $$UPDATE customers SET tax_exempt = true$$) = 0, 'M2 nobody makes a customer tax exempt through the API';
   ASSERT pg_temp.refused(closer_a, 'authenticated', format($$INSERT INTO customers (org_id, tax_exempt) VALUES (%L, true)$$, org_a)), 'M2 customer insert refused';
   ASSERT pg_temp.refused(mgr_a, 'authenticated', format($$INSERT INTO pricebooks (org_id, name) VALUES (%L, 'x')$$, org_a)), 'M2 price book insert refused';
 
   -- M1 closers: own customers and deals only; everyone else unchanged
-  ASSERT pg_temp.count_as(closer_a, 'authenticated', 'SELECT count(*) FROM customers') = 3, 'M1 closer A sees c1 (deal), c3 (sold job), c4 (canvasser)';
+  ASSERT pg_temp.count_as(closer_a, 'authenticated', 'SELECT count(*) FROM customers') = 4, 'M1 closer A sees c1 (deal), c3 (sold job), c4 (canvasser), c5 (wrote the proposal)';
   ASSERT pg_temp.count_as(closer_a, 'authenticated', $$SELECT count(*) FROM customers WHERE id = '00000000-0000-0000-0000-0000000000c2'$$) = 0, 'M1 not another rep''s customer';
-  ASSERT pg_temp.count_as(closer_a2, 'authenticated', 'SELECT count(*) FROM customers') = 2, 'M1 closer A2 sees c2 and c4';
-  ASSERT pg_temp.count_as(closer_a, 'authenticated', 'SELECT count(*) FROM opportunities') = 2, 'M1 closer A sees own deal + the one they canvassed';
-  ASSERT pg_temp.count_as(admin_a, 'authenticated', 'SELECT count(*) FROM customers') = 4, 'M1 admin sees all';
-  ASSERT pg_temp.count_as(mgr_a, 'authenticated', 'SELECT count(*) FROM opportunities') = 3, 'M1 manager sees all deals';
+  ASSERT pg_temp.count_as(closer_a2, 'authenticated', 'SELECT count(*) FROM customers') = 3, 'M1 closer A2 sees c2, c4, c5';
+  ASSERT pg_temp.count_as(closer_a, 'authenticated', 'SELECT count(*) FROM opportunities') = 3, 'M1 closer A sees own deal, the one they canvassed, the one they wrote a proposal on';
+  ASSERT pg_temp.count_as(admin_a, 'authenticated', 'SELECT count(*) FROM customers') = 5, 'M1 admin sees all';
+  ASSERT pg_temp.count_as(mgr_a, 'authenticated', 'SELECT count(*) FROM opportunities') = 4, 'M1 manager sees all deals';
   ASSERT pg_temp.count_as(admin_b, 'authenticated', 'SELECT count(*) FROM customers') = 0, 'M1 other company still nothing';
 
   -- M3 "view" policies are read-only

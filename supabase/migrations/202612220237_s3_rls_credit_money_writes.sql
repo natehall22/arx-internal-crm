@@ -38,6 +38,8 @@
 --   notifications INSERT ........... every notifier is server-side. Recipient SELECT/UPDATE (mark read) kept.
 --   lead_sources ................... /api/lead-sources (service client; token only to admins/owners). Admin/owner read policy added.
 --   "view" ALL policies (M3) ....... re-created as SELECT; writes for these tables are all /api/admin/* service routes.
+--   closer_own_records (M1, read) .. company-wide calendar labels: POST /api/calendar/deal-names (service, name only, calendar access);
+--                                    dashboard team deal counts: service client (app/dashboard/page.tsx). Job pages: job_mine covered.
 --
 -- ROLLBACK (exact prod definitions from pg_policies, 2026-12-22; roles {public} unless noted):
 --   create policy "Users can update leads" on public.leads for update using (org_id = get_user_org_id(auth.uid()));
@@ -77,7 +79,8 @@
 --   create policy "Admins can manage lead sources" on public.lead_sources for all using ((org_id = get_user_org_id(auth.uid())) and is_admin_or_manager(auth.uid()));
 --   create policy "Users can view lead sources" on public.lead_sources for select using (org_id = get_user_org_id(auth.uid()));
 --   then drop the policies this file creates: every "... (read)" SELECT copy it printed (prod: dashboard_settings, appointment_types,
---   adder_categories, custom_reports, commissions, production_jobs, referrals); "Admins and managers can write dashboard settings"; "Owners and admins can read lead sources"; closer_own_records
+--   adder_categories, custom_reports: their ALL policy was the only read; commissions / production_jobs / referrals get no copy, a broader
+--   SELECT already covers them); "Admins and managers can write dashboard settings"; "Owners and admins can read lead sources"; closer_own_records
 --   on customers and opportunities; then drop function public.customer_is_mine_self(uuid), public.deal_is_mine_self(uuid),
 --   arx_private.customer_mine(uuid,uuid), arx_private.deal_mine(uuid,uuid).
 --   grant execute on function public.org_id_for_subdomain(text), public.company_subdomain_for_alias(text) to anon, authenticated;
@@ -132,8 +135,8 @@ select pg_temp.s3_drop_writes('inspection_results', array['UPDATE', 'DELETE', 'A
 -- Only an owner approves (the status route); nobody edits a line's amount or status through the API. Reads stay
 -- (payroll_bonus_lines_select: own lines, or payroll admins; production_jobs: the org SELECT + restrictive closer / field-role rules).
 select pg_temp.s3_drop_writes('payroll_bonus_lines', array['INSERT', 'UPDATE', 'DELETE', 'ALL']);
-select pg_temp.s3_drop_writes('commissions', array['INSERT', 'UPDATE', 'DELETE', 'ALL']);
-select pg_temp.s3_drop_writes('production_jobs', array['INSERT', 'UPDATE', 'DELETE', 'ALL']);
+select pg_temp.s3_drop_writes('commissions', array['INSERT', 'UPDATE', 'DELETE', 'ALL'], false);   -- no read copy: "Users can view their own commissions" already lets admins read the company
+select pg_temp.s3_drop_writes('production_jobs', array['INSERT', 'UPDATE', 'DELETE', 'ALL'], false);   -- no read copy: "Users can view production jobs in their org" already reads the whole company
 
 -- ── 3. Mediums ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- M2 customers (tax_exempt, payment_terms, pricebook_id, category ...) and price books: server routes only.
@@ -153,7 +156,7 @@ create policy "Admins and managers can write dashboard settings" on public.dashb
   with check ((org_id = get_user_org_id(auth.uid())) and is_admin_or_manager(auth.uid()));
 
 -- M4 referrals: no pre-approved / pre-paid referral through the API (status, bonus_amount, paid_at are pay). Reads stay.
-select pg_temp.s3_drop_writes('referrals', array['INSERT', 'UPDATE', 'DELETE', 'ALL']);
+select pg_temp.s3_drop_writes('referrals', array['INSERT', 'UPDATE', 'DELETE', 'ALL'], false);   -- no read copy: "Users can view referrals in their org" already reads the whole company
 
 -- M5 notifications: no in-app message to someone else with an arbitrary link. Recipients still read and mark their own (UPDATE kept).
 select pg_temp.s3_drop_writes('notifications', array['INSERT']);
@@ -169,6 +172,10 @@ create policy "Owners and admins can read lead sources" on public.lead_sources f
 --     the lead's closer, an appointment's closer (all arx_private.opp_mine) or an appointment's canvasser;
 --   a job is theirs = ownsJob: its salesperson, its project's owner, or its project's deal is theirs;
 --   a customer is theirs = one of its deals or jobs is theirs (closerCustomerIds).
+-- PLUS what the existing closer_own_deals policies (202610290080) already let a closer read, so a job or proposal page they can open
+-- never shows a blank customer / deal: a deal they wrote a proposal on (proposal creator), and a job that is theirs by
+-- arx_private.job_mine (they created it, own its project, or created / own the deal of its accepted or linked proposal). Superset of
+-- the TS rule by exactly those two; the app's own gates still decide what a closer sees on screens.
 -- Parity test: lib/__tests__/closer-scope-sql-parity.test.ts. Who is a closer = public.is_closer_self() = isCloserScoped
 -- (rep / sales_rep / closer, never a super admin). Field Tech is already under setter_own_work (is_field_role names field_tech).
 create or replace function arx_private.deal_mine(p_user uuid, p_opp uuid)
@@ -176,6 +183,7 @@ returns boolean language sql stable security definer set search_path = public, p
   select p_opp is not null and p_user is not null and (
        arx_private.opp_mine(p_user, p_opp)
     or exists (select 1 from public.scheduled_appointments a where a.opportunity_id = p_opp and a.canvasser_user_id = p_user)
+    or exists (select 1 from public.proposals p where p.opportunity_id = p_opp and p.created_by = p_user)
   );
 $$;
 create or replace function arx_private.customer_mine(p_user uuid, p_customer uuid)
@@ -184,7 +192,7 @@ returns boolean language sql stable security definer set search_path = public, p
        exists (select 1 from public.opportunities o where o.customer_id = p_customer and arx_private.deal_mine(p_user, o.id))
     or exists (select 1 from public.production_jobs j left join public.projects pr on pr.id = j.project_id
                 where j.customer_id = p_customer
-                  and (j.salesperson_id = p_user or pr.owner_user_id = p_user or arx_private.deal_mine(p_user, pr.opportunity_id)))
+                  and (j.salesperson_id = p_user or arx_private.job_mine(p_user, j.id) or arx_private.deal_mine(p_user, pr.opportunity_id)))
   );
 $$;
 create or replace function public.deal_is_mine_self(p_opp uuid)

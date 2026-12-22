@@ -17,7 +17,7 @@ import {
   nyWeekRangeUtc,
   ymdInBusinessTz,
 } from '@/lib/calendar-business-tz'
-import { fetchSalesCalendarSlice } from '@/lib/calendar-sales'
+import { fetchSalesCalendarSlice, loadCalendarDealNames } from '@/lib/calendar-sales'
 import { filterAppointmentsByCalendarScope } from '@/lib/calendar-scope-filters'
 import {
   canAccessJobBoard,
@@ -376,13 +376,10 @@ export default function CalendarView() {
           .filter(Boolean) as string[]
       )
     )
-    let opportunityNameById: Record<string, string> = {}
-    if (opportunityIds.length > 0) {
-      const { data: opps } = await authSupabase.from('opportunities').select('id, name').in('id', opportunityIds)
-      for (const o of opps || []) {
-        if (o?.id) opportunityNameById[o.id] = o.name || ''
-      }
-    }
+    const opportunityNameById = await loadCalendarDealNames(authSupabase, opportunityIds, {
+      orgWide: canAccessTeamCalendar,
+      accessToken: profile?.access_token ?? null,
+    })
     
     // Enrich appointments with closer/canvasser names and lead / opportunity labels
     const enrichedAppointments = (appointmentsData || []).map(apt => {

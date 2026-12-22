@@ -72,6 +72,42 @@ export function calendarReadsOrgWideScheduled(profile: unknown): boolean {
   ].includes(role)
 }
 
+/**
+ * Deal names for calendar labels. People on the company-wide calendar (`orgWide`) get them from POST /api/calendar/deal-names
+ * (service client, company-pinned, name only): a closer's own token reads only their own deals (closer_own_records, migration
+ * 202612220237), which would blank other reps' labels on a calendar the app lets them see. Everyone else reads with their own client.
+ * A failed route call falls back to the token read (labels may be blank; nothing else changes).
+ */
+export async function loadCalendarDealNames(
+  supabase: SupabaseClient,
+  ids: readonly string[],
+  opts: { orgWide: boolean; accessToken?: string | null }
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  const unique = Array.from(new Set(ids.filter(Boolean)))
+  if (unique.length === 0) return out
+  if (opts.orgWide && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/calendar/deal-names', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(opts.accessToken ? { Authorization: `Bearer ${opts.accessToken}` } : {}) },
+        body: JSON.stringify({ ids: unique }),
+      })
+      if (res.ok) {
+        const j = (await res.json()) as { names?: Record<string, string> }
+        return j.names ?? out
+      }
+    } catch {
+      // fall through to the token read
+    }
+  }
+  const { data: opps } = await supabase.from('opportunities').select('id, name').in('id', unique)
+  for (const o of (opps || []) as Array<{ id: string; name: string | null }>) {
+    if (o?.id) out[o.id] = o.name || ''
+  }
+  return out
+}
+
 export async function fetchSalesCalendarSlice(
   supabase: SupabaseClient,
   args: FetchSalesCalendarArgs
@@ -147,13 +183,8 @@ export async function fetchSalesCalendarSlice(
     new Set((closeRows || []).map((c) => c.opportunity_id).filter(Boolean))
   ) as string[]
 
-  let oppNameById: Record<string, string> = {}
-  if (oppIds.length > 0) {
-    const { data: opps } = await supabase.from('opportunities').select('id, name').in('id', oppIds)
-    for (const o of opps || []) {
-      if (o?.id) oppNameById[o.id] = o.name || ''
-    }
-  }
+  // Close-only rows are loaded only for the company-wide calendar, so their labels come through the same door.
+  const oppNameById = await loadCalendarDealNames(supabase, oppIds, { orgWide: true })
 
   const synthetics: SalesCalendarRow[] = []
   for (const ca of closeRows || []) {

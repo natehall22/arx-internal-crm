@@ -2,8 +2,9 @@
 /**
  * Closers see only their own customers and deals (lib/closer-scope.ts). Migration 202612220237 puts the same rule in the database
  * (restrictive closer_own_records on customers and opportunities) through arx_private.deal_mine / customer_mine, on top of
- * arx_private.opp_mine (202610290080). This fails when the TS rule and the SQL copy name different people, or a different closer role
- * list, so a change on one side cannot silently hide (or show) records on the other.
+ * arx_private.opp_mine / job_mine (202610290080). The SQL copy is the TS rule PLUS what the older closer_own_deals policies already
+ * show a closer (the proposal creator on a deal; a job by job_mine: creator, project owner, proposal), so a job or proposal page they
+ * can open never shows a blank customer. This fails when the two sides name different people, or a different closer role list.
  */
 import fs from 'fs'
 import path from 'path'
@@ -34,6 +35,8 @@ describe('closer own-records: SQL copy matches lib/closer-scope.ts', () => {
     const dealMine = fnBody(S3, 'arx_private.deal_mine')
     expect(dealMine).toContain('arx_private.opp_mine(p_user, p_opp)')
     expect(dealMine).toContain('a.canvasser_user_id = p_user')
+    // closer_own_deals parity: a deal they wrote a proposal on
+    expect(dealMine).toContain('p.opportunity_id = p_opp and p.created_by = p_user')
 
     // The TS side: dealRefsFor reads exactly these columns, and ownsDeal accepts each of them.
     const refs = read('lib/threads/get-thread.ts')
@@ -52,8 +55,14 @@ describe('closer own-records: SQL copy matches lib/closer-scope.ts', () => {
     expect(body).toContain('o.customer_id = p_customer and arx_private.deal_mine(p_user, o.id)')
     expect(body).toContain('j.customer_id = p_customer')
     expect(body).toContain('j.salesperson_id = p_user')
-    expect(body).toContain('pr.owner_user_id = p_user')
+    expect(body).toContain('arx_private.job_mine(p_user, j.id)')
     expect(body).toContain('arx_private.deal_mine(p_user, pr.opportunity_id)')
+    // job_mine (the closer_own_deals job rule) covers the project owner (ownsJob) and adds the creator and the proposal people
+    const jobMine = fnBody(BASE, 'arx_private.job_mine')
+    for (const part of ['j.created_by = p_user', 'arx_private.project_mine(p_user, j.project_id)', 'arx_private.proposal_mine(p_user, j.accepted_proposal_id)', 'arx_private.proposal_mine(p_user, j.linked_proposal_id)']) {
+      expect(jobMine).toContain(part)
+    }
+    expect(fnBody(BASE, 'arx_private.project_mine')).toContain('pr.owner_user_id = p_user')
     const none = { owner_user_id: null, setter_user_id: null }
     expect(ownsJob('u1', { salesperson_id: 'u1', project_owner_user_id: null, deal: null })).toBe(true)
     expect(ownsJob('u1', { salesperson_id: null, project_owner_user_id: 'u1', deal: null })).toBe(true)
