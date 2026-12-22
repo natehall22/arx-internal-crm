@@ -34,6 +34,8 @@ import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import EndDayCard from './EndDayCard'
 import FinishSheet, { type FinishInput } from './FinishSheet'
 import LoadListCard from './LoadListCard'
+import BeforeYouRollCard from './BeforeYouRollCard'
+import type { CrewFleetView } from '@/lib/equipment-logs-db'
 import StopProblemSheet, { type ProblemInput } from './StopProblemSheet'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
@@ -109,6 +111,7 @@ export default function CrewDayList({
   timeZone = 'UTC',
   viewerId = null,
   checklists = {},
+  fleet = null,
 }: {
   token: string
   crewName: string
@@ -149,6 +152,8 @@ export default function CrewDayList({
   viewerId?: string | null
   /** Each project job's checklist (lib/job-checklist-db.ts loadJobChecklists), by job id. Missing = no checklist (or the database update is not in). */
   checklists?: Record<string, ChecklistRow[]>
+  /** Fleet "Before you roll" (company switch `equipment`): this crew's rig and machines vs what today's stops need. Null = no card. */
+  fleet?: CrewFleetView | null
 }) {
   const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
@@ -1081,7 +1086,23 @@ export default function CrewDayList({
           </p>
         ) : null}
         {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" variant="flow" /> : null}
-        {projects.length > 0 ? <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} /> : null}
+        {/* Before you roll: after the day is started (day-first clock) or at once for a crew without the clock. Whoever opens the
+            crew page gets it (the lead today); no member-specific rules. */}
+        {fleet && (!clockOn || people.some((p) => p.shift || p.open)) ? (
+          <BeforeYouRollCard
+            token={token}
+            fleet={fleet}
+            loadItems={projects.length > 0 ? loadItems.length : 0}
+            timeZone={timeZone}
+            canCheck
+            onLoadTap={() => document.getElementById('crew-load-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          />
+        ) : null}
+        {projects.length > 0 ? (
+          <div id="crew-load-list">
+            <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} />
+          </div>
+        ) : null}
 
         {group.length > 1 ? (
           <section aria-label="Lots side by side" className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-3" data-testid="side-by-side">
@@ -1102,22 +1123,36 @@ export default function CrewDayList({
         ) : null}
 
         {upNext.length > 0 ? (
-          <section aria-label="Up next" className="flex flex-col gap-2">
-            <h2 className="text-lg font-bold">Up next</h2>
-            <ul className="flex flex-col gap-2">
-              {upNext.map((s) => {
+          // One line (the next stop + how many after it); the rest opens in place. No buttons: finish or skip the open stop first.
+          <details className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3" data-testid="up-next-list">
+            <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 text-base">
+              {(() => {
+                const s = upNext[0]
                 const p = projectOf(s.id)
                 const v = visitOf(s.id)
                 return (
-                  <li key={s.id} className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3 py-2" data-testid="up-next">
+                  <span className="min-w-0" data-testid="up-next">
+                    <span className="font-bold">Up next: </span>
+                    {`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}
+                    {upNext.length > 1 ? <span className="font-semibold">{` + ${upNext.length - 1} more`}</span> : null}
+                  </span>
+                )
+              })()}
+              <span aria-hidden className="font-bold">›</span>
+            </summary>
+            <ul className="flex flex-col gap-1 pb-2">
+              {upNext.map((s, i) => {
+                const p = projectOf(s.id)
+                const v = visitOf(s.id)
+                return (
+                  <li key={s.id} className="border-t border-[#e5e3dc] py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
                     <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
                     <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
                   </li>
                 )
               })}
             </ul>
-            <p className="text-base">Finish or skip the stop above to open the next one.</p>
-          </section>
+          </details>
         ) : null}
 
         {doneStops.length > 0 ? (

@@ -26,6 +26,7 @@ import NightlyScheduleCard from '@/components/service-plans/NightlyScheduleCard'
 import HourlyBillingSettingsCard from '@/components/billing/HourlyBillingSettingsCard'
 import PackagesCard from '@/components/service-plans/PackagesCard'
 import AfterPhotosSettingsCard from '@/components/service-plans/AfterPhotosSettingsCard'
+import FleetSettingsCard from '@/components/equipment/FleetSettingsCard'
 import JobChecklistTemplatesCard from '@/components/ops/JobChecklistTemplatesCard'
 import ServicePlanTemplatesCard from '@/components/service-plans/ServicePlanTemplatesCard'
 import type { User } from '@/lib/types/database'
@@ -161,6 +162,8 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         },
       },
       { anchor: 'crew-incentives', render: () => <CrewIncentivesSettingsCard /> },
+      // Owners with the equipment switch on (the route answers 403 / feature-off otherwise and the card renders nothing).
+      { anchor: 'fleet', render: () => <FleetSettingsCard /> },
     ],
   },
 }

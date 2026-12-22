@@ -43,16 +43,16 @@ describe('menu B', () => {
   it('Equipment / Inventory: under Operations only with their switch on, for owners / office; others get My equipment, never Inventory', () => {
     const on = { projectTools: true, quoteApproval: true, equipment: true, inventory: true }
     const g = menuGroups(visibleNav({ ...owner, features: on }))
-    expect(g.find((x) => x.id === 'operations')?.items.map((i) => [i.label, i.href])).toEqual([['Equipment', '/equipment'], ['Inventory', '/inventory']])
+    expect(g.find((x) => x.id === 'operations')?.items.map((i) => [i.label, i.href])).toEqual([['Fleet & equipment', '/equipment'], ['Inventory', '/inventory']])
     expect(rows(owner)).not.toContain('/equipment')
     expect(rows(ctx({ role: 'operations', features: { equipment: true } }))).toContain('/equipment')
     // Everyone else gets "My equipment" (their own pieces), never Inventory; it is never a phone tab.
     const mine = (c: NavContext) => menuGroups(visibleNav(c)).flatMap((g) => g.items).filter((i) => i.href === '/equipment').map((i) => i.label)
-    expect(mine({ ...crew, features: on })).toEqual(['My equipment'])
-    expect(mine({ ...closer, features: on })).toEqual(['My equipment'])
-    expect(mine({ ...owner, features: on })).toEqual(['Equipment'])
+    expect(mine({ ...crew, features: on })).toEqual(['My fleet & equipment'])
+    expect(mine({ ...closer, features: on })).toEqual(['My fleet & equipment'])
+    expect(mine({ ...owner, features: on })).toEqual(['Fleet & equipment'])
     expect(mine(crew)).toEqual([])
-    expect(bar({ ...crew, features: on })).not.toContain('My equipment')
+    expect(bar({ ...crew, features: on })).not.toContain('My fleet & equipment')
     expect(rows(ctx({ role: 'field_tech', fullAccess: true, features: on }))).not.toContain('/inventory')
     expect(rows({ ...closer, features: on })).not.toContain('/inventory')
     expect(rows(ctx({ role: 'operations', permsReady: false, features: on }))).not.toContain('/equipment')
