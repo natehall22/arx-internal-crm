@@ -275,6 +275,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             dayHours={dayHours}
                             compact
                             canDrag={movable}
+                            canEdit={canEdit}
                             lifted={Boolean(held?.cards.some((c) => c.key === card.key))}
                             saving={Boolean(moves.pending[card.key])}
                             clippedStart={bar.clippedStart}
@@ -308,7 +309,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
               {pickedCards.length === 0 ? <p className="text-ui-sm text-ink">Nothing on this day.</p> : null}
               {pickedCards.map((card) => {
                 const movable = canEdit && !card.locked && !moves.pending[card.key]
-                return <ScheduleCard key={card.key} card={card} color={colorOf(card, trades)} dayHours={dayHours} canDrag={false} saving={Boolean(moves.pending[card.key])} onOpen={openCard(card)} onMove={movable ? () => setSheet({ card, fromDay: picked }) : undefined} extra={<span className="text-ui-sm font-semibold text-ink">{card.column === UNASSIGNED ? 'No crew' : shown.crews.find((c) => c.id === card.column)?.name ?? card.columnName ?? ''}</span>} />
+                return <ScheduleCard key={card.key} card={card} color={colorOf(card, trades)} dayHours={dayHours} canDrag={false} canEdit={canEdit} saving={Boolean(moves.pending[card.key])} onOpen={openCard(card)} onMove={movable ? () => setSheet({ card, fromDay: picked }) : undefined} extra={<span className="text-ui-sm font-semibold text-ink">{card.column === UNASSIGNED ? 'No crew' : shown.crews.find((c) => c.id === card.column)?.name ?? card.columnName ?? ''}</span>} />
               })}
             </section>
           ) : null}
