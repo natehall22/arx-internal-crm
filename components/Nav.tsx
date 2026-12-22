@@ -4,20 +4,8 @@ import { useContext, useRef, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClientBrowser } from '@/lib/supabase/client'
-import {
-  canAccessCustomerRecords,
-  canAccessCustomerRecordsFromPermissionNames,
-  canAccessJobBoardFromPermissionNames,
-  canAccessOpsDashboardFromPermissionNames,
-  canAccessReports,
-  canAccessReportsFromPermissionNames,
-  isBarredFromProjectsUi,
-  isBarredFromSalesDocAccess,
-  isOrgSuperuserRoleSlug,
-} from '@/lib/permissions'
-import { canViewInsideSalesFollowUp } from '@/lib/inside-sales-follow-up'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
-import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
+import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { navContextFor } from '@/lib/nav-context'
 import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
 import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFeatures, firstOrgProfile, OrgBootstrapContext, navBrandingFromEffectivePermissions, profileFromEffectivePermissions, type NavBranding } from '@/hooks/useOrgFeatures'
@@ -209,36 +197,25 @@ export default function Nav() {
     }
   }
 
-  const isOpsOnly = userRole === 'operations' && !superAdmin
   const hasFullNavAccess = effectiveFullAccess || isOrgSuperuserRoleSlug(userRole ?? '')
-  /** Same shape as SSR guards / centralized RBAC helpers */
-  const navPermInput = { fullAccess: hasFullNavAccess, permissionNames: effectivePermissionNames }
-  const roleInput = { role: userRole, customRoleName, customRoleDisplayName, permissionNames: effectivePermissionNames }
 
-  // One config decides what shows (lib/nav-config.ts); the flags below are the same helpers the flat nav always used.
-  const nav = visibleNav({
-    permsReady: effectivePermsReady || hasFullNavAccess,
-    role: userRole,
-    fullAccess: hasFullNavAccess,
-    permissionNames: effectivePermissionNames,
-    features: orgFeatures,
-    profile: orgProfile,
-    flags: {
-      isOpsOnly,
-      canSeeOpsDashboard: canAccessOpsDashboardFromPermissionNames(navPermInput),
-      canSeeJobBoard: canAccessJobBoardFromPermissionNames(navPermInput),
-      canSeeInsideSales: canViewInsideSalesFollowUp(roleInput),
-      projectsBarred: isBarredFromProjectsUi(userRole),
-      salesDocBarred: isBarredFromSalesDocAccess(roleInput),
-      customerRecords: canAccessCustomerRecordsFromPermissionNames(navPermInput) || canAccessCustomerRecords(userRole),
-      reports: canAccessReportsFromPermissionNames(navPermInput) || canAccessReports(userRole || undefined),
-      isPayrollAdmin: isPayrollAdminRole(userRole),
-      earnsPay: COMMISSION_ROLES.has(userRole ?? ''),
+  // One config decides what shows (lib/nav-config.ts), from one context builder shared with the home screen (lib/nav-context.ts).
+  const nav = visibleNav(
+    navContextFor({
+      role: userRole,
+      superAdmin,
+      fullAccess: hasFullNavAccess,
+      permissionNames: effectivePermissionNames,
+      permsReady: effectivePermsReady,
+      customRoleName,
+      customRoleDisplayName,
+      features: orgFeatures,
+      profile: orgProfile,
       payWeek: payWeekEnabled,
       roleDashboard,
       teamStatus,
-    },
-  })
+    })
+  )
   const activeId = activeSectionId(pathname, nav)
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)

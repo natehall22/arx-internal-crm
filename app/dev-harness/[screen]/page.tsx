@@ -52,6 +52,10 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import AdminUsersPage from '@/app/admin/users/page'
 import { PageHeader } from '@/components/ui/page-header'
 import { TodayTop } from '@/components/today/TodayTop'
+import { quickCreateFor, shortcutsFor } from '@/lib/home-actions'
+import { navContextFor } from '@/lib/nav-context'
+import { menuGroups } from '@/lib/nav-config'
+import { visibleNav } from '@/lib/nav-config'
 import { TeamList } from '@/components/team/TeamList'
 import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
@@ -494,12 +498,41 @@ function SoftWashHere() {
 
 
 /** Today (2026-12-22) as the server hands it over, per role: cards drawn by the real todayTile, the strip by buildNeedsYouStrip, team by teamStatusFor. */
-function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', teamPage = false) {
+/** The home screens' top, cut by the real menu rules (an owner; `lawn` = a service company with visits and its own Quotes row). */
+const HARNESS_EMPTY_ROLE: TodayCardData[] = [
+  { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: null, goal: null, unavailable: 'No deals closed yet this month' },
+  { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 0, goal: null },
+  { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 0, goal: null },
+  { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 0, goal: null }, sales: { value: 0, goal: null }, setHref: '#' },
+  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Sold', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
+]
+
+function harnessHome(empty: boolean, lawn: boolean) {
+  const profile = clientOrgProfile(resolveOrgProfile({ profile: { id: lawn ? 'lawn_landscape' : 'roofing' } }))
+  const nav = visibleNav(navContextFor({ role: 'owner', superAdmin: true, fullAccess: true, permissionNames: new Set(), permsReady: true, features: { canvassing: !lawn, projectTools: lawn, quoteApproval: true, servicePlans: lawn, reminders: true }, profile }))
+  const items = menuGroups(nav, profile.nav.order).flatMap((g) => g.items)
+  return {
+    dateLabel: 'Monday, Dec 21',
+    greeting: 'Good afternoon, Evan.',
+    quickCreate: quickCreateFor({ pages: nav.sections.flatMap((x) => [x.href, ...x.pages]), fullAccess: true, permissionNames: new Set(), quoteWord: profile.terms.proposal || 'Quote', visitWord: profile.terms.visit, visitEdit: lawn, tasks: true }),
+    shortcuts: shortcutsFor('owner', items, empty ? {} : { schedule: { count: 4, text: 'on today’s schedule' }, jobs: { count: 3, text: 'need a date' }, quotes: { count: 7, text: 'waiting over a week' }, invoices: { count: 6, text: 'unpaid' } }),
+  }
+}
+
+/** A company with nothing in it yet: the same card keys, all zero, through the real todayTile. */
+const HARNESS_HOME_EMPTY: TodayCardData[] = [
+  { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 0, goal: null, previous: 0, vs: 'vs Nov 1–21' },
+  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, dialShare: null },
+  { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 0, goal: null },
+  { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 0, goal: null },
+]
+
+function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', teamPage = false, empty = false) {
   const now = new Date('2026-12-21T19:00:00Z')
   const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
   const tz = DEFAULT_TIMEZONE
   const newOwner: TodayCardData[] = [
-      { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21' },
+      { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21', spark: [4200, 9800, 15400, 15400, 15400, 26100, 33800, 41200, 52000, 58700, 58700, 58700, 70300, 79100, 88000, 96500, 101200, 101200, 101200, 113900, 124580] },
       { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 40364, goal: null, dialShare: 0.324 },
       { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub: '7 quotes out, not signed' },
       { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 9, goal: null },
@@ -537,13 +570,14 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   }
   const tiles = role === 'field'
     ? [{ key: 'doors', label: 'Doors this week', value: 142, compare: { current: 142, previous: 120, vs: 'vs last week' } }, { key: 'sets', label: 'Inspections set', value: 6, compare: { current: 6, previous: 7, vs: 'vs last week' } }]
-    : cards[role].flatMap((c) => { const t = todayTile(c, { marginTarget: 35, href: '#' }); return t ? [t] : [] })
+    : (empty ? HARNESS_HOME_EMPTY : cards[role]).flatMap((c) => { const t = todayTile(c, { marginTarget: 35, href: '#' }); return t ? [t] : [] })
   const lead = role === 'owner' || role === 'service-owner'
-  const strip = lead
+  const strip = lead && !empty
     ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' }, marginUnderTarget: { count: 1, href: '#' }, payApprovals: { count: 3, href: '#' }, aiDrafts: { count: 1, href: '#' } })
     : role === 'office' ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' } }) : []
   const person = (userId: string, name: string, r: string, sig: Parameters<typeof teamStatusFor>[0], secs: number) => ({ userId, name, role: r, status: teamStatusFor(sig, now, tz), hours: hoursLabel(secs) })
-  const team = lead || role === 'office' ? sortTeam([
+  const home = role === 'owner' || role === 'service-owner' ? harnessHome(empty, role === 'service-owner') : null
+  const team = !empty && (lead || role === 'office') ? sortTeam([
     person('1', 'James Carter', 'Field Tech', { clock: { startedAt: ago(7 * 60 + 58), where: 'Golden Lot 18' }, lastSeenAt: ago(1) }, 36 * 3600),
     person('2', 'Taylor Reed', 'Field Tech', { clock: { startedAt: ago(12 * 60 + 10), where: 'Pafford Lot 12' } }, 41.5 * 3600),
     person('3', 'Sam Ellis', 'Field Tech', { clock: { startedAt: ago(300), where: 'Lot 9', onBreak: { since: ago(12) } } }, 28 * 3600),
@@ -553,14 +587,14 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     person('7', 'Jordan Blake', 'Field Tech', { lastSeenAt: ago(60 * 20) }, 35.5 * 3600),
   ]) : null
   if (teamPage && team) return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Team" /><TeamList people={team} variant="grid" /></main></div>
-  const crews = lead || role === 'office' ? { total: 5, rows: sortCrewRows([
+  const crews = !empty && (lead || role === 'office') ? { total: 5, rows: sortCrewRows([
     { id: 'a', time: wallTime('07:00:00'), where: 'Golden Lot 18', crew: 'Site Crew A', pill: 'on_site' as const, href: '#' },
     { id: 'b', time: wallTime('08:00:00'), where: 'Pafford Lot 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '#' },
     { id: 'c', time: wallTime('10:30:00'), where: 'DR Horton Lot 42', crew: 'Cleaning Crew B', pill: 'scheduled' as const, href: '#' },
     { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '#' },
   ]) } : null
-  const summary = lead ? '3 on a job · 7 things need you' : role === 'office' ? '4 jobs today · 1 not assigned · 3 on a job · 2 things need you' : ''
-  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} /></main></div>
+  const summary = empty ? '' : lead ? '3 on a job · 7 things need you' : role === 'office' ? '4 jobs today · 1 not assigned · 3 on a job · 2 things need you' : ''
+  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} /></main></div>
 }
 
 export default function Harness({ params }: { params: { screen: string } }) {
@@ -1057,6 +1091,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return harnessToday('field')
     case 'today-service-owner':
       return harnessToday('service-owner')
+    case 'today-empty':
+      return harnessToday('service-owner', false, true)
+    case 'dashboard-home-empty':
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" cards={HARNESS_EMPTY_ROLE} layout={HARNESS_EMPTY_ROLE.map((c) => c.key)} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} home={harnessHome(true, true)} /></div>
     case 'team-page':
       return harnessToday('owner', true)
     case 'dashboard-empty':
@@ -1067,7 +1105,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // The three standard presets (lib/dashboard-roles.ts) as the server hands them over; the scoreboard card loads /api/dashboard/team-stats.
       const role = params.screen === 'dashboard-role-owner' ? 'owner' : params.screen === 'dashboard-role-ops' ? 'ops' : 'sales'
       const f = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }} /></div>
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" home={role === 'owner' ? harnessHome(false, false) : undefined} scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }} /></div>
     }
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>

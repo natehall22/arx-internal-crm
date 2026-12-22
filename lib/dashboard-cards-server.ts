@@ -268,6 +268,18 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
   return { start: zonedInstant(prevStart, '00:00', timeZone).toISOString(), end, vs }
 }
 
+/** Running total for each day of this month through today, from by-day report rows. Nothing in it = no line. Pure. */
+export function runningByDay(rows: ReadonlyArray<Record<string, unknown>>, today: string): number[] | undefined {
+  const byDay = new Map(rows.map((r) => [String(r.group), Number(r.value) || 0]))
+  let run = 0
+  const out: number[] = []
+  for (let d = 1; d <= Number(today.slice(8, 10)); d++) {
+    run += byDay.get(`${today.slice(0, 8)}${String(d).padStart(2, '0')}`) ?? 0
+    out.push(Math.round(run * 100) / 100)
+  }
+  return out.some((v) => v !== 0) ? out : undefined
+}
+
 export async function loadDashboardCardData(
   admin: SupabaseClient,
   args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>> }
@@ -369,9 +381,16 @@ export async function loadDashboardCardData(
             return tile(card, goal, r.rows.reduce((t, row) => t + (Number(row[`sum_${(src.spec.metric as { column: string }).column}`]) || 0), 0))
           }
         }
+        // The sparkline: the same spec and bounds, grouped by the company's day. Dollar cards over a month only. Failed = no line.
+        const sparkP = args.compare && card.display === 'money' && src.range === 'month' && src.read === 'total' && src.spec.metric.kind === 'sum'
+          ? runReport(admin, ctx, { ...src.spec, groupBy: '@day' }, { bounds: cardBounds(win, src.spec.dataset, 'month'), day: { timeZone: win.timeZone } }).then(
+              (d) => (d.truncated ? undefined : runningByDay(d.rows, win.today)),
+              (e) => { console.error('dashboard card: daily line failed', card.key, e); return undefined })
+          : null
         const rate = src.spec.metric.kind === 'rate'
         const value = rate ? (r.scanned > 0 ? Number(r.rows[0]?.value ?? 0) : null) : r.summary?.value ?? 0
-        if (span && prevP) return { ...tile(card, goal, value), previous: await prevP, vs: span.vs }
+        const spark = sparkP ? await sparkP : undefined
+        if (span && prevP) return { ...tile(card, goal, value), previous: await prevP, vs: span.vs, ...(spark ? { spark } : {}) }
         return tile(card, goal, value)
       }
       // An existing screen drawn whole (the operations dashboard): it loads its own numbers through its own gated API. A person
@@ -555,7 +574,7 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
   const { allowed } = who
   const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features, who.presetOpts)
   const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))
-  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings })
+  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
   const cards: CardData[] = []
   for (const k of layout) {

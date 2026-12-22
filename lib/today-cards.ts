@@ -24,6 +24,7 @@ import {
   type DashboardAudience,
   type DashboardCard,
 } from '@/lib/dashboard-cards'
+import { emptyFor } from '@/lib/home-actions'
 import { DASHBOARD_ROLES, type DashboardRole } from '@/lib/dashboard-roles'
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 
@@ -180,6 +181,18 @@ export function marginTargetLine(share: number | null | undefined, target: numbe
  * earlier (when the card carries `previous`), the margin target, or the card's own second line. Pure.
  */
 export function todayTile(card: CardData, opts: { marginTarget: number | null; href?: string }): StatTile | null {
+  const t = plainTile(card, opts)
+  if (!t) return null
+  // The home screen's dressing: the icon, the month's line, and words instead of "$0" when there is nothing yet.
+  const count = card.kind === 'tile' ? card.value : card.kind === 'list' ? (card.failed ? null : card.count) : t.value === null ? null : card.kind === 'leaderboard' ? card.rows.reduce((n, r) => n + (r.values[0] ?? 0), 0) : null
+  // "Nothing to measure yet" (a win rate with no closed deals) is said in words too, never a lone dash.
+  const nothing = card.kind === 'tile' && card.dialShare === undefined && card.value === null && card.unavailable ? { text: card.unavailable } : undefined
+  const empty = nothing ?? emptyFor(card.key, count, card.kind === 'tile' ? card.previous : undefined)
+  const icon = card.kind === 'tile' && card.dialShare !== undefined ? 'margin' : t.money ? 'money' : 'count'
+  return { ...t, icon, ...(card.kind === 'tile' && card.spark ? { spark: card.spark } : {}), ...(empty ? { empty } : {}) }
+}
+
+function plainTile(card: CardData, opts: { marginTarget: number | null; href?: string }): StatTile | null {
   const href = opts.href
   if (card.kind === 'tile') {
     // Profit and margin: Today shows the margin itself (the card's dial, the report's ratio) against the owner's target.

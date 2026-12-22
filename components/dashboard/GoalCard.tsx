@@ -43,6 +43,13 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
           </div>
         ) : null}
       </div>
+      {m.goal === null && m.value === 0 && !reps?.people ? (
+        // Nothing sold and no goal: one line and the way to start, not a blank ring over "$0".
+        <p className="mt-2 text-base font-semibold text-gray-900">
+          {g.whose === 'mine' ? 'No goal is set for you this month yet. Ask your manager.' : 'No monthly goal is set yet.'}
+          {g.setHref ? <> <Link href={g.setHref} className="inline-flex min-h-[44px] items-center text-brand-800 underline">Set it in Goals</Link></> : null}
+        </p>
+      ) : (<>
       <div className="mt-3 flex items-center gap-4">
         <GoalRing key={`ring-${mode}`} instant={toggled} share={share} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
         <div className="min-w-0 space-y-1">
@@ -78,6 +85,7 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
           )}
         </div>
       ) : null}
+      </>)}
     </Card>
   )
 }

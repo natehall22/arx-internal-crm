@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { CountTo } from '@/components/ui/count-to'
+import { HomeIcon } from '@/components/home/HomeIcon'
+import { Sparkline } from '@/components/ui/sparkline'
 import { computeStatChange } from '@/lib/stat-change'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
@@ -16,6 +18,12 @@ type StatTileBase = {
   href?: string
   hint?: string
   tone?: StatTone
+  /** Home screens: a tinted icon chip beside the label (components/home/HomeIcon.tsx). */
+  icon?: string
+  /** Home screens: the running total this period, one point per day. */
+  spark?: number[]
+  /** Home screens: nothing to count yet — this line (and the action that starts it) replaces the "$0". `value` stays the true number. */
+  empty?: { text: string; cta?: string; start?: 'lead' | 'quote' | 'visit' }
   trend?: { dir: 'up' | 'down'; text: string }
   /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
   compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
@@ -51,16 +59,33 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
         const body = (
           <div className={cn('look-stat', compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
-            <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
-            {change ? (
-              <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
-                {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
-                {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
-              </p>
-            ) : null}
-            {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+            {t.icon ? (
+              <div className="flex items-start justify-between gap-2">
+                <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
+                <HomeIcon name={t.icon} small />
+              </div>
+            ) : (
+              <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
+            )}
+            {t.empty ? (
+              <>
+                <p className="mt-1 text-ui-base font-semibold text-ink">{t.empty.text}</p>
+                {t.empty.cta ? <p className="mt-1 text-ui-sm font-bold text-brand-800 underline">{t.empty.cta}</p> : null}
+              </>
+            ) : (
+              <>
+                <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+                {change ? (
+                  <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
+                    {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
+                    {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
+                  </p>
+                ) : null}
+                {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
+                {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+                {t.spark && t.value !== null ? <Sparkline values={t.spark} /> : null}
+              </>
+            )}
           </div>
         )
         return t.href ? (

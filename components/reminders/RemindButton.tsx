@@ -156,7 +156,7 @@ type EditDraft = { id: string; body: string; assigneeId: string; dueOn: string; 
  * `refreshPage`: re-render the server page after a change (Today, whose list is server-rendered). Record pages keep their old
  * behavior (the sheet's own list reloads; no page refresh).
  */
-export default function RemindButton({ target, className, refreshPage = false }: { target?: Target; className?: string; refreshPage?: boolean }) {
+export default function RemindButton({ target, className, refreshPage = false, hideTrigger = false, startRef }: { target?: Target; className?: string; refreshPage?: boolean; /** A menu owns the button: render only the sheet and hand it `open` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
   const features = useOrgFeatures()
   const router = useRouter()
   const t: Target = React.useMemo(() => target ?? {}, [target])
@@ -227,6 +227,8 @@ export default function RemindButton({ target, className, refreshPage = false }:
       setPeople(out.users ?? [])
     }
   }
+
+  if (startRef) startRef.current = () => void openSheet()
 
   async function save() {
     if (!body.trim()) return toast.error('Say what needs doing')
@@ -342,9 +344,11 @@ export default function RemindButton({ target, className, refreshPage = false }:
 
   return (
     <>
-      <Button variant="secondary" size="md" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
-        {onRecord ? `Tasks${tasks.length > 0 ? ` (${tasks.length})` : ''}` : 'New task'}
-      </Button>
+      {hideTrigger ? null : (
+        <Button variant="secondary" size="md" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
+          {onRecord ? `Tasks${tasks.length > 0 ? ` (${tasks.length})` : ''}` : 'New task'}
+        </Button>
+      )}
       {open ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
           <DialogContent title="New task" description="Type it, pick a day, save.">

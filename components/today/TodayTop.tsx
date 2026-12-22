@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import { HomeShortcuts } from '@/components/home/HomeShortcuts'
+import { QuickCreate } from '@/components/home/QuickCreate'
 import { TeamList } from '@/components/team/TeamList'
 import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
 import { FinancialPerformance } from '@/components/today/FinancialPerformance'
@@ -11,13 +13,14 @@ import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import type { NeedsYouStripItem } from '@/lib/needs-you-strip'
 import type { TeamPerson } from '@/lib/team-status-server'
+import { withStarts, type HomeShortcut, type QuickCreateData } from '@/lib/home-actions'
 
 /**
  * The top of Today (2026-12-22, approved layouts Main / PhoneToday): the company's date and a greeting with a one-line summary, the
  * role's number cards, the "Needs you" strip, Financial performance, the Operations pulse (or "Today's crews") and "Team right now". Phone: Needs you before the numbers; wider screens: the numbers
  * first. Pure markup: the page decides every number and who sees what (lib/today-cards-server.ts, lib/team-status-server.ts).
  */
-export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team, crews, performance, pulse }: {
+export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabel, strip, team, crews, performance, pulse, quickCreate, shortcuts }: {
   eyebrow: string
   greeting: string
   summary?: string
@@ -30,14 +33,17 @@ export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabe
   /** Today's panels (on the viewer's card list, cut on the server). The pulse takes the place of Today's crews. */
   performance?: PerformanceData | null
   pulse?: PulseData | null
+  quickCreate?: QuickCreateData | null
+  shortcuts?: HomeShortcut[]
 }) {
   return (
     <>
-      <PageHeader eyebrow={eyebrow} title={greeting} subtitle={summary || undefined} actions={actions} className="rounded-ui border border-surface-line bg-surface px-4 pt-4 sm:px-6 sm:pt-5" />
+      <PageHeader eyebrow={eyebrow} title={greeting} subtitle={summary || undefined} actions={actions} primary={quickCreate ? <QuickCreate data={quickCreate} /> : undefined} className="rounded-ui border border-surface-line bg-surface px-4 pt-4 shadow-sm sm:px-6 sm:pt-5" />
       <div className="flex flex-col gap-4">
-        {tiles.length > 0 ? <section aria-label={tilesLabel} className="order-2 sm:order-1"><StatTiles tiles={tiles} /></section> : null}
+        {tiles.length > 0 ? <section aria-label={tilesLabel} className="order-2 sm:order-1"><StatTiles tiles={withStarts(tiles, quickCreate)} /></section> : null}
         {strip.length > 0 ? <div className="order-1 sm:order-2"><NeedsYouStrip items={strip} /></div> : null}
       </div>
+      {shortcuts ? <HomeShortcuts items={shortcuts} /> : null}
       {performance ? <FinancialPerformance data={performance} /> : null}
       {pulse || crews || team ? (
         <div className="grid gap-4 lg:grid-cols-2">

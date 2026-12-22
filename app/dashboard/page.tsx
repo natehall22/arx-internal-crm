@@ -32,6 +32,31 @@ import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashb
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { toneClass, uiToneOf } from '@/lib/company-look'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { loadHomeActions } from '@/lib/home-server'
+import { shortcutsFor, type HomeKind, type ShortcutCount } from '@/lib/home-actions'
+import { todayGreeting } from '@/lib/today-greeting'
+import type { HomeTop } from '@/components/home/HomeHeader'
+import type { CardData } from '@/lib/dashboard-cards'
+
+/** Greeting, Quick create and shortcuts above the cards. Counts only from number cards already loaded; a failure keeps the old title. */
+async function loadHomeTop(userId: string, profile: Awaited<ReturnType<typeof requireAuth>>['profile'], kind: HomeKind, cards: CardData[]): Promise<HomeTop | undefined> {
+  try {
+    const admin = createServiceClient()
+    const [perms, orgProfile, timeZone] = await Promise.all([resolveEffectivePermissionNames(admin, userId, profile), loadOrgProfile(admin, profile.org_id), loadOrgTimeZone(admin, profile.org_id)])
+    const home = await loadHomeActions(admin, { userId, profile, perms, orgProfile })
+    const value = (key: string) => { const c = cards.find((x) => x.key === key); return c?.kind === 'tile' ? c.value : null }
+    const count = (key: string, text: string): ShortcutCount | undefined => { const n = value(key); return n === null ? undefined : { count: n, text } }
+    return {
+      ...todayGreeting(new Date(), timeZone, profile.full_name),
+      quickCreate: home.quickCreate,
+      shortcuts: shortcutsFor(kind, home.items, { schedule: count('jobs-today', 'on today’s schedule'), jobs: count('office-not-assigned', 'not assigned'), invoices: count('unpaid-count', 'unpaid') }),
+    }
+  } catch (e) {
+    console.error('dashboard: home header failed', e)
+    return undefined
+  }
+}
 
 export default async function DashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -66,6 +91,7 @@ export default async function DashboardPage() {
       ])
       // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
       const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
+      const home = await loadHomeTop(authUser.id, profile, role.role === 'sales' ? 'closer' : role.role, role.cards)
       const render = (classicNode: ReactNode) => (
         <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
           <Nav />
@@ -82,6 +108,7 @@ export default async function DashboardPage() {
               ops={ops}
               frame={frame}
               tone={uiTone}
+              home={home}
             />
         </div>
       )
@@ -127,13 +154,15 @@ export default async function DashboardPage() {
     const hasSeasonCards = dashboard.cards.some((c) => dashboardCardByKey(c.key)?.season)
     const viewer = { ...resolved, offSeason: hasSeasonCards ? await detectOffSeason(admin, profile.org_id, resolved, orgProfile.features) : false }
     const visible = cardsForViewer(dashboard.cards, viewer, orgProfile.features)
-    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features }), orgProfile.terms)
+    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features, compare: true }), orgProfile.terms)
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
     const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
+    const homeKind: HomeKind = viewer.audiences.has('owner') ? 'owner' : viewer.audiences.has('office') ? 'ops' : viewer.audiences.has('sales') ? 'closer' : 'crew'
+    const home = await loadHomeTop(authUser.id, profile, homeKind, cards)
     return (
       <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
         <Nav />
-          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} tone={uiTone} />
+          <CardDashboard home={home} firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} tone={uiTone} />
       </div>
     )
   }

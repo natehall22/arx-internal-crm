@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
-import RemindButton from '@/components/reminders/RemindButton'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
@@ -44,6 +43,8 @@ import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
 import { loadTodayQueues, queuesToNeeds, resolveTodayViewer } from '@/lib/needs-doing'
+import { loadHomeActions } from '@/lib/home-server'
+import { shortcutsFor, type ShortcutCount } from '@/lib/home-actions'
 
 export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
@@ -152,12 +153,23 @@ export default async function TodayPage() {
     onJob ? `${onJob} on a job` : null,
     needsCount ? `${needsCount} ${needsCount === 1 ? 'thing needs' : 'things need'} you` : null,
   ].filter(Boolean).join(' · ')
+  // Quick create and the shortcut tiles: the person's own menu; counts come from the lists already loaded above.
+  const home = await loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile, teamStatus: team !== null }).catch((e) => { console.error('today: shortcuts failed', e); return null })
+  const counted = (id: string, text: string): ShortcutCount | undefined => { const q = queues.find((x) => x.id === id); return q ? { count: q.count, text } : undefined }
+  const unpaid = todayQueues.unpaidInvoices
+  const shortcuts = home ? shortcutsFor(kind, home.items, {
+    schedule: jobsToday !== null ? { count: jobsToday, text: `${jobsToday === 1 ? orgProfile.terms.job : orgProfile.terms.jobs} today`.toLowerCase() } : counted('todays-visits', 'visits today'),
+    jobs: counted('jobs-to-schedule', 'to schedule') ?? counted('unscheduled-jobs', 'need a date'),
+    quotes: counted('unsigned-proposals', kind === 'owner' ? 'waiting over a week' : 'waiting to be signed'),
+    invoices: unpaid && !unpaid.empty.includes('couldn’t load') ? { count: unpaid.count, text: 'unpaid' } : undefined,
+    pipeline: counted('leads-waiting', 'waiting for a call'),
+    appointments: counted('today-appointments', 'today'),
+  }) : []
   const actions = canvassOn || orgProfile.features.reminders || ledCrews > 0 ? (
     <>
       {ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : null}
       {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
-      {/* New task: one text box, defaults to me + today (components/reminders/RemindButton.tsx, no record = a plain task). */}
-      {orgProfile.features.reminders ? <RemindButton refreshPage /> : null}
+      {/* New task lives in Quick create (components/home/QuickCreate.tsx). */}
       {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
       {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
     </>
@@ -167,7 +179,7 @@ export default async function TodayPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} />
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }} shortcuts={shortcuts} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}

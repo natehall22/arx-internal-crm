@@ -12,6 +12,7 @@ import { MarginDial } from '@/components/ui/goal-ring'
 import { HEADED_GROUPS, formatCardValue, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
+import { emptyFor } from '@/lib/home-actions'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): one tile per number card, one table per leaderboard, in the owner's order.
@@ -32,12 +33,15 @@ export function TileNumber({ t }: { t: TileData }) {
 
 function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
   const max = Math.max(0, ...(t.parts ?? []).map((p) => p.value ?? 0))
+  // Nothing yet: say so instead of "$0", an empty dial and empty bars.
+  const empty = emptyFor(t.key, t.value, t.previous)
   return (
     <div className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm p-4 border` : 'bg-white rounded-xl shadow-sm p-4 border border-gray-100'} flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-gray-800">{t.label}</p>
         {t.ownersOnly ? <Badge tone="warning" className="shrink-0">Owners only</Badge> : null}
       </div>
+      {empty ? <p className="mt-2 text-base font-semibold text-gray-900">{empty.text}</p> : <>
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums"><TileNumber t={t} /></p>
         {t.dialShare !== undefined ? (
@@ -66,6 +70,7 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
           <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} />
         </div>
       ) : null}
+      </>}
     </div>
   )
 }

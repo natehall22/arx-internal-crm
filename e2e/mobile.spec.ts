@@ -1530,6 +1530,11 @@ const SCREENS: Screen[] = [
     states: [{ name: 'searching', run: async (p) => { await p.getByRole('searchbox').fill('commission'); await p.waitForTimeout(200) } }] },
   // Tickers on top (with the vs-last-week change), then the one ranked Needs doing list.
   { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Needs doing' },
+  // The home screens' top: greeting, Quick create, number tiles with the month's line, shortcut tiles; and a company with nothing yet.
+  { name: 'today-home', path: '/dev-harness/today-owner', ready: 'text=Quick create',
+    states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }] },
+  { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Nothing billed yet this month' },
+  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
   { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',

@@ -373,6 +373,8 @@ export type TileData = {
   previous?: number | null
   /** What `previous` covers, said after the change ("vs Nov 1–21"). */
   vs?: string
+  /** Dollars so far this month, a running total per company day (same report as `value`, grouped by day). Home screens' sparkline. */
+  spark?: number[]
   /** Only people with reports:financials see this card: said on the card ("Owners only"). */
   ownersOnly?: boolean
   /**
