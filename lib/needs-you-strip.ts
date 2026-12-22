@@ -3,10 +3,10 @@
  * The server decides each count and whether this person may see it (lib/today-cards-server.ts `loadNeedsYouStrip`); a count it
  * did not load (not allowed, or the read failed) arrives as null and is not drawn. A zero is not drawn either (nothing needs you).
  *
- * Not drawn because no source exists yet (owner, 2026-12-22: "only when those features exist"): low stock, equipment service
- * due, jobs waiting on an inspection. Add them here as items once their lists exist.
+ * Low stock and equipment service due (2026-12-22) come from Inventory / Equipment: only for a company with that switch on and a
+ * person who manages them (lib/equipment.ts `canManageStock`). Not drawn because no source exists yet: jobs waiting on an inspection.
  */
-export type NeedsYouStripKey = 'overdue-invoices' | 'margin-under-target' | 'pay-approvals' | 'quote-approvals' | 'ai-drafts'
+export type NeedsYouStripKey = 'overdue-invoices' | 'margin-under-target' | 'pay-approvals' | 'quote-approvals' | 'ai-drafts' | 'service-due' | 'low-stock'
 export type NeedsYouStripItem = { key: NeedsYouStripKey; label: string; count: number; href?: string; tone: 'bad' | 'warn' }
 
 type In = { count: number; href?: string } | null | undefined
@@ -16,6 +16,8 @@ export type NeedsYouStripInput = {
   payApprovals?: In
   quoteApprovals?: In
   aiDrafts?: In
+  serviceDue?: In
+  lowStock?: In
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -32,6 +34,8 @@ export function buildNeedsYouStrip(input: NeedsYouStripInput): NeedsYouStripItem
   add('pay-approvals', input.payApprovals, (n) => plural(n, 'Pay line waiting for approval', 'Pay lines waiting for approval'), 'warn')
   add('quote-approvals', input.quoteApprovals, (n) => plural(n, 'Quote approval on hold', 'Quote approvals on hold'), 'warn')
   add('ai-drafts', input.aiDrafts, (n) => plural(n, 'AI draft to approve', 'AI drafts to approve'), 'warn')
+  add('service-due', input.serviceDue, (n) => plural(n, 'Equipment service due', 'Equipment services due'), 'warn')
+  add('low-stock', input.lowStock, (n) => plural(n, 'Item low on stock', 'Items low on stock'), 'warn')
   return out
 }
 
