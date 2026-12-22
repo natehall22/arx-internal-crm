@@ -1,5 +1,5 @@
 import { dealHiddenFrom, limitCol } from '@/lib/category-scope'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -58,10 +58,12 @@ export async function GET(request: NextRequest) {
     }
 
 
+    const activeSession = await getActiveSessionUser(sessionData.access_token)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
     const {
       data: { user },
       error: userError,
-    } = await getActiveSessionUser(sessionData.access_token)
+    } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

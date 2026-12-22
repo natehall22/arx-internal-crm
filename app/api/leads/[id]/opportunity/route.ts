@@ -1,5 +1,5 @@
 import { insertOpportunityRow } from '@/lib/new-deal'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { NextRequest, NextResponse } from 'next/server'
@@ -58,10 +58,12 @@ export async function POST(
     }
 
 
+    const activeSession = await getActiveSessionUser(sessionData.access_token)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
     const {
       data: { user },
       error: userError,
-    } = await getActiveSessionUser(sessionData.access_token)
+    } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

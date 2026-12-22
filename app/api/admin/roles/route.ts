@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
-import { actorIsOwner, lockMoneyPermissions, ownerOnlyPermissionIds } from '@/lib/money-permission-guard'
+import { actorIsOwner, customRoleCarriesOwnerOnly, lockMoneyPermissions, ownerOnlyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 
 export const dynamic = 'force-dynamic'
@@ -70,7 +70,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await getActiveSessionUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -149,7 +151,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await getActiveSessionUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -222,7 +226,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await getActiveSessionUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -308,7 +314,9 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await getActiveSessionUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return companyLookupUnavailableResponse()
+  const { data: { user } } = activeSession
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -343,6 +351,10 @@ export async function DELETE(request: NextRequest) {
 
   if (existing.is_system_role) {
     return NextResponse.json({ error: 'System roles cannot be deleted' }, { status: 400 })
+  }
+  // Deleting a role takes its access away from everyone on it: a role carrying money / full access is an owner's to delete.
+  if (!(await actorIsOwner(adminClient, user.id)) && (await customRoleCarriesOwnerOnly(adminClient, roleId))) {
+    return NextResponse.json({ error: 'Only an owner can delete a role with full access or money access.' }, { status: 403 })
   }
 
   await adminClient.from('role_permissions').delete().eq('role_id', roleId)

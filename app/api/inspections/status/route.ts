@@ -1,5 +1,5 @@
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { insertOpportunityRow } from '@/lib/new-deal'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -156,7 +156,9 @@ export async function POST(request: NextRequest) {
     }
 
 
-    const { data: { user }, error: userError } = await getActiveSessionUser(accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       console.log('=== AUTH FAILED: Invalid token ===', userError)
       return NextResponse.json({ error: 'Unauthorized - invalid token' }, { status: 401 })
@@ -1236,7 +1238,9 @@ export async function GET(request: NextRequest) {
     }
 
 
-    const { data: { user }, error: userError } = await getActiveSessionUser(accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

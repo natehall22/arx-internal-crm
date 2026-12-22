@@ -6,7 +6,7 @@
  * Supabase client cannot resolve the auth session in this app's setup.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadCalendarProfile } from '@/lib/calendar-profile'
 
@@ -49,7 +49,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Validate the token and get the user
-    const { data: { user }, error: authError } = await getActiveSessionUser(accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: authError } = activeSession
 
     if (authError || !user) {
       return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 })

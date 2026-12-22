@@ -20,6 +20,8 @@ jest.mock('@/lib/auth', () => ({
 const sendMail = jest.fn(async (..._a: unknown[]) => ({}))
 jest.mock('@/lib/setter-email', () => ({ getCrmEmailFrom: async () => 'crm@example.test', getMailTransport: () => ({ sendMail }) }))
 jest.mock('@/lib/company-links', () => ({ orgAppUrl: async () => 'https://a.example.test' }))
+let mockFence: unknown = { kind: 'open' }
+jest.mock('@/lib/company-host-server', () => ({ getRequestCompanyFence: async () => mockFence }))
 jest.mock('@/lib/org-brand', () => ({ getOrgBrandResult: async () => ({ ok: true, brand: { name: 'Acme' } }) }))
 
 // The cookie routes check the token with an anon client: token "tok-<user id>" belongs to that user.
@@ -60,6 +62,9 @@ const PROFILES: Record<string, Row> = {
   'u-adm2': { id: 'u-adm2', org_id: 'org-a', role: 'admin', is_super_admin: false, active: true, full_name: 'Other Admin', email: 'admin2@example.test' },
   'u-rm': { id: 'u-rm', org_id: 'org-a', role: 'regional_manager', is_super_admin: false, active: true, custom_role_id: 'cr-mine', full_name: 'Rita Regional', email: 'rm@example.test' },
   'u-rep': { id: 'u-rep', org_id: 'org-a', role: 'sales_rep', is_super_admin: false, active: true, full_name: 'Rex Rep', email: 'rep@example.test' },
+  'u-ops': { id: 'u-ops', org_id: 'org-a', role: 'operations', is_super_admin: false, active: true, full_name: 'Opal Ops', email: 'ops@example.test' },
+  'u-boss': { id: 'u-boss', org_id: 'org-a', role: 'custom', is_super_admin: false, active: true, custom_role_id: 'cr-full', full_name: 'Bo Boss', email: 'boss@example.test' },
+  'u-sm': { id: 'u-sm', org_id: 'org-a', role: 'sales_manager', is_super_admin: false, active: true, full_name: 'Sam Manager', email: 'sm@example.test' },
   'u-off': { id: 'u-off', org_id: 'org-a', role: 'admin', is_super_admin: false, active: false, full_name: 'Gone Admin', email: 'gone@example.test' },
 }
 const as = (id: string) => ({ authUser: { id, email: null }, profile: { ...PROFILES[id] } })
@@ -83,6 +88,7 @@ beforeEach(() => {
   createUser.mockClear()
   sendMail.mockClear()
   rpcCalls.length = 0
+  mockFence = { kind: 'open' }
   authResult = as('u-adm')
   db = createFakeDb(
     {
@@ -247,7 +253,9 @@ describe('3. self-escalation', () => {
   })
 
   test('the access rule (pure)', () => {
-    expect(accessEditRefusal({ id: 'a', isOwner: true }, { id: 'a', role: 'admin' })).toMatch(/your own/)
+    expect(accessEditRefusal({ id: 'a', isOwner: false }, { id: 'a', role: 'sales_manager' })).toMatch(/your own/)
+    expect(accessEditRefusal({ id: 'a', isOwner: true }, { id: 'a', role: 'admin', is_super_admin: true })).toBeNull()
+    expect(accessEditRefusal({ id: 'a', isOwner: false }, { id: 'b', role: 'operations' })).toMatch(/owner/)
     expect(accessEditRefusal({ id: 'a', isOwner: false }, { id: 'b', role: 'sales_rep', is_super_admin: true })).toMatch(/owner/)
     expect(accessEditRefusal({ id: 'a', isOwner: true }, { id: 'b', role: 'admin' })).toBeNull()
   })
@@ -329,5 +337,59 @@ describe('5. deactivated people', () => {
     updateUserById.mockResolvedValueOnce({ error: { message: 'auth down' } })
     const body = await (await put({ id: 'u-rep', active: false })).json()
     expect(body.warning).toMatch(/could not be blocked/)
+  })
+})
+
+describe('review round 1', () => {
+  test('a plain admin cannot switch off, re-role or re-custom-role another admin or an operations person', async () => {
+    for (const target of ['u-adm2', 'u-ops']) {
+      expect((await put({ id: target, active: false })).status).toBe(403)
+      expect((await put({ id: target, custom_role_id: 'cr-plain' })).status).toBe(403)
+      expect((await put({ id: target, email: 'x@example.test' })).status).toBe(403)
+      expect(user(target).active).toBe(true)
+      expect(user(target).custom_role_id).toBeNull()
+    }
+    expect((await put({ id: 'u-ops', role: 'sales_rep' })).status).toBe(403)
+    expect(updateUserById).not.toHaveBeenCalled()
+    // name / phone stay editable
+    expect((await put({ id: 'u-ops', phone: '777' })).status).toBe(200)
+  })
+
+  test('a sales manager cannot touch an admin or an owner at all', async () => {
+    authResult = as('u-sm')
+    for (const target of ['u-adm', 'u-own']) expect((await put({ id: target, phone: '1' })).status).toBe(403)
+  })
+
+  test('an owner can switch off an admin and an operations person', async () => {
+    authResult = as('u-own')
+    expect((await put({ id: 'u-adm2', active: false })).status).toBe(200)
+    expect((await put({ id: 'u-ops', active: false })).status).toBe(200)
+    expect(user('u-ops').active).toBe(false)
+  })
+
+  test('removing or replacing a custom role that carries full / money access is owner-only, on both screens', async () => {
+    expect((await put({ id: 'u-boss', custom_role_id: null })).status).toBe(403)
+    expect((await put({ id: 'u-boss', custom_role_id: 'cr-plain' })).status).toBe(403)
+    authResult = as('u-rm')
+    expect((await saveUserPermissions(json('https://crm.example/api/admin/user-permissions', 'PUT', { user_id: 'u-boss', permission_ids: [], custom_role_id: null }))).status).toBe(403)
+    expect(user('u-boss').custom_role_id).toBe('cr-full')
+    authResult = as('u-own')
+    expect((await saveUserPermissions(json('https://crm.example/api/admin/user-permissions', 'PUT', { user_id: 'u-boss', permission_ids: [], custom_role_id: 'cr-plain' }))).status).toBe(200)
+    expect(user('u-boss').custom_role_id).toBe('cr-plain')
+  })
+
+  test('an owner may edit their own permission list; a non-owner still may not', async () => {
+    authResult = as('u-own')
+    expect((await saveUserPermissions(json('https://crm.example/api/admin/user-permissions', 'PUT', { user_id: 'u-own', permission_ids: ['p-leads'] }))).status).toBe(200)
+    expect(perms('u-own')).toEqual(['p-leads'])
+    expect((await grant('u-own', 'reports:financials')).status).toBe(200)
+    authResult = as('u-adm')
+    expect((await grant('u-adm', 'leads:view')).status).toBe(403)
+  })
+
+  test('company lookup down: the hand-rolled routes answer 503, not 401', async () => {
+    mockFence = { kind: 'closed', reason: 'lookup_error' }
+    expect((await listRoles(json('https://crm.example/api/admin/roles', 'GET', undefined, 'u-adm'))).status).toBe(503)
+    expect((await getLeads(json('https://crm.example/api/leads', 'GET', undefined, 'u-adm'))).status).toBe(503)
   })
 })

@@ -77,7 +77,7 @@ export async function PUT(request: NextRequest) {
   // Verify target user is in same org
   const { data: targetUser } = await adminClient
     .from('users')
-    .select('id, org_id, role, is_super_admin')
+    .select('id, org_id, role, is_super_admin, custom_role_id')
     .eq('id', user_id)
     .single()
 
@@ -108,7 +108,10 @@ export async function PUT(request: NextRequest) {
     if (!role) {
       return NextResponse.json({ error: 'Custom role not found' }, { status: 404 })
     }
-    const roleRefusal = await customRoleGrantRefusal(adminClient, isOwner, custom_role_id)
+  }
+  // Giving, replacing or removing a custom role that carries money / full access is an owner's to do (old role checked too).
+  if (Object.prototype.hasOwnProperty.call(body, 'custom_role_id')) {
+    const roleRefusal = await customRoleGrantRefusal(adminClient, isOwner, custom_role_id, targetUser.custom_role_id)
     if (roleRefusal) return NextResponse.json({ error: roleRefusal }, { status: 403 })
   }
 

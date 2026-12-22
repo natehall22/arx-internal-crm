@@ -10,7 +10,7 @@ import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
 import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN, signOutEverywhere } from '@/lib/crm-login'
-import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, isAdminOrOwnerAccount, isOwnerAccount } from '@/lib/money-permission-guard'
+import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, isAdminOrOwnerAccount } from '@/lib/money-permission-guard'
 import { assignableRoles, roleChangeRefusal } from '@/lib/role-presets'
 
 export const dynamic = 'force-dynamic'
@@ -223,16 +223,12 @@ export async function PUT(request: NextRequest) {
   if (isSelf && active === false) {
     return NextResponse.json({ error: 'You cannot deactivate yourself' }, { status: 403 })
   }
-  // Security batch S1 (2026-12-22): only an owner changes an owner's (or an admin's) email, sign-in, role or custom role, and only
+  // Security batch S1 (2026-12-22): only an owner changes an owner's, admin's or operations person's email, sign-in, role or custom role, and only
   // an owner gives or takes away admin / owner / operations (THE table, lib/role-presets.ts). Read from the database, never the body.
   const callerIsOwner = (roleChanges || customRoleChanges || emailChanges || activeChanges) ? await actorIsOwner(adminClient, user.id) : false
-  if (!callerIsOwner && (emailChanges || activeChanges || roleChanges || customRoleChanges)) {
-    if (isOwnerAccount(targetUser)) {
-      return NextResponse.json({ error: 'Only an owner can change an owner\u2019s email, sign-in or role.' }, { status: 403 })
-    }
-    if (emailChanges && isAdminOrOwnerAccount(targetUser)) {
-      return NextResponse.json({ error: 'Only an owner can change an admin\u2019s email.' }, { status: 403 })
-    }
+  // Protected = owner (is_super_admin or role owner), admin, operations (lib/money-permission-guard.ts isAdminOrOwnerAccount).
+  if (!callerIsOwner && (emailChanges || activeChanges || roleChanges || customRoleChanges) && isAdminOrOwnerAccount(targetUser)) {
+    return NextResponse.json({ error: 'Only an owner can change the email, sign-in, role or custom role of an owner, admin or operations person.' }, { status: 403 })
   }
   if (roleChanges) {
     const refusal = roleChangeRefusal({ role: profile.role, isOwner: callerIsOwner }, targetUser.role ?? null, String(role))
@@ -243,7 +239,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: `Invalid ${badRef}` }, { status: 400 })
   }
   if (customRoleChanges) {
-    const refusal = await customRoleGrantRefusal(adminClient, callerIsOwner, custom_role_id)
+    const refusal = await customRoleGrantRefusal(adminClient, callerIsOwner, custom_role_id, targetUser.custom_role_id)
     if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
   }
 

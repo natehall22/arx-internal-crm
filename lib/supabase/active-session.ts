@@ -8,8 +8,9 @@
  * Kept out of lib/auth.ts on purpose: those routes are tested in node jest, which cannot load lib/auth.ts (next/navigation).
  */
 import { createClient, type User as AuthUser } from '@supabase/supabase-js'
+import { NextResponse } from 'next/server'
 
-import { fenceAllowsOrg, type CompanyFence } from '@/lib/company-host'
+import { COMPANY_LOOKUP_UNAVAILABLE, fenceAllowsOrg, type CompanyFence } from '@/lib/company-host'
 import { getRequestCompanyFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -41,7 +42,13 @@ export async function sessionUserRefusal(userId: string): Promise<ProfileGateRef
   }
 }
 
-export type ActiveSessionUserResult = { data: { user: AuthUser | null }; error: { message: string } | null }
+/** `unavailable` = the company lookup failed: answer 503 (`companyLookupUnavailableResponse`), never 401, like requireAuthApi. */
+export type ActiveSessionUserResult = { data: { user: AuthUser | null }; error: { message: string } | null; unavailable?: boolean }
+
+/** The same 503 middleware and requireAuthApi callers give when the company lookup is down (clients keep the session and retry). */
+export function companyLookupUnavailableResponse(): NextResponse {
+  return NextResponse.json({ error: 'Temporarily unavailable', code: COMPANY_LOOKUP_UNAVAILABLE }, { status: 503 })
+}
 
 /**
  * Same answer shape as `supabase.auth.getUser(token)`, plus the active check and the company fence: `user` is null (with an
@@ -58,6 +65,7 @@ export async function getActiveSessionUser(accessToken: string | null | undefine
   const refusal = await sessionUserRefusal(user.id)
   if (refusal) {
     console.log('hand-rolled auth: refused', user.id, refusal)
+    if (refusal === 'company_unavailable') return { data: { user: null }, error: { message: 'Temporarily unavailable' }, unavailable: true }
     return { data: { user: null }, error: { message: refusal === 'inactive' ? 'Account disabled' : 'Unauthorized' } }
   }
   return { data: { user }, error: null }

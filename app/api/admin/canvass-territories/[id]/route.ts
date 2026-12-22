@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createClient } from '@supabase/supabase-js'
 import { isValidBoundaryGeoJSON } from '@/lib/canvass-territory-geometry'
@@ -64,7 +64,9 @@ async function requireManager(req: NextRequest) {
   if (!accessToken) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
-  const { data: { user } } = await getActiveSessionUser(accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return { error: companyLookupUnavailableResponse() }
+  const { data: { user } } = activeSession
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }

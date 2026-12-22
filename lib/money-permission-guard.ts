@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { OWNER_ONLY_MONEY_PERMISSIONS } from '@/lib/effective-permissions'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { isOwnerProfile } from '@/lib/super-admin'
 
 /** The money permissions plus full access. */
@@ -53,15 +54,19 @@ export function isOwnerAccount(t: AccountLike): boolean {
   return t?.is_super_admin === true || String(t?.role || '').toLowerCase().trim() === 'owner'
 }
 
-/** Admin or owner account: whose access, email and sign-in only an owner may change. */
+/**
+ * A protected account: owner (is_super_admin or role owner), admin, or a payroll admin role (PAYROLL_ADMIN_ROLES: operations).
+ * Only an owner changes such a person's access, email, sign-in, role or custom role.
+ */
 export function isAdminOrOwnerAccount(t: AccountLike): boolean {
-  return isOwnerAccount(t) || isOrgSuperuserRoleSlug(t?.role)
+  return isOwnerAccount(t) || isOrgSuperuserRoleSlug(t?.role) || isPayrollAdminRole(t?.role)
 }
 
-/** Why this person may not change the target's permissions or custom role (null = allowed). */
+/** Why this person may not change the target's permissions or custom role (null = allowed). An owner may, their own list included. */
 export function accessEditRefusal(actor: { id: string; isOwner: boolean }, target: { id: string } & NonNullable<AccountLike>): string | null {
+  if (actor.isOwner) return null
   if (actor.id === target.id) return 'You cannot change your own permissions or role.'
-  if (!actor.isOwner && isAdminOrOwnerAccount(target)) return 'Only an owner can change an admin\u2019s or owner\u2019s access.'
+  if (isAdminOrOwnerAccount(target)) return 'Only an owner can change the access of an owner, admin or operations person.'
   return null
 }
 
@@ -74,11 +79,16 @@ export async function customRoleCarriesOwnerOnly(admin: SupabaseClient, roleId: 
 }
 
 /**
- * Why this person may not give someone this custom role (null = allowed): a role with an owner-only permission is an owner's to
- * give. No custom role (null / empty) is always allowed.
+ * Why this person may not move someone from custom role `oldRoleId` to `newRoleId` (null = allowed). Giving OR removing / replacing
+ * a role that carries an owner-only permission (money, full access) is an owner's to do. No change is always allowed.
  */
-export async function customRoleGrantRefusal(admin: SupabaseClient, isOwner: boolean, roleId: unknown): Promise<string | null> {
-  if (!roleId || isOwner) return null
-  if (typeof roleId !== 'string') return 'Invalid custom role'
-  return (await customRoleCarriesOwnerOnly(admin, roleId)) ? 'Only an owner can give a role with full access or money access.' : null
+export async function customRoleGrantRefusal(admin: SupabaseClient, isOwner: boolean, newRoleId: unknown, oldRoleId?: unknown): Promise<string | null> {
+  if (isOwner) return null
+  const next = newRoleId || null
+  const prev = oldRoleId || null
+  if (next === prev) return null
+  if (next !== null && typeof next !== 'string') return 'Invalid custom role'
+  if (typeof next === 'string' && (await customRoleCarriesOwnerOnly(admin, next))) return 'Only an owner can give a role with full access or money access.'
+  if (typeof prev === 'string' && (await customRoleCarriesOwnerOnly(admin, prev))) return 'Only an owner can take away a role with full access or money access.'
+  return null
 }
