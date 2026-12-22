@@ -141,7 +141,7 @@ export default function JobProfitTable({
       </section>
 
       {commissionError && (
-        <p className="mb-4 text-sm font-semibold" style={{ color: '#7f1d1d' }}>
+        <p className="mb-4 text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
           Payroll could not be reached, so jobs that are not paid yet show no commission or profit. Try again in a minute.
         </p>
       )}

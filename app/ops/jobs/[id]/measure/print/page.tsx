@@ -59,7 +59,7 @@ export default async function ExteriorMeasurePrintPage({ params }: { params: { i
   const customerName = customer?.name || lead?.homeowner_name || 'Customer'
 
   return (
-    <main className="min-h-screen bg-white text-gray-950">
+    <main data-light-only className="min-h-screen bg-white text-gray-950">
       <div className="no-print mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
         <Link href={`/ops/jobs/${params.id}/measure`} className="text-sm font-medium text-brand-700">
           Back to measure

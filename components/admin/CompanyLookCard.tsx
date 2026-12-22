@@ -65,8 +65,8 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
                   <span aria-hidden="true" className="flex h-12 overflow-hidden rounded-ui border border-surface-line">
                     <span className="w-1/4" style={{ background: sv ? sv.panelGradient : '#374151' }} />
                     <span className="w-1/4" style={{ background: sv ? sv.goldGradient : '#6a6119' }} />
-                    <span className="w-1/4" style={{ background: sv ? sv.headerGradient : '#f9fafb' }} />
-                    <span className="w-1/4" style={{ background: sv ? sv.card : '#ffffff' }} />
+                    <span className="w-1/4" style={{ background: sv ? sv.headerGradient : '#f9fafb' }} /> {/* contrast-ok: an empty color swatch */}
+                    <span className="w-1/4" style={{ background: sv ? sv.card : '#ffffff' }} /> {/* contrast-ok: an empty color swatch */}
                   </span>
                   {LOOK_PRESET_LABELS[p]}
                 </button>
@@ -88,7 +88,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
             </div>
           )}
 
-          <div data-testid="look-preview" data-look={themed ? 'themed' : 'plain'} style={(themed ? lookStyle(shown) : plainLookStyle()) as CSSProperties} className={`rounded-ui border border-surface-line p-3 ${themed ? LOOK_CLASS.page : 'bg-gray-50'}`}>
+          <div data-testid="look-preview" data-look={themed ? 'themed' : 'plain'} style={(themed ? lookStyle(shown) : plainLookStyle()) as CSSProperties} className={`keep-light rounded-ui border border-surface-line p-3 ${themed ? LOOK_CLASS.page : 'bg-gray-50'}`}>
             <p className="mb-2 text-ui-sm font-semibold text-ink">Preview</p>
             <div className={`mb-3 flex items-center justify-between rounded-ui px-3 py-2 ${themed ? LOOK_CLASS.stickyBar : 'border-b bg-white text-ink'}`}>
               <span className="flex items-center gap-2 text-ui-base font-medium">

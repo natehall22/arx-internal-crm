@@ -171,7 +171,7 @@ interface ManagerAssignment {
 }
 
 /** Explicit dark ink for body text on light surfaces (project UI convention). */
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 const planTypeLabels: Record<string, string> = {
   flat_rate: 'Flat Rate',
@@ -198,12 +198,12 @@ function CompPlanWarningList({ warnings }: { warnings: CompPlanWarning[] }) {
           >
             <p
               className="text-sm font-semibold"
-              style={{ color: blocking ? '#7f1d1d' : '#78350f' }}
+              style={{ color: blocking ? 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' : 'rgb(var(--p-hex-text-78350f, 120 53 15))' }}
             >
               {blocking ? 'Will not pay: ' : 'Heads up: '}
               {w.title}
             </p>
-            <p className="mt-1 text-sm" style={{ color: blocking ? '#7f1d1d' : '#78350f' }}>
+            <p className="mt-1 text-sm" style={{ color: blocking ? 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' : 'rgb(var(--p-hex-text-78350f, 120 53 15))' }}>
               {w.detail}
             </p>
           </div>
@@ -1183,7 +1183,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                         </p>
                       )}
                       {scheduled.map((version) => (
-                        <p key={version.id} className="mt-1 text-xs font-semibold" style={{ color: '#7c4a03' }}>
+                        <p key={version.id} className="mt-1 text-xs font-semibold" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
                           Scheduled {version.effective_from}:{' '}
                           {version.base_percentage != null ? `${Number(version.base_percentage).toFixed(2)}%` : version.plan_type}
                           {version.change_reason ? ` — ${version.change_reason}` : ''}
@@ -1305,10 +1305,10 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   if (!hasBlockingCompPlanWarning(warnings)) return null
                   return (
                     <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2">
-                      <p className="text-xs font-semibold" style={{ color: '#7f1d1d' }}>
+                      <p className="text-xs font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
                         Pays $0 on the payroll export
                       </p>
-                      <p className="mt-0.5 text-xs" style={{ color: '#7f1d1d' }}>
+                      <p className="mt-0.5 text-xs" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
                         {warnings.find((w) => w.level === 'blocking')?.title}. Anyone on this plan
                         needs their pay entered by hand.
                       </p>
@@ -2377,7 +2377,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   />
                   <p
                     className="text-xs mt-2 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 font-semibold"
-                    style={{ color: '#7c4a03' }}
+                    style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}
                   >
                     Visible to every rep on this plan — this text is rendered on their dashboard
                     and in their commission widget. Don&apos;t put manager-only notes here.
@@ -2554,7 +2554,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   </select>
                   {compPlans.filter((plan) => plan.is_active && plan.plan_purpose === 'management_overlay').length === 0 && (
                     <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
-                      <p className="text-xs font-medium" style={{ color: '#7c4a03' }}>
+                      <p className="text-xs font-medium" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
                         {compPlans.some((plan) => plan.plan_purpose === 'management_overlay')
                           ? 'No active Management Overlay plan exists — every overlay plan is inactive. Reactivate one, or create a new one, before you can assign an overlay.'
                           : 'No Management Overlay plan exists yet. An overlay assignment needs a plan with purpose "Management Overlay" and a fixed rate — create one first.'}

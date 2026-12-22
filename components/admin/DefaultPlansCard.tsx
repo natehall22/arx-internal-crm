@@ -8,7 +8,7 @@ type Plan = { id: string; name: string; is_active: boolean; base_percentage: num
 type Row = { id: string; role: string; roleLabel: string; planId: string; planName: string | null; ratePercent: number | null; effectiveFrom: string }
 type Gap = { role: string; roleLabel: string; people: Array<{ id: string; name: string }> }
 
-const INK = '#2c2c2a'
+const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 /**
  * Default pay plan by role: the plan used when someone has no assignment. Applies from the day it is set —

@@ -717,7 +717,7 @@ export default function ReportBuilder(props: Props) {
 
   // ---------------- render ----------------
   return (
-    <div className="min-h-screen pb-40" style={{ background: '#1f1e1c' }}>
+    <div data-light-only className="min-h-screen pb-40" style={{ background: '#1f1e1c' }}>
       {/* top bar */}
       <header
         className="sticky top-0 z-40 flex items-center gap-3 px-4 py-2.5"

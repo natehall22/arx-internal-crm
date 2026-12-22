@@ -47,8 +47,9 @@ export default async function CanvassAppLayout({
     redirect('/leads')
   }
 
+  // Field app: always light (read in direct sun), whatever the person's theme.
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div data-light-only className="min-h-screen bg-gray-100">
       {children}
     </div>
   )

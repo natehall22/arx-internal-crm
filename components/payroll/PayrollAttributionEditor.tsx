@@ -160,7 +160,7 @@ export default function PayrollAttributionEditor({
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>
+            <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
               Reason for the change (required after the contract is signed)
             </label>
             <input
@@ -168,7 +168,7 @@ export default function PayrollAttributionEditor({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="w-full max-w-md min-h-[44px] border border-gray-400 rounded-lg px-3 py-2 text-base sm:text-sm"
-              style={{ color: '#2c2c2a' }}
+              style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
             />
           </div>
           <button

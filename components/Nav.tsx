@@ -18,14 +18,16 @@ import {
 import { canViewInsideSalesFollowUp } from '@/lib/inside-sales-follow-up'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
-import { activeSectionId, phoneTabSections, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
+import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
 import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFeatures, firstOrgProfile, OrgBootstrapContext, navBrandingFromEffectivePermissions, profileFromEffectivePermissions, type NavBranding } from '@/hooks/useOrgFeatures'
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
 import { useAIAssistantLauncher } from '@/components/AIAssistantProvider'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import GlobalSearch from '@/components/search/GlobalSearch'
-import { BarChart3, ChevronDown, DollarSign, FileText, Filter, Hammer, Home, LayoutDashboard, Lightbulb, MapPin, MoreHorizontal, Search, Trophy, Users, type LucideIcon } from 'lucide-react'
+import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filter, Gift, Hammer, Handshake, Home, LayoutDashboard, LayoutGrid, Lightbulb, ListChecks, MapPin, MoreHorizontal, PhoneCall, Receipt, Search, Settings, Tag, TrendingUp, Trophy, Users, Wallet, type LucideIcon } from 'lucide-react'
+import ThemeToggle from './ThemeToggle'
+import { THEME_EVENT } from '@/lib/theme-mode'
 import NotificationBell from './NotificationBell'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
@@ -56,6 +58,14 @@ export default function Nav() {
   // The company's own name + logo from /api/me/effective-permissions. null = not loaded yet: the header shows nothing (no other company's mark).
   const [branding, setBranding] = useState<NavBranding | null>(null)
   const [logoFailed, setLogoFailed] = useState(false)
+  // A company look with a light sidebar (not in dark) takes the logo made for light backgrounds.
+  const [lightMenu, setLightMenu] = useState(false)
+  useEffect(() => {
+    const read = () => setLightMenu(getComputedStyle(document.documentElement).getPropertyValue('--theme-nav-surface').trim() === 'light')
+    read()
+    window.addEventListener(THEME_EVENT, read)
+    return () => window.removeEventListener(THEME_EVENT, read)
+  }, [])
   const [customRoleName, setCustomRoleName] = useState<string | null>(null)
   const [customRoleDisplayName, setCustomRoleDisplayName] = useState<string | null>(null)
 
@@ -228,17 +238,9 @@ export default function Nav() {
   const activeId = activeSectionId(pathname, nav)
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
-  // Sidebar groups: a header only opens/closes its list (no navigation); the group holding the current page is open.
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(activeId ? [activeId] : []))
-  useEffect(() => {
-    if (activeId) setOpenGroups((prev) => (prev.has(activeId) ? prev : new Set(prev).add(activeId)))
-  }, [activeId])
-  const toggleGroup = (id: string) =>
-    setOpenGroups((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+  // Menu B: the same visible pages, in named groups (lib/nav-config.ts).
+  const groups = menuGroups(nav, orgProfile?.nav.order)
+  const activeHref = activeMenuHref(pathname, nav, groups)
   const canAddPartner = (hasFullNavAccess || effectivePermissionNames.has('referral_partners:view')) && !pageHidden(orgProfile, '/referral-partners')
 
   // The shell is fixed (sidebar / bottom bar), so pages — which each render <Nav /> themselves — get room via body classes.
@@ -250,16 +252,21 @@ export default function Nav() {
   const openSearch = () => window.dispatchEvent(new Event('arx:open-search'))
   const isActive = (href: string) => pathname === href || pathname?.startsWith(href + '/')
 
-  const sectionIcon: Record<string, LucideIcon> = { today: Home, pipeline: Filter, jobs: Hammer, customers: Users, money: DollarSign, dashboard: LayoutDashboard, reports: BarChart3, sisu: Trophy, quotes: FileText }
-  const BOTTOM_SLOTS = 4 // the rest go in "More" so every label stays readable on a phone
-  // Dashboard / Reports / Sisu never take a tab (they live in More); the company profile picks which sections are the tabs.
-  const bottomSections = phoneTabSections(nav.sections, orgProfile?.nav.phoneTabs, BOTTOM_SLOTS)
-  const overflowSections = nav.sections.filter((s) => !bottomSections.includes(s))
+  const icons: Record<string, LucideIcon> = {
+    today: Home, dashboard: LayoutDashboard, pipeline: Filter, quotes: FileText, customers: Users, canvass: MapPin, 'inside-sales': PhoneCall,
+    appointments: Calendar, partners: Handshake, sisu: Trophy, jobs: Hammer, lots: LayoutGrid, schedule: Calendar, checkups: ClipboardCheck,
+    'needs-you': ListChecks, projects: LayoutGrid, invoices: Receipt, payroll: Wallet, reports: BarChart3, 'my-pay': Wallet, bonuses: Gift,
+    time: Clock, 'job-profit': TrendingUp, pricebook: Tag, money: DollarSign,
+  }
+  const tabs = phoneBar(nav, orgProfile?.nav.phoneTabs)
+  const activeTab = tabs.find((t) => t.href === activeHref) ?? tabs.find((t) => t.section === activeId && !tabs.some((o) => o.href === activeHref)) ?? null
+  // More = the whole menu, less what is already on the bar.
+  const moreGroups = groups.map((g) => ({ ...g, items: g.items.filter((i) => !tabs.some((t) => t.href === i.href)) })).filter((g) => g.items.length > 0)
   const homeHref = nav.sections[0]?.href ?? '/today'
 
   // Logo only when the company has one (it already carries the name); else the name as text; while loading, an empty box of the same height.
   const companyName = branding?.name ?? ''
-  const logoSrc = branding && !logoFailed ? branding.logoDarkHref ?? branding.logoHref : null
+  const logoSrc = branding && !logoFailed ? (lightMenu ? branding.logoHref ?? branding.logoDarkHref : branding.logoDarkHref ?? branding.logoHref) : null
   const logo = !branding ? (
     <span aria-hidden className="block h-10 w-10" />
   ) : logoSrc ? (
@@ -274,54 +281,30 @@ export default function Nav() {
     <>
       {/* Desktop sidebar */}
       <aside aria-label="Main" className="print:hidden fixed inset-y-0 left-0 z-40 hidden w-60 flex-col overflow-y-auto bg-gray-900 text-white md:flex">
-        <Link href={homeHref} className="flex min-h-[64px] items-center gap-2 px-4 text-lg font-bold">
+        <Link href={homeHref} className="look-nav-brand flex min-h-[64px] items-center gap-2 px-4 text-lg font-bold">
           {logo}
         </Link>
-        <nav className="flex flex-1 flex-col gap-1 px-2 pb-4">
-          {nav.sections.map((s) => {
-            const Icon = sectionIcon[s.id]
-            const active = s.id === activeId
-            const tone = active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'
-            return (
-              <div key={s.id}>
-                {sectionHasSubNav(s) ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(s.id)}
-                    aria-expanded={openGroups.has(s.id)}
-                    aria-controls={`nav-group-${s.id}`}
-                    className={`${linkBase} w-full text-left ${tone}`}
-                  >
+        <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
+          {groups.map((g) => (
+            <div key={g.id} role="group" aria-label={g.label ?? 'Start'} className="flex flex-col gap-0.5">
+              {g.label && <div aria-hidden className="look-nav-label px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-gray-300">{g.label}</div>}
+              {g.items.map((i) => {
+                const Icon = icons[i.key] ?? LayoutGrid
+                const active = i.href === activeHref
+                return (
+                  <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
                     <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                    <span className="flex-1">{s.label}</span>
-                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${openGroups.has(s.id) ? 'rotate-180' : ''}`} aria-hidden />
-                  </button>
-                ) : (
-                  <Link href={s.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${tone}`}>
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                    {s.label}
+                    {i.label}
                   </Link>
-                )}
-                {sectionHasSubNav(s) && (
-                  <div id={`nav-group-${s.id}`} className={`ml-8 mt-1 flex-col gap-0.5 border-l border-gray-700 pl-2 ${openGroups.has(s.id) ? 'flex' : 'hidden'}`}>
-                    {[...(s.home ? [s.home] : []), ...s.children].map((c) => (
-                      <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] items-center rounded-md px-2 text-sm ${isActive(c.href) ? 'font-semibold text-white' : 'text-gray-300 hover:text-white'}`}>
-                        {c.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          {nav.canvass && (
-            <Link href="/canvass" className={`${linkBase} mt-2 text-gray-200 hover:bg-gray-800`}>
-              <MapPin className="h-5 w-5 shrink-0" aria-hidden />
-              Canvass
+                )
+              })}
+            </div>
+          ))}
+          <div className="mt-auto flex flex-col gap-0.5 border-t border-gray-700 pt-3">
+            <Link href={nav.admin ? '/admin' : '/settings'} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>
+              <Settings className="h-5 w-5 shrink-0" aria-hidden />
+              Settings
             </Link>
-          )}
-          <div className="mt-auto flex flex-col gap-1 border-t border-gray-700 pt-3">
-            <Link href={nav.admin ? '/admin' : '/settings'} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>Settings</Link>
             <Link href="/whats-new" className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
             {aiLauncher?.available && (
               <button onClick={aiLauncher.open} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>
@@ -338,7 +321,7 @@ export default function Nav() {
       <header className="look-topbar bg-gray-800 text-white print:hidden">
         <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6">
           {/* min-w-0 on the link and its logo: a wide company logo shrinks instead of pushing the top bar past 375px */}
-          <Link href={homeHref} className="flex min-h-[44px] min-w-0 items-center gap-2 md:hidden [&>img]:min-w-0 [&>span]:min-w-0">
+          <Link href={homeHref} className="look-nav-brand flex min-h-[44px] min-w-0 items-center gap-2 md:hidden [&>img]:min-w-0 [&>span]:min-w-0">
             {logo}
           </Link>
           <button
@@ -355,8 +338,10 @@ export default function Nav() {
               <Search className="h-5 w-5" aria-hidden />
             </button>
             {canAddPartner && (
-              <Link href="/referral-partners?add=1" className="look-btn-primary inline-flex min-h-[44px] items-center rounded-md bg-amber-400 px-3 text-sm font-semibold text-gray-900 hover:bg-amber-300" title="Add a Referral Partner">
-                + Partner
+              <Link href="/referral-partners?add=1" className="look-btn-primary inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-amber-400 px-2 text-sm font-semibold text-gray-900 hover:bg-amber-300 sm:px-3" title="Add a Referral Partner" aria-label="+ Partner">
+                {/* Phone: just "+", so the company's name keeps its room next to the theme button. */}
+                <span className="text-xl leading-none sm:hidden" aria-hidden>+</span>
+                <span className="hidden sm:inline">+ Partner</span>
               </Link>
             )}
             {aiLauncher?.available && (
@@ -365,6 +350,7 @@ export default function Nav() {
               </button>
             )}
             <FeedbackButton />
+            <ThemeToggle />
             <NotificationBell />
           </div>
         </div>
@@ -382,13 +368,13 @@ export default function Nav() {
 
       {/* Phone bottom bar */}
       <nav aria-label="Main" className="print:hidden fixed inset-x-0 bottom-0 z-40 flex border-t border-gray-700 bg-gray-900 pb-[env(safe-area-inset-bottom)] text-white md:hidden">
-        {bottomSections.map((s) => {
-          const Icon = sectionIcon[s.id]
-          const active = s.id === activeId
+        {tabs.map((t) => {
+          const Icon = icons[t.key] ?? LayoutGrid
+          const active = t === activeTab
           return (
-            <Link key={s.id} href={s.href} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
+            <Link key={t.key} href={t.href} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
               <Icon className="h-5 w-5" aria-hidden />
-              {s.label}
+              <span className="max-w-full truncate">{t.label}</span>
             </Link>
           )
         })}
@@ -400,10 +386,18 @@ export default function Nav() {
 
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <DialogContent title="More">
-          <div className="flex flex-col">
+          <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
+            {moreGroups.map((g) => (
+              <div key={g.id} role="group" aria-label={g.label ?? 'Start'} className="flex flex-col">
+                {g.label && <div aria-hidden className="pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-ink-muted">{g.label}</div>}
+                {g.items.map((l) => (
+                  <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] items-center border-b border-surface-line text-ui-base font-medium text-ink">
+                    {l.label}
+                  </Link>
+                ))}
+              </div>
+            ))}
             {[
-              ...overflowSections.map((s) => ({ href: s.href, label: s.label })),
-              ...(nav.canvass ? [{ href: '/canvass', label: 'Canvass' }] : []),
               { href: nav.admin ? '/admin' : '/settings', label: 'Settings' },
               { href: '/whats-new', label: "What's new" },
             ].map((l) => (

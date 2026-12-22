@@ -57,3 +57,13 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
     return {}
   }
 })
+
+/** The signed-in person's id, for their own screen theme (lib/theme-mode.ts). Read unverified like the look: it only picks light or dark. */
+export const loadRequestViewerId = perRequest(async (): Promise<string | null> => {
+  try {
+    const token = getSupabaseSessionFromCookieStore(cookies())?.access_token
+    return token ? unverifiedTokenSubject(token) : null
+  } catch {
+    return null
+  }
+})

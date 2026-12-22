@@ -569,12 +569,12 @@ export default function InsideSalesPage() {
         {item.adjusterMeetingSync && (
           <div
             className="mt-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2"
-            style={{ color: '#2c2c2a' }}
+            style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
           >
-            <p className="text-sm font-semibold" style={{ color: '#2c2c2a' }}>
+            <p className="text-sm font-semibold" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
               Adjuster meeting is not on the rep’s calendar
             </p>
-            <p className="mt-0.5 text-sm" style={{ color: '#2c2c2a' }}>
+            <p className="mt-0.5 text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
               The meeting is booked, but it did not reach Google Calendar, so the
               attending rep will not get a phone reminder.
               {item.adjusterMeetingSync.error ? ` ${item.adjusterMeetingSync.error}` : ''}
@@ -584,14 +584,14 @@ export default function InsideSalesPage() {
               onClick={() => handleRetryCalendarSync(item.id)}
               disabled={isPending}
               className="mt-2 rounded-md border border-amber-700 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-amber-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-              style={{ color: '#2c2c2a' }}
+              style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
             >
               {isPending ? 'Retrying…' : 'Retry calendar sync'}
             </button>
             {syncNotice && (
               <p
                 className="mt-2 text-sm font-medium"
-                style={{ color: syncNotice.kind === 'ok' ? '#1a5c2e' : '#8a2010' }}
+                style={{ color: syncNotice.kind === 'ok' ? 'rgb(var(--p-hex-text-1a5c2e, 26 92 46))' : 'rgb(var(--p-hex-text-8a2010, 138 32 16))' }}
               >
                 {syncNotice.message}
               </p>

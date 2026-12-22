@@ -48,7 +48,7 @@ export default async function PrintInvoicePage({
   return (
     // No <html>/<head>/<body> here: the root layout owns them, and a second <html> inside it breaks React when the
     // page is reached by a client navigation or Back (client-side exception). The page's own look is scoped to .invoice-print.
-    <div className="invoice-print">
+    <div className="invoice-print" data-light-only>
         <style>{`
           @media print {
             .invoice-print { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

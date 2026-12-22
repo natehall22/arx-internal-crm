@@ -6,7 +6,7 @@
  * Pure (no React, no fetching): Nav.tsx builds the context from the same permission helpers it always used.
  */
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
-import { appointmentsWord, type NavSectionId, type Terms } from '@/lib/industry-profiles'
+import { appointmentsWord, BASE_NAV_ORDER, type NavSectionId, type Terms } from '@/lib/industry-profiles'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 
 export type NavContext = {
@@ -236,4 +236,153 @@ export function phoneTabSections<T extends { id: string; moreOnly: boolean }>(se
   const tabs = sections.filter((s) => !s.moreOnly)
   const chosen = (phoneTabs ?? []).map((id) => tabs.find((s) => s.id === id)).filter((s): s is T => !!s)
   return [...chosen, ...tabs.filter((s) => !chosen.includes(s))].slice(0, slots)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Menu B (redesign, 2026-12-22): the SAME visible pages as above, arranged in named groups. No permission rule lives here:
+// only what `visibleNav` returned can appear, and every page it returned appears exactly once.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+export type MenuGroupId = 'top' | 'sell' | 'run' | 'money' | 'operations'
+export type MenuItem = { key: string; href: string; label: string }
+export type MenuGroup = { id: MenuGroupId; label: string | null; items: MenuItem[] }
+
+/** `from` = the visible page (or 'pipeline' section / canvass) the item stands for; missing = not built yet. `label` = menu word, else the page's own. */
+type Slot = { key: string; from?: string; label?: string }
+
+const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot[] }> = [
+  { id: 'top', label: null, slots: [{ key: 'today', from: '/today' }, { key: 'dashboard', from: '/dashboard' }] },
+  {
+    id: 'sell',
+    label: 'Sell',
+    slots: [
+      { key: 'pipeline', from: 'pipeline' },
+      { key: 'quotes', from: '/proposals' },
+      { key: 'builders' },
+      { key: 'customers', from: '/customers' },
+      { key: 'canvass', from: '/canvass' },
+      { key: 'inside-sales', from: '/inside-sales' },
+      { key: 'appointments', from: '/appointments' },
+      { key: 'partners', from: '/referral-partners' },
+      { key: 'sisu', from: '/sisu' },
+    ],
+  },
+  {
+    id: 'run',
+    label: 'Run',
+    slots: [
+      { key: 'jobs', from: '/ops', label: 'section:jobs' },
+      { key: 'lots', from: '/ops/developments', label: 'Lots' },
+      { key: 'schedule', from: '/ops/schedule' },
+      { key: 'dispatch' },
+      { key: 'tasks' },
+      { key: 'team' },
+      { key: 'checkups', from: '/ops/checkups' },
+      { key: 'needs-you', from: '/ops/dashboard' },
+      { key: 'projects', from: '/projects' },
+    ],
+  },
+  {
+    id: 'money',
+    label: 'Money',
+    slots: [
+      { key: 'invoices', from: '/billing', label: 'Invoices' },
+      { key: 'payroll', from: '/admin/payroll' },
+      { key: 'reports', from: '/reports' },
+      { key: 'my-pay', from: '/my-pay' },
+      { key: 'bonuses', from: '/admin/bonuses' },
+      { key: 'time', from: '/admin/time' },
+      { key: 'job-profit', from: '/admin/job-profit-tracker' },
+      { key: 'pricebook', from: '/pricebook' },
+    ],
+  },
+  { id: 'operations', label: 'Operations', slots: [{ key: 'equipment' }, { key: 'inventory' }] },
+]
+
+/** Menu B entries with no page yet: hidden until built (give the slot a `from`). */
+export const UNBUILT_MENU_ITEMS: readonly string[] = MENU_B.flatMap((g) => g.slots.filter((s) => !s.from).map((s) => s.key))
+
+/**
+ * `order` = the company profile's section order. A profile with its own order (service companies) keeps it inside each group;
+ * roofing (the base order, or none) shows the approved slot order.
+ */
+export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }, order?: readonly NavSectionId[]): MenuGroup[] {
+  // Every visible page by its address, with the label it already carries (profile words included).
+  const pages = new Map<string, string>()
+  for (const s of nav.sections) {
+    if (s.children.length === 0 && s.id !== 'pipeline') pages.set(s.href, s.label)
+    for (const c of s.children) pages.set(c.href, c.label)
+  }
+  if (nav.canvass) pages.set(CANVASS_ITEM.href, CANVASS_ITEM.label)
+  const pipeline = nav.sections.find((s) => s.id === 'pipeline')
+  const jobsWord = nav.sections.find((s) => s.id === 'jobs')?.label
+
+  const used = new Set<string>()
+  const groups: MenuGroup[] = MENU_B.map((g) => ({
+    id: g.id,
+    label: g.label,
+    items: g.slots.flatMap((slot): MenuItem[] => {
+      if (!slot.from) return []
+      if (slot.from === 'pipeline') {
+        // "Pipeline" opens the first of Leads / Opportunities; when the section's link is one of its listed pages, that page's own row covers it.
+        if (!pipeline || pipeline.children.some((c) => c.href === pipeline.href)) return []
+        return [{ key: slot.key, href: pipeline.href, label: pipeline.label }]
+      }
+      const label = pages.get(slot.from)
+      if (label === undefined) return []
+      used.add(slot.from)
+      return [{ key: slot.key, href: slot.from, label: slot.label === 'section:jobs' ? (jobsWord ?? label) : (slot.label ?? label) }]
+    }),
+  }))
+  // A page added to NAV_SECTIONS without a slot here still shows (under Run): the menu can never lose a destination.
+  const run = groups.find((g) => g.id === 'run')!
+  pages.forEach((label, href) => { if (!used.has(href)) run.items.push({ key: href, href, label }) })
+  if (order && order.join() !== BASE_NAV_ORDER.join()) {
+    // Which section each row came from; a section's place is its place in the (profile-sorted) section list.
+    const rank = (item: MenuItem) => {
+      const i = nav.sections.findIndex((s) => (item.key === 'pipeline' ? s.id === 'pipeline' : s.pages.includes(item.href) || (s.children.length === 0 && s.href === item.href)))
+      return i === -1 ? nav.sections.length : i
+    }
+    for (const g of groups) g.items.sort((a, b) => rank(a) - rank(b))
+  }
+  return groups.filter((g) => g.items.length > 0)
+}
+
+/** The menu row to light up: the longest matching address; a page the Pipeline owns without a row lights "Pipeline". */
+export function activeMenuHref(pathname: string | null | undefined, nav: { sections: VisibleSection[] }, groups: MenuGroup[]): string | null {
+  if (!pathname) return null
+  const rows = groups.flatMap((g) => g.items)
+  const candidates = rows.map((r) => ({ at: r.href, row: r.href }))
+  const pipeline = rows.find((r) => r.key === 'pipeline')
+  if (pipeline) for (const p of nav.sections.find((s) => s.id === 'pipeline')?.pages ?? []) if (!rows.some((r) => r.href === p)) candidates.push({ at: p, row: pipeline.href })
+  let best: { len: number; row: string } | null = null
+  for (const c of candidates) {
+    if ((pathname === c.at || pathname.startsWith(c.at + '/')) && (!best || c.at.length > best.len)) best = { len: c.at.length, row: c.row }
+  }
+  return best?.row ?? null
+}
+
+export type PhoneTab = MenuItem & { section: VisibleSection['id'] | 'canvass' }
+
+/**
+ * The phone bottom bar (menu B): Today · Pipeline · Jobs · Schedule, then More. Someone who lacks one gets the next thing
+ * they can see (their other sections in menu order, then Canvass). A company profile that names its own tabs keeps them.
+ */
+export function phoneBar(nav: { sections: VisibleSection[]; canvass: boolean }, profileTabs: readonly string[] | undefined, slots = 4): PhoneTab[] {
+  const sectionTab = (s: VisibleSection): PhoneTab => ({ key: s.id, href: s.href, label: s.label, section: s.id })
+  if (profileTabs?.length) return phoneTabSections(nav.sections, profileTabs, slots).map(sectionTab)
+  const byId = new Map(nav.sections.map((s) => [s.id, s]))
+  const out: PhoneTab[] = []
+  const today = byId.get('today')
+  if (today) out.push(sectionTab(today))
+  const pipeline = byId.get('pipeline')
+  if (pipeline) out.push(sectionTab(pipeline))
+  const jobs = byId.get('jobs')
+  const board = jobs?.children.find((c) => c.href === '/ops')
+  if (jobs) out.push(board ? { key: 'jobs', href: '/ops', label: jobs.label, section: 'jobs' } : sectionTab(jobs))
+  const schedule = jobs?.children.find((c) => c.href === '/ops/schedule')
+  if (schedule) out.push({ key: 'schedule', href: schedule.href, label: 'Schedule', section: 'jobs' })
+  for (const s of nav.sections) if (out.length < slots && !s.moreOnly && !out.some((t) => t.section === s.id)) out.push(sectionTab(s))
+  if (out.length < slots && nav.canvass) out.push({ key: 'canvass', href: CANVASS_ITEM.href, label: CANVASS_ITEM.label, section: 'canvass' })
+  return out.slice(0, slots)
 }

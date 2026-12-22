@@ -1585,7 +1585,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 ) : (
                   <div
                     className="w-12 h-12 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-                    style={{ backgroundColor: badgeForm.color_hex || '#F59E0B' }}
+                    style={{ backgroundColor: badgeForm.color_hex || '#F59E0B' }} // contrast-ok: the badge's own color, white letters on it
                   >
                     {badgeForm.icon_key.slice(0, 2).toUpperCase()}
                   </div>

@@ -10,7 +10,7 @@ export default function Error({
   return (
     <div style={{ padding: 24 }}>
       <h2>Something went wrong</h2>
-      <p style={{ marginTop: 8, color: '#666' }}>
+      <p style={{ marginTop: 8, color: 'rgb(var(--p-hex-text-666, 102 102 102))' }}>
         {error?.message || 'Unexpected error'}
       </p>
       <button style={{ marginTop: 12 }} onClick={() => reset()}>

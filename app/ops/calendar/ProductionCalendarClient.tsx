@@ -385,7 +385,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
                           style={{
                             backgroundColor: `${colorOf(job)}26`,
                             borderLeft: `4px solid ${colorOf(job)}`,
-                            color: '#2c2c2a',
+                            color: 'rgb(var(--p-t-ink, 44 44 42))',
                           }}
                         >
                           {job.customer?.name || job.job_number}
