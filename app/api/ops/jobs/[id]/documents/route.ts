@@ -45,7 +45,7 @@ export async function GET(
       return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     }
 
-    const baseCols = 'id, title, filename, category, document_role, version, status, is_protected, created_at, updated_at'
+    const baseCols = 'id, title, filename, category, document_role, version, status, is_protected, created_at, updated_at, parent_document_id, version_note'
     const load = (cols: string) =>
       supabase.from('documents').select(cols).eq('job_id', jobId).eq('org_id', profile.org_id).is('deleted_at', null).order('updated_at', { ascending: false }).limit(50)
     // `shared_with_customer` only exists once the customer-portal migration is applied: fall back without it.

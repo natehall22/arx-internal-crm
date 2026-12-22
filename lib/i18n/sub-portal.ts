@@ -144,6 +144,10 @@ export const translations = {
     en: 'Files & Photos',
     es: 'Archivos y Fotos',
   },
+  drawings: {
+    en: 'Drawings',
+    es: 'Planos',
+  },
   downloadJobPacket: {
     en: 'Download Job Packet PDF',
     es: 'Descargar PDF del Paquete de Trabajo',
