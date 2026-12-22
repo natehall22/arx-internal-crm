@@ -239,42 +239,8 @@ export default function NewWorkOrderClient({
 
       if (error) throw error
 
-      if (workOrderData.assigned_user_id) {
-        await supabase.from('notifications').insert({
-          org_id: orgId,
-          user_id: workOrderData.assigned_user_id,
-          type: 'work_order_assigned',
-          title: 'New Work Order Assigned',
-          body: `You have been assigned work order ${workOrder.work_order_number}: ${formData.title}`,
-          data: { work_order_id: workOrder.id },
-        })
-      }
-
-      if (formData.work_order_type === 'go_back') {
-        const { data: opsUsers } = await supabase
-          .from('users')
-          .select('id')
-          .eq('org_id', orgId)
-          .eq('role', 'operations')
-          .eq('active', true)
-
-        if (opsUsers && opsUsers.length > 0) {
-          const notifications = opsUsers
-            .filter(u => u.id !== workOrderData.assigned_user_id)
-            .map(u => ({
-              org_id: orgId,
-              user_id: u.id,
-              type: 'go_back_created',
-              title: 'New Go-Back Created',
-              body: `A new go-back work order has been created: ${formData.title}`,
-              data: { work_order_id: workOrder.id },
-            }))
-
-          if (notifications.length > 0) {
-            await supabase.from('notifications').insert(notifications)
-          }
-        }
-      }
+      // No in-app notification is written from the browser (security batch S3: notifications are server-only). The two inserts that
+      // were here named a `user_id` column the table does not have, so they never delivered anything.
 
       router.replace(`/work-orders/${workOrder.id}`)
     } catch (error) {

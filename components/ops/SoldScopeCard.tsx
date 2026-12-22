@@ -29,14 +29,6 @@ interface AdditionalScopeItem {
   line_total: number
 }
 
-interface AvailableProposal {
-  id: string
-  proposal_number: string
-  total: number
-  scope_of_work?: string | null
-  accepted_at: string | null
-}
-
 /** Cosmetic proposal metadata `lib/job-sold-scope.ts` doesn't carry ($ total, free-text scope, accepted date). */
 interface ProposalMeta {
   id: string
@@ -52,31 +44,31 @@ interface SoldScopeCardProps {
    * `null` means nothing sold and nothing measured resolved for this job.
    */
   scope: JobSoldScope | null
-  opportunityId?: string | null
   jobId?: string
   orgId?: string
   showJobPacketButton?: boolean
   /** jobs:financials:view — without it the price box and per-item prices are hidden (the server omits them too). */
   canSeePrices?: boolean
+  /**
+   * Opens the Financials "Edit source" picker, the ONE writer of `production_jobs.linked_proposal_id`
+   * (PATCH /api/ops/jobs/[id]/financial-source: permission check, dealer fee, commission base re-sync).
+   * Omitted = this person cannot change it, so no link is offered. This card never writes the job itself.
+   */
+  onPickProposal?: () => void
 }
 
 export default function SoldScopeCard({
   scope,
-  opportunityId,
   jobId,
   orgId,
   showJobPacketButton = false,
   canSeePrices = false,
+  onPickProposal,
 }: SoldScopeCardProps) {
   const [loading, setLoading] = useState(true)
   const [lineItems, setLineItems] = useState<DisplayLineItem[]>([])
   const [scopeText, setScopeText] = useState<string | null>(null)
   const [proposalMeta, setProposalMeta] = useState<ProposalMeta | null>(null)
-
-  // Manual linking state
-  const [showLinkDropdown, setShowLinkDropdown] = useState(false)
-  const [availableProposals, setAvailableProposals] = useState<AvailableProposal[]>([])
-  const [linkingProposal, setLinkingProposal] = useState(false)
 
   // Add scope item state
   const [showAddForm, setShowAddForm] = useState(false)
@@ -142,59 +134,12 @@ export default function SoldScopeCard({
     }
   }, [jobId])
 
-  const loadAvailableProposals = async () => {
-    const supabase = createClientBrowser()
-
-    try {
-      // Find accepted proposals from the same opportunity, for manual linking only.
-      let query = supabase
-        .from('proposals')
-        .select('id, proposal_number, total, scope_of_work, accepted_at')
-        .not('accepted_at', 'is', null)
-        .order('accepted_at', { ascending: false })
-        .limit(20)
-
-      if (opportunityId) {
-        query = query.eq('opportunity_id', opportunityId)
-      }
-
-      const { data } = await query
-      setAvailableProposals(data || [])
-    } catch (err) {
-      console.error('Error loading available proposals:', err)
-    }
-  }
-
   useEffect(() => {
     loadSoldScope()
     if (jobId) {
       loadAdditionalScope()
     }
   }, [jobId, loadSoldScope, loadAdditionalScope])
-
-  const handleLinkProposal = async (proposalIdToLink: string) => {
-    if (!jobId) return
-    setLinkingProposal(true)
-
-    const supabase = createClientBrowser()
-
-    try {
-      const { error } = await supabase
-        .from('production_jobs')
-        .update({ linked_proposal_id: proposalIdToLink })
-        .eq('id', jobId)
-
-      if (!error) {
-        setShowLinkDropdown(false)
-        // Reload so the server recomputes `job.sold_scope` (buildJobSoldScope) for the new link.
-        window.location.reload()
-      }
-    } catch (err) {
-      console.error('Error linking proposal:', err)
-    } finally {
-      setLinkingProposal(false)
-    }
-  }
 
   const handleAddScopeItem = async () => {
     if (!jobId || !newItem.description.trim()) {
@@ -347,47 +292,12 @@ export default function SoldScopeCard({
         <div className="text-center py-4">
           <p className="text-sm text-gray-700">No accepted proposal linked to this job.</p>
 
-          {/* Manual Link Dropdown */}
-          {jobId && (
+          {/* Linking a proposal is the Financials "Edit source" picker (the one writer); this only opens it. */}
+          {jobId && onPickProposal && (
             <div className="mt-3">
-              {!showLinkDropdown ? (
-                <button
-                  onClick={() => {
-                    setShowLinkDropdown(true)
-                    loadAvailableProposals()
-                  }}
-                  className="text-sm text-brand-700 hover:text-brand-900"
-                >
-                  Link a proposal manually →
-                </button>
-              ) : (
-                <div className="mt-2 p-3 bg-gray-50 rounded-lg">
-                  <p className="text-xs text-gray-700 mb-2">Select an accepted proposal:</p>
-                  {availableProposals.length === 0 ? (
-                    <p className="text-sm text-gray-600">No accepted proposals found</p>
-                  ) : (
-                    <div className="space-y-1 max-h-40 overflow-y-auto">
-                      {availableProposals.map(p => (
-                        <button
-                          key={p.id}
-                          onClick={() => handleLinkProposal(p.id)}
-                          disabled={linkingProposal}
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 rounded flex justify-between items-center"
-                        >
-                          <span>{p.proposal_number}</span>
-                          <span className="text-gray-700">${p.total.toLocaleString()}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    onClick={() => setShowLinkDropdown(false)}
-                    className="mt-2 text-xs text-gray-700 hover:text-gray-900"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
+              <button type="button" onClick={onPickProposal} className="min-h-[40px] text-sm font-medium text-brand-700 hover:text-brand-900">
+                Link a proposal →
+              </button>
             </div>
           )}
         </div>

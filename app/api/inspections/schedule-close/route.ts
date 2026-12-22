@@ -1,6 +1,5 @@
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { NextRequest, NextResponse } from 'next/server'
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServerClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCalendarClient } from '@/lib/calendar/connection'
@@ -76,8 +75,8 @@ async function getTimezoneForCloser(admin: ReturnType<typeof createServiceClient
 /** Event on closer's primary calendar; setter gets a Google invite when email differs from closer. */
 async function upsertCloseEventOnCloserCalendar(
   admin: ReturnType<typeof createServiceClient>,
-  supabase: SupabaseClient,
   params: {
+    orgId: string
     closerUserId: string
     localDateTimeStr: string
     closeDurationMinutes: number
@@ -135,10 +134,11 @@ async function upsertCloseEventOnCloserCalendar(
       setterEmail ? 'all' : 'none'
     )
     if (createdEv?.id) {
-      await supabase
+      await admin
         .from('scheduled_appointments')
         .update({ google_event_id: createdEv.id })
         .eq('id', params.scheduledAppointmentId)
+        .eq('org_id', params.orgId)
       return createdEv.id
     }
   } catch (e) {
@@ -208,7 +208,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
     }
 
-    const supabase = authClient
+    // Every write below uses the service client (security batch S3): appointments, close rows and notifications to OTHER people
+    // carry pay credit or reach someone else's inbox, so they are never written with the caller's own token. Org is from the profile.
+    const supabase = admin
     const { data: orgRow } = await admin
       .from('orgs')
       .select('inspection_feedback_buffer_minutes, default_scheduling_gap_minutes, timezone')
@@ -361,6 +363,7 @@ export async function POST(request: NextRequest) {
             .from('users')
             .select('email, full_name')
             .eq('id', originalAppointment.canvasser_user_id)
+            .eq('org_id', profile.org_id)
             .single()
           if (setterUser?.email) {
             const whenLabel = new Date(scheduledForISO).toLocaleString('en-US', {
@@ -415,7 +418,8 @@ export async function POST(request: NextRequest) {
       if (!assignment.googleEventId && assignment.closerId && assignment.appointmentId) {
         const customerName = originalAppointment.leads?.homeowner_name || 'Customer'
         const address = originalAppointment.address_text || originalAppointment.leads?.address_text || ''
-        const backupEventId = await upsertCloseEventOnCloserCalendar(admin, supabase, {
+        const backupEventId = await upsertCloseEventOnCloserCalendar(admin, {
+          orgId: profile.org_id,
           closerUserId: assignment.closerId,
           localDateTimeStr,
           companyZone,
@@ -502,7 +506,8 @@ export async function POST(request: NextRequest) {
     {
       const customerName = originalAppointment.leads?.homeowner_name || 'Customer'
       const address = originalAppointment.address_text || originalAppointment.leads?.address_text || ''
-      manualGoogleCalendarEventId = await upsertCloseEventOnCloserCalendar(admin, supabase, {
+      manualGoogleCalendarEventId = await upsertCloseEventOnCloserCalendar(admin, {
+        orgId: profile.org_id,
         closerUserId: manualCloserId,
         localDateTimeStr,
         companyZone,
@@ -549,6 +554,7 @@ export async function POST(request: NextRequest) {
           .from('users')
           .select('email, full_name')
           .eq('id', originalAppointment.canvasser_user_id)
+          .eq('org_id', profile.org_id)
           .single()
         if (setterUser?.email) {
           const whenLabel = new Date(scheduledForISO).toLocaleString('en-US', {
