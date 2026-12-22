@@ -625,7 +625,7 @@
     "radius": 3
   },
   "components/Nav.tsx": {
-    "radius": 4,
+    "radius": 5,
     "solid": 4
   },
   "components/NotificationBell.tsx": {
