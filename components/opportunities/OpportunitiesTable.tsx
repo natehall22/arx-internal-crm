@@ -36,6 +36,7 @@ export default function OpportunitiesTable({
   tab = null,
   onFilterState,
   empty,
+  onOpen,
 }: {
   opportunities: OpportunityListRow[]
   loading: boolean
@@ -48,6 +49,8 @@ export default function OpportunitiesTable({
   onFilterState?: (f: OpportunityListFilters) => void
   /** Replaces the default empty message (the page knows when deals the tiles count live in another list). */
   empty?: { title: string; body?: string; action?: React.ReactNode }
+  /** A plain click on a row opens the deal in the side panel. */
+  onOpen?: (id: string) => void
 }) {
   const orgProfile = useOrgProfile()
   const [ctx, setCtx] = useState<ViewState>({ sorting: [], search: initial.q, filters: {} })
@@ -109,6 +112,7 @@ export default function OpportunitiesTable({
       tableKey="opportunities"
       getRowId={(o) => o.id}
       getRowHref={(o) => `/opportunities/${o.id}${qs ? `?${qs}` : ''}`}
+      onRowOpen={onOpen ? (o) => onOpen(o.id) : undefined}
       searchPlaceholder="Search name or address"
       filters={filters}
       systemViews={views}

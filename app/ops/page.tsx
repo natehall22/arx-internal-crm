@@ -12,7 +12,7 @@ import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 import { hasFinancials } from '@/lib/financials-access'
-import { redactProductionJobFinancialSummaryFields, resolveOpsAccess } from '@/lib/ops-access'
+import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
@@ -67,11 +67,13 @@ export default async function OpsPage() {
   // Each enricher writes its own fields on the jobs and reads only fields the jobs query loaded (ids, project, proposal links,
   // status, property, materials status), so they run side by side. The one exception, the measured-squares fallback, reads the
   // sold squares the first enricher writes, so those two stay in order inside one chain.
-  const [catchUp, invoiceTaxByJob] = await Promise.all([
+  const [catchUp, invoiceTaxByJob, moneyGates] = await Promise.all([
     // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
     attachBoardCatchUps(admin, profile.org_id, profile, rawJobs),
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
     jobIds.length > 0 ? loadJobInvoiceFacts(admin, jobIds) : Promise.resolve(new Map<string, JobInvoiceFacts>()),
+    // The job page's own billing gate, for the panel's Money tab.
+    resolveJobMoneyGates(admin, profile, ops),
     enrichOpsJobsWithPayrollSentAt(supabase, profile.org_id, rawJobs),
     enrichOpsJobsWithSoldSquares(supabase, profile.org_id, rawJobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(supabase, profile.org_id, rawJobs)),
     // Work category (job override, else customer's) for the board's filter; its own read, never fails the board.
@@ -166,6 +168,7 @@ export default async function OpsPage() {
       orgId={profile.org_id}
       canViewProfitability={ops.canViewJobFinancials}
       canViewCompanyTotals={boardFinancials}
+      canViewJobBilling={moneyGates.books}
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
       orgProfile={clientOrgProfile(await orgProfilePromise)}
       categories={categories}

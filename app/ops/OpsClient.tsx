@@ -3,6 +3,8 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
+import JobPanel from '@/components/ops/JobPanel'
+import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { manageSubsLabel, scheduleTitle } from '@/lib/industry-profiles'
@@ -32,6 +34,8 @@ interface OpsClientProps {
   canViewProfitability: boolean
   /** `reports:financials`: company totals (the Pipeline Value tile). Decided on the server. */
   canViewCompanyTotals?: boolean
+  /** `money:record`: what the customer has paid (the job page's billing gate). Decided on the server. */
+  canViewJobBilling?: boolean
   /** Job catch-up (org setting). Absent = off: no "where it stands" lines, and "stuck" comes from age / a missing date or crew only. */
   catchUp?: { enabled: boolean; stuckDays: number; failed?: boolean; viewerId?: string }
   /** The company's industry profile resolved on the server (lib/org-profile.ts), so the heading paints first time. */
@@ -76,6 +80,7 @@ export default function OpsClient({
   orgId,
   canViewProfitability: canViewJobFinancialsProp,
   canViewCompanyTotals = false,
+  canViewJobBilling = false,
   catchUp,
   orgProfile,
   categories = [],
@@ -317,6 +322,10 @@ export default function OpsClient({
     [jobs]
   )
 
+  const panel = useSidePanelUrl()
+  const panelJob = panel.id ? (jobs.find((j) => j.id === panel.id) ?? null) : null
+  const panelOwnerId = panelJob ? effectiveOwnerId(panelJob, jobOwners.defaultOwnerId) : null
+
   const scheduleHref = orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule'
   const listCtx: WorkListContext = {
     filtering: searching || mineOnly || holdOnly || stuckOnly,
@@ -326,6 +335,7 @@ export default function OpsClient({
     onSchedule: openJobCrews,
     onResume: (job) => void updateJobStatus(job.id, resumeStatusForJob(job)),
     scheduleHref,
+    onOpen: panel.open,
   }
 
   const jump = useCallback((key: WorkGroupKey) => {
@@ -344,6 +354,17 @@ export default function OpsClient({
   return (
     <div className="min-h-screen bg-gray-100">
       <Nav />
+      <JobPanel
+        jobId={panel.id}
+        job={panelJob}
+        tab={panel.tab}
+        onTabChange={panel.setTab}
+        onClose={panel.close}
+        guard={panel.guard}
+        ownerName={panelOwnerId ? ([...people, ...(jobOwners.others ?? [])].find((p) => p.id === panelOwnerId)?.name ?? 'Former user') : null}
+        canViewCosts={canViewJobFinancialsProp}
+        canViewBilling={canViewJobBilling}
+      />
 
       <div className="max-w-[1800px] mx-auto px-4 py-6">
         <div className="look-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
@@ -483,7 +504,7 @@ export default function OpsClient({
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-xs text-gray-600">
                     {job.cancelled_at && <span>{new Date(job.cancelled_at).toLocaleDateString()}</span>}
-                    <Link href={`/ops/jobs/${job.id}`} className="text-brand-800 hover:underline font-medium">
+                    <Link href={`/ops/jobs/${job.id}`} onClick={openInPanel(() => panel.open(job.id))} className="text-brand-800 hover:underline font-medium">
                       View
                     </Link>
                   </div>

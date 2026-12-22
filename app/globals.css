@@ -426,3 +426,10 @@ select.bg-slate-950:-webkit-autofill {
   .crew-print button { display: none !important; }
   .crew-skin .crew-stop { break-inside: avoid; page-break-inside: avoid; margin-bottom: 0.15in; }
 }
+
+/* The record panel (components/ui/side-panel.tsx): slides in from the right; on wide screens the page makes room for it. */
+@keyframes side-panel-in { from { transform: translateX(100%); } to { transform: none; } }
+.side-panel { animation: side-panel-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
+@media (min-width: 1280px) { html[data-side-panel] body { padding-right: 520px; } }
+[data-look="themed"] .side-panel [role="tab"][data-state="active"] { border-bottom-color: var(--theme-accent); color: var(--theme-heading); }

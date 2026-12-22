@@ -2,6 +2,8 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
+import { createPanelGuard } from '@/lib/side-panel'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { formatPhone } from '@/lib/format'
 import PhoneLink from '@/components/PhoneLink'
@@ -46,6 +48,11 @@ const CALL_RESULTS = ['Spoke with customer', 'Left voicemail', 'No answer', 'Wro
 const CALL_RESULTS_KNOCKBACK = ['No Answer', 'Left Voicemail', 'Spoke with them', 'Not Interested']
 const TEXT_RESULTS = ['Sent text', 'Customer replied', 'No response yet']
 
+function DirtyFlag({ dirty }: { dirty: boolean }) {
+  useSidePanelDirty(dirty)
+  return null
+}
+
 export default function InsideSalesFollowUpDrawer({
   opportunityId,
   customerName,
@@ -68,6 +75,7 @@ export default function InsideSalesFollowUpDrawer({
 }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
+  const [guard] = useState(createPanelGuard)
   const [action, setAction] = useState<ActionKind>(null)
   const [result, setResult] = useState('')
   const [spokeWith, setSpokeWith] = useState('')
@@ -303,28 +311,20 @@ export default function InsideSalesFollowUpDrawer({
         </div>
       </div>
 
-      {open && (
-        <div className="fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-black/25" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
-            <div className="flex items-start justify-between border-b px-5 py-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-amber-700">{drawerEyebrow}</p>
-                <h2 className="mt-1 text-xl font-bold text-gray-900">{customerName}</h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  <PhoneLink value={customerPhone} empty="No phone on file" className="font-medium text-brand-800 hover:underline" />
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-4">
+      <SidePanel
+        open={open}
+        onClose={() => {
+          resetForm()
+          setScheduleNote('')
+          setOpen(false)
+        }}
+        guard={guard}
+        ignoreEscape={scheduleModalOpen}
+        breadcrumb={<span className="text-xs font-semibold uppercase tracking-wide">{drawerEyebrow}</span>}
+        title={customerName}
+        status={<PhoneLink value={customerPhone} empty="No phone on file" className="inline-flex min-h-tap items-center font-medium text-brand-800 underline" />}
+      >
+        <DirtyFlag dirty={Boolean(note.trim() || scheduleNote.trim() || result || spokeWith.trim() || nextFollowUpValue)} />
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
@@ -530,10 +530,7 @@ export default function InsideSalesFollowUpDrawer({
                   )}
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+      </SidePanel>
 
       <CloseScheduleModal
         open={scheduleModalOpen}
