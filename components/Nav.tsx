@@ -29,6 +29,7 @@ import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filte
 import ThemeToggle from './ThemeToggle'
 import { THEME_EVENT } from '@/lib/theme-mode'
 import NotificationBell from './NotificationBell'
+import NavGroups, { useMenuOpen } from './NavGroups'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
 import Heartbeat from './Heartbeat'
@@ -246,6 +247,7 @@ export default function Nav() {
   // Menu B: the same visible pages, in named groups (lib/nav-config.ts).
   const groups = menuGroups(nav, orgProfile?.nav.order)
   const activeHref = activeMenuHref(pathname, nav, groups)
+  const menu = useMenuOpen(pathname, groups.find((g) => g.label && g.items.some((i) => i.href === activeHref))?.id ?? null)
   const canAddPartner = (hasFullNavAccess || effectivePermissionNames.has('referral_partners:view')) && !pageHidden(orgProfile, '/referral-partners')
 
   // The shell is fixed (sidebar / bottom bar), so pages — which each render <Nav /> themselves — get room via body classes.
@@ -290,21 +292,21 @@ export default function Nav() {
           {logo}
         </Link>
         <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
-          {groups.map((g) => (
-            <div key={g.id} role="group" aria-label={g.label ?? 'Start'} className="flex flex-col gap-0.5">
-              {g.label && <div aria-hidden className="look-nav-label px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-gray-300">{g.label}</div>}
-              {g.items.map((i) => {
-                const Icon = icons[i.key] ?? LayoutGrid
-                const active = i.href === activeHref
-                return (
-                  <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                    {i.label}
-                  </Link>
-                )
-              })}
-            </div>
-          ))}
+          <NavGroups
+            groups={groups}
+            menu={menu}
+            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold uppercase tracking-wider text-gray-300' }}
+            renderItem={(i) => {
+              const Icon = icons[i.key] ?? LayoutGrid
+              const active = i.href === activeHref
+              return (
+                <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                  {i.label}
+                </Link>
+              )
+            }}
+          />
           <div className="mt-auto flex flex-col gap-0.5 border-t border-gray-700 pt-3">
             <Link href={nav.admin ? '/admin' : '/settings'} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>
               <Settings className="h-5 w-5 shrink-0" aria-hidden />
@@ -392,16 +394,16 @@ export default function Nav() {
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <DialogContent title="More">
           <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
-            {moreGroups.map((g) => (
-              <div key={g.id} role="group" aria-label={g.label ?? 'Start'} className="flex flex-col">
-                {g.label && <div aria-hidden className="pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-ink-muted">{g.label}</div>}
-                {g.items.map((l) => (
-                  <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] items-center border-b border-surface-line text-ui-base font-medium text-ink">
-                    {l.label}
-                  </Link>
-                ))}
-              </div>
-            ))}
+            <NavGroups
+              groups={moreGroups}
+              menu={menu}
+              classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold uppercase tracking-wider text-ink [&:is(button)]:border-b' }}
+              renderItem={(l) => (
+                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base font-medium text-ink">
+                  {l.label}
+                </Link>
+              )}
+            />
             {[
               { href: nav.admin ? '/admin' : '/settings', label: 'Settings' },
               { href: '/whats-new', label: "What's new" },

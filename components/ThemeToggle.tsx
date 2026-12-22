@@ -3,10 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Moon, Sun } from 'lucide-react'
 
-import { applyTheme, readThemeMode, saveThemeMode, THEME_MODES, THEME_MODE_LABELS, type ThemeMode } from '@/lib/theme-mode'
-
-/** The person who is signed in, as the root layout put it on <html>. */
-const viewerId = () => document.documentElement.getAttribute('data-uid') || 'anon'
+import { applyTheme, readThemeMode, saveThemeMode, THEME_MODES, THEME_MODE_LABELS, viewerId, type ThemeMode } from '@/lib/theme-mode'
 
 /** Top bar: each person picks their own theme (lib/theme-mode.ts). */
 export default function ThemeToggle() {
