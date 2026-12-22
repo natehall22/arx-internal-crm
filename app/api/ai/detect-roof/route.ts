@@ -26,6 +26,7 @@ import {
 } from '@/lib/solar-roof-mask-facets'
 import { isPlaceholderVisionFacet, isStackedBandVisionTrace } from '@/lib/roof-vision-quality'
 import { fetchSolarDataLayerUrls, sampleDsmForFacetVertices } from '@/lib/solar-dsm'
+import { googleMapsServerKey } from '@/lib/google-server-key'
 
 /** Lidar planes + photo alignment + Solar fallback can run several seconds on complex roofs. */
 export const maxDuration = 60
@@ -721,7 +722,7 @@ function getSolarAnchor(segments: SolarRoofSegment[]): { lat: number; lng: numbe
 }
 
 async function fetchGoogleSolarContext(lat: number, lng: number): Promise<SolarContext> {
-  const mapsKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const mapsKey = googleMapsServerKey()
   if (!mapsKey) return { anchor: null, segments: [] }
 
   const url =
@@ -1465,7 +1466,7 @@ export async function POST(request: Request) {
         }
       }
 
-      const mapsKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+      const mapsKey = googleMapsServerKey()
 
       let solarFacets: FacetResponsePayload[] = []
       let solarReferenceForFilter = requestedCenter

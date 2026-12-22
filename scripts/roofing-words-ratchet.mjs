@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Roofing-words guard: roofing / ARX wording in USER-FACING text (string literals, template text, JSX text) must not spread.
-// A non-roofing company (lawn_landscape, exterior_cleaning, home_builder) must never read it, so every occurrence is either
+// A non-roofing company (lawn_landscape, exterior_cleaning, home_builder, service_trades) must never read it, so every occurrence is either
 //   (a) in a file listed in scripts/roofing-words-allow.json with a one-line reason (a roofing-only module, a gated screen,
 //       staff-only tooling, a roofing-profile definition), or
 //   (b) counted in scripts/roofing-words-baseline.json (the backlog: it may only SHRINK, like the hardcode ratchet).

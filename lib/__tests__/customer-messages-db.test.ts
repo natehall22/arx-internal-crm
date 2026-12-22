@@ -374,6 +374,15 @@ describe('on the way / done', () => {
     expect(await notifyVisitOnTheWay(admin(db), ORG, 'v2', early)).toEqual({ status: 'not_today' })
     expect(sends.map((s) => s.subject)).toEqual(['We’re on our way'])
   })
+  it('on the way says the visit’s own arrival window only while it is still ahead (company clock)', async () => {
+    const db = seed({ work_orders: [visit('v1', { scheduled_date: '2026-11-11', scheduled_time_start: '09:00', scheduled_time_end: '11:00' }), visit('v2', { scheduled_date: '2026-11-11', customer_id: 'c2', scheduled_time_start: '07:00', scheduled_time_end: '08:00' })] })
+    const at = new Date('2026-11-11T14:00:00Z') // 9:00 AM EST: v1's 9–11 is ahead, v2's 7–8 is over
+    expect(await notifyVisitOnTheWay(admin(db), ORG, 'v1', at)).toEqual({ status: 'sent' })
+    expect(await notifyVisitOnTheWay(admin(db), ORG, 'v2', at)).toEqual({ status: 'sent' })
+    const [a, b] = sends.filter((x) => x.subject === 'We’re on our way')
+    expect(a.text).toContain('9:00 AM – 11:00 AM')
+    expect(b.text).not.toContain('Arrival window')
+  })
   it('done: queued 15 minutes out, cancelled if reopened, photos link when there are photos; catch-up marking sends nothing', async () => {
     const db = seed({
       work_orders: [visit('v1', { scheduled_date: '2026-11-11', status: 'completed' }), visit('v2', { scheduled_date: '2026-11-10', status: 'completed', customer_id: 'c2' })],

@@ -883,7 +883,7 @@ async function finishSignedContract(
     // Always try to send confirmation email if customer has email
     let emailSent = false
     if (contract.customer_email && !isQuoteApproval && !(await isDone('customer_email')) && done('pdf')) {
-      console.log('[Contract Sign] Sending confirmation email to:', contract.customer_email)
+      console.log('[Contract Sign] Sending confirmation email for contract', contract.id)
       
       const email = buildContractSignedEmail({
         brand: documentBrand,

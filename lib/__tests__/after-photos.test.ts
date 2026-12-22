@@ -152,7 +152,7 @@ describe('lot stop Done (crew phone)', () => {
   it('completes through the one completer once all four are in', async () => {
     mockDb = createFakeDb(seed({}, ALL.map((t) => photo('w1', t))))
     expect((await lotDone(req(), lotP)).status).toBe(200)
-    expect(mockComplete).toHaveBeenCalledWith(mockDb.client, { orgId: O, jobId: 'j1', workOrderId: 'w1' })
+    expect(mockComplete).toHaveBeenCalledWith(mockDb.client, { orgId: O, jobId: 'j1', workOrderId: 'w1', crewSaidDone: true })
   })
   it('the setting OFF is a 403 (ARX unchanged: no new way to finish a stop), and a non-lot stop is a 404', async () => {
     mockDb = createFakeDb(seed({ afterPhotos: { lot: false } }, ALL.map((t) => photo('w1', t))))
@@ -197,9 +197,9 @@ describe('service visit Done (crew phone)', () => {
 describe('the settings card saves only what the owner changed', () => {
   it('an untouched box is never sent, so saving the card never pins the company default', async () => {
     const { changedRules } = await import('@/components/service-plans/AfterPhotosSettingsCard')
-    const loaded = { lot: true, visits: true, startAway: true }
-    expect(changedRules(loaded, { lot: false, visits: true, startAway: true })).toEqual({ lot: false })
+    const loaded = { lot: true, visits: true, startAway: true, jobs: true }
+    expect(changedRules(loaded, { ...loaded, lot: false })).toEqual({ lot: false })
     expect(changedRules(loaded, { ...loaded })).toBeNull()
-    expect(changedRules(loaded, { lot: true, visits: true, startAway: false })).toEqual({ startAway: false })
+    expect(changedRules(loaded, { ...loaded, startAway: false })).toEqual({ startAway: false })
   })
 })

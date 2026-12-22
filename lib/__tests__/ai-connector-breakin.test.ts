@@ -237,6 +237,7 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: VICTIM_ID, date: '2030-01-01' }],
   ['assign_visit_crew', { visit_id: VICTIM_ID, crew_id: VICTIM_ID }],
   ['assign_visit_crew', { visit_id: BRAVO_ROW_ID, crew_id: VICTIM_ID }],
+  ['set_visit_time', { visit_id: VICTIM_ID, arrive_start: '08:00', arrive_end: '10:00', emergency: true }],
   // Saved forms (owner, 2026-12-21): writes only a form for the caller's own company; never sends.
   ['draft_saved_form', { title: 'Release', starter: 'photo-release' }],
 ]
@@ -244,7 +245,7 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'add_team_member', 'approve_prize_request', 'assign_visit_crew', 'book_one_off_visit', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'draft_quote', 'draft_saved_form', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template', 'schedule_job_crew'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'add_price_book_item', 'add_team_member', 'approve_prize_request', 'assign_visit_crew', 'book_one_off_visit', 'change_price_book_item', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'draft_quote', 'draft_saved_form', 'log_contact', 'make_lot_jobs', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template', 'schedule_job_crew', 'set_visit_time'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
     expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['assign_visit_crew', 'change_price_book_item', 'reschedule_visit', 'retire_price_book_item', 'save_package', 'save_plan_template', 'schedule_job_crew'])
@@ -300,6 +301,7 @@ describe('phase 2: field roles cannot make money / production / customer-record 
       ['book_one_off_visit', { customer_id: BRAVO_ROW_ID, work_type: 'roofing', date: '2030-01-01', crew_id: BRAVO_ROW_ID }],
       ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: '2030-01-01' }],
       ['assign_visit_crew', { visit_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID }],
+      ['set_visit_time', { visit_id: BRAVO_ROW_ID, arrive_start: '08:00', arrive_end: '10:00' }],
       ['list_crews', {}],
     ] as Array<[string, unknown]>) {
       const res = await run(byName(name), ctx, args)

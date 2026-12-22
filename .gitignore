@@ -27,6 +27,11 @@ yarn-error.log*
 # local env files
 .env*.local
 .env
+.env.production
+.env.development
+# Apple push / signing keys (APNS_PRIVATE_KEY is read from env; a stray key file must never be committed)
+*.p8
+*.p12
 
 # vercel
 .vercel

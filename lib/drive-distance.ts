@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
+import { googleMapsServerKey } from '@/lib/google-server-key'
 
 const METERS_PER_MILE = 1609.344
 /** ONE budget for the whole lookup (Routes, then Distance Matrix if Routes is off), not per call. */
@@ -70,7 +71,7 @@ async function distanceMatrixMeters(from: string, to: string, key: string, f: Dr
 
 /** Driving miles (1 decimal) between two addresses through Google, or null. Never throws. */
 export async function fetchDrivingMiles(from: string, to: string, opts: { fetchImpl?: DriveFetch; apiKey?: string | null; budgetMs?: number } = {}): Promise<number | null> {
-  const key = opts.apiKey ?? process.env.GOOGLE_MAPS_API_KEY ?? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? null
+  const key = opts.apiKey ?? googleMapsServerKey()
   if (!key || !from.trim() || !to.trim()) return null
   const base = opts.fetchImpl ?? ((u: string, i: RequestInit) => fetch(u, i))
   const ctrl = new AbortController()
