@@ -11,6 +11,7 @@ import Link from 'next/link'
 import JobPanel from '@/components/ops/JobPanel'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, PanelFact, SidePanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import {
@@ -242,21 +243,24 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 text-ink">
-      <div>
-        <h1 className="text-ui-xl font-bold text-ink">Schedule</h1>
-        <p className="text-ui-sm text-ink">{[formatDateWeekday(day), summary].filter(Boolean).join(' · ')}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="icon" aria-label="Previous day" onClick={() => go(addDaysYmd(day, -1))}>
-          ‹
-        </Button>
-        <Button variant="secondary" onClick={() => go(today)} aria-current={day === today ? 'date' : undefined}>
-          Today
-        </Button>
-        <Button variant="secondary" size="icon" aria-label="Next day" onClick={() => go(addDaysYmd(day, 1))}>
-          ›
-        </Button>
-      </div>
+      <PageHeader
+        className="pb-0"
+        title="Schedule"
+        meta={[formatDateWeekday(day), summary].filter(Boolean).join(' · ')}
+        actions={
+          <>
+            <Button variant="secondary" size="icon" aria-label="Previous day" onClick={() => go(addDaysYmd(day, -1))}>
+              ‹
+            </Button>
+            <Button variant="secondary" onClick={() => go(today)} aria-current={day === today ? 'date' : undefined}>
+              Today
+            </Button>
+            <Button variant="secondary" size="icon" aria-label="Next day" onClick={() => go(addDaysYmd(day, 1))}>
+              ›
+            </Button>
+          </>
+        }
+      />
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
           {error}

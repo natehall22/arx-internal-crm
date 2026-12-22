@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import DispatchDay from '@/components/schedule/DispatchDay'
 import { lookStyle } from '@/lib/company-look'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -1628,6 +1629,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       )
     case 'job-setup':
       return <div className="mx-auto max-w-3xl p-4"><h1 className="text-ui-xl font-bold text-ink">Job setup</h1><JobSetupClient /></div>
+    case 'dispatch':
+      return <DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} />
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
     case 'moved-host-pending':
