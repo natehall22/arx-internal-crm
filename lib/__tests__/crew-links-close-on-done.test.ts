@@ -219,34 +219,110 @@ describe('/crew/day/<token> crew day', () => {
   })
 })
 
-describe('/subs/jobs (logged-in subs)', () => {
-  const userDb = (job: Record<string, unknown>) =>
+describe('/subs/jobs (logged-in subs): read on the server, never through the sub token', () => {
+  // Two companies; the grace setting is read from each sub's OWN company (org2 allows 72 hours, org1 nothing saved = 2).
+  const serverDb = (job: Record<string, unknown>) =>
     createFakeDb(
       {
-        production_jobs: [
-          { id: 'job1', org_id: 'org1', assigned_sub_id: 'sub1', job_number: '26-1', job_type: 'roof', status: 'scheduled', address_text: '1 Main St', scheduled_date: TODAY, completed_at: null, cancelled_at: null, ...job },
-          { id: 'job2', org_id: 'org1', assigned_sub_id: 'sub1', job_number: '26-2', job_type: 'roof', status: 'in_progress', address_text: '2 Oak St', scheduled_date: TODAY, completed_at: null, cancelled_at: null },
+        sub_contractors: [
+          { id: 'sub1', org_id: 'org1', user_id: 'u1', company_name: 'Green Team' },
+          { id: 'sub9', org_id: 'org2', user_id: 'u9', company_name: 'Other Co' },
         ],
-        orgs: [{ id: 'org1', settings: {} }],
+        production_jobs: [
+          { id: 'job1', org_id: 'org1', assigned_sub_id: 'sub1', job_number: '26-1', job_type: 'roof', status: 'scheduled', address_text: '1 Main St', scheduled_date: TODAY, completed_at: null, cancelled_at: null, project_id: null, ...job },
+          { id: 'job2', org_id: 'org1', assigned_sub_id: 'sub1', job_number: '26-2', job_type: 'roof', status: 'in_progress', address_text: '2 Oak St', scheduled_date: TODAY, completed_at: null, cancelled_at: null, project_id: null },
+          // Another company's job carrying the same sub id: never resolves for u1.
+          { id: 'job3', org_id: 'org2', assigned_sub_id: 'sub1', job_number: '99-1', job_type: 'roof', status: 'scheduled', address_text: '9 Far Rd', scheduled_date: TODAY, completed_at: null, cancelled_at: null, project_id: null },
+        ],
+        orgs: [{ id: 'org1', settings: {} }, { id: 'org2', settings: { scheduling: { crewLinkGraceHours: 72 } } }],
       },
-      { rpc: { get_sub_id_for_user: () => 'sub1' } }
     ).client
-  it('a finished job (past the 2-hour default) drops out of the list and its detail refuses (410, no details)', async () => {
-    mockAuthApi.mockResolvedValue({ profile: { id: 'u1', org_id: 'org1' } })
-    mockUserDb = userDb({ status: 'complete', completed_at: HOURS(3) })
-    mockDb = mockUserDb
-    const list = await at(() => subJobs(new Request('http://x') as never))
+  const asUser = (id: string, org: string) => mockAuthApi.mockResolvedValue({ profile: { id, org_id: org } })
+  it('a finished job drops out of the list and its detail refuses (410, no details); the user token is never used', async () => {
+    asUser('u1', 'org1')
+    mockDb = serverDb({ status: 'complete', completed_at: HOURS(3) })
+    mockUserDb = null // any read through the sub's own token would throw
+    const list = await at(() => subJobs())
     expect(((await list.json()).jobs as Array<{ id: string }>).map((j) => j.id)).toEqual(['job2'])
     const r = await at(() => subJob(new Request('http://x') as never, { params: { id: 'job1' } }))
     expect(r.status).toBe(410)
     expect(JSON.stringify(await r.json())).not.toMatch(/Main St/)
   })
-  it('an open job still opens', async () => {
-    mockAuthApi.mockResolvedValue({ profile: { id: 'u1', org_id: 'org1' } })
-    mockUserDb = userDb({})
-    mockDb = mockUserDb
-    const r = await at(() => subJob(new Request('http://x') as never, { params: { id: 'job1' } }))
-    expect(r.status).toBe(200)
+  it('an open job still opens; another company\'s job never does; a non-sub is refused', async () => {
+    asUser('u1', 'org1')
+    mockDb = serverDb({})
+    const ok = await at(() => subJob(new Request('http://x') as never, { params: { id: 'job1' } }))
+    expect(ok.status).toBe(200)
+    expect((await ok.json()).job).toMatchObject({ id: 'job1', address_text: '1 Main St' })
+    expect((await at(() => subJob(new Request('http://x') as never, { params: { id: 'job3' } }))).status).toBe(404)
+    asUser('u-office', 'org1')
+    expect((await at(() => subJobs())).status).toBe(403)
+  })
+  it('a sub user from another company resolves only its own company (the sub row is looked up in the user\'s org)', async () => {
+    asUser('u1', 'org2')
+    mockDb = serverDb({})
+    expect((await at(() => subJobs())).status).toBe(403)
+  })
+})
+
+describe('migration 202612220200: the sub database rules are dropped, with an exact rollback', () => {
+  const fs = jest.requireActual('fs') as typeof import('fs')
+  const sql = fs.readFileSync('supabase/migrations/202612220200_sub_portal_server_reads.sql', 'utf8')
+  const [up, down] = sql.split('-- ROLLBACK')
+  const POLICIES: Array<[string, string]> = [
+    ['production_jobs', 'Subs can view assigned jobs'],
+    ['customers', 'Subs can view customers for assigned jobs'],
+    ['files', 'Subs can view shared files'],
+    ['job_files', 'Subs can view shared job files'],
+    ['production_job_notes', 'Subs can view shared notes'],
+    ['projects', 'Subs can view projects for assigned jobs'],
+    ['proposals', 'Subs can view accepted proposals for assigned jobs'],
+    ['proposal_line_items', 'Subs can view proposal line items for assigned jobs'],
+    ['work_orders', 'Subs can view assigned work orders'],
+    ['work_orders', 'Subs can update assigned work orders'],
+    ['work_order_photos', 'Subs can view their work order photos'],
+    ['work_order_photos', 'Subs can insert photos for their work orders'],
+  ]
+  it('drops each sub rule and nothing else; the rollback recreates each one', () => {
+    for (const [table, name] of POLICIES) {
+      expect(up).toContain(`DROP POLICY IF EXISTS "${name}" ON public.${table};`)
+      expect(down).toContain(`-- CREATE POLICY "${name}" ON public.${table}`)
+    }
+    expect((up.match(/DROP POLICY/g) ?? []).length).toBe(POLICIES.length)
+    expect(up).not.toMatch(/CREATE POLICY|ALTER TABLE|DROP FUNCTION|DROP TABLE/)
+    // Every rollback line is commented: applying the file never runs it.
+    expect(down.split('\n').slice(1).filter((l) => l.trim() && !l.trim().startsWith('--'))).toEqual([])
+  })
+  it('no sub portal page or route reads through the sub\'s own token any more (the dropped rules are not needed)', () => {
+    for (const f of ['app/subs/jobs/page.tsx', 'app/subs/jobs/[id]/page.tsx', 'app/subs/work-orders/page.tsx', 'app/api/subs/jobs/route.ts', 'app/api/subs/work-orders/[id]/complete/route.ts']) {
+      expect(fs.readFileSync(f, 'utf8')).not.toMatch(/@\/lib\/supabase\/server/)
+    }
+    // The PATCH keeps its (already ineffective: no sub UPDATE rule on production_jobs) user-token update; its reads are server-side.
+    const detail = fs.readFileSync('app/api/subs/jobs/[id]/route.ts', 'utf8')
+    expect(detail).not.toMatch(/rpc\('get_sub_id_for_user'/)
+  })
+})
+
+describe('crew day pay link and Done / Skip after the grace', () => {
+  it('a QR pay link is refused for a visit finished past the grace; a text to the customer still goes', async () => {
+    const { POST: payLink } = await import('@/app/api/crew/day/[token]/visits/[id]/pay-link/route')
+    mockCrewDay.mockResolvedValue({ orgId: 'o1', subId: 's1' })
+    mockVisit.mockResolvedValue({ id: 'v1', status: 'completed', customerId: 'c1', completedAt: HOURS(5) })
+    mockDb = createFakeDb({ orgs: [{ id: 'o1', settings: {} }] }).client
+    const r = await payLink(post({ mode: 'qr' }), { params: { token: 't1', id: 'v1' } })
+    expect((await r.clone().json()).error).toBe(CREW_WORK_FINISHED_MESSAGE)
+    expect(r.status).toBe(410)
+    // 'text' passes the finished check (it then needs online payments; the stub client has none, so it stops later, not with 410).
+    expect((await payLink(post({ mode: 'text' }), { params: { token: 't1', id: 'v1' } })).status).not.toBe(410)
+  })
+  it('a resent Done on a finished visit is still "already done"; a Skip on it is refused', async () => {
+    const { POST: act } = await import('@/app/api/crew/day/[token]/visits/[id]/route')
+    mockCrewDay.mockResolvedValue({ orgId: 'o1', subId: 's1' })
+    mockVisit.mockResolvedValue({ id: 'v1', status: 'completed', customerId: 'c1', completedAt: HOURS(5) })
+    const done = await act(post({ action: 'done' }), { params: { token: 't1', id: 'v1' } })
+    expect(await done.json()).toMatchObject({ alreadyDone: true })
+    const skip = await act(post({ action: 'skip', reason: 'rain' }), { params: { token: 't1', id: 'v1' } })
+    expect(skip.status).toBe(410)
   })
 })
 
