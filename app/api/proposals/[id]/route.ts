@@ -12,6 +12,7 @@ import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { mayAccessDealDoc } from '@/lib/deal-scope'
 import { orgLogoHref } from '@/lib/files/files-object'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,7 +97,7 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -218,7 +219,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -467,7 +468,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -38,6 +38,7 @@ import { bookInsuranceCallAppointment } from '@/lib/insurance-call-appointment'
 import { createServiceClient } from '@/lib/supabase/service'
 import { closeOutLeadAppointments } from '@/lib/job-status-events'
 import { isSaleCreditLocked } from '@/lib/deal-sale-credit'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /** Supabase may return embedded FK rows as object or single-element array. */
 function firstEmbeddedRow<T extends { id?: string }>(row: T | T[] | null | undefined): T | null {
@@ -162,7 +163,7 @@ export async function POST(request: NextRequest) {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
     })
 
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       console.log('=== AUTH FAILED: Invalid token ===', userError)
       return NextResponse.json({ error: 'Unauthorized - invalid token' }, { status: 401 })
@@ -1248,7 +1249,7 @@ export async function GET(request: NextRequest) {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
     })
 
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

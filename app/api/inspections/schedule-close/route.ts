@@ -14,6 +14,7 @@ import {
 } from '@/lib/org-appointment-types'
 import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /** Setter = canvasser on the inspection appt, else lead owner. Inspector = inspection closer (prior visit). */
 async function resolveSetterAndInspectorDisplayNames(
@@ -154,7 +155,7 @@ export async function POST(request: NextRequest) {
 
     const {
       data: { user },
-    } = await authClient.auth.getUser()
+    } = await getUserMfaChecked(authClient)
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

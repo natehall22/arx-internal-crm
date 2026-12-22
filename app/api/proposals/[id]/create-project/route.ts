@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -75,7 +76,7 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

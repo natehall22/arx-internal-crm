@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import type { NextRequest } from 'next/server'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /** Parse Supabase auth JSON from sb-<ref>-auth-token cookie (single or chunked). */
 export function getSupabaseSessionFromCookies(req: NextRequest): Record<string, unknown> | null {
@@ -88,7 +89,7 @@ export async function resolveApiRequestAuthUser(req: NextRequest): Promise<{
   })
 
   for (const token of tokens) {
-    const { data: { user }, error } = await authClient.auth.getUser(token)
+    const { data: { user }, error } = await getUserMfaChecked(authClient, token)
     if (!error && user) {
       return { user, accessToken: token }
     }

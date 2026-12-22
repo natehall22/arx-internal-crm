@@ -54,7 +54,7 @@ const BASELINE = 'scripts/org-scope-baseline.json'
 const EXTRA_TABLES = ['appointment_types', 'estimate_line_items', 'job_cost_order_migration_log', 'payroll_statement_deliveries', 'projects']
 const FILTER_METHODS = new Set(['eq', 'in', 'filter', 'match'])
 const OPS = ['select', 'insert', 'update', 'upsert', 'delete']
-// Calls that return the signed-in caller's own identity (lib/auth.ts, lib/supabase-api-request-auth.ts, lib/threads/api.ts).
+// Calls that return the signed-in caller's own identity (lib/auth.ts, lib/supabase-api-request-auth.ts, lib/threads/api.ts; getUserMfaChecked = lib/mfa-server.ts's auth.getUser drop-in).
 // Calls that resolve a document by its secret signing token (lib/signing-tokens.ts, lib/signing-fence.ts): like rule 6, the
 // token IS the access, so what they return counts as loaded company-scoped (rule 3) for the queries that follow.
 // Trusted by import path, not just by name: a local function that happens to share the name is checked like any other.
@@ -62,7 +62,7 @@ const TOKEN_LOADERS = {
   findBySigningToken: /(^@\/|\/)lib\/signing-tokens$|^\.\.?\/(.*\/)?signing-tokens$/,
   findBySigningTokenOnThisHost: /(^@\/|\/)lib\/signing-fence$|^\.\.?\/(.*\/)?signing-fence$/,
 }
-const AUTH_CALLS = new Set(['requireAuth', 'requireAuthApi', 'getAuthContext', 'resolveApiRequestAuthUser', 'threadAuth'])
+const AUTH_CALLS = new Set(['requireAuth', 'requireAuthApi', 'getAuthContext', 'resolveApiRequestAuthUser', 'threadAuth', 'getUserMfaChecked', 'requireAuthForTwoStep'])
 // Columns that hold a random secret handed to ONE outside party (signing links, review links, crew links, webhooks).
 // Explicit (table → columns): a new token column must be added here on purpose.
 const SECRET_TOKEN_COLUMNS = {

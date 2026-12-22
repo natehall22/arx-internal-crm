@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
-    const { data: { user }, error: authError } = await anonClient.auth.getUser(accessToken)
+    const { data: { user }, error: authError } = await getUserMfaChecked(anonClient, accessToken)
 
     if (authError || !user) {
       return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 })

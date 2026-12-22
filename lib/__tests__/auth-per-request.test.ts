@@ -63,9 +63,12 @@ jest.mock('@supabase/supabase-js', () => ({
         return id ? { data: { user: { id, email: `${id}@example.test` } }, error: null } : { data: { user: null }, error: { message: 'bad' } }
       },
     },
-    from: () => ({
+    // Only the users table counts as a profile read (an admin with no authenticator app also reads the company's two-step
+    // grace setting from orgs: lib/mfa-server.ts).
+    from: (table: string) => ({
       select: () => ({
         eq: async (_col: string, id: string) => {
+          if (table !== 'users') return { data: null, error: { message: 'not mocked' } }
           profileReads.push(id)
           return { data: profiles[id] ? [profiles[id]] : [], error: null }
         },

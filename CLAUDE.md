@@ -20,6 +20,7 @@ Stated here in one or two lines; the full rule (with its paths, tests and histor
 **Auth, data, schema**
 - `requireAuth()` / `requireAuthApi()` for all auth — never raw `supabase.auth.getUser()`. NOTE: `requireAuthApi()` *throws* on failure (does not return null) — wrap in try/catch → 401.
 - `PAYROLL_ADMIN_ROLES = ['admin', 'owner', 'operations']` — never expand this set
+- Two-step sign-in: owners + payroll roles must reach aal2; ONE rule (`mfaDecision`, lib/mfa.ts) enforced only in `resolveAuthUncached`; hand-rolled routes use `getUserMfaChecked`, never raw `auth.getUser` → `access-and-permissions.md`.
 - All schema changes must be nullable/additive — system is live and in daily use
 - `bonus_status` enum: `pending_approval | approved | rejected | paid`
 - `manager_user_id` self-referential FK for org hierarchy traversal

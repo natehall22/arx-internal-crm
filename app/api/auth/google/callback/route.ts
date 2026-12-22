@@ -7,6 +7,7 @@ import { saveGoogleConnection } from '@/lib/google-calendar'
 import { connectFailureCode } from '@/lib/calendar/switch-guard'
 import { acceptOAuthCallback, isSignedOAuthState } from '@/lib/google-oauth-state'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /**
  * Connect started on a company web address: check the signed ticket and park the code on it (no cookie here, no
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest) {
     const adminClient = createServiceClient()
     
     // Verify the user is authenticated and matches the state
-    const { data: { user } } = await authClient.auth.getUser(accessToken || '')
+    const { data: { user } } = await getUserMfaChecked(authClient, accessToken || '')
     if (!user || user.id !== state) {
       return NextResponse.redirect(new URL('/login', request.url))
     }

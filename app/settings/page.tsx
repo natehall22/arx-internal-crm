@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
+import TwoStepPanel from '@/components/two-step/TwoStepPanel'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -70,7 +71,7 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings>(defaultSettings)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
-  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'reports' | 'announcements' | 'display'>('notifications')
+  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'reports' | 'announcements' | 'display' | 'signin'>('notifications')
   const [calendarMessage, setCalendarMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
@@ -82,7 +83,8 @@ export default function SettingsPage() {
       tab === 'calendar' ||
       tab === 'reports' ||
       tab === 'display' ||
-      tab === 'connect'
+      tab === 'connect' ||
+      tab === 'signin'
     ) {
       setActiveTab(tab)
     }
@@ -211,6 +213,7 @@ export default function SettingsPage() {
     { id: 'reports', label: 'My Reports', icon: '📊' },
     ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements', icon: '📣' }] : []),
     { id: 'display', label: 'Display', icon: '🎨' },
+    { id: 'signin', label: 'Two-step sign-in', icon: '🔐' },
   ] as const
 
   return (
@@ -471,6 +474,9 @@ export default function SettingsPage() {
             <p className="text-base text-ink">Your company has not turned on AI apps. Ask an owner to turn on the AI connector in Settings.</p>
           </div>
         ))}
+
+        {/* Two-step sign-in Tab (lib/mfa.ts; saves itself through /api/auth/mfa) */}
+        {activeTab === 'signin' && <TwoStepPanel mode="settings" />}
 
         {/* Reports Tab */}
         {activeTab === 'reports' && (

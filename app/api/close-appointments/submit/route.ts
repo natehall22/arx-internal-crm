@@ -22,6 +22,7 @@ import {
   getCloseSlotDurationFromTable,
 } from '@/lib/org-appointment-types'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
     const {
       data: { user },
       error: userError,
-    } = await authClient.auth.getUser(sessionData.access_token)
+    } = await getUserMfaChecked(authClient, sessionData.access_token)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

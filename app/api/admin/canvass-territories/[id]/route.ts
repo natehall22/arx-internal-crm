@@ -5,6 +5,7 @@ import { isValidBoundaryGeoJSON } from '@/lib/canvass-territory-geometry'
 import { isCanvassTerritoryAssigneeEligible } from '@/lib/canvass-territory-assignee-filter'
 import { CANVASS_TERRITORY_MANAGER_ROLES } from '@/lib/canvass-territory-manager-roles'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,7 +64,7 @@ async function requireManager(req: NextRequest) {
   if (!accessToken) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }

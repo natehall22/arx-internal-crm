@@ -88,9 +88,20 @@ export const SUPPORT_ALWAYS_ALLOWED_PATHS: ReadonlySet<string> = new Set(['/api/
 
 /**
  * Doors a support session may never use, in ANY mode and with ANY method (several of them write on a GET): connecting an outside
- * account (Google, QuickBooks) or approving an AI app would leave a credential behind that outlives the grant.
+ * account (Google, QuickBooks) or approving an AI app would leave a credential behind that outlives the grant; two-step sign-in is
+ * the person's own credential.
  */
-export const SUPPORT_NEVER_PATHS: readonly string[] = ['/api/auth/google', '/api/integrations/quickbooks', '/api/oauth', '/oauth']
+export const SUPPORT_NEVER_PATHS: readonly string[] = [
+  '/api/auth/google',
+  '/api/integrations/quickbooks',
+  '/api/oauth',
+  '/oauth',
+  // Two-step sign-in (lib/mfa.ts): support never sets up, removes or resets anyone's authenticator app.
+  '/api/auth/mfa',
+  '/two-step',
+  '/api/admin/two-step',
+  '/admin/two-step',
+]
 /**
  * Writes refused even in full mode: the company's own support settings, and anything that creates or changes a login or a
  * long-lived key (users + passwords, AI connector keys, push devices), so nobody can keep access after the grant ends.

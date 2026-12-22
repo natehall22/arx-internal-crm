@@ -4,6 +4,7 @@ import { getCalendarClient } from '@/lib/calendar/connection'
 import type { CalendarEvent } from '@/lib/calendar/provider'
 import { getOrgDefaultSchedulingGapMinutes } from '@/lib/org-scheduling-gap'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await authClient.auth.getUser(accessToken)
+    const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -217,7 +218,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await authClient.auth.getUser(accessToken)
+    const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

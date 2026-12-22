@@ -9,6 +9,7 @@ import {
 } from '@/lib/org-appointment-types'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
     const {
       data: { user },
       error: userError,
-    } = await authClient.auth.getUser(accessToken)
+    } = await getUserMfaChecked(authClient, accessToken)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -8,6 +8,7 @@ import {
 } from '@/lib/inspection-outcomes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgProfile, profileOutcomeRows } from '@/lib/org-profile'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
       global: { headers: { Authorization: `Bearer ${sessionData.access_token}` } },
     })
 
-    const { data: { user }, error: userError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, sessionData.access_token)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import { revalidatePath } from 'next/cache'
 import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -66,7 +67,7 @@ export async function POST(
     const {
       data: { user },
       error: userError,
-    } = await authClient.auth.getUser(sessionData.access_token)
+    } = await getUserMfaChecked(authClient, sessionData.access_token)
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

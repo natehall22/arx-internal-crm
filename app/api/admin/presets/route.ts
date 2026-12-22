@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -210,7 +211,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -283,7 +284,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   
-  const { data: { user } } = await authClient.auth.getUser(accessToken)
+  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { activeTrades, dbCrewType, loadOrgTrades, orderedTrades } from '@/lib/org-trades'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getUserMfaChecked(authClient, sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getUserMfaChecked(authClient, sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -201,7 +202,7 @@ export async function PATCH(request: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getUserMfaChecked(authClient, sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -268,7 +269,7 @@ export async function DELETE(request: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
-    const { data: { user }, error: authError } = await authClient.auth.getUser(sessionData.access_token)
+    const { data: { user }, error: authError } = await getUserMfaChecked(authClient, sessionData.access_token)
     
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

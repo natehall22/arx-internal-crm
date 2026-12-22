@@ -9,6 +9,8 @@ import { checkSupportSession, logSupportEvent, type SupportMarker } from '@/lib/
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
 import { perRequest } from '@/lib/per-request'
 import { safeNextPath } from '@/lib/safe-next-path'
+import { hasVerifiedFactor, mfaDecision, mfaRequiredFor, tokenAal, type MfaNeed } from '@/lib/mfa'
+import { mfaGraceState } from '@/lib/mfa-server'
 
 export type AuthContext = {
   authUser: {
@@ -21,10 +23,16 @@ export type AuthContext = {
    * says who is really behind it. Set by `resolveSupport` below and nowhere else.
    */
   support?: SupportMarker
+  /**
+   * Two-step sign-in (lib/mfa.ts), set by resolveAuthUncached for a real sign-in (never inside a support session). `need` is
+   * 'ok' on every context requireAuth / requireAuthApi hand out; only requireAuthForTwoStep sees 'challenge' / 'enroll'.
+   */
+  mfa?: { need: MfaNeed; required: boolean; enrolled: boolean; aal: 'aal1' | 'aal2'; graceEndsAt: string | null }
 }
 
 type AuthResolution =
   | { status: 'ok'; context: AuthContext }
+  | { status: 'mfa_required'; context: AuthContext }
   | { status: 'no_session' }
   | { status: 'invalid_token' }
   | { status: 'no_profile' }
@@ -132,9 +140,9 @@ const resolveAuthOnce = perRequest((ignoreSupport: boolean): Promise<AuthResolut
 
 async function resolveAuth(opts: { ignoreSupport?: boolean } = {}): Promise<AuthResolution> {
   const r = await resolveAuthOnce(opts.ignoreSupport === true)
-  if (r.status !== 'ok') return r
+  if (r.status !== 'ok' && r.status !== 'mfa_required') return r
   const c = r.context
-  return { status: 'ok', context: { ...c, authUser: { ...c.authUser }, profile: { ...c.profile } } }
+  return { status: r.status, context: { ...c, authUser: { ...c.authUser }, profile: { ...c.profile }, ...(c.mfa ? { mfa: { ...c.mfa } } : {}) } }
 }
 
 async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Promise<AuthResolution> {
@@ -225,13 +233,29 @@ async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Prom
     return { status: 'inactive' }
   }
 
-  return {
-    status: 'ok',
-    context: {
-      authUser: { id: user.id, email: user.email ?? null },
-      profile: row,
-    },
+  // Two-step sign-in: ONE check for every page and API (lib/mfa.ts mfaDecision). The token was verified by getUser above, so its
+  // `aal` claim is trusted. The company grace window is read only for a required person with no app on a session below aal2.
+  const required = mfaRequiredFor(row)
+  const aal = tokenAal(accessToken)
+  const enrolled = hasVerifiedFactor(user)
+  let graceEndsAt: string | null = null
+  let graceOpen = true
+  if (required && aal !== 'aal2' && !enrolled) {
+    const grace = await mfaGraceState(adminClient, row.org_id)
+    graceOpen = grace.open
+    graceEndsAt = grace.endsAt
   }
+  const need = mfaDecision({ aal, enrolled, required, graceOpen })
+  const context: AuthContext = {
+    authUser: { id: user.id, email: user.email ?? null },
+    profile: row,
+    mfa: { need, required, enrolled, aal, graceEndsAt },
+  }
+  if (need !== 'ok') {
+    console.log('requireAuth: two-step sign-in needed', user.id, need)
+    return { status: 'mfa_required', context }
+  }
+  return { status: 'ok', context }
 }
 
 /**
@@ -246,6 +270,22 @@ export class CompanyLookupUnavailableError extends Error {
     this.name = 'CompanyLookupUnavailableError'
   }
 }
+
+/**
+ * Thrown by requireAuthApi when the person must pass (or set up) two-step sign-in first. Routes' usual catch answers 401; the
+ * iPhone app and pages can tell it apart by `code` (answer `{ error, code: 'mfa_required', need }` where a route chooses to).
+ */
+export class MfaRequiredError extends Error {
+  readonly code = 'mfa_required'
+  readonly status = 401
+  constructor(readonly need: MfaNeed) {
+    super('Two-step sign-in required')
+    this.name = 'MfaRequiredError'
+  }
+}
+
+/** Where a page sends someone who must pass two-step sign-in (one page for entering a code and for setting up an app). */
+export const TWO_STEP_PATH = '/two-step'
 
 /**
  * Optional auth for layouts — returns null if not signed in or disabled.
@@ -275,6 +315,7 @@ export async function sessionState(): Promise<'ok' | 'signed_out' | 'refused' | 
     if (r.status === 'ok') return 'ok'
     if (r.status === 'no_session' || r.status === 'invalid_token') return 'signed_out'
     if (r.status === 'company_unavailable' || r.status === 'config_error') return 'unavailable'
+    // 'mfa_required': a real session that may not do anything until two-step sign-in is passed.
     return 'refused'
   } catch {
     // A support write refused (lib/auth.ts enforceSupportWrites): a real session that may not do this.
@@ -294,6 +335,7 @@ export async function requireAuth(opts?: { next?: string }): Promise<AuthContext
     redirect('/login?inactive=1')
   }
   const next = safeNextPath(opts?.next, '')
+  if (r.status === 'mfa_required') redirect(next ? `${TWO_STEP_PATH}?next=${encodeURIComponent(next)}` : TWO_STEP_PATH)
   redirect(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
 }
 
@@ -308,7 +350,26 @@ export async function requireAuthApi(): Promise<AuthContext> {
   if (r.status === 'inactive') {
     throw new Error('Account disabled')
   }
+  if (r.status === 'mfa_required') throw new MfaRequiredError(r.context.mfa?.need ?? 'challenge')
   throw new Error('Unauthorized')
+}
+
+/**
+ * ONLY for the two-step page and /api/auth/mfa: the signed-in person even when two-step sign-in is still needed (`context.mfa.need`),
+ * plus their own access token (Bearer or cookie) for the factor calls. null = not signed in / refused. A support session is
+ * returned with `support` set: callers refuse it (support never touches anyone's two-step sign-in).
+ */
+export async function requireAuthForTwoStep(): Promise<{ context: AuthContext; accessToken: string | null; bearer: boolean } | null> {
+  const r = await resolveAuth()
+  if (r.status === 'company_unavailable') throw new CompanyLookupUnavailableError()
+  if (r.status !== 'ok' && r.status !== 'mfa_required') return null
+  let bearer = false
+  try {
+    bearer = /^bearer\s/i.test(headers().get('authorization') ?? '')
+  } catch {
+    bearer = false
+  }
+  return { context: r.context, accessToken: r.context.support ? null : getAccessToken(), bearer }
 }
 
 /**
