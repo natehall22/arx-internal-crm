@@ -183,6 +183,18 @@ describe('apply (after the person taps Approve)', () => {
     expect(out.summary).toMatch(/email was sent/)
     expect(JSON.stringify(out)).not.toContain(arg.password)
   })
+  it('sign_in false: no login (banned, marked), no invite email, the preview says so', async () => {
+    const preview = await prepare(ctxAs('admin'), { ...base, sign_in: false })
+    expect(JSON.stringify(preview)).toMatch(/cannot sign in and no invite is sent/)
+    expect(JSON.stringify(preview)).not.toMatch(/link to set their password/)
+    const out = await apply(ctxAs('admin'), { ...base, sign_in: false })
+    const [arg] = createUser.mock.calls[0] as [{ ban_duration?: string; app_metadata?: unknown; password: string }]
+    expect(arg.ban_duration).toBe('876000h')
+    expect(arg.app_metadata).toEqual({ crm_login: false })
+    expect(mockSend).not.toHaveBeenCalled()
+    expect(out.summary).toMatch(/no CRM login/)
+    expect(db.tables.users.find((u) => u.id === 'u-new')).toEqual(expect.objectContaining({ crm_login: false, active: true }))
+  })
   it('a custom role is saved on the empty `custom` base role', async () => {
     await apply(ctxAs('admin'), { ...base, role: 'Office' })
     expect(db.tables.users.find((u) => u.id === 'u-new')).toEqual(expect.objectContaining({ role: 'custom', custom_role_id: 'cr-office' }))

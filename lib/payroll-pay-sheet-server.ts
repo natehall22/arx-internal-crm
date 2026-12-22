@@ -9,7 +9,7 @@ import { buildPaySheet, type PaySheet, type PaySheetColors, paySheetFilename, re
 import type { PayWeek } from '@/lib/payroll-pay-week'
 import { buildPersonPaySheetPdf, type Logo } from '@/lib/pdf/payroll-person-sheet'
 
-export type RenderedSheet = { filename: string; pdf: Buffer }
+export type RenderedSheet = { filename: string; pdf: Buffer; userId?: string }
 export type PaySheetEntry = { userId: string; filename: string; sheet: PaySheet }
 export type PaySheetBundle = { companyName: string; colors: PaySheetColors; generatedOn: string; entries: PaySheetEntry[] }
 
@@ -30,7 +30,7 @@ export async function loadPaySheets(admin: SupabaseClient, orgId: string, week: 
 /** The week's pay sheets as PDFs. An open week renders as a PREVIEW. */
 export async function renderPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date } = {}): Promise<RenderedSheet[]> {
   const [bundle, logo] = await Promise.all([loadPaySheets(admin, orgId, week, opts), loadLogo(admin, orgId)])
-  return bundle.entries.map((e) => ({ filename: e.filename, pdf: buildPersonPaySheetPdf(e.sheet, { companyName: bundle.companyName, colors: bundle.colors, logo, generatedOn: bundle.generatedOn }) }))
+  return bundle.entries.map((e) => ({ userId: e.userId, filename: e.filename, pdf: buildPersonPaySheetPdf(e.sheet, { companyName: bundle.companyName, colors: bundle.colors, logo, generatedOn: bundle.generatedOn }) }))
 }
 
 export function zipSheets(sheets: RenderedSheet[]): Uint8Array {
