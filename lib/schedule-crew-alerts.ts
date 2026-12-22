@@ -11,13 +11,24 @@
  * puts a work order back where an unread line said it left drops that line (undo = nothing to tell). Channels are the existing
  * ones: `notifications` and `sendPushToUserBackground` (lib/push-apns.ts, lazy-loaded). Text is what the crew already sees on
  * its own page (lot label, else the address); never money, notes or the customer's name. Best effort: never throws.
+ * Emergency (2026-12-22): `applyVisitAction` 'time' calls it with no crew / day change when a visit on a crew's TODAY is flagged
+ * Emergency ("Emergency: 12 Oak St today", pushed at once, coalesced like the rest); a moved Emergency visit's lines start "Emergency:".
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
 import { addDaysYmd, MY_DAY_TOKEN_PREFIX, weekdayOfYmd } from '@/lib/service-plans'
 
-export type CrewChange = { workOrderId: string; fromCrew: string | null; fromDay: string | null; toCrew: string | null; toDay: string | null }
+export type CrewChange = {
+  workOrderId: string
+  fromCrew: string | null
+  fromDay: string | null
+  toCrew: string | null
+  toDay: string | null
+  /** An Emergency visit (2026-12-22): lines start "Emergency:". With no crew / day change it is the "booked for today" alert, today only.
+   *  Left out = looked up on the work order once the change is known to touch today / tomorrow. */
+  emergency?: boolean
+}
 
 export const COALESCE_MS = 60_000
 export const CREW_ALERT_TYPE = 'crew_schedule_moved'
@@ -28,7 +39,12 @@ const dayWord = (day: string | null, today: string) => (!day ? 'no day' : day ==
 /** Per crew: the line its lead should read about this one change (pure). Empty when today and tomorrow are untouched. */
 export function crewLinesFor(c: CrewChange, label: string, today: string): Map<string, string> {
   const out = new Map<string, string>()
-  if (c.fromCrew === c.toCrew && c.fromDay === c.toDay) return out
+  if (c.fromCrew === c.toCrew && c.fromDay === c.toDay) {
+    // Nothing moved: only an Emergency flagged on a crew's TODAY is news (never tomorrow or later).
+    if (c.emergency && c.toCrew && c.toDay === today) out.set(c.toCrew, `Emergency: ${label} today`)
+    return out
+  }
+  if (c.emergency) label = `Emergency: ${label}`
   const soon = new Set([today, addDaysYmd(today, 1)])
   const leftSoon = c.fromDay !== null && soon.has(c.fromDay)
   const landsSoon = c.toDay !== null && soon.has(c.toDay)
@@ -49,7 +65,8 @@ export type AlertLines = Record<string, { line: string; fromCrew: string | null;
 export function mergeLines(prev: AlertLines, c: CrewChange, line: string | null): AlertLines {
   const next = { ...prev }
   const start = next[c.workOrderId] ?? { line: '', fromCrew: c.fromCrew, fromDay: c.fromDay }
-  if (c.toCrew === start.fromCrew && c.toDay === start.fromDay) delete next[c.workOrderId]
+  const moved = c.fromCrew !== c.toCrew || c.fromDay !== c.toDay
+  if (moved && c.toCrew === start.fromCrew && c.toDay === start.fromDay) delete next[c.workOrderId]
   else if (line) next[c.workOrderId] = { ...start, line }
   return next
 }
@@ -94,6 +111,11 @@ export async function notifyCrewLeads(admin: SupabaseClient, orgId: string, acto
     const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
     // Cheap test first: nothing on today / tomorrow means no reads at all.
     if (!crewLinesFor(change, 'x', today).size) return { sent: 0 }
+    if (change.emergency === undefined) {
+      // A moved Emergency visit says so (display read: before the migration, or on a failed read, it is an ordinary line).
+      const { loadVisitTimes } = await import('@/lib/visit-window-db')
+      change = { ...change, emergency: (await loadVisitTimes(admin, orgId, [change.workOrderId])).by.get(change.workOrderId)?.emergency === true }
+    }
     const label = await labelOf(admin, orgId, change.workOrderId)
     const perCrew = crewLinesFor(change, label, today)
     const db = orgDb(admin, orgId)

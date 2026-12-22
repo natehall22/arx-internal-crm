@@ -9,6 +9,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 
+import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import {
   CustomerNoticeSheet,
@@ -18,6 +19,7 @@ import {
   NotAssignedTray,
   ScheduleJobPanel,
   ScheduleVisitPanel,
+  cardTimeText,
   heldPreview,
   loadSchedule,
   trayItems,
@@ -153,9 +155,10 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       >
         <Link href={href} draggable={false} onClick={openInPanel(() => panel.open(c.jobId ?? c.key))} className="block min-h-tap">
           <span className="flex justify-between gap-2 text-ui-sm">
-            <span className="font-semibold">{c.time ?? (c.start ? 'No time' : 'Not scheduled')}</span>
+            <span className="font-semibold">{(c.timeEnd ? cardTimeText(c) : c.time) ?? (c.start ? 'No time' : 'Not scheduled')}</span>
             <span>{c.hours === null ? (c.start ? 'No hours' : '') : `${c.hours}h`}</span>
           </span>
+          {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
           <span className="mt-1 block break-words text-ui-base font-bold">{c.where}</span>
           <span className="block break-words text-ui-sm">{c.what}</span>
           {c.customerName && c.customerName !== c.where ? <span className="block break-words text-ui-sm">{c.customerName}</span> : null}

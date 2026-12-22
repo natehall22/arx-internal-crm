@@ -26,6 +26,8 @@ import { forgetCrewPage, registerCrewServiceWorker } from '@/lib/service-worker-
 import CrewOutboxBanner from './CrewOutboxBanner'
 import { ROLL_REASONS, type RollReason as RollReasonKey } from '@/lib/work-order-rolls'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
+import type { CrewDrawing } from '@/lib/files/drawings'
+import { formatDate as formatCalendarDay } from '@/lib/format'
 import type { CrewLotItems } from '@/lib/lot-work'
 import LotAddItems from './LotAddItems'
 import AfterPhotosChecklist from './AfterPhotosChecklist'
@@ -38,6 +40,7 @@ import BeforeYouRollCard from './BeforeYouRollCard'
 import type { CrewFleetView } from '@/lib/equipment-logs-db'
 import StopProblemSheet, { type ProblemInput } from './StopProblemSheet'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
+import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 
 export type CrewDayVisit = {
@@ -63,6 +66,10 @@ export type CrewDayVisit = {
   money: CrewMoney | null
   /** Times this visit was rolled to a later day. */
   rolls?: number
+  /** "8:00 AM – 10:00 AM" when the office set an arrival window (company clock); absent = any time. */
+  arrive?: string | null
+  /** An Emergency call (red badge). */
+  emergency?: boolean
 }
 
 /** Money tap state for the visit whose panel is open. */
@@ -112,6 +119,7 @@ export default function CrewDayList({
   timeZone = 'UTC',
   viewerId = null,
   checklists = {},
+  drawings = {},
   fleet = null,
 }: {
   token: string
@@ -157,6 +165,8 @@ export default function CrewDayList({
   checklists?: Record<string, ChecklistRow[]>
   /** Fleet "Before you roll" (company switch `equipment`): this crew's rig and machines vs what today's stops need. Null = no card. */
   fleet?: CrewFleetView | null
+  /** The current Drawings and Permit set per project job id (lib/files/drawings.ts): titles and revision dates only, never a price. */
+  drawings?: Record<string, CrewDrawing[]>
 }) {
   const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
@@ -674,6 +684,32 @@ export default function CrewDayList({
     )
   }
 
+  /** Drawings: the job's current drawings and permit set, one tap each (opens the PDF / picture in the phone's viewer). */
+  function drawingsBox(p: CrewProjectStop | undefined) {
+    const list = p ? drawings[p.jobId] : undefined
+    if (!p || !list?.length) return null
+    return (
+      <div className="mt-3 rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2" data-testid="crew-drawings">
+        <p className="text-base font-bold">Drawings</p>
+        <ul className="mt-1 flex flex-col gap-1">
+          {list.map((d) => (
+            <li key={d.id}>
+              <a
+                href={`/api/crew/day/${encodeURIComponent(token)}/jobs/${encodeURIComponent(p.jobId)}/drawings/${encodeURIComponent(d.id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[48px] flex-col justify-center break-words text-base font-semibold text-[#2c2c2a] underline underline-offset-2"
+              >
+                {d.title}
+                <span className="text-sm font-normal no-underline">{`${d.categoryLabel} · v${d.version}${d.revisionDate ? ` · Rev ${formatCalendarDay(d.revisionDate)}` : ''}`}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
   function readBox(id: string) {
     const p = projectOf(id)
     const v = visitOf(id)
@@ -766,6 +802,8 @@ export default function CrewDayList({
         {p?.lot ? <p className="text-xl font-bold break-words">{p.lot}</p> : null}
         <p className="text-lg font-bold break-words">{s.address ?? 'No address on file'}</p>
         {v ? <p className="text-base">{v.planName}</p> : null}
+        {v?.emergency ? <EmergencyBadge className="mt-1 text-base" /> : null}
+        {v?.arrive ? <p className="text-base font-bold" data-testid="visit-arrive">{`Arrive ${v.arrive}`}</p> : null}
         {p?.jobNumber ? <p className="text-base">Job {p.jobNumber}</p> : null}
         <div className="mt-3 grid grid-cols-2 gap-2">
           {(p ?? v) && (s.address || ((p ?? v)!.lat != null && (p ?? v)!.lng != null)) ? (
@@ -785,6 +823,7 @@ export default function CrewDayList({
           </p>
         ) : null}
         {!on || !clockOn ? readBox(s.id) : null}
+        {drawingsBox(p)}
         {!on && !inGroup && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
           <p className="mt-3 text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
         ) : null}
@@ -1151,6 +1190,12 @@ export default function CrewDayList({
                   <li key={s.id} className="border-t border-[#e5e3dc] py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
                     <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
                     <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
+                    {v?.emergency || v?.arrive ? (
+                      <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
+                        {v.emergency ? <EmergencyBadge /> : null}
+                        {v.arrive ? `Arrive ${v.arrive}` : null}
+                      </p>
+                    ) : null}
                   </li>
                 )
               })}

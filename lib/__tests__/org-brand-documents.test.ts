@@ -105,6 +105,8 @@ describe('brandDocument (letterhead spellings)', () => {
   })
 })
 
+// Hashes moved 2026-12-22 (jspdf 4.2.0 -> 4.2.1, security batch S5): the PDFs were diffed byte for byte and only the /Producer
+// version string and the /ID derived from it changed; content, text and layout are identical.
 describe('PDFs are byte-identical for the original company', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date(pdfGolden.now), doNotFake: ['nextTick', 'setImmediate'] }))
   afterEach(() => jest.useRealTimers())

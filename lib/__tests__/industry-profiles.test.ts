@@ -11,6 +11,7 @@ import {
   TERM_KEYS,
   TERM_LABELS,
 } from '@/lib/industry-profiles'
+import { afterPhotosOn } from '@/lib/after-photos'
 import { LAND_UNITS, unitNeedsQuantity } from '@/lib/price-list'
 import { DEFAULT_ORG_FEATURES, ORG_FEATURE_KEYS, resolveOrgFeatures } from '@/lib/org-features'
 import { applyTodayProfile, clientOrgProfile, coerceClientOrgProfile, defaultOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
@@ -165,6 +166,41 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
 
   it('trades: lawn care, landscaping, tractor / land work, clean-up, soft wash / pressure washing', () => {
     expect(profileTradeSeeds('lawn_landscape').map((x) => x.label)).toEqual(['Lawn care', 'Landscaping', 'Tractor / land work', 'Clean-up', 'Soft wash / pressure washing'])
+  })
+})
+
+describe('service trades profile (plumbing, HVAC, electrical)', () => {
+  const svc = resolveOrgProfile({ profile: { id: 'service_trades', version: 1 } })
+
+  it('switches: service modules on; door knocking, incentives, yard measuring, materials step and roof-only off', () => {
+    const on = ['servicePlans', 'timeTracking', 'hourlyBilling', 'customerMessages', 'customerPortal', 'quoteApproval', 'reminders', 'equipment', 'inventory', 'onlinePayments']
+    for (const k of ORG_FEATURE_KEYS) expect([k, svc.features[k]]).toEqual([k, on.includes(k)])
+    // texting stays the company's own switch (needs a registered number)
+    expect(resolveOrgProfile({ profile: { id: 'service_trades' }, features: { texting: true } }).features.texting).toBe(true)
+  })
+
+  it('words, menu, units and trades', () => {
+    expect([t(svc, 'visit'), t(svc, 'inspection'), t(svc, 'proposal'), t(svc, 'job'), t(svc, 'subLabel'), t(svc, 'customerLabel')]).toEqual(['Service call', 'Estimate', 'Quote', 'Job', 'Tech', 'Customer'])
+    const nav = visibleNav(owner({ features: svc.features, profile: clientOrgProfile(svc) }))
+    expect(nav.sections.map((s) => s.id).slice(0, 4)).toEqual(['today', 'jobs', 'customers', 'quotes'])
+    expect(nav.sections.find((s) => s.id === 'jobs')!.children.map((c) => c.href)).toContain('/ops/schedule')
+    expect(nav.canvass).toBe(false)
+    expect(svc.pricebook.units.map((u) => u.value)).toEqual(['each', 'job', 'hour'])
+    expect(profileTradeSeeds('service_trades').map((x) => x.label)).toEqual(['Plumbing', 'HVAC', 'Electrical', 'Drain & sewer', 'Install & replacement'])
+    expect(afterPhotosOn(null, svc.id)).toBe(false)
+  })
+
+  it('switching a company to it keeps its own switches and deletes nothing', () => {
+    const plan = planProfileSwitch({ features: { canvassing: true, equipment: false } }, [...DEFAULT_ORG_TRADES], 'service_trades')
+    expect(plan.features.find((f) => f.key === 'canvassing')).toMatchObject({ now: true, after: true, keptByOwnSwitch: true })
+    expect(plan.features.find((f) => f.key === 'equipment')).toMatchObject({ after: false, keptByOwnSwitch: true })
+    expect(plan.trades).toEqual({ add: ['Plumbing', 'HVAC', 'Electrical', 'Drain & sewer', 'Install & replacement'], turnOn: [], keep: ['Roofing', 'Gutters', 'Siding', 'Windows', 'Other'] })
+    expect(planOrgTradesAddOnly([...DEFAULT_ORG_TRADES], profileTradeSeeds('service_trades')).deactivate).toEqual([])
+  })
+
+  it('the company seed accepts it', () => {
+    const ok = parseCompanySeedInput({ org: { name: 'X', phone: '1', email: 'a@b.co', address: 'y' }, owner: { email: 'o@b.co', fullName: 'O' }, profile: 'service_trades' })
+    expect(ok.ok && ok.input.profile).toBe('service_trades')
   })
 })
 
@@ -399,7 +435,7 @@ describe('one crew list, one materials step', () => {
   it('only roofing keeps the legacy Crews screen; every other profile has one crew list (Subcontractors)', () => {
     expect(resolveOrgProfile({}).settingsHidden).not.toContain('/admin/crews')
     expect(resolveOrgProfile({ profile: { id: 'roofing' } }).settingsHidden).not.toContain('/admin/crews')
-    for (const id of ['lawn_landscape', 'exterior_cleaning', 'home_builder'] as const) {
+    for (const id of ['lawn_landscape', 'exterior_cleaning', 'home_builder', 'service_trades'] as const) {
       expect(resolveOrgProfile({ profile: { id } }).settingsHidden).toContain('/admin/crews')
     }
   })

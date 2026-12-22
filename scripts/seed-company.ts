@@ -8,7 +8,7 @@
  * `npx tsx --env-file=.env.company scripts/seed-company.ts …`). If that env sets DEPLOYMENT_ORG_ID, the run refuses any
  * other org. An org that already has jobs, deals or customers needs --allow-existing; a second super admin needs
  * --add-owner. A new owner login gets SEED_OWNER_PASSWORD from the environment, else a random password printed once.
- * Optional "profile" (roofing | lawn_landscape | exterior_cleaning | home_builder, lib/industry-profiles.ts) sets the
+ * Optional "profile" (roofing | lawn_landscape | exterior_cleaning | home_builder | service_trades, lib/industry-profiles.ts) sets the
  * industry profile and, when "trades" is left out, its starting trades; `--profile=<id>` overrides the file.
  *
  *   npm run seed:company -- --demo [--apply] [--reset] [--i-know-this-is-prod] [--name="…"] [--logo-url=https://…] [--profile=<id>]

@@ -34,6 +34,7 @@ import {
 } from '@/lib/solar-roof-mask-facets'
 import { fetchStaticSatelliteMapBase64 } from '@/lib/static-satellite-map'
 import { LOW_SLOPE_DEGREES, pitchMultiplierFromDegrees } from '@/lib/public-estimate-pitch'
+import { googleMapsServerKey } from '@/lib/google-server-key'
 
 export { isPublicEstimateManualMeasureRequired } from '@/lib/public-estimate-manual-measure'
 
@@ -43,7 +44,7 @@ export const INSTANT_ESTIMATE_VERSION = 'ie-2026-11a'
 type GeocodeResult = { lat: number; lng: number; formatted_address: string; location_type: string | null }
 
 async function geocodeAddressDetailed(address: string): Promise<GeocodeResult | null> {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const apiKey = googleMapsServerKey()
   if (!apiKey || !address.trim()) return null
   try {
     const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
@@ -305,7 +306,7 @@ export async function measurePublicRoofEstimate(
   const address = addressInput.trim()
   if (!address) return { ok: false, reason: 'missing_address' }
 
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const apiKey = googleMapsServerKey()
   if (!apiKey) return { ok: false, reason: 'missing_api_key' }
 
   const known = Number.isFinite(opts.lat) && Number.isFinite(opts.lng)

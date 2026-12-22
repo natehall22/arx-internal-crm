@@ -864,6 +864,7 @@ const plan = (over: Record<string, unknown>) => ({
 export const HARNESS_SERVICE_PLANS = {
   ready: true,
   canEdit: true,
+  emergencyReady: true,
   prices: true,
   properties: [{ id: 'prop-1', name: 'Main office · 2410 Crawfordville Hwy' }, { id: 'prop-2', name: 'Rental on Oak · 88 Oak Ridge Rd' }],
   trades: HARNESS_PLAN_TEMPLATES.trades,
@@ -889,9 +890,11 @@ export const HARNESS_VISITS = {
   from: '2026-11-10',
   to: '2026-11-16',
   canEdit: true,
+  emergencyReady: true,
   crews: [{ id: 'sub-1', name: 'Green Team', hasPhoneLink: true, phone: '(850) 555-0101' }, { id: 'sub-2', name: 'Blue Team', hasPhoneLink: false, phone: null }],
   visits: [
-    visit({ id: 'v1' }),
+    // A same-day emergency with an arrival window (Service trades, 2026-12-22).
+    visit({ id: 'v1', arriveStart: '08:00', arriveEnd: '10:00', emergency: true }),
     visit({ id: 'v2', planName: 'Biweekly mowing', address: '88 Oak Ridge Rd, Crawfordville, FL 32327', routePosition: 5, status: 'completed', photoCount: 3, accessNotes: null }),
     visit({ id: 'v3', planName: 'Hedges', status: 'skipped', skipReason: 'rain', routePosition: null, accessNotes: null }),
     visit({ id: 'v4', planName: 'Roof & gutter care', step: 'inspection', stepLabel: 'Roof inspection', resultOptions: GYR, subId: null, subName: null, userId: 'u-insp', userName: 'Dana Inspector', scheduledDate: '2026-11-12', plannedDate: '2026-11-10', routePosition: null }),
@@ -900,7 +903,7 @@ export const HARNESS_VISITS = {
 }
 
 export const HARNESS_CREW_DAY = [
-  { id: 'v1', planName: 'Weekly mowing & edging', address: '2410 Crawfordville Hwy, Crawfordville, FL 32327', lat: 30.17, lng: -84.37, accessNotes: 'Gate code 4421. Dog in back yard.', status: 'scheduled', skipReason: null, photoCount: 0, routePosition: 1, resultOptions: [] },
+  { id: 'v1', planName: 'Weekly mowing & edging', address: '2410 Crawfordville Hwy, Crawfordville, FL 32327', lat: 30.17, lng: -84.37, accessNotes: 'Gate code 4421. Dog in back yard.', status: 'scheduled', skipReason: null, photoCount: 0, routePosition: 1, resultOptions: [], arrive: '8:00 AM – 10:00 AM', emergency: true },
   { id: 'v2', planName: 'Biweekly mowing', address: '88 Oak Ridge Rd, Crawfordville, FL 32327', lat: null, lng: null, accessNotes: null, status: 'completed', skipReason: null, photoCount: 2, routePosition: 2, resultOptions: [] },
   { id: 'v3', planName: 'Clean-up check — Hedges', address: '5 Old Shell Rd, Medart, FL 32327', lat: null, lng: null, accessNotes: null, status: 'scheduled', skipReason: null, photoCount: 0, routePosition: null, resultOptions: [{ key: 'pass', label: 'Passed', tone: 'good' }, { key: 'fail', label: 'Needs a return trip', tone: 'bad' }] },
 ].map((v) => ({ officeNotes: null, checklist: [], money: null, ...v })) // the v2 fields every real visit carries

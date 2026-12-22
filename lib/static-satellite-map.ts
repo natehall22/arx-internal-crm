@@ -4,6 +4,7 @@
  * Server-only fetch helpers live in `static-satellite-map.server.ts` (Sharp).
  */
 import type { GeoBounds } from '@/lib/roof-measure-map-zoom'
+import { googleMapsServerKey } from '@/lib/google-server-key'
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -69,7 +70,7 @@ export async function fetchStaticSatelliteMapBase64(params: {
   sizeW: number
   sizeH: number
 }): Promise<string> {
-  const mapsKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const mapsKey = googleMapsServerKey()
   if (!mapsKey) {
     throw new Error('Google Maps API key missing on server')
   }

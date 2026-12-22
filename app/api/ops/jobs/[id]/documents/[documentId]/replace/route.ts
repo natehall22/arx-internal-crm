@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
-import { createReplacementDocumentVersion, DocumentRowForVersioning } from '@/lib/files/documents'
+import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
 
 export const runtime = 'nodejs'
 
@@ -35,16 +35,8 @@ export async function POST(
       return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     }
 
-    const { data: existingDocument } = await supabase
-      .from('documents')
-      .select(
-        'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version'
-      )
-      .eq('id', existingDocumentId)
-      .eq('org_id', profile.org_id)
-      .eq('job_id', jobId)
-      .is('deleted_at', null)
-      .single()
+    // Only the current (active) version can be replaced; its share tick is read so the new version keeps it.
+    const existingDocument = await loadReplaceSource(supabase, { orgId: profile.org_id, jobId, documentId: existingDocumentId })
 
     if (!existingDocument) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
@@ -90,7 +82,7 @@ export async function POST(
     }
 
     const versionPayloads = createReplacementDocumentVersion({
-      previous: existingDocument as DocumentRowForVersioning,
+      previous: existingDocument,
       storagePath,
       filename: file.name,
       fileSize: file.size,
@@ -99,14 +91,22 @@ export async function POST(
       versionNote: versionNoteRaw ? String(versionNoteRaw) : null,
     })
 
-    const { error: supersedeError } = await supabase
+    // Conditional: a second tab (or a double tap) that replaces the same version finds it already superseded and stops,
+    // instead of leaving two current versions.
+    const { data: superseded, error: supersedeError } = await supabase
       .from('documents')
       .update(versionPayloads.previousDocumentUpdate)
       .eq('id', existingDocumentId)
       .eq('org_id', profile.org_id)
+      .eq('status', 'active')
+      .select('id')
 
     if (supersedeError) {
       return NextResponse.json({ error: supersedeError.message }, { status: 500 })
+    }
+    if (!superseded || superseded.length === 0) {
+      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
+      return NextResponse.json({ error: 'A newer version was just uploaded. Refresh to see it.' }, { status: 409 })
     }
 
     const { data: newDocument, error: newDocumentError } = await supabase
@@ -125,6 +125,7 @@ export async function POST(
         .update({ status: 'active' })
         .eq('id', existingDocumentId)
         .eq('org_id', profile.org_id)
+        .eq('status', 'superseded')
 
       await supabase.storage.from(FILES_BUCKET).remove([storagePath])
 

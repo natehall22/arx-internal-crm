@@ -8,6 +8,7 @@ import { hideTierPrices, loadPlanEditorOptions } from '@/lib/service-plans-optio
 import { isOneOffPlan, redactPlanPrices, visitHorizon, ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadPlanEquipment } from '@/lib/truck-sheet-db'
+import { emergencyReady } from '@/lib/visit-window-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,9 +25,10 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   if (ctx instanceof Response) return ctx
   if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
   if (!(await customerInOrg(ctx.admin, ctx.orgId, params.id))) return notFound()
-  const [plans, options] = await Promise.all([
+  const [plans, options, emergencyOn] = await Promise.all([
     loadServicePlans(ctx.admin, ctx.orgId, { customerId: params.id }),
     loadPlanEditorOptions(ctx.admin, ctx.orgId, ctx.access, params.id),
+    emergencyReady(ctx.admin, ctx.orgId),
   ])
   // Each plan's default machines (read apart from the plan columns so a company without the database update still loads its plans).
   const machinesByPlan = await loadPlanEquipment(ctx.admin, ctx.orgId, plans.plans.map((p) => p.id))
@@ -48,6 +50,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     oneOffs,
     plans: plans.plans.filter((p) => !isOneOffPlan(p)).map((p) => ({ ...redactPlanPrices(p, ctx.access.prices), pricing: hideTierPrices(p.pricing, ctx.access.prices), equipment_item_ids: machinesByPlan.get(p.id) ?? null })),
     canEdit: ctx.access.edit,
+    /** The one-off visit sheet may offer Emergency (migration 202612220210 applied); the arrival window always shows. */
+    emergencyReady: emergencyOn,
     ...options,
   })
 }

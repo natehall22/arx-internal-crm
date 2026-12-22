@@ -39,7 +39,7 @@ export function getSupabaseSessionFromCookies(req: NextRequest): Record<string, 
 }
 
 /**
- * Prefer `Authorization: Bearer` (same token the calendar gets from /api/calendar/profile),
+ * Prefer `Authorization: Bearer` (the iPhone app; web pages no longer hold a token, security audit M1),
  * then the session cookie. Prevents 401 on PATCH when the cookie is missing or stale while
  * the client still holds a valid access token.
  */

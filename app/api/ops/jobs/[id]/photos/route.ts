@@ -1,6 +1,7 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { crewPhotosShared } from '@/lib/portal/sharing'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -85,7 +86,7 @@ export async function GET(
     const { data: withOriginal, error: originalError } = await supabase.from('photos').select('id, storage_path, original_path').eq('org_id', profile.org_id).eq('job_id', jobId).not('original_path', 'is', null).is('deleted_at', null)
     const originalIds = new Set(originalError ? [] : ((withOriginal || []) as Array<{ id: string; storage_path: string | null; original_path: string | null }>).filter((r) => r.original_path && r.original_path !== r.storage_path).map((r) => r.id))
     const portal = { on: portalOn, canShare, crewPhotos: canShare ? await crewPhotosShared(supabase, profile.org_id, jobId) : false }
-    return NextResponse.json({ photos: photosWithUploaderNames.map((p) => ({ ...p, shared_with_customer: sharedIds.includes(p.id), has_original: originalIds.has(p.id) })), portal })
+    return NextResponse.json({ photos: photosWithUploaderNames.map((p) => ({ ...p, shared_with_customer: sharedIds.includes(p.id), has_original: originalIds.has(p.id) })), portal, photosRequired: await loadJobPhotosRequired(supabase, profile.org_id) })
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to load photos' },

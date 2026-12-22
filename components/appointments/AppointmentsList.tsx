@@ -81,7 +81,6 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [canReassign, setCanReassign] = useState(false)
-  const [sessionAccessToken, setSessionAccessToken] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reassignModal, setReassignModal] = useState<Appointment | null>(null)
   const [newCloserId, setNewCloserId] = useState('')
@@ -133,23 +132,9 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
     if (!reassignModal || !newCloserId) return
     setReassigning(true)
     try {
-      // Refresh the session token first: a stale cookie on a long-idle page causes silent 401s.
-      let token = sessionAccessToken
-      try {
-        const profileRes = await fetch('/api/calendar/profile')
-        if (profileRes.ok) {
-          const fresh = await profileRes.json()
-          if (fresh?.access_token) {
-            token = fresh.access_token
-            setSessionAccessToken(fresh.access_token)
-          }
-        }
-      } catch {
-        // proceed with the cookie fallback on the server
-      }
       const response = await fetch(`/api/appointments/${reassignModal.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ new_closer_id: newCloserId }),
       })
       if (response.status === 401) {

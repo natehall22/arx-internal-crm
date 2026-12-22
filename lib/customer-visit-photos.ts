@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
+import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -75,7 +75,7 @@ export async function loadCustomerJobPhotos(
   }
   const crew = Array.from(new Set(crewJobIds)).filter((id) => jobs.includes(id))
   if (crew.length) {
-    let q = db.from('photos').select(COLS).in('job_id', crew).not('work_order_id', 'is', null).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS]).is('deleted_at', null)
+    let q = db.from('photos').select(COLS).in('job_id', crew).not('work_order_id', 'is', null).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG]).is('deleted_at', null)
     if (opts.photoId) q = q.eq('id', opts.photoId)
     take((await q.order('created_at', { ascending: false }).limit(limit)).data)
   }

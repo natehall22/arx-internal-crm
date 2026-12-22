@@ -985,6 +985,15 @@ const SCREENS: Screen[] = [
       { name: 'visit-machines', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Machines', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Different machines for this visit'); await p.getByLabel('Different machines for this visit').check(); await p.waitForSelector('[role=dialog] >> text=Backpack blower') } },
       { name: 'crew-links', run: async (p) => { await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Crew phone links' }).click(); await p.getByRole('button', { name: 'Make link' }).first().click(); await p.getByRole('button', { name: 'Copy' }).waitFor() } },
       { name: 'more', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.waitForSelector('text=Add photos (drop or tap)') } },
+      { name: 'visit-time', run: async (p) => {
+        // Arrival window + Emergency on a visit (Service trades, 2026-12-22): the badge on the row, then the sheet from More.
+        await p.waitForSelector('[data-testid=emergency-badge] >> visible=true')
+        await p.waitForSelector('text=Arrive 8:00 AM – 10:00 AM >> visible=true')
+        await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click()
+        await p.getByRole('button', { name: 'Arrival time', exact: true }).first().click()
+        await p.waitForSelector('[role=dialog] >> text=Arrival window (optional)')
+        await p.getByRole('dialog').getByLabel('Emergency').waitFor()
+      } },
       { name: 'new-customer', run: async (p) => { await p.getByRole('button', { name: '+ Add visit' }).click(); await p.getByRole('button', { name: 'New customer + plan', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=Customer name *') } },
       { name: 'one-off-visit', run: async (p) => {
         await p.route('**/api/customers/search*', (route) => route.fulfill(json({ customers: [{ id: 'cust-1', name: 'Pat Lee', phone: '7045550101' }] })))
@@ -993,6 +1002,7 @@ const SCREENS: Screen[] = [
         await p.getByLabel('Customer *').fill('Pat')
         await p.getByRole('button', { name: /Pat Lee/ }).click()
         await p.waitForSelector('[role=dialog] >> text=Notes for the crew')
+        await p.waitForSelector('[role=dialog] >> text=Arrival window (optional)')
         await p.getByRole('button', { name: 'Add visit', exact: true }).waitFor()
       } },
     ] },
@@ -1080,6 +1090,8 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
+      // The office's arrival window and the Emergency badge on the open stop (Service trades, 2026-12-22).
+      { name: 'arrival-emergency', run: async (p) => { await p.getByTestId('visit-arrive').first().waitFor(); await p.waitForSelector('[data-testid=emergency-badge] >> visible=true') } },
       { name: 'skip-undo', run: async (p) => { await p.getByRole('button', { name: 'Skip / Problem' }).first().click(); await p.getByRole('button', { name: 'Rain / weather' }).click(); await p.getByRole('button', { name: 'Undo' }).waitFor() } },
       // One stop open at a time: the later stop is "Up next" with no Start / Finish of its own.
       { name: 'next-stop-only', run: async (p) => {
