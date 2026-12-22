@@ -89,6 +89,8 @@ export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts:
     if (age < ACTIVE_WITHIN_MS) return { tier: 'active', text: `Active ${minutes(age)} min ago`, tone: 'muted', online: false, alert: false }
     return { tier: 'offline', text: `Offline · last seen ${lastSeenLabel(s.lastSeenAt, now, timeZone)}`, tone: 'muted', online: false, alert: false }
   }
+  // Before users.last_seen_at exists nobody can be called offline (the heartbeat is not recorded yet): say what IS known.
+  if (s.lastSeenAt === undefined) return { tier: 'offline', text: 'No activity today', tone: 'muted', online: false, alert: false }
   return { tier: 'offline', text: 'Offline', tone: 'muted', online: false, alert: false }
 }
 

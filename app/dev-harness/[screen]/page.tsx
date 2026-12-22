@@ -134,7 +134,8 @@ import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
 import CategoryField from '@/components/categories/CategoryField'
 import CustomFieldsClient from '@/app/admin/custom-fields/CustomFieldsClient'
 import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
-import { HARNESS_BOARD_13, HARNESS_BOARD_13_OFFICE } from '@/e2e/fixtures'
+import { HARNESS_BOARD_13, HARNESS_BOARD_13_OFFICE, HARNESS_BUILDERS_CLOSER, HARNESS_BUILDERS_OWNER } from '@/e2e/fixtures'
+import BuildersView from '@/components/builders/BuildersView'
 import LotJobCard from '@/components/ops/LotJobCard'
 import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
@@ -613,6 +614,14 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto max-w-3xl p-3">
           <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, poRequired: true, stage: 'done', stageIndex: 3, lotLine: 'Lot: Done · 1 of 1 crew done' }} />
+        </div>
+      )
+    // The panel's GET /api/builders/[id] is mocked by the test (HARNESS_BUILDER_PANEL_OWNER / _CLOSER).
+    case 'builders':
+    case 'builders-closer':
+      return (
+        <div className="mx-auto flex max-w-[1600px] flex-col gap-4 p-4">
+          <BuildersView list={params.screen === 'builders' ? HARNESS_BUILDERS_OWNER : HARNESS_BUILDERS_CLOSER} />
         </div>
       )
     case 'development-board-13':

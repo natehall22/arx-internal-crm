@@ -8,6 +8,7 @@
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import { appointmentsWord, BASE_NAV_ORDER, type NavSectionId, type Terms } from '@/lib/industry-profiles'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { FIELD_ROLE_SLUGS } from '@/lib/permissions'
 
 export type NavContext = {
   /** Permissions loaded and (for non-superusers) known. While false, permission-gated items stay hidden (fail closed). */
@@ -131,6 +132,13 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Customers',
     children: [
       { href: '/customers', label: 'Customers', show: (c) => c.permsReady && (has(c, 'customers:view', 'customers:edit') || c.flags.customerRecords) },
+      // Builder customers as cards with the lots drill-down (app/builders). Property tools only (explicit true); never field roles (the
+      // page re-checks with the full field-role rule, custom role names included).
+      {
+        href: '/builders',
+        label: 'Builders',
+        show: (c) => c.features?.projectTools === true && c.permsReady && !FIELD_ROLE_SLUGS.includes(String(c.role ?? '').toLowerCase()) && (has(c, 'customers:view', 'customers:edit') || c.flags.customerRecords),
+      },
     ],
   },
   {
@@ -262,7 +270,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
     slots: [
       { key: 'pipeline', from: 'pipeline' },
       { key: 'quotes', from: '/proposals' },
-      { key: 'builders' },
+      { key: 'builders', from: '/builders' },
       { key: 'customers', from: '/customers' },
       { key: 'canvass', from: '/canvass' },
       { key: 'inside-sales', from: '/inside-sales' },
