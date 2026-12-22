@@ -269,7 +269,10 @@ export function undoRequests(card: DispatchCard, applied: readonly MoveRequest[]
   if (card.kind === 'trade') {
     if (!applied.some((r) => r.url === '/api/ops/install-schedule/assign')) return out
     const expect = { scheduledDate: newStart, subId: newCrew }
-    out.push(card.start && oldCrew ? { url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: oldCrew, scheduledDate: card.start, installDays: card.installDays, expect } } : { url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, expect } })
+    if (card.start && oldCrew) out.push({ url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: oldCrew, scheduledDate: card.start, installDays: card.installDays, expect } })
+    // Dated but no crew (from Not assigned): back to no crew on its OWN day; the undated tray: back to no day.
+    else if (card.start) out.push({ url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, keepDate: true, scheduledDate: card.start, expect } })
+    else out.push({ url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, expect } })
     return out
   }
   const moved = applied.some((r) => r.body.action === 'move')

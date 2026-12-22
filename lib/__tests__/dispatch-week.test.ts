@@ -145,6 +145,11 @@ describe('one writer per thing, and Undo through the same writer', () => {
     const q = trayCards([{ id: 'q', job_id: 'j', job_number: '26-9', trade: 'grading', customer_name: 'B', address_text: null, job_status: 'sold' }], '2027-03-15', (s) => s)[0]
     const qt = { fromDay: null, day: '2027-03-16', crew: 'c1' }
     expect(undoRequests(q, moveRequests(q, qt), qt)).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 'q', expect: { scheduledDate: '2027-03-16', subId: 'c1' } } }])
+    // Dated, no crew (Not assigned): back to no crew on its OWN day, never to no day.
+    const dated = card([trade({ id: 't7', assigned_sub_id: null })], 'wo:t7')
+    expect(dated.column).toBe(UNASSIGNED)
+    const dt = { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c1' }
+    expect(undoRequests(dated, moveRequests(dated, dt), dt)).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 't7', keepDate: true, scheduledDate: '2027-03-15', expect: { scheduledDate: '2027-03-17', subId: 'c1' } } }])
     const v = card([], 'visit:v1', [visit({ subId: null, subName: null })])
     const vt = { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' }
     const both = moveRequests(v, vt)
