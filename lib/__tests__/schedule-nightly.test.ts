@@ -31,7 +31,8 @@ function seed(over: Record<string, unknown> = {}) {
     {
       orgs: [{ id: ORG, phone: null, install_scheduling_user_id: null, install_scheduling_calendar_id: null, settings: {}, timezone: TZ }],
       org_trades: [{ org_id: ORG, slug: 'grading', label: 'Grading', sort: 1, active: true, match_keywords: [] }],
-      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0201', customer_id: 'c1', job_type: 'grading', status: 'scheduled', address_text: '9 Lot Ln', scheduled_date: '2026-11-13', install_days: 1, assigned_sub_id: 's1', cancelled_at: null }],
+      production_jobs: [{ id: 'j1', org_id: ORG, project_id: 'pr1', job_number: '26-0201', customer_id: 'c1', job_type: 'grading', status: 'scheduled', address_text: '9 Lot Ln', scheduled_date: '2026-11-13', install_days: 1, assigned_sub_id: 's1', cancelled_at: null }],
+      projects: [{ id: 'pr1', org_id: ORG, opportunity_id: null }],
       work_orders: [visit('w1')],
       service_plans: [{ id: 'p1', org_id: ORG, status: 'active', start_date: null, end_date: null, one_off: false }],
       sub_contractors: [{ id: 's1', org_id: ORG, company_name: 'Grade Crew', scheduling_email: 'g@example.test', active: true }],

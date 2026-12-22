@@ -19,6 +19,7 @@ import {
   formatCardValue,
   isClassicCard,
   isDashboardCard,
+  isDrawableCard,
   type CardData,
   type DashboardAudience,
   type DashboardCard,
@@ -30,6 +31,8 @@ export type TodayRole = DashboardRole
 export const TODAY_ROLE_LABELS: Record<TodayRole, string> = { owner: 'Owners', ops: 'Office / operations', sales: 'Sales' }
 export const MAX_TODAY_CARDS = 10
 
+/** Today's panels (drawn whole, not as a number tile): lib/dashboard-cards.ts `todayPanel`. */
+export const TODAY_PANEL_KEYS = ['financial-performance', 'operations-pulse'] as const
 /**
  * The cards each role starts with on Today (2026-12-22). Owner rule "don't touch working features": every role first keeps EXACTLY
  * the tiles Today showed it before, then gets the new cards beside them.
@@ -40,8 +43,9 @@ export const MAX_TODAY_CARDS = 10
  * Crew keep My day (+ the profile tiles, drawn by the page's old path), setters their door numbers.
  */
 export const TODAY_NEW_CARDS: Record<TodayRole, readonly string[]> = {
-  owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'],
-  ops: ['jobs-today', 'office-not-assigned', 'unpaid-overdue'],
+  // + the two panels from Evan's demo (owner 2026-12-22): Financial performance (reports:financials only) and Operations pulse.
+  owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active', ...TODAY_PANEL_KEYS],
+  ops: ['jobs-today', 'office-not-assigned', 'unpaid-overdue', ...TODAY_PANEL_KEYS],
   sales: ['deals-by-stage', 'open-pipeline', 'win-rate'],
 }
 /** The profile's old tile keys (lib/industry-profiles.ts TodayTileKey) → the catalog card that draws the same number. */
@@ -65,8 +69,10 @@ const SETTING_KEY: Record<TodayRole, string> = { owner: 'todayCardsOwner', ops: 
 export const TODAY_MARGIN_TARGET_KEY = 'todayMarginTarget'
 export const TEAM_STATUS_KEY = 'teamStatus'
 
-/** A catalog card that can stand as ONE number on Today: a number tile, a table (its first column added up) or a list (its count). */
+/** A catalog card that can stand on Today: ONE number (a number tile, a table's first column added up, a list's count) or a panel. */
 export function isTodayCard(c: DashboardCard): boolean {
+  // A panel (Financial performance, Operations pulse) is Today-only and drawn whole.
+  if (c.todayPanel) return isDrawableCard(c)
   if (!isDashboardCard(c) || isClassicCard(c) || c.source.kind === 'widget') return false
   // The monthly goal is a ring with two measures, not one number.
   if (c.source.kind === 'loader' && c.source.loader === 'goals') return false

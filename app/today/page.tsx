@@ -88,7 +88,10 @@ export default async function TodayPage() {
     ? orgSettingsPromise.then(async (settings) => ((await canViewTeamStatus(admin, profile as never, perms, settings)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
     : Promise.resolve(null)
   // Today's crews: owners and office (not a category-limited person: the schedule is company-wide). A failed read hides the card.
-  const crewsPromise = (kind === 'owner' || kind === 'ops') && !categoryScopeOf(profile).limited ? loadTodaysCrews(admin, profile.org_id, orgProfile.features).catch((e) => { console.error('today: crews failed', e); return null }) : Promise.resolve(null)
+  // The Operations pulse card (owner sets it per role) draws the same rows with its donut, so it replaces this list when it is on.
+  const crewsPromise = (kind === 'owner' || kind === 'ops') && !categoryScopeOf(profile).limited
+    ? kpisPromise.then((k) => (k?.pulse ? null : timeZonePromise.then((timeZone) => loadTodaysCrews(admin, profile.org_id, orgProfile.features, new Date(), { timeZone })))).catch((e) => { console.error('today: crews failed', e); return null })
+    : Promise.resolve(null)
   const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
   const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
   // Waiting for a signature (never rejects; a failed read is an empty queue).
@@ -175,7 +178,7 @@ export default async function TodayPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} />
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
