@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { dealInScope, type CategoryScope } from '@/lib/category-scope'
 import { selectWithVisibleCol } from '@/lib/threads/private-columns'
 import { canReadMessage, canReadRowOnDeal, type Audience, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
+import { dealIdsForJobs, jobIdsForDeal, rowOnDeal } from '@/lib/threads/job-notes'
 
 /**
  * THE read path for deal conversations (Customer File Activity tab, API, search results).
@@ -71,6 +72,7 @@ export function effectiveOrigin(row: { origin: string | null; type: string; user
 type Row = {
   id: string
   opportunity_id: string | null
+  production_job_id?: string | null
   user_id: string | null
   type: string
   body: string | null
@@ -92,7 +94,7 @@ type Row = {
 }
 
 const COLS =
-  'id, opportunity_id, user_id, type, body, created_at, audience, origin, priority, restricted_pricing, reply_to_id, mentioned_user_ids, visible_user_ids, pinned_at, pin_scope, pin_expires_at, edited_at, deleted_at, deleted_user_name, users(full_name)'
+  'id, opportunity_id, production_job_id, user_id, type, body, created_at, audience, origin, priority, restricted_pricing, reply_to_id, mentioned_user_ids, visible_user_ids, pinned_at, pin_scope, pin_expires_at, edited_at, deleted_at, deleted_user_name, users(full_name)'
 
 export function toMessage(row: Row): ThreadMessage {
   const u = Array.isArray(row.users) ? row.users[0] : row.users
@@ -189,11 +191,18 @@ export async function getTimeline(
 ): Promise<Timeline> {
   const limit = Math.min(Math.max(filters.limit ?? PAGE, 1), MAX_PAGE)
   const scope: TimelineScope = filters.scope === 'customer' && deal.customer_id ? 'customer' : 'deal'
+  // Notes written on one of this deal's jobs while it had no deal belong to this conversation (`rowOnDeal`).
+  const dealJobIds = scope === 'deal' ? await jobIdsForDeal(admin, viewer.orgId, deal.id) : []
 
   // Over-fetch: rows the viewer may not read are dropped below, and a page must still fill.
   const { data, error } = await selectWithVisibleCol(COLS, (cols) => {
     let q = admin.from('activities').select(cols).eq('org_id', viewer.orgId).is('referral_partner_id', null)
-    q = scope === 'customer' ? q.eq('customer_id', deal.customer_id as string) : q.eq('opportunity_id', deal.id)
+    q =
+      scope === 'customer'
+        ? q.eq('customer_id', deal.customer_id as string)
+        : dealJobIds.length
+          ? q.or(`opportunity_id.eq.${deal.id},production_job_id.in.(${dealJobIds.join(',')})`)
+          : q.eq('opportunity_id', deal.id)
     if (filters.before) q = q.lt('created_at', filters.before)
     return q.order('created_at', { ascending: false }).limit(limit * 3 + 1)
   })
@@ -201,18 +210,24 @@ export async function getTimeline(
 
   const dealRef: DealRef = dealRefOf(deal)
   // "All deals" mixes deals: each row is checked against ITS OWN deal, never the one that happens to be open.
-  const rowDeals = scope === 'customer' ? await dealRefsFor(admin, viewer.orgId, ((data ?? []) as unknown as Row[]).map((r) => r.opportunity_id).filter((x): x is string => !!x)) : null
+  // A no-deal job note whose job has a deal now is read as on that deal.
+  const fetched = (data ?? []) as unknown as Row[]
+  const jobDeal = scope === 'customer' ? await dealIdsForJobs(admin, viewer.orgId, fetched.filter((r) => !r.opportunity_id && r.production_job_id).map((r) => r.production_job_id as string)) : new Map<string, string>()
+  const dealOf = (r: Row): string | null => r.opportunity_id ?? (r.production_job_id ? jobDeal.get(r.production_job_id) ?? null : null)
+  const rowDeals = scope === 'customer' ? await dealRefsFor(admin, viewer.orgId, fetched.map(dealOf).filter((x): x is string => !!x)) : null
   const refFor = (row: Row): DealRef | 'none' => {
     if (!rowDeals) return dealRef
-    if (!row.opportunity_id) return 'none'
-    return rowDeals.get(row.opportunity_id) ?? 'none'
+    const d = dealOf(row)
+    if (!d) return 'none'
+    return rowDeals.get(d) ?? 'none'
   }
   const wanted = filters.audiences?.length ? new Set(filters.audiences) : null
   const visible: ThreadMessage[] = []
   let hiddenSalesCount = 0
   let lastSeen: string | null = null
-  for (const row of (data ?? []) as unknown as Row[]) {
+  for (const row of fetched) {
     lastSeen = row.created_at
+    if (scope === 'deal' && !rowOnDeal(row, deal.id, dealJobIds)) continue
     const msg = toMessage(row)
     const ref = refFor(row)
     // A row with no deal of its own (customer-level note) is only for people who are not scoped to their own deals.
@@ -258,6 +273,8 @@ export async function getPinned(
   deal: NonNullable<Awaited<ReturnType<typeof loadDeal>>>,
   now = Date.now()
 ): Promise<ThreadMessage[]> {
+  const dealJobIds = await jobIdsForDeal(admin, viewer.orgId, deal.id)
+  const jobsOr = dealJobIds.length ? `,production_job_id.in.(${dealJobIds.join(',')})` : ''
   const { data: pinRows } = await selectWithVisibleCol(COLS, (cols) =>
     admin
       .from('activities')
@@ -267,17 +284,20 @@ export async function getPinned(
       .is('deleted_at', null)
       .or(
         deal.customer_id
-          ? `opportunity_id.eq.${deal.id},and(customer_id.eq.${deal.customer_id},pin_scope.eq.customer)`
-          : `opportunity_id.eq.${deal.id}`
+          ? `opportunity_id.eq.${deal.id},and(customer_id.eq.${deal.customer_id},pin_scope.eq.customer)${jobsOr}`
+          : `opportunity_id.eq.${deal.id}${jobsOr}`
       )
       .order('pinned_at', { ascending: false })
       .limit(20)
   )
   const rows = (pinRows ?? []) as unknown as Row[]
-  const refs = await dealRefsFor(admin, viewer.orgId, rows.map((r) => r.opportunity_id).filter((x): x is string => !!x))
+  const refs = await dealRefsFor(admin, viewer.orgId, Array.from(new Set([deal.id, ...rows.map((r) => r.opportunity_id).filter((x): x is string => !!x)])))
   return rows
     .filter((r) => {
-      const ref = r.opportunity_id ? refs.get(r.opportunity_id) : undefined
+      // a pin on a no-deal job note shows on the deal its job now belongs to (read as on that deal)
+      const onThisDealsJob = !r.opportunity_id && rowOnDeal(r, deal.id, dealJobIds)
+      if (!r.opportunity_id && !onThisDealsJob) return false
+      const ref = refs.get(r.opportunity_id ?? deal.id)
       if (!ref) return false
       return stillPinned(toMessage(r), now) && canReadMessage(viewer, ref, toMessage(r))
     })
