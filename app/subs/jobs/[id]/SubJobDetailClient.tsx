@@ -9,6 +9,9 @@ import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLangua
 import { toast } from '@/components/ui/toast'
 import PhoneLink from '@/components/PhoneLink'
 import { filesObjectHref } from '@/lib/files/files-object'
+import type { CrewDrawing } from '@/lib/files/drawings'
+import { formatDate } from '@/lib/format'
+import { Card } from '@/components/ui/card'
 
 interface LineItem {
   id: string
@@ -60,11 +63,13 @@ interface SubJobDetail {
 
 interface SubJobDetailClientProps {
   runSheet?: CrewRunSheet | null
+  /** The job's current Drawings and Permit set (lib/files/drawings.ts): titles and revision dates, never a price. */
+  drawings?: CrewDrawing[]
   job: SubJobDetail
   companyName: string
 }
 
-export default function SubJobDetailClient({ job, companyName, runSheet = null }: SubJobDetailClientProps) {
+export default function SubJobDetailClient({ job, companyName, runSheet = null, drawings = [] }: SubJobDetailClientProps) {
   const { t, getStatusLabel } = useSubPortalLanguage()
   const router = useRouter()
   const [updating, setUpdating] = useState(false)
@@ -374,6 +379,28 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null }
               })}
             </div>
           </div>
+        )}
+
+        {/* Drawings: the current versions only, one tap each */}
+        {drawings.length > 0 && (
+          <Card className="p-4" data-testid="sub-drawings">
+            <h2 className="font-semibold text-gray-900 mb-2">{t('drawings')}</h2>
+            <ul className="divide-y divide-gray-200">
+              {drawings.map((d) => (
+                <li key={d.id}>
+                  <a
+                    href={`/api/subs/jobs/${encodeURIComponent(job.id)}/drawings/${encodeURIComponent(d.id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-[48px] flex-col justify-center py-2 break-words text-base font-medium text-gray-900 underline underline-offset-2"
+                  >
+                    {d.title}
+                    <span className="text-sm font-normal text-gray-800 no-underline">{`${d.categoryLabel} · v${d.version}${d.revisionDate ? ` · Rev ${formatDate(d.revisionDate)}` : ''}`}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Card>
         )}
 
         {/* Job Packet Download */}

@@ -28,6 +28,7 @@ import { loadJobChecklists } from '@/lib/job-checklist-db'
 import type { ChecklistRow } from '@/lib/job-checklist'
 import { tomorrowLine } from '@/lib/crew-tomorrow'
 import { addDaysYmd } from '@/lib/service-plans'
+import { loadCurrentCrewDrawings, type CrewDrawing } from '@/lib/files/drawings'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
@@ -176,6 +177,16 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       }
     }),
   )
+  // Drawings: the current Drawings and Permit set of each OPEN project stop's job (titles + revision dates, never a price or a note).
+  // Job ids come from the crew's own stops; a finished stop (`finished`, once the close-on-done rule lands) gets none. A failed read shows none.
+  const drawingJobIds = Array.from(new Set(projects.filter((p) => p.status !== 'completed' && !(p as { finished?: boolean }).finished).map((p) => p.jobId)))
+  const drawings: Record<string, CrewDrawing[]> =
+    drawingJobIds.length > 0
+      ? await loadCurrentCrewDrawings(admin, crew.orgId, drawingJobIds).catch((e) => {
+          console.error('[crew-day] drawings failed', e)
+          return {}
+        })
+      : {}
   // "Tomorrow: 4 stops, first Pafford · Lot 16": one collapsed line from the same two readers as today. A failed read shows no line.
   const tomorrowDay = addDaysYmd(today, 1)
   const tomorrow = await Promise.all([
@@ -195,6 +206,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       viewerId={await myDayViewerId(params.token)}
       runSheets={runSheets}
       checklists={checklists}
+      drawings={drawings}
       rememberedCrew={rememberedCrew}
       workedToday={Array.from(stopClock.worked)}
       palletsLoaded={{ ready: palletsLoaded.ready, value: palletsLoaded.palletsLoaded }}

@@ -41,6 +41,7 @@ export async function POST(
       .eq('id', existingDocumentId)
       .eq('org_id', profile.org_id)
       .eq('job_id', jobId)
+      .eq('status', 'active') // only the current version gets a new one (the finalize route checks again)
       .is('deleted_at', null)
       .single()
 
