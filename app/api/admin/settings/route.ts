@@ -9,6 +9,7 @@ import { reassignOpenCheckups } from '@/lib/checkups'
 import { CHECKUPS_ASSIGNEE_KEY, canEditCheckupSettings, parseCheckupPatch } from '@/lib/checkups-settings'
 import { canEditJobCatchUpSettings, parseJobCatchUpPatch } from '@/lib/job-catch-up-settings'
 import { parseDailyWelcomePatch } from '@/lib/daily-welcome'
+import { resolveReviewRedirectUrl } from '@/lib/review-requests'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
@@ -207,6 +208,17 @@ export async function PATCH(request: NextRequest) {
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set)
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true })
+    }
+
+    // The company's own Google review link (lib/review-requests.ts): owners (super admins) only, one top-level key.
+    if (type === 'review_link') {
+      if (!profile?.org_id || !isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change the review link' }, { status: 403 })
+      const raw = typeof data.url === 'string' ? data.url.trim() : null
+      const url = raw ? resolveReviewRedirectUrl(raw) : ''
+      if (raw === null || url === null) return NextResponse.json({ error: 'Paste the https:// review link from your Google Business Profile' }, { status: 400 })
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, url ? { google_review_url: url } : {}, url ? {} : { remove: ['google_review_url'] })
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true, url })
     }
 
     // Sales tax rates / default / on-off (lib/sales-tax.ts): owners (super admins) only, written per key under settings.salesTax.

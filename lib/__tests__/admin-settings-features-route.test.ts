@@ -73,3 +73,17 @@ it('the old generic settings save is gone: refused (400) and nothing is written 
   expect(res.status).toBe(400)
   expect(updates).toEqual([])
 })
+
+it('review link: owner saves a Google link to its own key; blank removes it; other hosts and non-owners are refused', async () => {
+  expect((await patch({ type: 'review_link', url: ' https://g.page/r/abc/review ' })).status).toBe(200)
+  expect((await patch({ type: 'review_link', url: '' })).status).toBe(200)
+  expect(rpcs.map((r) => r.args)).toEqual([
+    { p_org_id: 'org-1', p_path: [], p_set: { google_review_url: 'https://g.page/r/abc/review' }, p_remove: [] },
+    { p_org_id: 'org-1', p_path: [], p_set: {}, p_remove: ['google_review_url'] },
+  ])
+  expect((await patch({ type: 'review_link', url: 'https://evil.example/r' })).status).toBe(400)
+  expect((await patch({ type: 'review_link' })).status).toBe(400)
+  superAdmin = false
+  expect((await patch({ type: 'review_link', url: 'https://g.page/r/abc/review' })).status).toBe(403)
+  expect(rpcs).toHaveLength(2)
+})

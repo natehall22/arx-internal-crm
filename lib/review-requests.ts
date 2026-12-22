@@ -10,13 +10,16 @@ import type { DocumentBrand } from '@/lib/org-brand'
  * the review card receives the composed message/link/phone from the API instead.
  */
 
-// The original company's Google Business Profile "leave a review" short link.
-// Used as the hard fallback if an org has not set `google_review_url` in settings.
-export const DEFAULT_GOOGLE_REVIEW_URL = 'https://g.page/r/CZXGjypqewJ8EBM/review'
+/**
+ * The refusal when a company has no usable `google_review_url`. There is NO fallback link: a company's customers are only
+ * ever sent to that company's own Google page.
+ */
+export const REVIEW_LINK_MISSING_MESSAGE = 'Add your Google review link in Settings first.'
+export const REVIEW_LINK_MISSING_CODE = 'no_review_link'
 
 /** `{company}` is the company's casual name from the org brand (only this default uses it). */
 export const DEFAULT_REVIEW_MESSAGE_TEMPLATE =
-  "Hi {first_name}, it's {rep_first_name} with {company}! It was a pleasure getting your new roof taken care of, and thank you for trusting us with your home. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: {link}"
+  "Hi {first_name}, it's {rep_first_name} with {company}! It was a pleasure working with you, and thank you for choosing us. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: {link}"
 
 // Production job statuses where a review request is appropriate (job is done).
 export const REVIEW_ELIGIBLE_STATUSES = ['complete', 'collected'] as const
@@ -25,7 +28,7 @@ export function isReviewEligibleStatus(status: string | null | undefined): boole
   return !!status && (REVIEW_ELIGIBLE_STATUSES as readonly string[]).includes(status)
 }
 
-// Hosts the /r/<token> redirect is willing to send a customer to. This keeps the
+// Hosts the /api/r/<token> redirect is willing to send a customer to. This keeps the
 // tracked redirect from ever becoming an open redirect even if an admin fat-fingers
 // `google_review_url` in settings.
 const ALLOWED_REVIEW_HOSTS = [
@@ -35,21 +38,21 @@ const ALLOWED_REVIEW_HOSTS = [
 ]
 
 /**
- * Returns `raw` only if it is an https URL pointing at an allowed Google host,
- * otherwise the safe default. Never returns anything derived from request input.
+ * Returns `raw` (the company's stored `google_review_url`) only if it is an https URL on an allowed Google host, otherwise
+ * null: there is no review link. Never returns anything derived from request input.
  */
-export function resolveReviewRedirectUrl(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw.trim()) return DEFAULT_GOOGLE_REVIEW_URL
+export function resolveReviewRedirectUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null
   let url: URL
   try {
     url = new URL(raw.trim())
   } catch {
-    return DEFAULT_GOOGLE_REVIEW_URL
+    return null
   }
-  if (url.protocol !== 'https:') return DEFAULT_GOOGLE_REVIEW_URL
+  if (url.protocol !== 'https:') return null
   const host = url.hostname.toLowerCase()
   const allowed = ALLOWED_REVIEW_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))
-  return allowed ? url.toString() : DEFAULT_GOOGLE_REVIEW_URL
+  return allowed ? url.toString() : null
 }
 
 /** URL-safe, unguessable token for the tracked review link. */

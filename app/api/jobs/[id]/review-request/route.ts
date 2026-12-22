@@ -7,6 +7,9 @@ import {
   generateReviewToken,
   buildTrackedReviewLink,
   isReviewEligibleStatus,
+  resolveReviewRedirectUrl,
+  REVIEW_LINK_MISSING_CODE,
+  REVIEW_LINK_MISSING_MESSAGE,
 } from '@/lib/review-requests'
 import { orgAppUrl } from '@/lib/company-links'
 import { getDocumentBrand } from '@/lib/org-brand'
@@ -65,6 +68,19 @@ export async function POST(
     )
   }
 
+  const { data: org, error: orgError } = await supabase
+    .from('orgs')
+    .select('settings')
+    .eq('id', job.org_id)
+    .maybeSingle()
+  if (orgError) return NextResponse.json({ error: 'Could not load review request' }, { status: 500 })
+  const settings = (org?.settings ?? null) as Record<string, unknown> | null
+  // No link of the company's own = nothing to send: refuse before minting or stamping anything.
+  if (!resolveReviewRedirectUrl(settings?.google_review_url)) {
+    return NextResponse.json({ error: REVIEW_LINK_MISSING_MESSAGE, code: REVIEW_LINK_MISSING_CODE }, { status: 409 })
+  }
+  const template = settings?.review_request_message_template as string | undefined
+
   // The SMS carries an absolute tracked link on the job's own company address: check it before minting or stamping
   // anything.
   let appUrl: string
@@ -77,15 +93,6 @@ export async function POST(
   const customer = firstOrSelf<{ name: string | null; phone: string | null }>(job.customer as any)
   const salesperson = firstOrSelf<{ full_name: string | null }>(job.salesperson as any)
 
-  const { data: org } = await supabase
-    .from('orgs')
-    .select('settings')
-    .eq('id', job.org_id)
-    .maybeSingle()
-  const template = (org?.settings as Record<string, unknown> | null)?.review_request_message_template as
-    | string
-    | undefined
-
   // Ensure a single review_requests row per job (unique on production_job_id).
   type ReviewRow = { id: string; token: string; sent_at: string | null; sent_by: string | null }
 
@@ -93,6 +100,7 @@ export async function POST(
     .from('review_requests')
     .select('id, token, sent_at, sent_by')
     .eq('production_job_id', job.id)
+    .eq('org_id', job.org_id)
     .maybeSingle()
 
   let row: ReviewRow | null = (existing as ReviewRow | null) ?? null
@@ -118,6 +126,7 @@ export async function POST(
         .from('review_requests')
         .select('id, token, sent_at, sent_by')
         .eq('production_job_id', job.id)
+      .eq('org_id', job.org_id)
         .maybeSingle()
       if (!refetch) {
         return NextResponse.json({ error: 'Could not create review request' }, { status: 500 })
@@ -137,6 +146,7 @@ export async function POST(
       .from('review_requests')
       .update({ sent_at: nowIso, sent_by: profile.id, updated_at: nowIso })
       .eq('id', row!.id)
+      .eq('org_id', job.org_id)
       .is('sent_at', null) // don't clobber an earlier send if there was a race
       .select('sent_at, sent_by')
       .maybeSingle()
@@ -149,6 +159,7 @@ export async function POST(
         .from('review_requests')
         .select('sent_at, sent_by')
         .eq('id', row!.id)
+        .eq('org_id', job.org_id)
         .maybeSingle()
       sentAt = r2?.sent_at ?? sentAt
       sentById = r2?.sent_by ?? sentById
@@ -164,6 +175,7 @@ export async function POST(
         .from('users')
         .select('full_name')
         .eq('id', sentById)
+        .eq('org_id', job.org_id)
         .maybeSingle()
       sentByName = u?.full_name ?? null
     }
