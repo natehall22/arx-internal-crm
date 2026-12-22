@@ -24,6 +24,42 @@ export async function dealIdForJob(admin: SupabaseClient, orgId: string, jobId: 
   return { dealId: oppId, customerId: o?.customer_id ?? null, leadId: o?.lead_id ?? null, projectId }
 }
 
+/** Every job of a deal (all its projects). Used to show notes written on a job while it had no deal. */
+export async function jobIdsForDeal(admin: SupabaseClient, orgId: string, dealId: string): Promise<string[]> {
+  const { data: projects } = await admin.from('projects').select('id').eq('opportunity_id', dealId).eq('org_id', orgId)
+  const projectIds = ((projects ?? []) as Array<{ id: string }>).map((p) => p.id)
+  if (projectIds.length === 0) return []
+  const { data: jobs } = await admin.from('production_jobs').select('id').eq('org_id', orgId).in('project_id', projectIds)
+  return ((jobs ?? []) as Array<{ id: string }>).map((j) => j.id)
+}
+
+/** job id → its deal id, for jobs whose project now has a deal (jobs with none are left out). */
+export async function dealIdsForJobs(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const ids = Array.from(new Set(jobIds))
+  if (ids.length === 0) return out
+  const { data: jobs } = await admin.from('production_jobs').select('id, project_id').eq('org_id', orgId).in('id', ids)
+  const js = (jobs ?? []) as Array<{ id: string; project_id: string | null }>
+  const projectIds = Array.from(new Set(js.map((j) => j.project_id).filter((x): x is string => !!x)))
+  if (projectIds.length === 0) return out
+  const { data: projects } = await admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', projectIds)
+  const opp = new Map(((projects ?? []) as Array<{ id: string; opportunity_id: string | null }>).map((p) => [p.id, p.opportunity_id]))
+  for (const j of js) {
+    const d = j.project_id ? opp.get(j.project_id) : null
+    if (d) out.set(j.id, d)
+  }
+  return out
+}
+
+/**
+ * THE rule for "this row belongs to this deal's conversation": written on the deal, or written on one of the deal's jobs
+ * while that job had no deal (`opportunity_id` null, anchored by `production_job_id`). Such a row reads as on the deal.
+ */
+export function rowOnDeal(row: { opportunity_id: string | null; production_job_id?: string | null }, dealId: string, dealJobIds: readonly string[]): boolean {
+  if (row.opportunity_id) return row.opportunity_id === dealId
+  return !!row.production_job_id && dealJobIds.includes(row.production_job_id)
+}
+
 /** The production job (if any) behind a deal, so Production/Crew messages can be listed per job. */
 export async function jobIdForDeal(admin: SupabaseClient, orgId: string, dealId: string): Promise<string | null> {
   const { data: project } = await admin.from('projects').select('id').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }).limit(1).maybeSingle()

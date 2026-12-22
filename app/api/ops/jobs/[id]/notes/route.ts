@@ -94,11 +94,14 @@ export async function POST(request: Request, { params }: { params: { id: string 
         surface: 'job',
         selectedMentionIds: Array.isArray(body?.mentioned_user_ids) ? body.mentioned_user_ids.filter((x: unknown): x is string => typeof x === 'string') : [],
         source: 'web',
+        // A double tap / retry sends the same id: postMessage returns the first note instead of writing a second.
+        clientId: typeof body?.client_id === 'string' && body.client_id.length <= 100 ? body.client_id : null,
       },
       deal ? {} : { job: { id: job.id, projectId: job.project_id as string, customerId: job.customer_id } }
     )
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
 
+    if (res.replayed) return NextResponse.json({ note: { id: res.message.id, note: res.message.body, created_at: res.message.created_at, user: { full_name: profile.full_name } } })
     if (res.message.reply_to_id) await resolveByReply(admin, profile.id, [res.message.reply_to_id])
     await notifyMessage(admin, {
       orgId: profile.org_id,

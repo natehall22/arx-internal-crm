@@ -637,6 +637,9 @@ export default function JobDetailClient({
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const bumpLedgerVersion = useCallback(() => setLedgerVersion((v) => v + 1), [])
   const [saving, setSaving] = useState(false)
+  const addingNoteRef = useRef(false)
+  const noteClientIdRef = useRef<string | null>(null)
+  const noteClientTextRef = useRef<string | null>(null)
   /** The job's crews, reported by JobTradesCard — used to warn before completing the job with crews still open. */
   const [jobTrades, setJobTrades] = useState<JobTradeView[]>([])
   const [newNoteText, setNewNoteText] = useState('')
@@ -932,8 +935,12 @@ export default function JobDetailClient({
   }
 
   const addNote = async () => {
-    if (!newNoteText.trim()) return
-    
+    if (!newNoteText.trim() || addingNoteRef.current) return
+    addingNoteRef.current = true
+    // One id per note being typed: a double tap or a retry after a lost answer saves it once.
+    if (noteClientTextRef.current !== newNoteText.trim()) noteClientIdRef.current = null
+    noteClientTextRef.current = newNoteText.trim()
+    noteClientIdRef.current ??= typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `n-${Date.now()}-${Math.random().toString(36).slice(2)}`
     setSaving(true)
     try {
       const noteText = newNoteText.trim()
@@ -946,13 +953,15 @@ export default function JobDetailClient({
           // (exact "@Full Name" in the text) from its own candidate list.
           mentioned_user_ids: pickedMentionIds,
           customer_name: job.customer?.name || null,
+          client_id: noteClientIdRef.current,
         }),
       })
       
       if (response.ok) {
         const data = await response.json()
-        setJobNotes(prev => [data.note, ...prev])
+        setJobNotes(prev => [data.note, ...prev.filter((n) => n.id !== data.note.id)])
         setNewNoteText('')
+        noteClientIdRef.current = null
         setPickedMentionIds([])
       } else {
         const err = await response.json().catch(() => null)
@@ -962,6 +971,7 @@ export default function JobDetailClient({
       console.error('Error adding note:', error)
       toast.error('Failed to add note')
     } finally {
+      addingNoteRef.current = false
       setSaving(false)
     }
   }

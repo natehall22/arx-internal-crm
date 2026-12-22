@@ -77,6 +77,9 @@ jest.mock('@/lib/supabase/service', () => ({
 
 import { GET, POST } from '@/app/api/ops/jobs/[id]/notes/route'
 import { postMessage } from '@/lib/threads/post-message'
+import { PATCH } from '@/app/api/threads/messages/[id]/route'
+import { getTimeline, loadDeal } from '@/lib/threads/get-thread'
+import { resolveThreadViewer } from '@/lib/threads/viewer'
 
 const ctx = { params: { id: 'job-1' } }
 const opsUser = {
@@ -297,5 +300,62 @@ describe('postMessage on a no-deal job anchor', () => {
     const right = await postMessage(admin(), adminProfile, null, { body: 'reply', replyToId: (first as { message: { id: string } }).message.id }, { job })
     expect(right).toMatchObject({ ok: true })
     expect(db.tables.activities[1]).toMatchObject({ audience: 'production', production_job_id: 'job-lot', opportunity_id: null })
+  })
+})
+
+describe('no-deal job notes once the job gets a deal, edits, and double taps', () => {
+  const lotCtx = { params: { id: 'job-lot' } }
+  const addCloserAndLinkDeal = () => {
+    db.tables.users.push({ id: 'u-closer', org_id: 'org-1', full_name: 'Cara Closer', email: 'cara@example.test', active: true, role: 'closer', custom_role_id: null })
+    db.tables.opportunities.push({ id: 'opp-lot', org_id: 'org-1', owner_user_id: 'u-closer', setter_user_id: null, customer_id: 'cust-builder', lead_id: null, address_text: 'Lot 12, Summerfield', status: 'won' })
+    db.tables.projects.find((p) => p.id === 'proj-lot')!.opportunity_id = 'opp-lot'
+  }
+
+  it('the deal thread (and its pins) include the note, read as on that deal; the deal closer reads it, a setter does not', async () => {
+    await POST(post({ note: 'Gate code 4411' }), lotCtx)
+    const noteId = db.tables.activities[0].id as string
+    db.tables.activities[0].pinned_at = '2026-12-22T12:00:00Z'
+    db.tables.activities[0].pin_scope = 'deal'
+    addCloserAndLinkDeal()
+    const deal = (await loadDeal(db.client as never, 'org-1', 'opp-lot'))!
+    const asUser = async (id: string) => resolveThreadViewer(db.client as never, USERS.find((u) => u.id === id) ?? db.tables.users.find((u) => u.id === id) as never)
+    const ops = await getTimeline(db.client as never, await asUser('u-ops'), deal)
+    expect(ops.messages.map((m) => m.id)).toContain(noteId)
+    expect(ops.pinned.map((m) => m.id)).toContain(noteId)
+    const closer = await getTimeline(db.client as never, await asUser('u-closer'), deal)
+    expect(closer.messages.map((m) => m.id)).toContain(noteId)
+    const setter = await getTimeline(db.client as never, await asUser('u-stephanie'), deal)
+    expect(setter.messages.map((m) => m.id)).not.toContain(noteId)
+    // another deal's thread never picks it up
+    const other = await getTimeline(db.client as never, await asUser('u-ops'), (await loadDeal(db.client as never, 'org-1', 'opp-1'))!)
+    expect(other.messages.map((m) => m.id)).not.toContain(noteId)
+    // the job page still shows it
+    const list = await (await GET(new Request('https://crm.example/x'), lotCtx)).json()
+    expect(list.notes.map((n: { id: string }) => n.id)).toContain(noteId)
+  })
+
+  it('the author can edit and delete a no-deal job note; a setter gets 404; it cannot be moved off job talk', async () => {
+    await POST(post({ note: 'first draft' }), lotCtx)
+    const id = db.tables.activities[0].id as string
+    db.tables.activities[0].created_at = new Date().toISOString() // the fake db does not stamp it; delete has a time window
+    const patch = (b: unknown) => PATCH(new Request('https://crm.example/x', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }), { params: { id } })
+    authResult = { authUser: { id: 'u-stephanie', email: null }, profile: { id: 'u-stephanie', org_id: 'org-1', role: 'setter', full_name: 'Stephanie Reyes' } }
+    expect((await patch({ action: 'edit', body: 'x' })).status).toBe(404)
+    authResult = opsUser
+    expect((await patch({ action: 'reclassify', audience: 'team' })).status).toBe(409)
+    expect((await patch({ action: 'edit', body: 'second draft' })).status).toBe(200)
+    expect(db.tables.activities[0].body).toBe('second draft')
+    expect((await patch({ action: 'delete' })).status).toBe(200)
+    expect(db.tables.activities[0].deleted_at).toBeTruthy()
+  })
+
+  it('a double tap with the same client id saves one note and sends one email', async () => {
+    const a = await POST(post({ note: '@Steve Potts over due', client_id: 'c-1' }), lotCtx)
+    const b = await POST(post({ note: '@Steve Potts over due', client_id: 'c-1' }), lotCtx)
+    expect(a.status).toBe(200)
+    expect(b.status).toBe(200)
+    expect((await a.json()).note.id).toBe((await b.json()).note.id)
+    expect(db.tables.activities).toHaveLength(1)
+    expect(sendMail).toHaveBeenCalledTimes(1)
   })
 })
