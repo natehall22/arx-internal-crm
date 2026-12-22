@@ -235,19 +235,26 @@ export async function loadClockedIn(admin: SupabaseClient, orgId: string, today:
   }
 }
 
-/** Each crew's place on today's schedule, from the ONE today's-work reader (lib/today-crews.ts). A failed read = nothing shown. */
-async function loadCrewPlaces(admin: SupabaseClient, orgId: string, crewIds: string[], now: Date): Promise<Map<string, string>> {
+/**
+ * Each crew's place on today's schedule, from the ONE scheduled-work reader (lib/today-crews.ts loadCrewWork): its next booking not
+ * done ("Lot 12 · 8:00 AM"), else its visits ("4 visits · 2 left"), else "Done for the day". A failed read = nothing shown.
+ */
+async function loadCrewPlaces(admin: SupabaseClient, orgId: string, crewIds: string[], today: string): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   if (crewIds.length === 0) return out
   try {
-    const [{ loadTodaysCrews }, { isOrgFeatureOn }] = await Promise.all([import('@/lib/today-crews'), import('@/lib/org-features-server')])
+    const [{ loadCrewWork }, { isOrgFeatureOn }] = await Promise.all([import('@/lib/today-crews'), import('@/lib/org-features-server')])
     const servicePlans = await isOrgFeatureOn(orgId, 'servicePlans').catch(() => false)
-    const { all } = await loadTodaysCrews(admin, orgId, { servicePlans }, now, { uncapped: true })
+    const work = await loadCrewWork(admin, orgId, { servicePlans }, { from: today, to: today })
     for (const id of crewIds) {
-      const mine = all.filter((r) => r.subId === id)
-      if (mine.length === 0) continue
-      const next = mine.find((r) => r.pill !== 'done')
-      out.set(id, next ? [next.where, next.time].filter(Boolean).join(' · ') : 'Done for the day')
+      // A booking covers today when it starts today, or started yesterday and runs two days.
+      const mine = work.bookings.filter((b) => b.crewKey === id && (b.start === today || (b.installDays > 1 && addDaysYmd(b.start, 1) === today)))
+      const next = mine.filter((b) => b.pill !== 'done').sort((x, y) => (x.time ?? '').localeCompare(y.time ?? ''))[0]
+      const visits = work.visits.filter((v) => v.crewKey === id && v.day === today)
+      const left = visits.filter((v) => v.status === 'scheduled').length
+      if (next) out.set(id, [next.where, next.time].filter(Boolean).join(' · '))
+      else if (left > 0) out.set(id, `${visits.length} visit${visits.length === 1 ? '' : 's'} · ${left} left`)
+      else if (mine.length > 0 || visits.length > 0) out.set(id, 'Done for the day')
     }
   } catch (e) {
     console.error('[equipment] schedule read failed', e instanceof Error ? e.message : e)
@@ -336,7 +343,7 @@ export async function listEquipment(admin: SupabaseClient, actor: StockActor, no
     crewNames(admin, actor.orgId, crewIds),
     read.fleet ? loadOpenProblems(admin, actor.orgId, raws.map((r) => r.id)) : Promise.resolve({ ready: false, byId: new Map<string, OpenProblem[]>() }),
     read.fleet ? loadClockedIn(admin, actor.orgId, today, timeZone, crewIds) : Promise.resolve({ users: new Set<string>(), crews: new Set<string>() }),
-    read.fleet && opts.places !== false ? loadCrewPlaces(admin, actor.orgId, crewIds, now) : Promise.resolve(new Map<string, string>()),
+    read.fleet && opts.places !== false ? loadCrewPlaces(admin, actor.orgId, crewIds, today) : Promise.resolve(new Map<string, string>()),
   ])
   const rows = raws.map((r) => toRow(r, { today, names, crews, problems: problems.byId, clock, places }))
   return { ready: true, fleet: read.fleet, logs: read.fleet && problems.ready, today, rows: actor.manage ? rows : rows.map((r) => ({ ...r, serviceAssigneeId: null, serviceAssigneeName: null })) }

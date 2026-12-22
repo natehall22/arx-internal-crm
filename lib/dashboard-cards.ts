@@ -22,8 +22,10 @@
  * `saveDashboardCards` (lib/dashboard-cards-server.ts) through mergeOrgSettings path ['dashboardCards']. Nothing stored =
  * the industry profile's starting list (`profile.dashboard.cards`; null = the classic dashboard).
  */
+import type { PerformanceData } from '@/lib/financial-performance'
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
+import type { PulseCounts, TodayCrewRow } from '@/lib/today-crews-view'
 
 export const DASHBOARD_CARDS_SETTINGS_KEY = 'dashboardCards'
 export const MAX_DASHBOARD_CARDS = 60
@@ -52,6 +54,8 @@ export type LoaderName =
   | 'revenuePerCrewHour' | 'contractedRecurring' | 'cancellations' | 'jobHours' | 'projects' | 'office' | 'sales' | 'crewDay' | 'billing' | 'renewals'
   // Role-dashboard cards (2026-12-15, lib/dashboard-roles.ts): the month's goal, Today's queues, the job board, the pipeline, profit.
   | 'goals' | 'needsYou' | 'jobsBoard' | 'deals' | 'profit'
+  // Today's panels (2026-12-22, from Evan's demo): drawn whole on Today, never as a number tile or on the dashboard.
+  | 'performance' | 'pulse'
 
 export type CardSource =
   | { kind: 'classic'; section: ClassicSection }
@@ -90,6 +94,8 @@ export type DashboardCard = {
   goal?: boolean
   /** Drawn on Today only (the crew's "My day" list): never on the dashboard, never in its editor. */
   todayOnly?: boolean
+  /** A Today card drawn as a whole panel (a chart, a list), not as one number tile. The owner picks it per role like any Today card. */
+  todayPanel?: boolean
   /** Only on the role dashboards (a person's own layout); never on the company's card list or in its editor. */
   roleOnly?: boolean
   source: CardSource
@@ -207,6 +213,11 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'my-appointments-today', label: 'Today’s appointments', description: 'Your appointments still ahead today (the list on Today).', group: 'Sales', audience: ['sales'], money: null, display: 'list', loader: 'sales', measure: 'apptsToday' }),
   { key: 'ops-overview', label: 'Operations overview', description: 'The operations dashboard: active jobs, open work orders, materials, jobs needing attention and recent orders. Money only for people who may see it.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', roleOnly: true,
     source: { kind: 'widget', widget: 'ops-dashboard' } },
+  // Today's panels (owner decision 2026-12-22, from Evan's demo). Financial performance: sold / collected / gross profit by day against
+  // the monthly goal, from the SAME specs as Sold this month, Collected this month and Profit and margin (lib/financial-performance-server.ts).
+  L({ key: 'financial-performance', label: 'Financial performance', description: 'Sold, collected or gross profit over the week, month or quarter, against the monthly goal from Settings → Goals.', group: 'Money', audience: ['owner', 'office'], money: 'financials', display: 'money', todayOnly: true, todayPanel: true, loader: 'performance', measure: 'periods' }),
+  // Operations pulse: today's work by status and the crew list, from Today's crews (lib/today-crews.ts). No money.
+  L({ key: 'operations-pulse', label: 'Operations pulse', description: 'Today’s work by status (in progress, scheduled, needs a crew, done) and each crew’s booking: time, place, trade, crew.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', todayOnly: true, todayPanel: true, loader: 'pulse', measure: 'today' }),
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
   // ── Leaderboards ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -439,7 +450,10 @@ export type WidgetData = { kind: 'widget'; key: string; label: string; widget: '
  * `embedded`), in its own fixed order, where the first of them sits in the layout.
  */
 export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup }
-export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData
+/** Operations pulse (Today): the donut's counts and Today's crews rows (capped; `total` is every row). */
+export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; group?: CardGroup }
+export type { PerformanceData }
+export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData | PulseData | PerformanceData
 
 export function formatCardValue(display: TileData['display'], value: number | null): string {
   if (value === null) return '—'
@@ -470,7 +484,8 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
     if (c.kind === 'tile') return !c.unavailable ? c.value === 0 : c.value === null
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
     if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
-    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return true
+    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance') return true
+    if (c.kind === 'pulse') return c.total === 0
     return !c.failed && c.count === 0 && c.rows.length === 0
   })
 }
@@ -496,7 +511,7 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
   return cards.map((c): CardData => {
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
-    if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return { ...c, label: say(c.label) }
+    if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
 }

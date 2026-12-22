@@ -24,7 +24,8 @@ export type NotifyInput = {
   senderId: string
   senderName: string
   message: ThreadMessage
-  deal: { id: string; customerId: string | null; leadId: string | null; label: string }
+  /** `href`: the app path to open instead of the deal's thread (a job with no deal opens its own job page). */
+  deal: { id: string; customerId: string | null; leadId: string | null; label: string; href?: string }
   recipients: { userId: string; priority: Priority; reason: string }[]
   blindMentions: string[]
 }
@@ -37,7 +38,7 @@ export type NotifyInput = {
 export async function notifyMessage(admin: SupabaseClient, input: NotifyInput): Promise<void> {
   // In-app rows and push carry the path only; the absolute link is built inside the email try, so a missing app address
   // costs the email (logged), never the notification rows.
-  const path = messageLink('', { customerId: input.deal.customerId, dealId: input.deal.id, leadId: input.deal.leadId }, input.message.id)
+  const path = input.deal.href ?? messageLink('', { customerId: input.deal.customerId, dealId: input.deal.id, leadId: input.deal.leadId }, input.message.id)
   // A private note's words never leave the CRM screen: bell, push and email say only that one exists (owner decision).
   const isPrivate = input.message.audience === 'private'
   const privateLine = `${input.senderName} left you a private note on ${input.deal.label}`

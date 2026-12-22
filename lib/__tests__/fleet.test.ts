@@ -8,10 +8,14 @@
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => false }))
 jest.mock('@/lib/today-crews', () => ({
-  loadTodaysCrews: async () => ({ rows: [], total: 2, all: [
-    { id: 'w1', time: '8:00 AM', where: 'Lot 12, Summerfield', crew: 'Crew A', pill: 'scheduled', href: null, subId: '00000000-0000-4000-8000-000000000050' },
-    { id: 'w2', time: '7:00 AM', where: 'Lot 9', crew: 'Crew A', pill: 'done', href: null, subId: '00000000-0000-4000-8000-000000000050' },
-  ] }),
+  loadCrewWork: async () => ({
+    bookings: [
+      { id: 'w1', jobId: 'j1', start: '2026-12-22', installDays: 1, time: '8:00 AM', where: 'Lot 12, Summerfield', crewKey: '00000000-0000-4000-8000-000000000050', crew: 'Crew A', pill: 'scheduled', trade: null },
+      { id: 'w2', jobId: 'j2', start: '2026-12-22', installDays: 1, time: '7:00 AM', where: 'Lot 9', crewKey: '00000000-0000-4000-8000-000000000050', crew: 'Crew A', pill: 'done', trade: null },
+    ],
+    jobs: [],
+    visits: [],
+  }),
 }))
 
 import { readFileSync } from 'fs'

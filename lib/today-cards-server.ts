@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 
 import type { StatTile } from '@/components/ui/stat-tiles'
-import { applyDashboardWords, cardsForViewer, type CardData } from '@/lib/dashboard-cards'
+import { applyDashboardWords, cardsForViewer, type CardData, type PerformanceData, type PulseData } from '@/lib/dashboard-cards'
 import { dashboardWindow, loadDashboardCardData, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
 import { roleForAudiences } from '@/lib/dashboard-roles'
 import { DASHBOARD_CARDS_SETTINGS_KEY } from '@/lib/dashboard-cards'
@@ -34,7 +34,12 @@ import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 type Profile = { id: string; org_id: string; role: string; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
 
-export type TodayKpis = { role: TodayRole; tiles: StatTile[]; marginTarget: number | null; financials: boolean }
+export type TodayKpis = {
+  role: TodayRole; tiles: StatTile[]; marginTarget: number | null; financials: boolean
+  /** Today's panels on this person's list (each already cut by the card rules; null = not on it, not allowed, or failed). */
+  performance: PerformanceData | null
+  pulse: PulseData | null
+}
 
 /**
  * The number cards for this person on Today, or null when their role has no Today cards (crew keep My day, setters their door
@@ -53,11 +58,19 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
   // In the company's own words ("Project" for a builder): the same rule as the dashboard and Today's My day.
   const byKey = new Map<string, CardData>((opts.terms ? applyDashboardWords(loaded, opts.terms) : loaded).map((c) => [c.key, c]))
   const tiles = list.flatMap(({ card }) => {
+    // Panels are drawn whole below the numbers (a failed panel is left out, never drawn as a dash tile).
+    if (card.todayPanel) return []
     const c = byKey.get(card.key)
     const t = c ? todayTile(c, { marginTarget: settings.marginTarget, href: TODAY_CARD_HREF[card.key] }) : null
     return t ? [t] : []
   })
-  return { role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials }
+  const performance = byKey.get('financial-performance')
+  const pulse = byKey.get('operations-pulse')
+  return {
+    role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials,
+    performance: performance?.kind === 'performance' ? performance : null,
+    pulse: pulse?.kind === 'pulse' ? pulse : null,
+  }
 }
 
 export const TODAY_SETTINGS_AUDIT_TOOL = 'settings:today'

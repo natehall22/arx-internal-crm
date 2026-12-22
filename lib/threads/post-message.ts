@@ -80,6 +80,13 @@ export type DealForPost = {
   extra_user_ids?: string[]
 }
 
+/**
+ * A job with no deal (lot / builder jobs made by Add lots): its notes are anchored on the job itself — the row carries
+ * `production_job_id`, its `project_id` and the job's customer, with no opportunity and no deal thread. Only job talk
+ * (Production / Crew) may be written there; read by `loadJobNotes` and the customer-level Customer File timeline.
+ */
+export type JobAnchor = { id: string; projectId: string; customerId: string | null }
+
 type OrgUser = { id: string; full_name: string | null; email: string | null; active: boolean | null; role: string; custom_role_id: string | null; is_super_admin: boolean | null; org_id: string }
 
 /** "?" at the end of a sentence, or a leading question word, aimed at someone = needs a reply. */
@@ -92,19 +99,22 @@ export function looksLikeQuestion(text: string): boolean {
 export async function postMessage(
   admin: SupabaseClient,
   profile: { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null },
-  deal: DealForPost,
+  deal: DealForPost | null,
   draft: MessageDraft,
-  opts: { viewer?: ThreadViewer; now?: Date; resolveViewer?: (u: OrgUser) => Promise<ThreadViewer> } = {}
+  opts: { viewer?: ThreadViewer; now?: Date; resolveViewer?: (u: OrgUser) => Promise<ThreadViewer>; job?: JobAnchor } = {}
 ): Promise<PostResult> {
+  const jobAnchor = deal ? null : opts.job ?? null
+  if (!deal && !jobAnchor) return { ok: false, status: 404, error: 'Deal not found' }
   const contact = draft.contact ?? null
   const body = contact ? contactBody(contact, draft.body) : String(draft.body ?? '').trim()
   if (!body) return { ok: false, status: 400, error: 'Message is required' }
   if (body.length > MAX_MESSAGE_LENGTH) return { ok: false, status: 400, error: `Message is too long (max ${MAX_MESSAGE_LENGTH} characters)` }
 
   const viewer = opts.viewer ?? (await resolveThreadViewer(admin, profile))
-  const dealRef: DealRef = { owner_user_id: deal.owner_user_id, setter_user_id: deal.setter_user_id, closer_user_ids: deal.closer_user_ids ?? [], extra_user_ids: deal.extra_user_ids ?? [] }
+  const dealRef: DealRef = deal ? { owner_user_id: deal.owner_user_id, setter_user_id: deal.setter_user_id, closer_user_ids: deal.closer_user_ids ?? [], extra_user_ids: deal.extra_user_ids ?? [] } : null
   const features = await loadOrgFeatures(admin, viewer.orgId)
-  const allowed = writableAudiences(viewer, dealRef, features.customerPortal || features.customerMessages || features.texting)
+  // No deal: job talk only (Production / Crew), the same audiences the job page reads.
+  const allowed = writableAudiences(viewer, dealRef, features.customerPortal || features.customerMessages || features.texting).filter((a) => deal || a === 'production' || a === 'crew')
   if (allowed.length === 0) return { ok: false, status: 403, error: 'You cannot post on this deal' }
 
   // Idempotent retry (offline outbox): the same client_id returns the original message.
@@ -126,8 +136,10 @@ export async function postMessage(
   let parent: ThreadMessage | null = null
   if (draft.replyToId) {
     parent = await loadMessage(admin, viewer.orgId, draft.replyToId)
-    const { data: parentRow } = await admin.from('activities').select('opportunity_id').eq('id', draft.replyToId).eq('org_id', viewer.orgId).maybeSingle()
-    if (!parent || (parentRow as { opportunity_id: string | null } | null)?.opportunity_id !== deal.id || !canReadMessage(viewer, dealRef, parent)) {
+    const { data: parentRow } = await admin.from('activities').select('opportunity_id, production_job_id').eq('id', draft.replyToId).eq('org_id', viewer.orgId).maybeSingle()
+    const pr = parentRow as { opportunity_id: string | null; production_job_id: string | null } | null
+    const sameAnchor = deal ? pr?.opportunity_id === deal.id : !!pr && pr.opportunity_id === null && pr.production_job_id === jobAnchor!.id
+    if (!parent || !sameAnchor || !canReadMessage(viewer, dealRef, parent)) {
       return { ok: false, status: 404, error: 'Reply target not found' }
     }
   }
@@ -146,10 +158,11 @@ export async function postMessage(
     if (!allowed.includes(draft.audience)) return { ok: false, status: 403, error: `You cannot write ${draft.audience} messages` }
     audience = draft.audience
   } else {
-    audience = defaultAudience(viewer, { surface: draft.surface ?? 'other', replyTo: parent, customerChannel, hasCustomer: !!deal.customer_id }, dealRef)
+    audience = defaultAudience(viewer, { surface: draft.surface ?? 'other', replyTo: parent, customerChannel, hasCustomer: !!deal?.customer_id }, dealRef)
   }
+  if (!deal && !allowed.includes(audience)) return { ok: false, status: 403, error: 'Only job notes can be written on a job with no deal' }
   // "To customer" needs a customer to send it to (it is emailed and shown in their portal).
-  if (audience === 'customer' && !deal.customer_id) return { ok: false, status: 409, error: 'This deal has no customer on file yet, so there is nobody to send it to.' }
+  if (audience === 'customer' && !deal?.customer_id) return { ok: false, status: 409, error: 'This deal has no customer on file yet, so there is nobody to send it to.' }
   // A logged contact is shown as the job's "last customer contact" to the whole team: it cannot be private.
   if (contact && audience === 'private') return { ok: false, status: 400, error: 'A logged contact cannot be private' }
   // A customer contact is never crew talk, and job catch-up does not read sales-audience rows: log it as team
@@ -216,17 +229,18 @@ export async function postMessage(
     }
   }
 
-  const thread = await ensureThread(admin, viewer.orgId, deal)
+  const thread = deal ? await ensureThread(admin, viewer.orgId, deal) : null
 
   const { data: inserted, error } = await admin
     .from('activities')
     .insert({
       org_id: viewer.orgId,
-      opportunity_id: deal.id,
-      customer_id: deal.customer_id,
-      lead_id: deal.lead_id,
+      opportunity_id: deal ? deal.id : null,
+      customer_id: deal ? deal.customer_id : jobAnchor!.customerId,
+      lead_id: deal ? deal.lead_id : null,
+      ...(deal ? {} : { project_id: jobAnchor!.projectId }),
       thread_id: thread?.id ?? null,
-      production_job_id: audience === 'production' || audience === 'crew' ? await jobIdForDeal(admin, viewer.orgId, deal.id) : null,
+      production_job_id: !deal ? jobAnchor!.id : audience === 'production' || audience === 'crew' ? await jobIdForDeal(admin, viewer.orgId, deal.id) : null,
       user_id: viewer.userId,
       type: contact ? contact.kind : 'note',
       ...(contact ? { contact_outcome: contact.outcome } : {}),

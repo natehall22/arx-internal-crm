@@ -373,6 +373,14 @@ export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }
   return groups.filter((g) => g.items.length > 0)
 }
 
+/** Search (Cmd-K) "Go to …" rows: the menu rows whose label has a word starting with each typed word ("pay" finds Payroll, "day" not Today). */
+export function matchMenuPages(items: readonly MenuItem[], query: string): MenuItem[] {
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const typed = words(query)
+  if (typed.join('').length < 2) return []
+  return items.filter((i) => typed.every((t) => words(i.label).some((w) => w.startsWith(t))))
+}
+
 /** The menu row to light up: the longest matching address; a page the Pipeline owns without a row lights "Pipeline". */
 export function activeMenuHref(pathname: string | null | undefined, nav: { sections: VisibleSection[] }, groups: MenuGroup[]): string | null {
   if (!pathname) return null
