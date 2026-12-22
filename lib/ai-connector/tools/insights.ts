@@ -134,7 +134,7 @@ export const developmentSummary: McpTool = {
     if (board.lots.length === 0) {
       // Unknown and not-yours are the same answer; the names offered are the ones the board already shows this person.
       const known = await listDevelopments(ctx.admin, ctx.orgId).catch(() => [])
-      throw new ToolError('not_found', `No development by that name. Developments on the board: ${known.slice(0, 40).map((d) => d.name).join(', ') || 'none'}.`)
+      throw new ToolError('not_found', `No development by that name. Developments on the board: ${wrapUntrusted(known.slice(0, 40).map((d) => d.name).join(', '), 2000) ?? 'none'}.`)
     }
 
     // Notes: the job page's reader (production + crew; never private). Price-flagged notes never reach people barred from sales docs.
@@ -163,8 +163,8 @@ export const developmentSummary: McpTool = {
       builder: wrapUntrusted(l.customerName, 120),
       address: wrapUntrusted(l.address, 200),
       stage: l.stage,
-      next_crew: l.nextTrade ? tradeName.get(l.nextTrade) ?? l.nextTrade : null,
-      crews: Object.entries(l.cells).filter(([, c]) => c.state !== 'none').map(([slug, c]) => ({ work: tradeName.get(slug) ?? slug, state: c.state, day: c.date })),
+      next_crew: l.nextTrade ? wrapUntrusted(tradeName.get(l.nextTrade) ?? l.nextTrade, 80) : null,
+      crews: Object.entries(l.cells).filter(([, c]) => c.state !== 'none').map(([slug, c]) => ({ work: wrapUntrusted(tradeName.get(slug) ?? slug, 80), state: c.state, day: c.date })),
       po: l.po ? wrapUntrusted(l.po, 60) : null,
       link: link(ctx, l.jobId ? `/ops/jobs/${l.jobId}` : null),
       notes: l.jobId ? notesByJob.get(l.jobId) ?? (canNotes ? 'not read (lot cap)' : null) : null,

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { NextRequest } from 'next/server'
 
-import { loadOrgFeatures, ORG_FEATURE_KEYS, resolveOrgEntitlements, resolveOrgFeatures } from '@/lib/org-features'
+import { featurePlatformOnly, loadOrgFeatures, ORG_FEATURE_KEYS, parseOrgFeaturesPatch, resolveOrgEntitlements, resolveOrgFeatures } from '@/lib/org-features'
 import { parseCompanySeedInput, seedEntitlements } from '@/lib/company-seed'
 import { resolveOrgProfile } from '@/lib/org-profile'
 
@@ -97,7 +97,8 @@ describe('the reader', () => {
       expect(resolveOrgFeatures(settings, null)).toEqual(resolveOrgFeatures(settings))
       expect(resolveOrgFeatures(settings, undefined)).toEqual(resolveOrgFeatures(settings))
     }
-    expect(Object.values(resolveOrgEntitlements(null)).every(Boolean)).toBe(true)
+    // Every module except the platform-only ones (the AI insights add-on), which a NULL plan leaves OFF.
+    expect(ORG_FEATURE_KEYS.filter((k) => !resolveOrgEntitlements(null)[k])).toEqual(['aiInsights'])
   })
 
   it('not entitled = off even when the company switch is on; entitled keeps the company switch', () => {
@@ -248,7 +249,8 @@ describe('platform side', () => {
     expect(rpcs[0].args).toMatchObject({ p_org: 'org-1', p_staff: 'staff-1', p_feature: 'servicePlans', p_entitled: false })
     // a company with no plan yet starts from "everything allowed" so one toggle does not switch the rest off
     const base = rpcs[0].args.p_base as Record<string, boolean>
-    expect(ORG_FEATURE_KEYS.every((k) => base[k] === true)).toBe(true)
+    expect(ORG_FEATURE_KEYS.every((k) => base[k] === !featurePlatformOnly(k))).toBe(true)
+    expect(base.aiInsights).toBe(false)
     const body = await res.json()
     expect(body.entitlements.servicePlans).toBe(false)
     expect(body.entitlements.canvassing).toBe(true)
@@ -324,5 +326,45 @@ describe('seeding', () => {
     expect(parse({ entitlements: { nope: true } }).ok).toBe(false)
     expect(parse({ entitlements: { texting: 'yes' } }).ok).toBe(false)
     expect(parse({ entitlements: [true] }).ok).toBe(false)
+  })
+})
+
+describe('AI insights add-on: ARX turns it on or off, never the company (owner 2026-12-22)', () => {
+  const on = { features: { aiConnector: true } }
+  it('NULL plan = off, even with the company switch saved on', () => {
+    expect(resolveOrgFeatures({ features: { aiConnector: true, aiInsights: true } }, null).aiInsights).toBe(false)
+  })
+  it('plan true = on with no owner action; plan false or key left out = off whatever is saved', () => {
+    expect(resolveOrgFeatures(on, { aiConnector: true, aiInsights: true }).aiInsights).toBe(true)
+    expect(resolveOrgFeatures({ features: { aiConnector: true, aiInsights: true } }, { aiConnector: true, aiInsights: false }).aiInsights).toBe(false)
+    expect(resolveOrgFeatures({ features: { aiConnector: true, aiInsights: true } }, { aiConnector: true }).aiInsights).toBe(false)
+    // still needs the connector itself
+    expect(resolveOrgFeatures({ features: { aiConnector: false } }, { aiConnector: true, aiInsights: true }).aiInsights).toBe(false)
+  })
+  it('other features with a NULL plan are unchanged', () => {
+    for (const settings of [{}, { features: { canvassing: false, servicePlans: true, aiConnector: true } }, { profile: { id: 'lawn_landscape' } }]) {
+      const a = resolveOrgFeatures(settings, null)
+      const all = resolveOrgFeatures(settings, Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, true])))
+      for (const k of ORG_FEATURE_KEYS.filter((x) => !featurePlatformOnly(x))) expect(`${k}:${a[k]}`).toBe(`${k}:${all[k]}`)
+    }
+  })
+  it('a client owner cannot turn it on or off: the settings save refuses it and writes nothing', async () => {
+    plan = { aiConnector: true, aiInsights: true }
+    for (const v of [true, false]) {
+      expect('error' in parseOrgFeaturesPatch({ features: { aiInsights: v } })).toBe(true)
+      expect((await companyPatch({ type: 'features', features: { aiInsights: v } })).status).toBeGreaterThanOrEqual(400)
+    }
+    expect(mergeCalls).toEqual([])
+  })
+  it('the company Features card has no switch for it', () => {
+    expect(read('components/admin/OrgFeaturesCard.tsx')).toMatch(/if \(featurePlatformOnly\(key\)\) return null/)
+  })
+  it('Support → Plans: platform staff turn it on (the same staff check as every module); a company owner who is not staff cannot', async () => {
+    expect((await staffPatch({ orgId: 'org-1', feature: 'aiInsights', entitled: true })).status).toBe(200)
+    expect((plan as Record<string, boolean>).aiInsights).toBe(true)
+    isStaff = false
+    rpcs.length = 0
+    expect((await staffPatch({ orgId: 'org-1', feature: 'aiInsights', entitled: false })).status).toBe(404)
+    expect(rpcs).toEqual([])
   })
 })
