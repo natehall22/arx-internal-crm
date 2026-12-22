@@ -345,8 +345,8 @@ export async function listReminders(
   return out.sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt))
 }
 
-/** Is this person an active member of the company? (The assignee list is the whole company.) */
-async function activeMember(admin: SupabaseClient, orgId: string, userId: string): Promise<boolean> {
+/** Is this person an active member of the company? (The assignee list is the whole company; also equipment holders.) */
+export async function activeMember(admin: SupabaseClient, orgId: string, userId: string): Promise<boolean> {
   const { data } = await orgDb(admin, orgId).from('users').select('id').eq('id', userId).eq('active', true).maybeSingle()
   return !!data
 }

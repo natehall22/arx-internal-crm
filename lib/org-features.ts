@@ -145,6 +145,16 @@ export const ORG_FEATURE_DEFS = {
     description: 'Tasks: a “New task” button on Today and a “Tasks” button on jobs, customers and referral partners — type it, pick a person and a day, and they get a bell, a line on their Today screen, and another bell that morning. Owners and office see everyone’s.',
     defaultOn: false,
   },
+  equipment: {
+    label: 'Equipment',
+    description: 'A list of your equipment, who has each piece now (or that it is in the shop), and service reminders that land in Tasks when service is due. Crew members see only what is assigned to them.',
+    defaultOn: false,
+  },
+  inventory: {
+    label: 'Inventory',
+    description: 'Items you keep in stock with a counted amount, a low-stock level and the usual vendor. Low stock shows on Today and one tap starts a draft purchase order (never sent on its own).',
+    defaultOn: false,
+  },
   materialOrdering: {
     label: 'Materials ordering step',
     description: 'The “Material Ordering” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',

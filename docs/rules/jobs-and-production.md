@@ -1,6 +1,6 @@
 # Jobs, production, project tools, lots, materials and insurance
 
-> Read this when you touch: `app/ops/`, `production_jobs`, `lib/job-*.ts`, job cancel / reinstate, `lib/project-tools/`, `lib/lots-db.ts`, lots and developments, materials (`lib/job-run-sheet.ts`, `lib/job-materials-state.ts`), insurance claims, job change history, the job page (incl. v2).
+> Read this when you touch: `app/ops/`, `production_jobs`, `lib/job-*.ts`, job cancel / reinstate, `lib/project-tools/`, `lib/lots-db.ts`, lots and developments, materials (`lib/job-run-sheet.ts`, `lib/job-materials-state.ts`), insurance claims, job change history, the job page (incl. v2), equipment and inventory (`lib/equipment*.ts`, `lib/inventory-db.ts`, `app/equipment`, `app/inventory`).
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
@@ -152,3 +152,15 @@ The default board is ONE list grouped by stage (`lib/ops-groups.ts` `jobGroup`: 
 - Office: `PUT /api/ops/jobs/[id]/pallets` needs jobs:edit. Crew: `POST /api/crew/day/[token]/pallets` accepts only a project stop in that link's own list (today / yesterday); a count and a note, never money.
 - Before the migration every read hides the field and the writer answers 503.
 - **Amended 2026-12-19 (crew day flow):** on the crew page, pallets used are entered in the Finish job checklist ("Same as scope (N)" = sold pallets) through the same crew route and writer; the standalone Pallets box (`PalletsUsed`) was deleted. The job Labor card and the labor report show office-only checks: started away from the lot / no location / finished fast. See service-plans-and-visits.md → Crew day flow.
+
+## Equipment and inventory (2026-12-22, Nathan)
+
+Two company switches, both default OFF (`equipment`, `inventory` in `lib/org-features.ts`); menu rows Operations → Equipment / Inventory show only with the switch on and only to managers. Migrations `202612220070_equipment.sql`, `202612220080_inventory.sql` (NOT applied; additive; service role only like `reminders`). Before them: the screens say a database update is missing, APIs 503, the cron and Today counts do nothing.
+
+- **Who:** manage = owner / admin / operations / super admin (`canManageStock`, `lib/equipment-access.ts`), and never a field role (slug or custom role NAME; a failed custom-role read counts as a field role: `resolveStockActor`). Everyone else may open `/equipment` and sees only pieces assigned to them, without the office service person. Inventory is managers only (others 404). No money columns anywhere, so nothing needs `reports:financials`.
+- **One writer each, audited:** `lib/equipment-db.ts` (create / update / assign / serviced / retire) and `lib/inventory-db.ts` (create / update / count / retire / restock draft), each with its permission check and an `ai_audit_log` row (`equipment.*`, `inventory.*`). Routes: `/api/equipment`, `/api/equipment/[id]`, `/api/inventory`, `/api/inventory/[id]`, `/history`, `/order`. Not AI-connector tools yet (each would need a prepare / approve preview).
+- **Service → Tasks:** `service_due_on` is the next service day (a set date, or the service day + every N days). The morning cron (`ensureEquipmentServiceTasks`, before the due bells; equipment AND Tasks on) makes ONE reminder (`createReminder`, no record, text "Service due: <name>") for the piece's service person (default: whoever set the schedule; inactive → the first active owner / admin). One Task per piece and due day: the row is claimed (`service_task_due_on`, conditional update) and the Task id is derived from (company, piece, due day), so a re-run or lost claim never makes a second. Marking serviced does NOT close the Task (the person ticks it).
+- **Counts:** manual only. `setInventoryCount` lands only if the count is still the one the person saw (else 409), then writes `inventory_count_changes` (who, when, old → new; times shown in the company zone).
+- **Low stock → draft PO:** `draftRestockOrder` → `savePoDraft` (the same writer as the AI connector's `draft_purchase_order`), create-only, never sent. A PO must belong to a job or visit (`supplier_orders_belongs_check`), so the person picks the job; ordering for the shelf with no job needs a change to the PO system first (owner decision pending).
+- **Today:** "Needs you" gets "Equipment service due" and "Items low on stock" for managers who are not category-limited, with the switch on (`loadNeedsYouStrip`).
+

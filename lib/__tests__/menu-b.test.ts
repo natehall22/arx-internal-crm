@@ -32,7 +32,19 @@ describe('menu B', () => {
     expect(g[1].items.map((i) => i.label).slice(0, 5)).toEqual(['Pipeline', 'Proposals', 'Builders', 'Customers', 'Canvass'])
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
     expect(g[3].items.map((i) => i.label).slice(0, 3)).toEqual(['Invoices', 'Payroll', 'Reports'])
-    expect(UNBUILT_MENU_ITEMS).toEqual(['dispatch', 'tasks', 'equipment', 'inventory'])
+    expect(UNBUILT_MENU_ITEMS).toEqual(['dispatch', 'tasks'])
+  })
+
+  it('Equipment / Inventory: under Operations only with their switch on, for owners / office; never for field roles or sales', () => {
+    const on = { projectTools: true, quoteApproval: true, equipment: true, inventory: true }
+    const g = menuGroups(visibleNav({ ...owner, features: on }))
+    expect(g.find((x) => x.id === 'operations')?.items.map((i) => [i.label, i.href])).toEqual([['Equipment', '/equipment'], ['Inventory', '/inventory']])
+    expect(rows(owner)).not.toContain('/equipment')
+    expect(rows(ctx({ role: 'operations', features: { equipment: true } }))).toContain('/equipment')
+    expect(rows(ctx({ ...crew, features: on }))).not.toContain('/equipment')
+    expect(rows(ctx({ role: 'field_tech', fullAccess: true, features: on }))).not.toContain('/inventory')
+    expect(rows({ ...closer, features: on })).not.toContain('/equipment')
+    expect(rows(ctx({ role: 'operations', permsReady: false, features: on }))).not.toContain('/equipment')
   })
 
   it('a service company keeps its own section order and words inside the groups', () => {

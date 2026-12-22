@@ -9,6 +9,7 @@ import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import { appointmentsWord, BASE_NAV_ORDER, type NavSectionId, type Terms } from '@/lib/industry-profiles'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 import { FIELD_ROLE_SLUGS } from '@/lib/permissions'
+import { canManageStock } from '@/lib/equipment-access'
 
 export type NavContext = {
   /** Permissions loaded and (for non-superusers) known. While false, permission-gated items stay hidden (fail closed). */
@@ -81,6 +82,9 @@ const SCHEDULING = ['scheduling:view', 'scheduling:create', 'scheduling:edit', '
 export const LEADS_PERMISSIONS = ['leads:view', 'leads:create', 'leads:edit', 'leads:delete', 'leads:assign', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound']
 const REPORTS = ['reports:view_own', 'reports:view_team', 'reports:view_region', 'reports:view_all']
 
+/** Manages equipment and inventory: the same rule as the pages (lib/equipment.ts), by role slug here (the page re-checks custom role names). */
+const STOCK_MANAGER = (c: NavContext) => c.permsReady && canManageStock({ role: c.role, is_super_admin: c.fullAccess }, FIELD_ROLE_SLUGS.includes(String(c.role ?? '').toLowerCase()))
+
 /** The one rule for who sees Quotes/Proposals (Pipeline sub-item for roofing, main-menu item when the profile puts it on top). */
 const QUOTES_GATE = (c: NavContext) => c.features?.quoteApproval === true && !c.flags.salesDocBarred && gated('proposals:view', 'proposals:create', 'proposals:edit')(c)
 /** The company's profile lists 'quotes' as its own main-menu item (service companies); roofing never does. */
@@ -125,6 +129,10 @@ export const NAV_SECTIONS: NavSection[] = [
       // Who's where (2026-12-22): owners and office only, company setting on (mayViewTeamStatus, computed on the server).
       { href: '/team', label: 'Team', show: (c) => c.flags.teamStatus === true },
       { href: '/projects', label: 'Projects', show: (c) => !c.flags.projectsBarred && gated('projects:view', 'projects:edit')(c) },
+      // Equipment / Inventory (2026-12-22): default-OFF switches (explicit true only), managers only (owner / admin / operations).
+      // Everyone else may still open /equipment for what is assigned to them; the pages and APIs keep their own gates.
+      { href: '/equipment', label: 'Equipment', show: (c) => c.features?.equipment === true && STOCK_MANAGER(c) },
+      { href: '/inventory', label: 'Inventory', show: (c) => c.features?.inventory === true && STOCK_MANAGER(c) },
     ],
   },
   {
@@ -308,7 +316,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'pricebook', from: '/pricebook' },
     ],
   },
-  { id: 'operations', label: 'Operations', slots: [{ key: 'equipment' }, { key: 'inventory' }] },
+  { id: 'operations', label: 'Operations', slots: [{ key: 'equipment', from: '/equipment' }, { key: 'inventory', from: '/inventory' }] },
 ]
 
 /** Menu B entries with no page yet: hidden until built (give the slot a `from`). */

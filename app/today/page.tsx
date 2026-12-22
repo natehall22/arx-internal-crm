@@ -110,6 +110,7 @@ export default async function TodayPage() {
   const strip = await loadNeedsYouStrip(admin, profile, {
     kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: kpis?.financials ?? false,
     marginTarget: kpis?.marginTarget ?? null, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
+    stock: { equipment: orgProfile.features.equipment, inventory: orgProfile.features.inventory },
   }).catch((e) => { console.error('today: needs-you strip failed', e); return [] })
   // People with no role cards (setters, crew, someone whose role resolves to no preset, or a failed role-card load) keep exactly the
   // tiles Today showed them before 2026-12-22: a service company's profile tiles (`today.ownerTiles`, every kind but the setter),
