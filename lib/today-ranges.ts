@@ -32,11 +32,6 @@ export function rangeSpan(range: TodayRange, today: string): DaySpan {
   return { start: `${y}-01-01`, end: `${y}-12-31` }
 }
 
-/** The smallest span covering every one of `spans`. */
-export function unionSpan(spans: readonly DaySpan[]): DaySpan {
-  return { start: spans.reduce((a, s) => (s.start < a ? s.start : a), spans[0].start), end: spans.reduce((a, s) => (s.end > a ? s.end : a), spans[0].end) }
-}
-
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const dayLabel = (ymd: string) => `${MON[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`
 /** "Dec 1 – Dec 31"; one day = "Dec 22". */

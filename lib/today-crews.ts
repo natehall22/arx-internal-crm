@@ -28,11 +28,13 @@ export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, 
  */
 export async function loadCrewWork(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, span: { from: string; to: string }, opts: { /** A long span (week and longer): visits as thin rows (crew, day, status, hours), not the full visit cards. */ thinVisits?: boolean } = {}): Promise<CrewWorkItems> {
   const db = orgDb(admin, orgId)
+  let truncated = false
+  const capped = () => { truncated = true }
   type CrewRow = { id: string; job_id: string | null; trade: string | null; status: string; assigned_sub_id: string | null; scheduled_date: string | null; scheduled_time_start: string | null; install_days: unknown }
   type JobRow = { id: string; job_number: string | null; address_text: string | null; status: string; scheduled_date: string | null }
   const [crews, spanJobs, visits] = await Promise.all([
-    readPages<CrewRow>((a, b) => db.from('work_orders').select('id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days').not('trade', 'is', null).neq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').gte('scheduled_date', addDaysYmd(span.from, -1)).lte('scheduled_date', span.to).order('id').range(a, b)),
-    readPages<JobRow>((a, b) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date').gte('scheduled_date', span.from).lte('scheduled_date', span.to).in('status', ['scheduled', 'in_progress', 'complete', 'collected']).order('id').range(a, b)),
+    readPages<CrewRow>((a, b) => db.from('work_orders').select('id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days').not('trade', 'is', null).neq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').gte('scheduled_date', addDaysYmd(span.from, -1)).lte('scheduled_date', span.to).order('id').range(a, b), capped),
+    readPages<JobRow>((a, b) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date').gte('scheduled_date', span.from).lte('scheduled_date', span.to).in('status', ['scheduled', 'in_progress', 'complete', 'collected']).order('id').range(a, b), capped),
     !features.servicePlans ? Promise.resolve([] as CrewWorkItems['visits'])
       : opts.thinVisits ? loadThinVisits(admin, orgId, span)
       : loadVisits(admin, orgId, { from: span.from, to: span.to, accessNotes: false }).then((vs) => vs.filter((v) => v.status !== 'cancelled').map((v) => ({
@@ -67,20 +69,24 @@ export async function loadCrewWork(admin: SupabaseClient, orgId: string, feature
     bookings,
     jobs: spanJobs.filter((j) => !!j.scheduled_date).map((j) => ({ id: j.id, day: j.scheduled_date as string, where: place(j), pill: crewPill({ jobStatus: j.status, hasCrew: false }) })),
     visits,
+    ...(truncated ? { truncated: true } : {}),
   }
 }
 
 const PAGE = 1000
 /** Every page of an ordered read (a year of bookings can pass one page). Throws on a read error. */
-async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, max = 20000): Promise<T[]> {
+async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, onCap: () => void, max = 20000): Promise<T[]> {
   const out: T[] = []
   for (let from = 0; from < max; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1)
     if (error) throw error
     const rows = (data ?? []) as T[]
     out.push(...rows)
-    if (rows.length < PAGE) break
+    if (rows.length < PAGE) return out
   }
+  // Stopped at the cap with more rows waiting: the caller says the totals may be incomplete (never a silent short number).
+  console.error('crew work: read stopped at its cap', max)
+  onCap()
   return out
 }
 

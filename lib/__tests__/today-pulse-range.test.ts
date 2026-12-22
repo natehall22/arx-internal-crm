@@ -1,19 +1,22 @@
 /** @jest-environment node */
 // Operations pulse Week / Month / Quarter / Year (2026-12-22): the shared ranges in the company's zone, the per-crew rollup (two-day
 // bookings across an edge, clock-change weeks, visits with no hours), and who may load it.
-const viewer = { userId: 'u1', audiences: new Set<string>(['owner']), financials: false, books: false, ledSubIds: null }
-jest.mock('@/lib/dashboard-cards-server', () => ({ resolveDashboardViewer: async () => viewer }))
+const viewer = { userId: 'u1', audiences: new Set<string>(['owner']), financials: false as boolean, books: false, ledSubIds: null }
+jest.mock('@/lib/dashboard-cards-server', () => ({ resolveDashboardViewer: async () => viewer, dashboardWindow: jest.requireActual('@/lib/dashboard-cards-server').dashboardWindow }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({ features: { servicePlans: true } }) }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/crew-day-db', () => ({ loadCrewDayHours: async () => 8 }))
 const loadCrewWork = jest.fn()
+const loadPerfView = jest.fn(async (..._a: unknown[]) => ({ period: 'year' }))
+jest.mock('@/lib/financial-performance-server', () => ({ loadPerfView: (...a: unknown[]) => loadPerfView(...a) }))
+jest.mock('@/lib/reporting/run', () => ({ buildReportContext: async () => ({ scope: 'all' }) }))
 jest.mock('@/lib/today-crews', () => {
   const actual = jest.requireActual('@/lib/today-crews-view')
   return { crewRangeView: actual.crewRangeView, loadCrewWork: (...a: unknown[]) => loadCrewWork(...a) }
 })
 
 import { crewRangeView, type CrewWorkItems } from '@/lib/today-crews-view'
-import { loadPulseRange } from '@/lib/today-pulse-server'
+import { loadPerformancePick, loadPulseRange } from '@/lib/today-pulse-server'
 import { rangeSpan, spanLabel } from '@/lib/today-ranges'
 import { ymdInZone } from '@/lib/timezone'
 
@@ -105,5 +108,29 @@ describe('loading a range: who may, and which days', () => {
     viewer.audiences = new Set(['office'])
     expect(await loadPulseRange({} as never, { ...profile, role: 'operations', category_limit: ['x'] } as never, 'week')).toBeNull()
     expect(loadCrewWork).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Financial performance picks (GET /api/today/performance)', () => {
+  const profile = { id: 'u1', org_id: 'o1', role: 'admin' }
+  beforeEach(() => loadPerfView.mockClear())
+  it('owners and office with reports:financials; the period in the company zone', async () => {
+    viewer.audiences = new Set(['office'])
+    viewer.financials = true
+    expect(await loadPerformancePick({} as never, profile as never, { period: 'year', metric: 'collected' }, new Date('2027-01-01T03:30:00Z'))).toEqual({ period: 'year' })
+    expect(loadPerfView.mock.calls[0][1]).toMatchObject({ period: 'year', metric: 'collected', win: { today: '2026-12-31' } })
+  })
+  it('never without reports:financials, never a salesperson (even with it), a field role or a category-limited person', async () => {
+    viewer.audiences = new Set(['owner'])
+    viewer.financials = false
+    expect(await loadPerformancePick({} as never, profile as never, { period: 'month', metric: 'sold' })).toBeNull()
+    viewer.financials = true
+    viewer.audiences = new Set(['sales'])
+    expect(await loadPerformancePick({} as never, profile as never, { period: 'month', metric: 'sold' })).toBeNull()
+    viewer.audiences = new Set()
+    expect(await loadPerformancePick({} as never, profile as never, { period: 'month', metric: 'sold' })).toBeNull()
+    viewer.audiences = new Set(['office'])
+    expect(await loadPerformancePick({} as never, { ...profile, role: 'operations', category_limit: ['x'] } as never, { period: 'month', metric: 'sold' })).toBeNull()
+    expect(loadPerfView).not.toHaveBeenCalled()
   })
 })

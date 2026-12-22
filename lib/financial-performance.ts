@@ -42,27 +42,37 @@ export type PerfSeries = {
   targetTotal: number | null
 }
 
-export type PerfPeriodView = {
+/** One measure over one period: what the card draws, and what GET /api/today/performance answers for any other pick. */
+export type PerfView = {
+  period: PerfPeriod
+  metric: PerfMetric
   span: PerfSpan
   /** "Dec 1 – Dec 31". */
   rangeLabel: string
-  /** One point per day (week, month) or per week (quarter): its last day and a short label. */
+  /** One point per day (week, month), per week (quarter) or per month (year): its last day and a short label. */
   points: Array<{ end: string; label: string }>
   /** Index of the point holding today (-1 = today is outside the period). */
   todayIndex: number
   /** null = this measure could not be read (shown as "Couldn’t load", never as $0). */
-  metrics: Record<PerfMetric, PerfSeries | null>
+  series: PerfSeries | null
+  /** The runner stopped at its row limit: the total may be short (said on the card). */
+  truncated: boolean
 }
 
+/** The card as the page draws it first (Month, Revenue sold); every other pick loads on tap. */
 export type PerformanceData = {
   kind: 'performance'
   key: string
   label: string
-  periods: Record<PerfPeriod, PerfPeriodView>
+  initial: PerfView
   /** Where the monthly goal is typed in, for people who may change it (shown when there is no target). */
   setTargetHref?: string
   group?: CardGroup
 }
+
+export const PERF_DEFAULT = { period: 'month', metric: 'sold' } as const satisfies { period: PerfPeriod; metric: PerfMetric }
+export const isPerfPeriod = (v: unknown): v is PerfPeriod => typeof v === 'string' && (PERF_PERIODS as readonly string[]).includes(v)
+export const isPerfMetric = (v: unknown): v is PerfMetric => typeof v === 'string' && (PERF_METRICS as readonly string[]).includes(v)
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -142,28 +152,16 @@ export function buildSeries(period: PerfPeriod, span: PerfSpan, today: string, d
 /** "Dec 1 – Dec 31" (one month), "Nov 29 – Dec 5": the shared label. Pure. */
 export const rangeLabel = (span: PerfSpan): string => spanLabel(span)
 
-/** The whole card from the server's reads. `daily[m]` null = that measure failed to load. Pure. */
-export function buildPerformance(input: {
-  key: string
-  label: string
-  today: string
-  spans: Record<PerfPeriod, PerfSpan>
-  daily: Record<PerfMetric, ReadonlyMap<string, number> | null>
-  goals: ReadonlyMap<string, number | null> | null
-  setTargetHref?: string
-}): PerformanceData {
-  const periods = {} as Record<PerfPeriod, PerfPeriodView>
-  for (const p of PERF_PERIODS) {
-    const span = input.spans[p]
-    const points = periodPoints(p, span)
-    const metrics = {} as Record<PerfMetric, PerfSeries | null>
-    for (const m of PERF_METRICS) {
-      const daily = input.daily[m]
-      metrics[m] = daily ? buildSeries(p, span, input.today, daily, m === 'sold' ? input.goals : null) : null
-    }
-    periods[p] = { span, rangeLabel: rangeLabel(span), points, todayIndex: points.findIndex((x) => x.end >= input.today && input.today >= span.start), metrics }
+/** One measure over one period from the server's reads. `daily` null = the measure failed to load. Pure. */
+export function buildPerfView(input: { period: PerfPeriod; metric: PerfMetric; today: string; span: PerfSpan; daily: ReadonlyMap<string, number> | null; goals: ReadonlyMap<string, number | null> | null; truncated?: boolean }): PerfView {
+  const { period, metric, span, today } = input
+  const points = periodPoints(period, span)
+  return {
+    period, metric, span, rangeLabel: rangeLabel(span), points,
+    todayIndex: points.findIndex((x) => x.end >= today && today >= span.start),
+    series: input.daily ? buildSeries(period, span, today, input.daily, metric === 'sold' ? input.goals : null) : null,
+    truncated: input.truncated === true,
   }
-  return { kind: 'performance', key: input.key, label: input.label, periods, ...(input.setTargetHref ? { setTargetHref: input.setTargetHref } : {}) }
 }
 
 /** Whole dollars, for the headline and the chart's labels. Pure. */

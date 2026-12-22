@@ -840,7 +840,8 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
  * with the viewer's own report scope. Target = the company's monthly goal. lib/financial-performance-server.ts.
  */
 async function financialPerformance(ctx: RoleCtx, card: DashboardCard): Promise<PerformanceData | null> {
-  if (!ctx.viewer.financials) return null
+  // reports:financials, and owners or office only (a salesperson with reports:financials does not get company money here).
+  if (!ctx.viewer.financials || !(ctx.viewer.audiences.has('owner') || ctx.viewer.audiences.has('office'))) return null
   const reportCtx = await (ctx.viewerReportCtx ?? ctx.reportCtx)()
   return loadFinancialPerformance(ctx.admin, {
     orgId: ctx.orgId, ctx: reportCtx, win: ctx.win, key: card.key, label: card.label,

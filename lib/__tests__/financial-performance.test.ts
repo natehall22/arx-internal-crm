@@ -10,7 +10,10 @@ import { dashboardCardByKey, type DashboardCard, type PerformanceData, type Tile
 import { cardBounds, dashboardWindow } from '@/lib/dashboard-cards-server'
 import { loadRoleCard, type RoleCtx } from '@/lib/dashboard-role-loaders'
 import { buildSeries, paceLine, periodPoints, quarterSpan } from '@/lib/financial-performance'
-import { loadFinancialPerformance, loadPerfDaily, performanceSpans } from '@/lib/financial-performance-server'
+import { PERF_SPECS, loadFinancialPerformance, loadPerfDaily, loadPerfView } from '@/lib/financial-performance-server'
+import { addDaysYmd } from '@/lib/service-plans'
+import { zonedInstant } from '@/lib/timezone'
+import { rangeSpan } from '@/lib/today-ranges'
 import { runReport, type ReportContext } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 
@@ -85,11 +88,11 @@ describe('company-day bucketing (by-day report)', () => {
     ],
   })
   it('November: an evening sale after the clock goes back stays on its own day; other companies never count', async () => {
-    const d = await loadPerfDaily(admin as never, ctx, 'sold', { start: '2026-10-31', end: '2026-11-02' }, TZ)
+    const d = (await loadPerfDaily(admin as never, ctx, 'sold', { start: '2026-10-31', end: '2026-11-02' }, TZ)).daily
     expect(Object.fromEntries(d)).toEqual({ '2026-11-01': 30, '2026-11-02': 40 })
   })
   it('March: the day the clock goes forward', async () => {
-    const d = await loadPerfDaily(admin as never, ctx, 'sold', { start: '2026-03-07', end: '2026-03-08' }, TZ)
+    const d = (await loadPerfDaily(admin as never, ctx, 'sold', { start: '2026-03-07', end: '2026-03-08' }, TZ)).daily
     expect(Object.fromEntries(d)).toEqual({ '2026-03-07': 1, '2026-03-08': 2 })
   })
   it('a by-day report needs the company zone (never UTC days by accident)', async () => {
@@ -120,9 +123,9 @@ describe('parity: each measure’s month total equals the existing card for the 
     ],
   }
   const admin = fakeAdmin(tables)
-  const reportCard = (key: string) => {
+  const reportCard = (key: string, range: 'week' | 'month' = 'month') => {
     const src = dashboardCardByKey(key)!.source as { kind: 'report'; spec: ReportSpec }
-    return runReport(admin as never, ctx, src.spec, { bounds: cardBounds(win, src.spec.dataset, 'month') }).then((r) => r.summary?.value ?? 0)
+    return runReport(admin as never, ctx, src.spec, { bounds: cardBounds(win, src.spec.dataset, range) }).then((r) => r.summary?.value ?? 0)
   }
   const roleCtx = (over: Partial<RoleCtx> = {}): RoleCtx => ({
     admin: admin as never, orgId: ORG, profile: { id: 'u1', org_id: ORG, role: 'admin' }, viewer: { userId: 'u1', audiences: new Set(['owner']), financials: true, ledSubIds: null },
@@ -131,41 +134,67 @@ describe('parity: each measure’s month total equals the existing card for the 
     reportCtx: async () => ctx, lastWeekSoFar: () => ({ start: '', end: '' }), ...over,
   })
 
-  it('sold = Sold this month, collected = Collected this month, gross profit = Profit and margin', async () => {
+  const view = (period: 'week' | 'month' | 'quarter' | 'year', metric: 'sold' | 'collected' | 'profit', db: unknown = admin) => loadPerfView(db as never, { orgId: ORG, ctx, win, period, metric })
+  /** The runner with a card's own spec over [start, end] in the card's bounds form (instants for timestamps, days for day columns). */
+  const cardOver = async (key: string, span: { start: string; end: string }) => {
+    const src = dashboardCardByKey(key)!.source as { kind: 'report'; spec: ReportSpec }
+    const day = src.spec.dataset === 'revenue'
+    const bounds = day ? span : { start: zonedInstant(span.start, '00:00', TZ).toISOString(), end: new Date(zonedInstant(addDaysYmd(span.end, 1), '00:00', TZ).getTime() - 1).toISOString() }
+    return (await runReport(admin as never, ctx, src.spec, { bounds })).summary?.value ?? 0
+  }
+
+  it('the page reads only the first pick (Month, Revenue sold): one report read, no other measure', async () => {
     goals.clear()
-    const perf = await loadFinancialPerformance(admin as never, { orgId: ORG, ctx, win, key: 'financial-performance', label: 'Financial performance' })
-    const month = perf.periods.month.metrics
-    expect(month.sold!.total).toBe(await reportCard('dollars-sold-month'))
-    expect(month.sold!.total).toBe(20000.55)
-    expect(month.collected!.total).toBe(await reportCard('collected-month'))
-    expect(month.collected!.total).toBe(2750)
-    const profit = (await loadRoleCard(roleCtx(), dashboardCardByKey('profit-month')!, null)) as TileData
-    expect(month.profit!.total).toBe(profit.value)
-    expect(month.profit!.total).toBe(4000)
-    // The quarter holds the month; the week is this company week.
-    expect(perf.periods.quarter.metrics.profit!.total).toBe(4900)
-    // The year: Jan–Dec, one point a month; it holds November's sale too.
-    expect(perf.periods.year.span).toEqual({ start: '2026-01-01', end: '2026-12-31' })
-    expect(perf.periods.year.points.map((p) => p.label)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
-    expect(perf.periods.year.metrics.sold!.total).toBe(20000.55 + 705)
-    expect(perf.periods.year.metrics.sold!.actual[10]).toBe(705)
-    expect(perf.periods.week.span).toEqual(performanceSpans(win).week)
-    // No goal set: no target line, actual only.
-    expect(month.sold!.target).toBeNull()
+    const seen: string[] = []
+    const spy = { from: (v: string) => { seen.push(v); return admin.from(v) } }
+    const perf = await loadFinancialPerformance(spy as never, { orgId: ORG, ctx, win, key: 'financial-performance', label: 'Financial performance' })
+    expect(perf.initial).toMatchObject({ period: 'month', metric: 'sold', span: { start: '2026-12-01', end: '2026-12-31' } })
+    expect(Array.from(new Set(seen))).toEqual(['rpt_sales'])
   })
 
-  it('the target is the monthly goal (sold only); a failed measure is “couldn’t load”, never $0', async () => {
+  it('month: sold = Sold this month, collected = Collected this month, gross profit = Profit and margin', async () => {
+    goals.clear()
+    expect((await view('month', 'sold')).series!.total).toBe(await reportCard('dollars-sold-month'))
+    expect((await view('month', 'sold')).series!.total).toBe(20000.55)
+    expect((await view('month', 'collected')).series!.total).toBe(await reportCard('collected-month'))
+    const profit = (await loadRoleCard(roleCtx(), dashboardCardByKey('profit-month')!, null)) as TileData
+    expect((await view('month', 'profit')).series!.total).toBe(profit.value)
+    expect((await view('month', 'sold')).series!.target).toBeNull()
+  })
+
+  it.each(['week', 'quarter', 'year'] as const)('%s: each measure equals the runner with the card’s own spec and bounds form over the same days', async (period) => {
+    goals.clear()
+    const span = rangeSpan(period, win.today)
+    if (period === 'week') expect(span).toEqual({ start: win.from, end: win.weekEnd })
+    expect((await view(period, 'sold')).series!.total).toBe(period === 'week' ? await reportCard('dollars-sold-week', 'week') : await cardOver('dollars-sold-month', span))
+    expect((await view(period, 'collected')).series!.total).toBe(period === 'week' ? await reportCard('collected-week', 'week') : await cardOver('collected-month', span))
+    // Profit: the Profit and margin spec (finished, not cancelled, some cost) over the same completion days.
+    const profitSpec = PERF_SPECS.profit({ startIso: zonedInstant(span.start, '00:00', TZ).toISOString(), endIso: new Date(zonedInstant(addDaysYmd(span.end, 1), '00:00', TZ).getTime() - 1).toISOString() })
+    const runner = (await runReport(admin as never, ctx, { ...profitSpec, groupBy: null })).summary?.value ?? 0
+    expect((await view(period, 'profit')).series!.total).toBe(runner)
+    if (period === 'year') {
+      const y = await view('year', 'sold')
+      expect(y.points.map((p) => p.label)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+      expect(y.series!.actual[10]).toBe(705)
+      expect(runner).toBe(4900)
+    }
+  })
+
+  it('the target is the monthly goal (sold only); a failed measure is “couldn’t load”, never $0; a capped read says so', async () => {
     goals.clear()
     goals.set('2026-12', 31000)
+    const m = await view('month', 'sold')
+    expect(m.series!.targetTotal).toBe(31000)
+    expect(m.series!.targetToDate).toBe(22000)
+    expect((await view('month', 'profit')).series!.target).toBeNull()
     const broken = { from: (v: string) => (v === 'rpt_revenue' ? { select: () => { throw new Error('down') } } : admin.from(v)) }
-    const perf = await loadFinancialPerformance(broken as never, { orgId: ORG, ctx, win, key: 'k', label: 'L', setTargetHref: '/admin/goals' })
-    expect(perf.periods.month.metrics.sold!.targetTotal).toBe(31000)
-    expect(perf.periods.month.metrics.sold!.targetToDate).toBe(22000)
-    expect(perf.periods.month.metrics.profit!.target).toBeNull()
-    expect(perf.periods.month.metrics.collected).toBeNull()
-    // The quarter touches Oct and Nov too, which have no goal: no target there.
-    expect(perf.periods.quarter.metrics.sold!.target).toBeNull()
-    expect(perf.periods.year.metrics.sold!.target).toBeNull()
+    expect((await view('month', 'collected', broken)).series).toBeNull()
+    // The quarter and year touch months with no goal: no target there.
+    expect((await view('quarter', 'sold')).series!.target).toBeNull()
+    expect((await view('year', 'sold')).series!.target).toBeNull()
+    expect(m.truncated).toBe(false)
+    const many = fakeAdmin({ rpt_sales: Array.from({ length: 50001 }, (_, i) => ({ org_id: ORG, contract_id: `c${i}`, signed_at: '2026-12-02T15:00:00.000Z', amount: 1, closer_user_id: 'u' })) })
+    expect((await view('month', 'sold', many)).truncated).toBe(true)
   })
 
   it('who may load it: reports:financials only; a work-category-limited person never; office sees their own report scope', async () => {
@@ -177,7 +206,9 @@ describe('parity: each measure’s month total equals the existing card for the 
     const viewerScope = jest.fn(async () => ctx)
     const p = (await loadRoleCard(roleCtx({ viewer: { userId: 'u1', audiences: new Set(['office']), financials: true, ledSubIds: null }, reportCtx: async () => narrowed, viewerReportCtx: viewerScope }), card, null)) as PerformanceData
     expect(viewerScope).toHaveBeenCalled()
-    expect(p.periods.month.metrics.sold!.total).toBe(20000.55)
+    expect(p.initial.series!.total).toBe(20000.55)
+    // A salesperson holding reports:financials still does not get company money here.
+    expect(await loadRoleCard(roleCtx({ viewer: { userId: 'u1', audiences: new Set(['sales']), financials: true, ledSubIds: null } }), card, null)).toBeNull()
     // Only people who may change the goal get the "Set a target" link.
     expect(p.setTargetHref).toBe('/admin/goals')
     const rep = (await loadRoleCard(roleCtx({ profile: { id: 'u1', org_id: ORG, role: 'operations' } }), card, null)) as PerformanceData

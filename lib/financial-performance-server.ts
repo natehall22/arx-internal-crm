@@ -11,13 +11,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { DashboardWindow } from '@/lib/dashboard-cards-server'
-import { PERF_PERIODS, buildPerformance, monthsOf, type PerfMetric, type PerfPeriod, type PerfSpan, type PerformanceData } from '@/lib/financial-performance'
+import { PERF_DEFAULT, PERF_PERIODS, buildPerfView, monthsOf, type PerfMetric, type PerfPeriod, type PerfSpan, type PerfView, type PerformanceData } from '@/lib/financial-performance'
 import { fetchMonthlyGoalRows } from '@/lib/goals-scorecard'
 import { addDaysYmd } from '@/lib/service-plans'
 import { runReport, type ReportContext } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { zonedInstant } from '@/lib/timezone'
-import { rangeSpan, unionSpan } from '@/lib/today-ranges'
+import { rangeSpan } from '@/lib/today-ranges'
 
 const SUMMARY = { mode: 'summary', date: { preset: 'all' }, sortDesc: true } as const
 
@@ -42,7 +42,7 @@ export function performanceSpans(win: DashboardWindow): Record<PerfPeriod, PerfS
 }
 
 /** By-day totals for one measure over [start, end] (company days). Throws on a failed read (the caller shows "Couldn’t load"). */
-export async function loadPerfDaily(admin: SupabaseClient, ctx: ReportContext, metric: PerfMetric, range: PerfSpan, timeZone: string): Promise<Map<string, number>> {
+export async function loadPerfDaily(admin: SupabaseClient, ctx: ReportContext, metric: PerfMetric, range: PerfSpan, timeZone: string): Promise<{ daily: Map<string, number>; truncated: boolean }> {
   const startIso = zonedInstant(range.start, '00:00', timeZone).toISOString()
   const endIso = new Date(zonedInstant(addDaysYmd(range.end, 1), '00:00', timeZone).getTime() - 1).toISOString()
   const spec = PERF_SPECS[metric]({ startIso, endIso })
@@ -50,36 +50,48 @@ export async function loadPerfDaily(admin: SupabaseClient, ctx: ReportContext, m
     // Finished-job population: the window is on completed_at (the filters), not the view's sale date.
     ? await runReport(admin, ctx, spec, { day: { timeZone, column: 'completed_at' } })
     : await runReport(admin, ctx, spec, { day: { timeZone }, bounds: metric === 'collected' ? { start: range.start, end: range.end } : { start: startIso, end: endIso } })
-  const out = new Map<string, number>()
+  if (r.truncated) console.error('financial performance: the runner stopped at its row limit', metric, range)
+  const daily = new Map<string, number>()
   for (const row of r.rows) {
     const day = String(row.group)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) out.set(day, Number(row.value) || 0)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) daily.set(day, Number(row.value) || 0)
   }
-  return out
+  return { daily, truncated: r.truncated }
 }
 
+/** The monthly goal (Settings → Goals) per 'YYYY-MM' in one query; null = could not be read (no target is drawn). */
+async function loadGoals(admin: SupabaseClient, orgId: string, months: string[]): Promise<Map<string, number | null> | null> {
+  try {
+    const out = new Map<string, number | null>(months.map((m) => [m, null]))
+    for (const g of await fetchMonthlyGoalRows(admin, orgId, months)) {
+      const n = Number(g.revenue_target)
+      out.set(String(g.month).slice(0, 7), g.revenue_target !== null && Number.isFinite(n) && n > 0 ? n : null)
+    }
+    return out
+  } catch (e) {
+    console.error('financial performance: goals failed', e)
+    return null
+  }
+}
+
+/**
+ * ONE measure over ONE period (the card's first draw, and every later pick through GET /api/today/performance): one report read for
+ * that span only, plus the goals for its months when the measure is sold.
+ */
+export async function loadPerfView(admin: SupabaseClient, args: { orgId: string; ctx: ReportContext; win: DashboardWindow; period: PerfPeriod; metric: PerfMetric }): Promise<PerfView> {
+  const span = rangeSpan(args.period, args.win.today)
+  const [read, goals] = await Promise.all([
+    loadPerfDaily(admin, args.ctx, args.metric, span, args.win.timeZone).catch((e) => { console.error('financial performance: read failed', args.metric, e); return null }),
+    args.metric === 'sold' ? loadGoals(admin, args.orgId, monthsOf(span)) : Promise.resolve(null),
+  ])
+  return buildPerfView({ period: args.period, metric: args.metric, today: args.win.today, span, daily: read?.daily ?? null, goals, truncated: read?.truncated })
+}
+
+/** The card for Today: the default pick only (Month, Revenue sold). */
 export async function loadFinancialPerformance(
   admin: SupabaseClient,
   args: { orgId: string; ctx: ReportContext; win: DashboardWindow; key: string; label: string; setTargetHref?: string }
 ): Promise<PerformanceData> {
-  const spans = performanceSpans(args.win)
-  // One read per measure covers every period: the year, plus a week that runs into the next or previous year. The runner adds up
-  // by day as it pages (one number per day comes back), the same way every report card is read.
-  const range: PerfSpan = unionSpan(PERF_PERIODS.map((p) => spans[p]))
-  const months = Array.from(new Set([...monthsOf(spans.week), ...monthsOf(spans.year)]))
-  const read = (m: PerfMetric) => loadPerfDaily(admin, args.ctx, m, range, args.win.timeZone).catch((e) => { console.error('financial performance: read failed', m, e); return null })
-  const [sold, collected, profit, goals] = await Promise.all([
-    read('sold'),
-    read('collected'),
-    read('profit'),
-    fetchMonthlyGoalRows(admin, args.orgId, months).then((rows) => {
-      const out = new Map<string, number | null>(months.map((m) => [m, null]))
-      for (const g of rows) {
-        const n = Number(g.revenue_target)
-        out.set(String(g.month).slice(0, 7), g.revenue_target !== null && Number.isFinite(n) && n > 0 ? n : null)
-      }
-      return out
-    }, (e) => { console.error('financial performance: goals failed', e); return null }),
-  ])
-  return buildPerformance({ key: args.key, label: args.label, today: args.win.today, spans, daily: { sold, collected, profit }, goals, setTargetHref: args.setTargetHref })
+  const initial = await loadPerfView(admin, { ...args, ...PERF_DEFAULT })
+  return { kind: 'performance', key: args.key, label: args.label, initial, ...(args.setTargetHref ? { setTargetHref: args.setTargetHref } : {}) }
 }

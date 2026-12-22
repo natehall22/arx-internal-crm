@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
@@ -15,6 +15,7 @@ import {
   perfMoney,
   type PerfMetric,
   type PerfPeriod,
+  type PerfView,
   type PerformanceData,
 } from '@/lib/financial-performance'
 
@@ -41,37 +42,60 @@ export function linePath(values: ReadonlyArray<number | null>, max: number): str
  * picks the period and measure and draws them. Colors are text tokens through currentColor (dark mode recolors them).
  */
 export function FinancialPerformance({ data }: { data: PerformanceData }) {
-  const [period, setPeriod] = useState<PerfPeriod>('month')
-  const [metric, setMetric] = useState<PerfMetric>('sold')
-  const view = data.periods[period]
-  const s = view.metrics[metric]
+  const first = data.initial
+  const [period, setPeriod] = useState<PerfPeriod>(first.period)
+  const [metric, setMetric] = useState<PerfMetric>(first.metric)
+  // Each pick is read once, on tap (GET /api/today/performance); the page brings only the first.
+  const [views, setViews] = useState<Record<string, PerfView>>({ [`${first.period}:${first.metric}`]: first })
+  const [failed, setFailed] = useState<Record<string, boolean>>({})
+  const asked = useRef(`${first.period}:${first.metric}`)
+  const choose = (p: PerfPeriod, m: PerfMetric) => {
+    setPeriod(p)
+    setMetric(m)
+    const key = `${p}:${m}`
+    asked.current = key
+    if (views[key]) return
+    setFailed((f) => ({ ...f, [key]: false }))
+    fetch(`/api/today/performance?period=${p}&metric=${m}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<PerfView>) : Promise.reject(new Error(String(res.status)))))
+      .then((v) => setViews((all) => ({ ...all, [key]: v })))
+      .catch(() => setFailed((f) => ({ ...f, [key]: true })))
+  }
+  const key = `${period}:${metric}`
+  const view = views[key] ?? null
+  const loading = !view && !failed[key]
+  const s = view ? view.series : null
   const pace = s ? paceLine(s) : null
   const values = s?.actual ?? []
   const target = s?.target ?? null
   const max = Math.max(1, ...values.map((v) => v ?? 0), ...(target ?? []))
-  const first = view.points[0]?.label
-  const mid = view.points[Math.floor(view.points.length / 2)]?.label
-  const last = view.points[view.points.length - 1]?.label
-  const todayPoint = view.todayIndex >= 0 && s ? s.actual[view.todayIndex] : null
+  const points = view?.points ?? []
+  const firstLabel = points[0]?.label
+  const mid = points[Math.floor(points.length / 2)]?.label
+  const last = points[points.length - 1]?.label
+  const todayIndex = view?.todayIndex ?? -1
+  const todayPoint = todayIndex >= 0 && s ? s.actual[todayIndex] : null
 
   return (
     <section aria-label={data.label} className="rounded-ui border border-surface-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-ui-lg font-bold text-ink">{data.label}</h2>
         <label className="sr-only" htmlFor="perf-metric">Measure</label>
-        <select id="perf-metric" className="min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-sm font-semibold text-ink" value={metric} onChange={(e) => setMetric(e.target.value as PerfMetric)}>
+        <select id="perf-metric" className="min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-sm font-semibold text-ink" value={metric} onChange={(e) => choose(period, e.target.value as PerfMetric)}>
           {PERF_METRICS.map((m) => <option key={m} value={m}>{PERF_METRIC_LABEL[m]}</option>)}
         </select>
       </div>
       <div role="group" aria-label="Period" className="mt-2 flex gap-1">
         {PERF_PERIODS.map((p) => (
-          <Button key={p} type="button" size="sm" variant={p === period ? 'primary' : 'secondary'} aria-pressed={p === period} onClick={() => setPeriod(p)}>{PERF_PERIOD_LABEL[p]}</Button>
+          <Button key={p} type="button" size="sm" variant={p === period ? 'primary' : 'secondary'} aria-pressed={p === period} onClick={() => choose(p, metric)}>{PERF_PERIOD_LABEL[p]}</Button>
         ))}
       </div>
       <div className="mt-3">
         <p className="whitespace-nowrap text-3xl font-bold tabular-nums text-ink">{s ? perfMoney(s.total) : '—'}</p>
-        <p className="text-ui-sm text-ink-muted">{view.rangeLabel} · {PERF_METRIC_NOTE[metric]}</p>
-        {!s ? <p className="mt-1 text-ui-sm font-semibold text-danger">Couldn’t load this number.</p> : null}
+        <p className="text-ui-sm text-ink-muted">{view ? `${view.rangeLabel} · ` : ''}{PERF_METRIC_NOTE[metric]}</p>
+        {loading ? <p className="mt-1 text-ui-sm text-ink-muted" aria-live="polite">Loading…</p> : null}
+        {!loading && !s ? <p className="mt-1 text-ui-sm font-semibold text-danger">Couldn’t load this number.</p> : null}
+        {view?.truncated ? <p className="mt-1 text-ui-sm font-semibold text-amber-800">Totals may be incomplete (too many records to add up here).</p> : null}
         {s && pace ? <p className={cn('mt-1 text-ui-sm font-semibold', pace.tone === 'warn' ? 'text-amber-800' : pace.tone === 'good' ? 'text-green-800' : 'text-ink')}>{pace.text}</p> : null}
         {s && !pace && metric === 'sold' ? (
           <p className="mt-1 text-ui-sm text-ink-muted">
@@ -81,16 +105,16 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
       </div>
       {s ? (
         <div className="mt-2">
-          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${PERF_METRIC_LABEL[metric]} ${perfMoney(s.total)}${s.targetTotal !== null ? ` against a target of ${perfMoney(s.targetTotal)}` : ''}, ${view.rangeLabel}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${PERF_METRIC_LABEL[metric]} ${perfMoney(s.total)}${s.targetTotal !== null ? ` against a target of ${perfMoney(s.targetTotal)}` : ''}, ${view?.rangeLabel ?? ''}`}>
             <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} stroke="currentColor" strokeOpacity={0.25} className="text-ink-muted" />
             {target ? <path d={linePath(target, max)} fill="none" stroke="currentColor" strokeWidth={2} strokeDasharray="5 4" className="text-ink-muted" vectorEffect="non-scaling-stroke" /> : null}
             <path d={linePath(values, max)} fill="none" stroke="currentColor" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" className="text-brand-700" vectorEffect="non-scaling-stroke" />
             {todayPoint !== null && todayPoint !== undefined ? (
-              <circle cx={view.points.length <= 1 ? W / 2 : PAD + (view.todayIndex * (W - 2 * PAD)) / (view.points.length - 1)} cy={H - PAD - (Math.max(0, todayPoint) / max) * (H - 2 * PAD)} r={4} fill="currentColor" className="text-brand-700" />
+              <circle cx={points.length <= 1 ? W / 2 : PAD + (todayIndex * (W - 2 * PAD)) / (points.length - 1)} cy={H - PAD - (Math.max(0, todayPoint) / max) * (H - 2 * PAD)} r={4} fill="currentColor" className="text-brand-700" />
             ) : null}
           </svg>
           <div className="flex justify-between text-ui-sm font-semibold text-ink-muted" aria-hidden="true">
-            <span>{first}</span><span>{mid}</span><span>{last}</span>
+            <span>{firstLabel}</span><span>{mid}</span><span>{last}</span>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-ui-sm font-semibold text-ink">
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-5 bg-current text-brand-700" />Actual</span>

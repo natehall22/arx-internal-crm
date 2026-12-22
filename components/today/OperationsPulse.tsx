@@ -116,6 +116,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
         ))}
       </div>
       {view ? <p className="pt-1 text-ui-sm text-ink-muted">{view.rangeLabel}</p> : null}
+      {view?.truncated ? <p className="pt-1 text-ui-sm font-semibold text-amber-800">Totals may be incomplete (too many records to add up here).</p> : null}
       {state === 'failed' && range !== 'today' ? <p className="py-3 text-ui-sm font-semibold text-danger">Couldn’t load this range. Try again.</p> : null}
       {state === 'loading' && !view ? <p className="py-3 text-ui-sm text-ink-muted" aria-live="polite">Loading…</p> : null}
       {counts && total !== null ? (

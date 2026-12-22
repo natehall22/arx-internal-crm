@@ -8,46 +8,63 @@ import { FinancialPerformance } from '@/components/today/FinancialPerformance'
 import { OperationsPulse, PULSE_RANGE_KEY, pulseArcs } from '@/components/today/OperationsPulse'
 import { TodayTop } from '@/components/today/TodayTop'
 import type { PulseData } from '@/lib/dashboard-cards'
-import { buildPerformance } from '@/lib/financial-performance'
+import { buildPerfView, type PerformanceData, type PerfView } from '@/lib/financial-performance'
 
-const spans = { week: { start: '2026-12-20', end: '2026-12-26' }, month: { start: '2026-12-01', end: '2026-12-31' }, quarter: { start: '2026-10-01', end: '2026-12-31' }, year: { start: '2026-01-01', end: '2026-12-31' } }
-const perf = (over: Partial<Parameters<typeof buildPerformance>[0]> = {}) => buildPerformance({
-  key: 'financial-performance', label: 'Financial performance', today: '2026-12-22', spans,
-  daily: { sold: new Map([['2026-12-02', 12000], ['2026-12-21', 3000]]), collected: new Map(), profit: new Map([['2026-10-20', 900]]) },
-  goals: new Map([['2026-12', 31000]]), ...over,
+const TODAY = '2026-12-22'
+const sold = new Map([['2026-12-02', 12000], ['2026-12-21', 3000]])
+const pview = (over: Partial<Parameters<typeof buildPerfView>[0]> = {}): PerfView => buildPerfView({
+  period: 'month', metric: 'sold', today: TODAY, span: { start: '2026-12-01', end: '2026-12-31' }, daily: sold, goals: new Map([['2026-12', 31000]]), ...over,
 })
+const perf = (initial: PerfView = pview(), setTargetHref?: string): PerformanceData => ({ kind: 'performance', key: 'financial-performance', label: 'Financial performance', initial, ...(setTargetHref ? { setTargetHref } : {}) })
 
 describe('Financial performance', () => {
-  it('headline, range and pace against the monthly goal; the period and measure switch on tap', () => {
+  it('headline, range and pace against the monthly goal; another period or measure loads on tap (once)', async () => {
+    const answers: Record<string, PerfView> = {
+      'week:sold': pview({ period: 'week', span: { start: '2026-12-20', end: '2026-12-26' }, goals: null }),
+      'week:collected': pview({ period: 'week', metric: 'collected', span: { start: '2026-12-20', end: '2026-12-26' }, daily: new Map(), goals: null }),
+    }
+    const fetchMock = jest.fn(async (url: string) => { const q = new URL(url, 'http://x').searchParams; return { ok: true, json: async () => answers[`${q.get('period')}:${q.get('metric')}`] } })
+    ;(global as unknown as { fetch: unknown }).fetch = fetchMock
     render(<FinancialPerformance data={perf()} />)
     expect(screen.getByText('$15,000')).toBeTruthy()
     expect(screen.getByText(/Dec 1 – Dec 31/)).toBeTruthy()
     expect(screen.getByText('Target $31,000 · 68% of target to date ($22,000)')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Year' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Week' }))
     expect(screen.getByRole('button', { name: 'Week' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('$3,000')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith('/api/today/performance?period=week&metric=sold', { cache: 'no-store' })
+    await waitFor(() => expect(screen.getByText('$3,000')).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Measure'), { target: { value: 'collected' } })
+    await waitFor(() => expect(screen.getByText('Nothing yet this week.')).toBeTruthy())
     expect(screen.getByText('$0')).toBeTruthy()
-    expect(screen.getByText('Nothing yet this week.')).toBeTruthy()
     // Collected has no goal store: no target line and no "Set a target" link.
     expect(screen.queryByText(/Target/)).toBeNull()
     expect(screen.queryByText('Set a target')).toBeNull()
+    // Back to a pick already read: no second request.
+    fireEvent.change(screen.getByLabelText('Measure'), { target: { value: 'sold' } })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('no goal: the actual line only, with "Set a target" for people who may set it', () => {
-    const { unmount } = render(<FinancialPerformance data={perf({ goals: new Map(), setTargetHref: '/admin/goals' })} />)
+    const { unmount } = render(<FinancialPerformance data={perf(pview({ goals: new Map() }), '/admin/goals')} />)
     expect(screen.getByText('Set a target').getAttribute('href')).toBe('/admin/goals')
     expect(screen.queryByText('Target')).toBeNull()
     unmount()
-    render(<FinancialPerformance data={perf({ goals: new Map() })} />)
+    render(<FinancialPerformance data={perf(pview({ goals: new Map() }))} />)
     expect(screen.getByText('No target set')).toBeTruthy()
     expect(screen.queryByText('Set a target')).toBeNull()
   })
 
-  it('a measure that failed to load says so (a dash, never $0)', () => {
-    render(<FinancialPerformance data={perf({ daily: { sold: null, collected: new Map(), profit: new Map() } })} />)
+  it('a measure that failed to load says so (a dash, never $0); a capped read says the totals may be incomplete', async () => {
+    const { unmount } = render(<FinancialPerformance data={perf(pview({ daily: null }))} />)
     expect(screen.getByText('—')).toBeTruthy()
     expect(screen.getByText('Couldn’t load this number.')).toBeTruthy()
+    unmount()
+    render(<FinancialPerformance data={perf(pview({ truncated: true }))} />)
+    expect(screen.getByText(/Totals may be incomplete/)).toBeTruthy()
+    ;(global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quarter' }))
+    await waitFor(() => expect(screen.getByText('Couldn’t load this number.')).toBeTruthy())
   })
 })
 

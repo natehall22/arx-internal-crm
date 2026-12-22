@@ -47,6 +47,8 @@ export type CrewWorkItems = {
   jobs: Array<{ id: string; day: string; where: string; pill: CrewPill }>
   /** Service visits in the span; `hours` null = nobody set hours (never counted as zero). */
   visits: Array<{ id: string; day: string; status: string; crewKey: string | null; crew: string; hours: number | null }>
+  /** A read stopped at its cap: the totals may be short (said on the card). */
+  truncated?: boolean
 }
 
 /** One crew over a week, month, quarter or year: how much work, hours planned against what it can do, and how much is done. */
