@@ -15,6 +15,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { readCustomerMessageSettings } from '@/lib/customer-messages'
 import { loadScoreboard } from '@/lib/crew-incentives-db'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { crewAccessClosedMany } from '@/lib/crew-link'
 import { loadCrewLotPallets } from '@/lib/lot-pallets-db'
 import { loadCrewAddItemsOn, loadCrewLotItems } from '@/lib/lot-work-db'
 import { loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
@@ -89,10 +90,18 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // flow, 2026-12-19: subs get the same page without the payroll clock). Photos and notes are the trade's own crew link; a failed read
   // just leaves the visits as they were.
   const hasClock = !!clock && clock.people.length > 0
-  const projects = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch((e) => {
-    console.error('[crew-day] project stops failed', e)
-    return []
-  })
+  // A finished stop (lib/crew-link.ts crewAccessClosed) arrives name-only from the loader and shows as done; nothing of its job is loaded below.
+  const projects = (
+    await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch((e) => {
+      console.error('[crew-day] project stops failed', e)
+      return []
+    })
+  ).map((p) => (p.finished ? { ...p, status: 'completed' } : p))
+  const openJobIds = Array.from(new Set(projects.filter((p) => !p.finished).map((p) => p.jobId)))
+  // Finished visits (done, past the company's grace hours): name and money only — no address, map point, codes, notes, photos or checklist.
+  const visitClosed = await crewAccessClosedMany(admin, crew.orgId, visits.map((v) => ({ status: v.status, completedAt: v.completedAt })))
+  const finishedVisitIds = new Set(visits.filter((v, i) => v.status === 'completed' && visitClosed[i]).map((v) => v.id))
+  const visitFinished = (v: { id: string }) => finishedVisitIds.has(v.id)
   // Start day ticks the crew's last working day (leads always); stops worked today count as out of the way (lib/crew-flow.ts).
   const [rememberedCrew, stopClock] = hasClock
     ? await Promise.all([
@@ -105,7 +114,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   const pallets = projects.length > 0 ? await loadCrewLotPallets(admin, crew.orgId, projects.map((p) => p.jobId)) : {}
   // "Add item" on a lot stop (the company's "Crew leads can add items in the field"): names and units from the lot's list, never a price.
   // Subs don't add lot items (open owner decision): only our own clocking crews get "+ Add item".
-  const lotItems = projects.length > 0 && hasClock && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, projects.map((p) => p.jobId)).catch(() => ({})) : {}
+  const lotItems = openJobIds.length > 0 && hasClock && (await loadCrewAddItemsOn(admin, crew.orgId)) ? await loadCrewLotItems(admin, crew.orgId, { subId: crew.subId, today }, openJobIds).catch(() => ({})) : {}
   // "Required after photos": for each OPEN lot stop / service visit the company requires them on, which of the four tagged photos are already in
   // (photos already uploaded count). A key = the item is gated. The routes enforce it again; a failed read shows empty slots until Done answers.
   const afterRules = await loadAfterPhotoRules(admin, crew.orgId)
@@ -151,8 +160,8 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // Each project job's checklist (items, who ticked, sign-offs; never a price). Null = the database update is not in: no checklist anywhere.
   // A failed read shows none (the Done route still checks the lock on the server).
   const checklists: Record<string, ChecklistRow[]> =
-    projects.length > 0
-      ? ((await loadJobChecklists(admin, crew.orgId, projects.map((p) => p.jobId)).catch((e) => {
+    openJobIds.length > 0
+      ? ((await loadJobChecklists(admin, crew.orgId, openJobIds).catch((e) => {
           console.error('[crew-day] checklists failed', e)
           return null
         })) ?? {})
@@ -160,10 +169,10 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // The office's run sheet for each of THIS crew's project stops, today's only, one build per job, at most 12 (job ids come from the crew's own stops, scoped to the link's company).
   // A builder's lot has no quote: its live lot work lines are its crew scope (names and counts, never prices), so the Scope box and the
   // Load list show what the crew lays.
-  const lotScope = await loadCrewLotScope(admin, crew.orgId, projects.filter((p) => p.lot).map((p) => ({ jobId: p.jobId, trade: p.trade ?? null })))
+  const lotScope = await loadCrewLotScope(admin, crew.orgId, projects.filter((p) => p.lot && !p.finished).map((p) => ({ jobId: p.jobId, trade: p.trade ?? null })))
   const runSheets: Record<string, CrewRunSheet> = {}
   await Promise.all(
-    Array.from(new Set(projects.map((p) => p.jobId))).slice(0, 12).map(async (jobId) => {
+    openJobIds.slice(0, 12).map(async (jobId) => {
       try {
         const sheet = await buildJobRunSheet(admin, crew.orgId, jobId)
         const crewSheet = sheet ? toCrewRunSheet(sheet) : null
@@ -194,7 +203,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
     loadVisits(admin, crew.orgId, { from: tomorrowDay, to: tomorrowDay, subId: crew.subId, accessNotes: false }),
     loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, tomorrowDay, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }),
   ])
-    .then(([tv, tp]) => tomorrowLine(tv.filter((v) => v.status === 'scheduled').map((v) => ({ where: v.address, order: v.routePosition })), tp.filter((p) => p.status !== 'completed' && p.status !== 'cancelled').map((p) => ({ where: p.lot ?? p.address, order: p.position ?? null }))))
+    .then(([tv, tp]) => tomorrowLine(tv.filter((v) => v.status === 'scheduled').map((v) => ({ where: v.address, order: v.routePosition })), tp.filter((p) => !p.finished && p.status !== 'completed' && p.status !== 'cancelled').map((p) => ({ where: p.lot ?? p.address, order: p.position ?? null }))))
     .catch((e) => {
       console.error('[crew-day] tomorrow failed', e)
       return null
@@ -225,7 +234,25 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       lotItems={lotItems}
       afterTags={afterTags}
       clock={clock && clock.people.length > 0 ? clock : null}
-      visits={visits.map((v) => ({
+      visits={visits.map((v) => (visitFinished(v) ? {
+        id: v.id,
+        scheduledDate: v.scheduledDate,
+        planName: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : nameWithServices(v.planName, v.services),
+        resultOptions: v.resultOptions,
+        address: null,
+        lat: null,
+        lng: null,
+        accessNotes: null,
+        status: v.status,
+        skipReason: v.skipReason,
+        photoCount: 0,
+        routePosition: v.routePosition,
+        officeNotes: null,
+        checklist: [],
+        // What the customer still owes stays: collecting after Done is the crew's own step (no address or name with it).
+        money: money[v.id] ?? null,
+        rolls: v.rolls,
+      } : {
         id: v.id,
         scheduledDate: v.scheduledDate,
         planName: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : nameWithServices(v.planName, v.services),

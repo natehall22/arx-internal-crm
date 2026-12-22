@@ -4,6 +4,9 @@ import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import SubWorkOrdersClient from './SubWorkOrdersClient'
+import { crewAccessClosedMany } from '@/lib/crew-link'
+import { orgDb } from '@/lib/supabase/org-db'
+import { createServiceClient } from '@/lib/supabase/service'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 
 export default async function SubWorkOrdersPage() {
@@ -21,7 +24,7 @@ export default async function SubWorkOrdersPage() {
   // Get sub info
   const { data: subInfo } = await supabase
     .from('sub_contractors')
-    .select('company_name')
+    .select('company_name, org_id')
     .eq('id', subId)
     .single()
 
@@ -84,9 +87,55 @@ export default async function SubWorkOrdersPage() {
     }
   }
 
+  // Finished work (2026-12-22, Nathan: once a job is done the sub can't reach it; lib/crew-link.ts crewAccessClosed, after the company's grace
+  // hours): the work order stays on the list as a record (number, type, status, dates, photo counts) with no address, customer, notes or
+  // description. Its job's status counts too (read on the server for this sub's own company).
+  const serviceDb = createServiceClient()
+  const orgId = (subInfo as { org_id?: string } | null)?.org_id ?? null
+  const jobIds = Array.from(new Set((workOrders || []).map((wo) => wo.job_id).filter((x): x is string => !!x)))
+  const jobs = new Map<string, { status: string | null; completed_at: string | null; cancelled_at: string | null }>()
+  if (orgId && jobIds.length > 0) {
+    const { data: jobRows } = await orgDb(serviceDb, orgId).from('production_jobs').select('id, status, completed_at, cancelled_at').in('id', jobIds)
+    for (const j of (jobRows ?? []) as Array<{ id: string; status: string | null; completed_at: string | null; cancelled_at: string | null }>) jobs.set(j.id, j)
+  }
+  const closed = orgId
+    ? await crewAccessClosedMany(serviceDb, orgId, (workOrders || []).map((wo) => {
+        const j = wo.job_id ? jobs.get(wo.job_id) : undefined
+        return { status: wo.status, completedAt: wo.completed_at, jobStatus: j?.status ?? null, jobCompletedAt: j?.completed_at ?? null, jobCancelledAt: j?.cancelled_at ?? null }
+      }))
+    : (workOrders || []).map((wo) => wo.status === 'completed' || wo.status === 'cancelled')
+
   // Transform the data
-  const transformedWorkOrders = (workOrders || []).map(wo => {
+  const transformedWorkOrders = (workOrders || []).map((wo, i) => {
     const customer = Array.isArray(wo.customer) ? wo.customer[0] : wo.customer
+    if (closed[i]) {
+      return {
+        id: wo.id,
+        work_order_number: wo.work_order_number,
+        work_order_type: wo.work_order_type,
+        status: wo.status,
+        priority: wo.priority,
+        title: '',
+        description: null,
+        address: null,
+        city: null,
+        state: null,
+        zip: null,
+        full_address: '',
+        scheduled_date: wo.scheduled_date,
+        scheduled_time_start: wo.scheduled_time_start,
+        estimated_hours: wo.estimated_hours,
+        materials: null,
+        completion_notes: null,
+        sub_completion_notes: null,
+        completed_at: wo.completed_at,
+        job_id: null,
+        customer_name: null,
+        customer_phone: null,
+        photo_counts: photoCounts[wo.id] || { work_done: 0, cleanup: 0 },
+        finished: true,
+      }
+    }
     return {
       id: wo.id,
       work_order_number: wo.work_order_number,

@@ -9,6 +9,8 @@ import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { checkAfterPhotoGate, jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
 import { jobChecklistLock } from '@/lib/job-checklist-db'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
+import { orgDb } from '@/lib/supabase/org-db'
 
 export async function POST(
   request: NextRequest,
@@ -67,6 +69,16 @@ export async function POST(
     // Check if already completed
     if (workOrder.status === 'completed') {
       return NextResponse.json({ error: 'Work order is already completed' }, { status: 400 })
+    }
+
+    // The job itself is finished or cancelled: closed to the sub (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed).
+    if (workOrder.status === 'cancelled') return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+    if (workOrder.job_id) {
+      const { data: parent } = await orgDb(serviceClient, workOrder.org_id).from('production_jobs').select('status, completed_at, cancelled_at').eq('id', workOrder.job_id).maybeSingle()
+      const pj = parent as { status: string | null; completed_at: string | null; cancelled_at: string | null } | null
+      if (pj && (await crewAccessClosedNow(serviceClient, workOrder.org_id, { jobStatus: pj.status, jobCompletedAt: pj.completed_at, jobCancelledAt: pj.cancelled_at }))) {
+        return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+      }
     }
 
     // "Required after photos" on lot stops: a work order on a builder's lot is not complete until its four tagged photos

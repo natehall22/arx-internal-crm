@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireAuthApi } from '@/lib/auth'
+import { crewAccessClosedMany } from '@/lib/crew-link'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +25,9 @@ export async function GET(request: NextRequest) {
         job_number,
         job_type,
         status,
+        org_id,
+        completed_at,
+        cancelled_at,
         address_text,
         scheduled_date,
         scheduled_time_start,
@@ -39,8 +44,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
     }
 
-    // Transform the data
-    const transformedJobs = (jobs || []).map((job: any) => ({
+    // Finished jobs drop out (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed, after the company's grace hours).
+    const rows = (jobs || []) as any[]
+    const closed = rows.length ? await crewAccessClosedMany(createServiceClient(), rows[0].org_id as string, rows.map((j) => ({ jobStatus: j.status, jobCompletedAt: j.completed_at, jobCancelledAt: j.cancelled_at }))) : []
+    const transformedJobs = rows.filter((_, i) => !closed[i]).map((job: any) => ({
       id: job.id,
       job_number: job.job_number,
       job_type: job.job_type,

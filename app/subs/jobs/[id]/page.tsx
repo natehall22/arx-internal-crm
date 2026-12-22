@@ -6,7 +6,9 @@ import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-r
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
+import Link from 'next/link'
 import SubJobDetailClient from './SubJobDetailClient'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
 
 interface PageProps {
   params: { id: string }
@@ -40,6 +42,8 @@ export default async function SubJobDetailPage({ params }: PageProps) {
       job_number,
       job_type,
       status,
+      completed_at,
+      cancelled_at,
       address_text,
       scheduled_date,
       scheduled_time_start,
@@ -60,6 +64,19 @@ export default async function SubJobDetailPage({ params }: PageProps) {
 
   if (jobError || !job) {
     notFound()
+  }
+
+  // A finished job is closed to the sub (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed, after the company's grace hours):
+  // nothing of the job is read or shown past this point.
+  if (await crewAccessClosedNow(createServiceClient(), job.org_id as string, { jobStatus: job.status as string, jobCompletedAt: (job as { completed_at?: string | null }).completed_at ?? null, jobCancelledAt: (job as { cancelled_at?: string | null }).cancelled_at ?? null })) {
+    return (
+      <main className="min-h-screen bg-[#f7f6f2] px-4 py-10">
+        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center" data-testid="sub-job-finished">
+          <h1 className="text-xl font-bold text-[#2c2c2a]">{CREW_WORK_FINISHED_MESSAGE}</h1> {/* ui-ok: the same plain finished card as the crew link page (/crew/<token>) */}
+          <Link href="/subs/jobs" className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white">Back to my jobs</Link>
+        </div>
+      </main>
+    )
   }
 
   // The office's run sheet (notes + scope counts, no prices): built only AFTER the query above proved this job is assigned to this sub,

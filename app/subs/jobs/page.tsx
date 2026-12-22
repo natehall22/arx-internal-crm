@@ -4,6 +4,8 @@ import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import SubJobsClient from './SubJobsClient'
+import { crewAccessClosedMany } from '@/lib/crew-link'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export default async function SubJobsPage() {
   const { profile } = await requireAuth()
@@ -32,6 +34,9 @@ export default async function SubJobsPage() {
       job_number,
       job_type,
       status,
+      org_id,
+      completed_at,
+      cancelled_at,
       address_text,
       scheduled_date,
       scheduled_time_start,
@@ -43,8 +48,11 @@ export default async function SubJobsPage() {
     .in('status', ['scheduled', 'in_progress', 'complete'])
     .order('scheduled_date', { ascending: true })
 
-  // Transform the data
-  const transformedJobs = (jobs || []).map((job: any) => ({
+  // Finished jobs drop out (2026-12-22, Nathan: once a job is done the sub can't reach it; lib/crew-link.ts crewAccessClosed, after the
+  // company's grace hours). The sub's own pay is not on this page.
+  const rows = (jobs || []) as any[]
+  const closed = rows.length ? await crewAccessClosedMany(createServiceClient(), rows[0].org_id as string, rows.map((j) => ({ jobStatus: j.status, jobCompletedAt: j.completed_at, jobCancelledAt: j.cancelled_at }))) : []
+  const transformedJobs = rows.filter((_, i) => !closed[i]).map((job: any) => ({
     id: job.id,
     job_number: job.job_number,
     job_type: job.job_type,

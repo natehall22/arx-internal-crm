@@ -2621,20 +2621,20 @@ export async function rotateCrewDayToken(
 export const CREW_VISIT_PHOTO_LIMIT = 20
 const CREW_VISIT_UNFINISHED_LIMIT = 10
 
-export async function loadCrewVisit(admin: SupabaseClient, crew: CrewDay, visitId: string, now = new Date()): Promise<{ id: string; status: string; customerId: string | null } | null> {
+export async function loadCrewVisit(admin: SupabaseClient, crew: CrewDay, visitId: string, now = new Date()): Promise<{ id: string; status: string; customerId: string | null; completedAt: string | null } | null> {
   if (typeof visitId !== 'string' || !visitId) return null
   const today = ymdInZone(now, await loadOrgTimeZone(admin, crew.orgId))
   const { data } = await orgDb(admin, crew.orgId)
     .from('work_orders')
-    .select('id, status, customer_id')
+    .select('id, status, customer_id, completed_at')
     .eq('id', visitId)
     .eq('work_order_type', SERVICE_VISIT_TYPE)
     .eq('assigned_sub_id', crew.subId)
     .gte('scheduled_date', addDaysYmd(today, -1))
     .lte('scheduled_date', today)
     .maybeSingle()
-  const r = data as { id: string; status: string; customer_id: string | null } | null
-  return r ? { id: r.id, status: r.status, customerId: r.customer_id } : null
+  const r = data as { id: string; status: string; customer_id: string | null; completed_at?: string | null } | null
+  return r ? { id: r.id, status: r.status, customerId: r.customer_id, completedAt: r.completed_at ?? null } : null
 }
 
 /** Why a crew may not start another photo upload on a visit, or null. Fails closed (public endpoint). */

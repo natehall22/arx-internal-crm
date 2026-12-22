@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireAuthApi } from '@/lib/auth'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export async function GET(
   request: NextRequest,
@@ -26,6 +28,9 @@ export async function GET(
         job_number,
         job_type,
         status,
+        org_id,
+        completed_at,
+        cancelled_at,
         address_text,
         scheduled_date,
         scheduled_time_start,
@@ -46,6 +51,11 @@ export async function GET(
 
     if (jobError || !job) {
       return NextResponse.json({ error: 'Job not found or not assigned to you' }, { status: 404 })
+    }
+
+    // A finished job is closed to the sub (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed, after the company's grace hours).
+    if (await crewAccessClosedNow(createServiceClient(), job.org_id as string, { jobStatus: job.status as string, jobCompletedAt: (job as { completed_at?: string | null }).completed_at ?? null, jobCancelledAt: (job as { cancelled_at?: string | null }).cancelled_at ?? null })) {
+      return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
     }
 
     // Fetch accepted proposal line items
