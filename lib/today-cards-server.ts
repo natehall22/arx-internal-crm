@@ -28,6 +28,9 @@ import { orgDb } from '@/lib/supabase/org-db'
 import type { Queue } from '@/lib/today'
 import { TODAY_CARD_HREF, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
 import { buildNeedsYouStrip, type NeedsYouStripItem } from '@/lib/needs-you-strip'
+import { countEquipmentServiceDue, resolveStockActor } from '@/lib/equipment-db'
+import { countLowStock } from '@/lib/inventory-db'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 type Profile = { id: string; org_id: string; role: string; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
 
@@ -106,6 +109,8 @@ export type NeedsYouStripCtx = {
   /** Read once by the page. */
   perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
   timeZone?: string
+  /** Company switches for Equipment / Inventory (missing = off): the service-due and low-stock counts. */
+  stock?: { equipment: boolean; inventory: boolean }
 }
 
 /**
@@ -144,7 +149,7 @@ async function countBonusLinesWaiting(admin: SupabaseClient, orgId: string): Pro
 
 /**
  * The "Needs you" strip for owners and office: counts that each open the list behind them. Only lists that exist today
- * (low stock / equipment service / jobs waiting on an inspection have no source yet and are not drawn). A count that fails to
+ * (jobs waiting on an inspection have no source yet and are not drawn; low stock / service due only with their switch on). A count that fails to
  * load is left out (the full lists below still say "couldn’t load").
  */
 export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile, ctx: NeedsYouStripCtx, now = new Date()): Promise<NeedsYouStripItem[]> {
@@ -152,10 +157,17 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
   const owner = ctx.kind === 'owner'
   const mayApprovePay = owner && (isSuperAdmin(profile) || isPayrollAdminRole(profile.role))
   const companyWide = !ctx.categoryLimited
-  const [margin, bonuses, held] = await Promise.all([
+  // Equipment / Inventory: switch on AND the person manages them (field-role deny first, custom role names included). Company-wide
+  // lists, so not for a category-limited person (like the other company-wide counts here).
+  const stockOn = !!ctx.stock && (ctx.stock.equipment || ctx.stock.inventory) && companyWide
+  const manage = stockOn ? (await resolveStockActor(admin, profile).catch(() => null))?.manage === true : false
+  const stockToday = manage ? await orgTodayYmd(admin, profile.org_id, now).catch(() => null) : null
+  const [margin, bonuses, held, serviceDue, lowStock] = await Promise.all([
     owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
     mayApprovePay && companyWide ? countBonusLinesWaiting(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
     owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.length, () => null) : Promise.resolve(null),
+    manage && stockToday && ctx.stock?.equipment ? countEquipmentServiceDue(admin, profile.org_id, stockToday).catch(() => null) : Promise.resolve(null),
+    manage && ctx.stock?.inventory ? countLowStock(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
   ])
   const ai = ctx.queues.find((q) => q.id === 'ai-changes')
   return buildNeedsYouStrip({
@@ -165,5 +177,7 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
     payApprovals: bonuses === null ? null : { count: bonuses, href: '/admin/bonuses' },
     quoteApprovals: held === null ? null : { count: held, href: '/proposals' },
     aiDrafts: ai ? { count: ai.count, href: ai.items[0]?.href } : null,
+    serviceDue: serviceDue === null ? null : { count: serviceDue, href: '/equipment' },
+    lowStock: lowStock === null ? null : { count: lowStock, href: '/inventory' },
   })
 }

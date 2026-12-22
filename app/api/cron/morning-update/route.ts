@@ -3,6 +3,7 @@ import { orgFeatureChecker } from '@/lib/org-features-server'
 import { getOrgEmailBlastSettings } from '@/lib/admin-email-blasts'
 import { ensureCheckups } from '@/lib/checkups'
 import { notifyDueReminders } from '@/lib/reminders'
+import { ensureEquipmentServiceTasks } from '@/lib/equipment-db'
 import { notifyPayWeekReady } from '@/lib/payroll-approve-link'
 import { retryDueCommissionChanges } from '@/lib/payroll-commission-change'
 import { ensureServiceVisits } from '@/lib/service-plans-db'
@@ -68,6 +69,7 @@ export async function GET(request: NextRequest) {
   const timeTrackingOn = orgFeatureChecker('timeTracking')
   const onlinePaymentsOn = orgFeatureChecker('onlinePayments')
   const remindersOn = orgFeatureChecker('reminders')
+  const equipmentOn = orgFeatureChecker('equipment')
   for (const org of orgRows || []) {
     const orgId = org.id
     // Each company's morning is its own: 5:30am in `orgs.timezone`, and the once-a-day claim is keyed to
@@ -91,6 +93,13 @@ export async function GET(request: NextRequest) {
     await ensureCheckups(admin, orgId).catch((error) => {
       console.error(`[cron/morning-update] checkups failed for org ${orgId}:`, error)
     })
+    // Equipment service that has come due becomes ONE Task for its service person (idempotent per piece and due day), made BEFORE
+    // the due bells below so it rings this morning. Needs Tasks on too; the Today "Needs you" count shows it either way.
+    if ((await equipmentOn(orgId)) && (await remindersOn(orgId))) {
+      await ensureEquipmentServiceTasks(admin, orgId, now).catch((error) => {
+        console.error(`[cron/morning-update] equipment service tasks failed for org ${orgId}:`, error)
+      })
+    }
     // Reminders due today (or missed) ring their assignee's bell once (companies using reminders; each claimed once, so a re-run is quiet).
     if (await remindersOn(orgId)) {
       await notifyDueReminders(admin, orgId, now).catch((error) => {
