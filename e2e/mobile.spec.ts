@@ -1250,7 +1250,16 @@ const SCREENS: Screen[] = [
     },
     states: [
       // Visits come first in route order; the grading stop waits in Up next (day 2 of 2).
-      { name: 'project-up-next', run: async (p) => { await p.waitForSelector('[data-testid=up-next] >> text=Lot 14 · Oak Ridge'); await p.getByTestId('up-next-list').locator('summary').click(); if ((await p.getByTestId('up-next-list').getByRole('button').count()) !== 0) throw new Error('Up next has no Start') } },
+      { name: 'project-up-next', run: async (p) => {
+        // One line first (the next stop + how many more), closed; opened, it lists the grading stop with no Start of its own.
+        const list = p.getByTestId('up-next-list')
+        await list.locator('summary').getByText('Up next:').waitFor()
+        if (await list.evaluate((d) => (d as HTMLDetailsElement).open)) throw new Error('Up next starts as one line')
+        await list.locator('summary').click()
+        await list.locator('li').filter({ hasText: 'Lot 14 · Oak Ridge' }).first().waitFor()
+        if ((await list.locator('li').count()) < 1) throw new Error('the opened list shows the stops')
+        if ((await list.getByRole('button').count()) !== 0) throw new Error('Up next has no Start')
+      } },
     ] },
   // A builder's lot stop for a crew lead: Pallets used, Extra items (search + steppers), Required after photos (2 of 4), Done refused.
   // Primary crew buttons must be 48px+ (gloves, one hand); the generic sweep adds no sideways scroll, 44px targets and 16px inputs.

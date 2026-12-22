@@ -561,7 +561,7 @@ export const ASSIGN_MANY_MAX = 50
  * Assign several at once ("Assign to crew…" on the Fleet page): the same writer per piece (each audited). Returns what each piece
  * had before, so one Undo puts them all back through the same writer.
  */
-export async function assignManyEquipment(admin: SupabaseClient, actor: StockActor, ids: unknown, target: unknown, now = new Date()): Promise<{ ok: true; done: number; before: Array<{ id: string; holderId: string | null; crewId: string | null }>; failed: Array<{ id: string; error: string }> } | Fail> {
+export async function assignManyEquipment(admin: SupabaseClient, actor: StockActor, ids: unknown, target: unknown, now = new Date()): Promise<{ ok: true; done: number; before: Array<{ id: string; holderId: string | null; crewId: string | null }>; failed: Array<{ id: string; error: string }>; notFound: number } | Fail> {
   if (!actor.manage) return MANAGERS_ONLY
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > ASSIGN_MANY_MAX || !ids.every(isUuid)) return { ok: false, status: 400, error: `Pick 1 to ${ASSIGN_MANY_MAX} pieces` }
   const list = Array.from(new Set(ids as string[]))
@@ -569,11 +569,13 @@ export async function assignManyEquipment(admin: SupabaseClient, actor: StockAct
   if ('missing' in read) return STOCK_NOT_READY
   const before = new Map(read.rows.map((r) => [r.id, { id: r.id, holderId: r.holder_user_id, crewId: r.crew_sub_id ?? null }]))
   const failed: Array<{ id: string; error: string }> = []
+  let notFound = 0
   const done: Array<{ id: string; holderId: string | null; crewId: string | null }> = []
   for (const id of list) {
     const was = before.get(id)
+    // Not this company's (or retired): counted, never echoed back (an id from the request could be another company's).
     if (!was) {
-      failed.push({ id, error: 'Not found' })
+      notFound++
       continue
     }
     // Undo sends each piece's own target; a plain call sends the one target for all.
@@ -582,7 +584,7 @@ export async function assignManyEquipment(admin: SupabaseClient, actor: StockAct
     if (r.ok) done.push(was)
     else failed.push({ id, error: r.error })
   }
-  return { ok: true, done: done.length, before: done, failed }
+  return { ok: true, done: done.length, before: done, failed, notFound }
 }
 
 /**
