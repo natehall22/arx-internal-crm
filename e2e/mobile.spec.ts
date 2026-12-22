@@ -2566,12 +2566,6 @@ test('proposal-builder / step 3 tear-off buttons fit the phone', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw)
 })
 
-// The AI assistant launcher lives in the nav ("Ask AI"), never as a floating circle (Nathan: "AI widget is still in the way").
-// Mock an allowlisted user so a floating launcher WOULD render, then check nothing fixed sits on a page's primary button.
-async function mockAllowlistedAssistant(page: Page) {
-  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAvailable: true }, userSettings: { ai_enabled: true } })))
-}
-
 /** Fixed/sticky elements (other than the button's own ancestors) whose box covers any part of the button. */
 async function fixedOverlapping(page: Page, target: ReturnType<Page['locator']>) {
   await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -2594,13 +2588,11 @@ async function fixedOverlapping(page: Page, target: ReturnType<Page['locator']>)
   })
 }
 
-test('no floating assistant button on the sale-credit screen', async ({ page }) => {
+test('nothing floating covers the buttons on the sale-credit screen', async ({ page }) => {
   await mockApi(page)
-  await mockAllowlistedAssistant(page)
   await page.goto('/dev-harness/sale-credit')
   await page.waitForSelector('text=Send Agreement')
-  await page.waitForTimeout(800) // the assistant's allowlist check has answered by now
-  expect(await page.locator('button[title="AI Assistant"]').count()).toBe(0)
+  await page.waitForTimeout(800)
   // the agreement modal's primary action (Next, then Create & Send Agreement) and its bottom-most field
   const next = page.getByRole('button', { name: 'Next' })
   expect(await fixedOverlapping(page, next), 'fixed elements covering the Next button').toEqual([])
@@ -2608,9 +2600,8 @@ test('no floating assistant button on the sale-credit screen', async ({ page }) 
   expect(await fixedOverlapping(page, lastField), 'fixed elements covering the last field').toEqual([])
 })
 
-test('no floating assistant button on the proposal builder', async ({ page }) => {
+test('nothing floating covers the buttons on the proposal builder', async ({ page }) => {
   await mockApi(page)
-  await mockAllowlistedAssistant(page)
   await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
     role: 'admin', roofingTypes: [{ id: 'rt1', name: 'Asphalt Shingles', price_per_square: 451.2, is_default: true }],
     pricebookItems: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
@@ -2620,7 +2611,6 @@ test('no floating assistant button on the proposal builder', async ({ page }) =>
   await page.getByRole('button', { name: '3', exact: true }).click()
   await page.waitForSelector('text=Is this a tear-off job?')
   await page.waitForTimeout(800)
-  expect(await page.locator('button[title="AI Assistant"]').count()).toBe(0)
   const cont = page.getByRole('button', { name: /Continue to Pricing/ })
   expect(await fixedOverlapping(page, cont), 'fixed elements covering Continue to Pricing').toEqual([])
 })
@@ -2901,15 +2891,6 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
 })
 
-test('Ask AI in the top bar opens the assistant panel', async ({ page }) => {
-  await mockApi(page)
-  await mockAllowlistedAssistant(page)
-  await page.goto('/dev-harness/nav')
-  await page.waitForSelector('text=Page content')
-  await page.getByRole('button', { name: 'Ask AI' }).click()
-  await expect(page.getByRole('heading', { name: 'AI Assistant' })).toBeVisible()
-})
-
 test('nav shows the company name as text when it has no logo, never ARX', async ({ page }) => {
   await mockApi(page)
   await page.goto('/dev-harness/nav')
@@ -2920,40 +2901,18 @@ test('nav shows the company name as text when it has no logo, never ARX', async 
   await expectNoSidewaysScroll(page)
 })
 
-test('Ask AI is not shown to someone who is not on the assistant list', async ({ page }) => {
-  await mockApi(page)
-  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAvailable: false }, userSettings: {} })))
-  await page.goto('/dev-harness/nav')
-  await page.waitForSelector('text=Page content')
-  await page.waitForTimeout(800)
-  await expect(page.getByRole('button', { name: 'Ask AI' })).toHaveCount(0)
-})
-
-test('top bar fits the phone with a wide company logo, Ask AI and + Partner; minimized assistant taps are 44px', async ({ page }) => {
+test('top bar fits the phone with a wide company logo and + Partner', async ({ page }) => {
   await mockApi(page)
   // a 4:1 company logo served by the API (logo only, no name text, no ARX shield)
   const wide = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="150"><rect width="600" height="150" fill="#333"/></svg>')
   await page.route('**/api/me/effective-permissions', (route) => route.fulfill(json({ role: 'owner', fullAccess: true, permissions: [], org: { name: 'Summit Lawn Care', logoHref: wide, logoDarkHref: wide } })))
-  await mockAllowlistedAssistant(page)
   await page.goto('/dev-harness/nav')
   await page.waitForSelector('text=Page content')
-  await page.getByRole('button', { name: 'Ask AI' }).waitFor()
   await expect(page.locator('header a img')).toHaveAttribute('alt', 'Summit Lawn Care')
   await expect(page.locator('img[src*="arx-shield"]')).toHaveCount(0)
   await page.waitForTimeout(300)
   const vw = page.viewportSize()!.width
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw)
-  await page.getByRole('button', { name: 'Ask AI' }).click()
-  await page.getByRole('button', { name: 'Minimize AI Assistant' }).click()
-  const pill = page.getByRole('region', { name: 'AI Assistant minimized' })
-  for (const b of await pill.getByRole('button').all()) {
-    const box = (await b.boundingBox())!
-    expect(Math.min(box.width, box.height), await b.getAttribute('aria-label') ?? 'open').toBeGreaterThanOrEqual(44)
-  }
-  await pill.getByRole('button', { name: 'Close AI Assistant' }).click()
-  await expect(pill).toHaveCount(0)
-  await page.getByRole('button', { name: 'Ask AI' }).click()
-  await expect(page.getByRole('heading', { name: 'AI Assistant' })).toBeVisible()
 })
 
 // Roofing-words crawl: screens a lawn company opens must not say any roofing / ARX word (the static guard is

@@ -49,7 +49,7 @@ describe('phone-affected plan', () => {
     // Nav is on dozens of screens: far past the cap, so it must be the full suite (never a "selected" list longer than the cap).
     const p = planFor(['components/Nav.tsx'])
     expect(p.kind).toBe('full')
-    expect(p.reason).toMatch(/over \d+|every screen/)
+    expect(p.reason).toMatch(/over \d+|every screen|shared UI/)
     expect(planFor(['components/customer-file/FileHeader.tsx']).tests).toBeLessThanOrEqual(cap)
   })
   it('no changed files is smoke, never an empty grep', () => {

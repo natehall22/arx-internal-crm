@@ -40,7 +40,6 @@ import {
   normalizeInspectionOutcomeRows,
 } from '@/lib/inspection-outcomes'
 import OpportunityQueueSidebar from '@/components/opportunities/OpportunityQueueSidebar'
-import RecordAIContextHelper from '@/components/RecordAIContextHelper'
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { assignedToLabel, canSetReferredBy, getPartnerAccess, type ReferralPartnerRow } from '@/lib/referral-partners'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -1578,7 +1577,6 @@ export default async function OpportunityView({
           </div>
         </div>
       </div>
-      <RecordAIContextHelper context={{ type: 'opportunity', id: params.id }} />
     </div>
   )
 }

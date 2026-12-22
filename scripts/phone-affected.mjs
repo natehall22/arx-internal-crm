@@ -25,6 +25,7 @@ const ALWAYS_ROOTS = ['middleware.ts', 'app/layout.tsx', 'app/dev-harness/layout
 /** Changed paths that can restyle or break every screen, or change how the suite runs. */
 export const FULL_TRIGGERS = [
   /^components\/ui\//,
+  /^components\/(Nav|NavGroups)\.tsx$/,
   /^app\/globals\.css$/,
   /^app\/layout\.tsx$/,
   /^tailwind\.config\./,
@@ -43,7 +44,7 @@ export const FULL_TRIGGERS = [
 ]
 
 /** Always-on tests when nothing maps: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
-export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'Ask AI in the top bar opens the assistant panel']
+export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'nav shows the company name as text when it has no logo, never ARX']
 
 /** Above this many selected test units (about 3 phone runs and 1-3 variants each; measured locally on next dev: about 3.5 s per test case, 2 workers)
  *  the affected job would take as long as the full sharded run (about 9 min), so run the full suite instead. 40 units is roughly 7 min. */

@@ -30,7 +30,7 @@ that is not in `VERIFIED_RPCS` (SQL read and cited).
 3. `canvass/data` + `leads/scheduling-resources` read every company's `user_google_tokens`; now only this company's users. Org-scope baseline 197 → 194.
 
 ## Not exercised dynamically, assessed by reading code
-- **Handlers whose control does not reach B's data** (column "no", 117 of 494: crons and webhooks that need their secret, AI routes switched off per account, pay-week routes behind `PAYROLL_PAY_WEEK_ENABLED`, sub-portal routes for a role B's owner is not, SMTP/env-dependent sends, and list endpoints that return nothing for this seed) are covered statically by the `org-scope` gate. The ones in files that still hold grandfathered unscoped chains had each remaining finding (`npm run org-scope:list`) checked at its call site: `inspections/status|schedule-close|reschedule`, `canvass/availability|team-availability`, `calendar/sync` — the unscoped chains are the Google-token helpers keyed on a user id taken from an org-scoped row (Known Redundancy #29) and appointment ids the route just created/loaded org-scoped; `contracts/sign` — every chain hangs off the signing-token contract; `sisu/incentives` — period ids from org-scoped rows; `ai/chat` — conversation update also keyed on the signed-in user; `admin/employee-agreements`, `payroll/deal-commission-roles` — ids from rows just loaded/saved org-scoped. No hole found.
+- **Handlers whose control does not reach B's data** (column "no", 117 of 494: crons and webhooks that need their secret, AI routes switched off per account, pay-week routes behind `PAYROLL_PAY_WEEK_ENABLED`, sub-portal routes for a role B's owner is not, SMTP/env-dependent sends, and list endpoints that return nothing for this seed) are covered statically by the `org-scope` gate. The ones in files that still hold grandfathered unscoped chains had each remaining finding (`npm run org-scope:list`) checked at its call site: `inspections/status|schedule-close|reschedule`, `canvass/availability|team-availability`, `calendar/sync` — the unscoped chains are the Google-token helpers keyed on a user id taken from an org-scoped row (Known Redundancy #29) and appointment ids the route just created/loaded org-scoped; `contracts/sign` — every chain hangs off the signing-token contract; `sisu/incentives` — period ids from org-scoped rows; `admin/employee-agreements`, `payroll/deal-commission-roles` — ids from rows just loaded/saved org-scoped. No hole found.
 - **Crons** mostly return early in the fake world (time windows, feature switches), so the cron pass is shallow; the per-cron company tests from S3 (`cron-orgs`, `morning-update-cron-orgs`, `promote-insurance-cron-orgs`, `company-recipient`) carry that.
 - **Webhooks:** `abc-supply` needs its env secret (503 here; signature-checked, org from the stored connection). `webhooks/leads` exercised with B's real lead-source token: lead lands in B only.
 - **SQL:** RPC bodies are verified by reading (`VERIFIED_RPCS`); RLS for user-token clients is emulated as "own company only", not proven — RLS policies are their own audit.
@@ -181,11 +181,11 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/admin/users` | POST | 403 | 401 | 401 | yes |
 | `/api/admin/users` | PUT | 404 | 401 | 401 | yes |
 | `/api/ai` | POST | 403 | 401 | 401 | no |
-| `/api/ai/chat` | GET | 403 | 401 | 401 | no |
-| `/api/ai/chat` | POST | 403 | 401 | 401 | no |
-| `/api/ai/chat/conversations` | DELETE | 403 | 401 | 401 | no |
-| `/api/ai/chat/conversations` | GET | 403 | 401 | 401 | no |
-| `/api/ai/chat/feedback` | POST | 403 | 401 | 401 | no |
+| `/api/ai/chat` | GET | 410 | 410 | 410 | no |
+| `/api/ai/chat` | POST | 410 | 410 | 410 | no |
+| `/api/ai/chat/conversations` | DELETE | 410 | 410 | 410 | no |
+| `/api/ai/chat/conversations` | GET | 410 | 410 | 410 | no |
+| `/api/ai/chat/feedback` | POST | 410 | 410 | 410 | no |
 | `/api/ai/detect-roof` | POST | 400 | 500 | 500 | yes |
 | `/api/ai/extract-exterior-measure` | POST | 404 | 500 | 500 | yes |
 | `/api/ai/generate-estimate` | POST | 400 | 500 | 500 | yes |

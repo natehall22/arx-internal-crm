@@ -1,7 +1,7 @@
 /**
  * Paths a logged-out visitor can load. Single source for both middleware
  * (skip the session check) and the root layout's client chrome (don't mount
- * session-only widgets — AI assistant, notification stream, keepalive — so
+ * session-only widgets — notification stream, keepalive — so
  * public pages make no authed API calls). Every other page is gated by
  * middleware, so reaching it means a session cookie was present.
  *

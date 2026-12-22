@@ -22,7 +22,6 @@
   "components/canvass-territories/": "canvass territories: canvassing feature switch",
   "app/api/public/estimate/": "public roof instant-estimate: roofing website feature",
   "lib/adjuster-meeting-alert.ts": "insurance adjuster alerts: insurance feature switch",
-  "lib/ai/insurance-claim-benchmarks.ts": "insurance benchmarks: insurance feature switch (ARX data)",
   "lib/sync-setter-ramp-core.ts": "setter ramp: incentives feature switch",
   "app/admin/sisu/": "Sisu / setter ramp incentives: incentives feature switch",
   "app/sisu/": "Sisu incentives: incentives feature switch",

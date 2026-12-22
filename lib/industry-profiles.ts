@@ -198,7 +198,7 @@ export type IndustryProfile = {
   version: number
   label: string
   description: string
-  /** What the company does, as the AI assistant's prompts describe it; left out = `description`. */
+  /** What the company does, as the AI helpers' prompts describe it; left out = `description`. */
   aiContext?: string
   /** Feature switch defaults; a key left out = the feature's own default (`featureDefaultOn`, lib/org-features.ts). The company's own saved switch always wins. */
   features: Readonly<Partial<Record<OrgFeature, boolean>>>

@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react'
 
 type CachedAISettings = {
   aiEnabled: boolean
-  aiAutoNotes: boolean
 }
 
 const fallbackAISettings: CachedAISettings = {
   aiEnabled: false,
-  aiAutoNotes: false,
 }
 
 let aiSettingsCache: CachedAISettings | null = null
@@ -27,12 +25,9 @@ async function fetchAISettings(): Promise<CachedAISettings> {
         }
 
         const data = await response.json()
-        const userSettings = data?.userSettings || {}
-
         const resolved: CachedAISettings = {
-          // The person's own switch AND the company's AI switch (aiTasks), as the server decides (/api/settings).
-          aiEnabled: (userSettings.ai_enabled ?? false) === true && data?.profile?.aiAssistantAvailable === true,
-          aiAutoNotes: userSettings.ai_auto_notes ?? false,
+          // The company's AI switch (aiTasks) and the person's role, as the server decides (/api/settings).
+          aiEnabled: data?.profile?.aiHelpersAvailable === true,
         }
 
         aiSettingsCache = resolved
@@ -53,7 +48,6 @@ async function fetchAISettings(): Promise<CachedAISettings> {
 export function useAISettings() {
   const [loading, setLoading] = useState(true)
   const [aiEnabled, setAiEnabled] = useState(false)
-  const [aiAutoNotes, setAiAutoNotes] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -61,7 +55,6 @@ export function useAISettings() {
     fetchAISettings().then((settings) => {
       if (!mounted) return
       setAiEnabled(settings.aiEnabled)
-      setAiAutoNotes(settings.aiAutoNotes)
       setLoading(false)
     })
 
@@ -70,5 +63,5 @@ export function useAISettings() {
     }
   }, [])
 
-  return { aiEnabled, aiAutoNotes, loading }
+  return { aiEnabled, loading }
 }
