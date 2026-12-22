@@ -40,6 +40,7 @@ import BeforeYouRollCard from './BeforeYouRollCard'
 import type { CrewFleetView } from '@/lib/equipment-logs-db'
 import StopProblemSheet, { type ProblemInput } from './StopProblemSheet'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
+import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 
 export type CrewDayVisit = {
@@ -65,6 +66,10 @@ export type CrewDayVisit = {
   money: CrewMoney | null
   /** Times this visit was rolled to a later day. */
   rolls?: number
+  /** "8:00 AM – 10:00 AM" when the office set an arrival window (company clock); absent = any time. */
+  arrive?: string | null
+  /** An Emergency call (red badge). */
+  emergency?: boolean
 }
 
 /** Money tap state for the visit whose panel is open. */
@@ -797,6 +802,8 @@ export default function CrewDayList({
         {p?.lot ? <p className="text-xl font-bold break-words">{p.lot}</p> : null}
         <p className="text-lg font-bold break-words">{s.address ?? 'No address on file'}</p>
         {v ? <p className="text-base">{v.planName}</p> : null}
+        {v?.emergency ? <EmergencyBadge className="mt-1 text-base" /> : null}
+        {v?.arrive ? <p className="text-base font-bold" data-testid="visit-arrive">{`Arrive ${v.arrive}`}</p> : null}
         {p?.jobNumber ? <p className="text-base">Job {p.jobNumber}</p> : null}
         <div className="mt-3 grid grid-cols-2 gap-2">
           {(p ?? v) && (s.address || ((p ?? v)!.lat != null && (p ?? v)!.lng != null)) ? (
@@ -1183,6 +1190,12 @@ export default function CrewDayList({
                   <li key={s.id} className="border-t border-[#e5e3dc] py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
                     <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
                     <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
+                    {v?.emergency || v?.arrive ? (
+                      <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
+                        {v.emergency ? <EmergencyBadge /> : null}
+                        {v.arrive ? `Arrive ${v.arrive}` : null}
+                      </p>
+                    ) : null}
                   </li>
                 )
               })}

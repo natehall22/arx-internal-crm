@@ -71,6 +71,8 @@ import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-
 import { loadEquipmentNames, loadPlanEquipment, machinesRefusal, savePlanEquipment } from '@/lib/truck-sheet-db'
 import { cleanEquipmentIds, sameIds } from '@/lib/truck-sheet'
 import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
+import { emergencyReady, loadVisitTimes } from '@/lib/visit-window-db'
+import { EMERGENCY_NOT_READY, NO_VISIT_TIME, asksForVisitTime, cleanVisitTime, sameVisitTime, visitTimeHistoryText, type VisitTime } from '@/lib/visit-window'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
@@ -859,15 +861,18 @@ export async function createServicePlan(
  * ENDED when it ended in the old system. No history row: the import run is its record, and a history row would point at the
  * plan and stop "Undo this import" from removing it. `importSourceId` keeps a re-run from making a second plan.
  */
-export type OneOffVisitResult = { ok: true; visitId: string | null; workOrderNumber: string | null; date: string } | Fail
+export type OneOffVisitResult = { ok: true; visitId: string | null; workOrderNumber: string | null; date: string; /** The visit stands but its arrival time / Emergency could not be saved. */ warning?: string } | Fail
 
 /**
  * A one-off visit for a customer's property: a plan that starts and ends on the day (lib/service-plans.ts `isOneOffPlan`), so
  * the visit is a normal `service_visit` work order — visit code, checklist, price snapshot for invoicing, crew-day stop.
  * Same plan writer (`createServicePlan`) and generator as every plan; nothing new is stored.
+ * Optional `arrive_start` / `arrive_end` ('HH:MM', company zone; stored in scheduled_time_start / _end) and `emergency` (2026-12-22): checked BEFORE anything is made, then
+ * saved through applyVisitAction 'time' (the one visit-time writer: history row, and the crew lead's alert for an emergency today).
  */
 export async function createOneOffVisit(admin: SupabaseClient, orgId: string, userId: string, customerId: string, body: unknown, now = new Date()): Promise<OneOffVisitResult> {
-  const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
+  const timeZone = await loadOrgTimeZone(admin, orgId)
+  const today = ymdInZone(now, timeZone)
   const clean = cleanOneOffVisit(body, today)
   if (!clean.ok) return { ok: false, status: 400, error: clean.error }
   // The request's own key (made by the sheet when it opens): the same key never makes a second visit.
@@ -881,12 +886,29 @@ export async function createOneOffVisit(admin: SupabaseClient, orgId: string, us
     const v = await loadVisits(admin, orgId, { from: row.start_date, to: row.start_date, planId: row.id, accessNotes: false })
     return { ok: true, visitId: v[0]?.id ?? null, workOrderNumber: v[0]?.workOrderNumber ?? null, date: row.start_date }
   }
+  // A retry (same key) answers with the first visit and sends nothing again, whatever its time fields say now.
   const again = await existing()
   if (again) return again
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const timeRaw = { start: b.arrive_start, end: b.arrive_end, emergency: b.emergency }
+  const wantsTime = asksForVisitTime(timeRaw)
+  let time: VisitTime | null = null
+  if (wantsTime) {
+    if (timeRaw.emergency === true && !(await emergencyReady(admin, orgId))) return { ok: false, status: 503, error: EMERGENCY_NOT_READY }
+    const checked = cleanVisitTime(timeRaw, clean.value.date, timeZone, now)
+    if (!checked.ok) return { ok: false, status: 400, error: checked.error }
+    time = checked.value
+  }
   const made = await createServicePlan(admin, orgId, userId, customerId, oneOffPlanBody(clean.value), now, { oneOff: true, oneOffKey: key })
   if (!made.ok) return (await existing()) ?? made // a racing double-submit lost the unique key: answer with the winner's visit
   const visits = await loadVisits(admin, orgId, { from: clean.value.date, to: clean.value.date, planId: made.plan.id, accessNotes: false })
-  return { ok: true, visitId: visits[0]?.id ?? null, workOrderNumber: visits[0]?.workOrderNumber ?? null, date: clean.value.date }
+  const visitId = visits[0]?.id ?? null
+  let warning: string | undefined
+  if (time && !sameVisitTime(time, NO_VISIT_TIME)) {
+    const saved = visitId ? await applyVisitAction(admin, orgId, visitId, { action: 'time', ...time }, { userId, subId: null }, { now }) : { ok: false as const, status: 409 as const, error: 'no visit' }
+    if (!saved.ok) warning = 'Visit added, but its arrival time / Emergency was not saved. Set it from the visit.'
+  }
+  return { ok: true, visitId, workOrderNumber: visits[0]?.workOrderNumber ?? null, date: clean.value.date, ...(warning ? { warning } : {}) }
 }
 
 export async function createImportedServicePlan(
@@ -1663,6 +1685,11 @@ export type VisitView = {
   photoCount: number
   /** Times this visit was pushed to a later day ("Rolled 3×"); 0 when never. */
   rolls: number
+  /** Arrival window, company-zone wall-clock 'HH:MM' on `scheduledDate` (both or neither); null = any time (also before migration 202612220210). */
+  arriveStart: string | null
+  arriveEnd: string | null
+  /** Marked Emergency (red badge, first in Not assigned). */
+  emergency: boolean
   updatedAt: string
 }
 
@@ -1840,7 +1867,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
   const opts = { accessNotes }
   const ids = rows.map((r) => String(r.id))
   const uniq = (k: string) => Array.from(new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string' && !!v)))
-  const [plansData, custsData, propsData, subsData, photosData, usersData, rollCounts] = await Promise.all([
+  const [plansData, custsData, propsData, subsData, photosData, usersData, rollCounts, times] = await Promise.all([
     selectInChunks<{
       id: string
       name: string
@@ -1860,6 +1887,8 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     selectInChunks<{ work_order_id: string }>(admin, orgId, 'photos', 'work_order_id', 'work_order_id', ids, (q) => q.is('deleted_at', null)),
     selectInChunks<{ id: string; full_name: string | null }>(admin, orgId, 'users', 'id, full_name', 'id', uniq('assigned_user_id')),
     loadWorkOrderRollCounts(admin, orgId, ids),
+    // Display only, never throws: a failed read = every visit "any time"; before the Emergency migration no visit is an emergency.
+    loadVisitTimes(admin, orgId, ids),
   ])
   const plans = { data: plansData }
   const includedBy = (await loadPlanIncluded(admin, orgId, uniq('service_plan_id')))?.lists ?? new Map<string, IncludedService[]>() // display only: a failed read shows no services; saves and "done" refuse (INCLUDED_UNREADABLE)
@@ -1955,6 +1984,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       checklist: !r.visit_step || r.visit_step === SERVICE_STEP ? visitChecklist(visitLines(plan?.lines ?? [], plan?.included ?? [], String(r.service_planned_date)), readChecklist(r.visit_checklist), r.status === 'scheduled') : [],
       photoCount: photoCount.get(String(r.id)) ?? 0,
       rolls: rollCounts.get(String(r.id)) ?? 0,
+      ...(times.by.get(String(r.id)) ?? NO_VISIT_TIME),
       updatedAt: String(r.updated_at ?? ''),
     }
   })
@@ -2057,8 +2087,8 @@ async function oneOffMoveStates(admin: SupabaseClient, orgId: string, planIds: s
       const { data: ch } = await db.from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', ended).order('changed_at', { ascending: false }).limit(2000)
       const seen = new Set<string>()
       for (const c of (ch ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
-        // A visit's crew change says nothing about how the plan ended.
-        if (seen.has(c.plan_id) || c.changes?.[0]?.field === VISIT_CREW_FIELD) continue
+        // A visit's crew or arrival-time change says nothing about how the plan ended.
+        if (seen.has(c.plan_id) || VISIT_HISTORY_FIELDS.has(c.changes?.[0]?.field ?? '')) continue
         seen.add(c.plan_id)
         if (c.action === 'auto_ended') autoEnded.add(c.plan_id)
       }
@@ -2152,9 +2182,31 @@ export async function applyVisitAction(
     const st = (await oneOffMoveStates(admin, orgId, [r.service_plan_id])).get(r.service_plan_id)
     if (st?.kind === 'blocked') return { ok: false, status: 409, error: `This one-time plan is ${st.status} — resume or re-open the plan before moving its visit` }
   }
+  // Arrival window + Emergency (Service trades, 2026-12-22): cleaned against the visit's own day in the company zone (DST, already
+  // over); refused until the database update is in. Nothing changed = nothing written, so a double tap writes once and alerts once.
+  let timeBefore: VisitTime | null = null
+  let timeToday: string | null = null
+  let timeEmergencyMissing = false
+  if (a.action === 'time') {
+    if (r.status !== 'scheduled') return { ok: false, status: 400, error: 'Only a scheduled visit can change its arrival time' }
+    const read = await loadVisitTimes(admin, orgId, [visitId])
+    if (a.emergency && !read.emergencyReady) return { ok: false, status: 503, error: EMERGENCY_NOT_READY }
+    timeEmergencyMissing = !read.emergencyReady
+    if (read.failed) return { ok: false, status: 503, error: 'Could not read this visit. Try again.' }
+    timeBefore = read.by.get(visitId) ?? NO_VISIT_TIME
+    const timeZone = await loadOrgTimeZone(admin, orgId)
+    const at = opts.now ?? new Date()
+    timeToday = ymdInZone(at, timeZone)
+    const clean = cleanVisitTime({ start: a.arriveStart, end: a.arriveEnd, emergency: a.emergency }, r.scheduled_date ?? r.service_planned_date, timeZone, at, timeBefore)
+    if (!clean.ok) return { ok: false, status: 400, error: clean.error }
+    if (sameVisitTime(clean.value, timeBefore)) return { ok: true }
+    a = { action: 'time', ...clean.value }
+  }
   const patch = visitPatch({ ...r, results }, a, by, (a.action === 'done' || a.action === 'skip' ? opts.tappedAt : undefined) ?? opts.now ?? new Date())
   if ('error' in patch) return { ok: false, status: 400, error: patch.error as string }
   if (doneCrew) (patch as Record<string, unknown>).assigned_sub_id = doneCrew
+  // Before the Emergency migration a window still saves; the flag column is left out of the write (asking for it was refused above).
+  if (a.action === 'time' && timeEmergencyMissing) delete (patch as Record<string, unknown>).emergency
   // Done: keep the whole list as it stood (checked AND not), in the same save, so the office sees what was left undone and a
   // later plan edit cannot rewrite what this visit was.
   if (a.action === 'done' && (r.visit_step ?? SERVICE_STEP) === SERVICE_STEP) {
@@ -2210,6 +2262,18 @@ export async function applyVisitAction(
       console.error('[service-plans] crew alert failed', visitId, e)
     }
   }
+  if (a.action === 'time' && timeBefore) {
+    await recordVisitTimeChange(admin, orgId, { planId: r.service_plan_id, day: r.scheduled_date, from: timeBefore, to: { arriveStart: a.arriveStart, arriveEnd: a.arriveEnd, emergency: a.emergency }, userId: by.userId })
+    // Emergency booked for TODAY on a crew: its lead hears now (the crew-lead alert writer, coalesced). Only when the flag turns on.
+    if (a.emergency && !timeBefore.emergency && r.scheduled_date === timeToday && r.assigned_sub_id && by.userId) {
+      try {
+        const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
+        await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id, fromDay: r.scheduled_date, toCrew: r.assigned_sub_id, toDay: r.scheduled_date, emergency: true }, opts.now ?? new Date())
+      } catch (e) {
+        console.error('[service-plans] emergency alert failed', visitId, e)
+      }
+    }
+  }
   if (a.action === 'assign' && (r.assigned_sub_id ?? null) !== a.subId) {
     await recordVisitCrewChange(admin, orgId, { planId: r.service_plan_id, day: r.scheduled_date, from: r.assigned_sub_id ?? null, to: a.subId, userId: by.userId })
   }
@@ -2223,6 +2287,23 @@ export async function applyVisitAction(
 
 /** The plan-history field of a visit's crew change. It is history only: plan-status readers skip it. */
 export const VISIT_CREW_FIELD = 'visit_crew'
+/** The plan-history field of a visit's arrival window / Emergency change. History only, like the crew change. */
+export const VISIT_TIME_FIELD = 'visit_time'
+const VISIT_HISTORY_FIELDS = new Set<string>([VISIT_CREW_FIELD, VISIT_TIME_FIELD])
+
+/** Who changed a visit's arrival window / Emergency flag, in the plan's history. Best-effort: never fails or undoes the change. */
+async function recordVisitTimeChange(admin: SupabaseClient, orgId: string, c: { planId: string; day: string | null; from: VisitTime; to: VisitTime; userId: string | null }): Promise<void> {
+  try {
+    await writeChange(admin, orgId, {
+      plan_id: c.planId,
+      action: 'updated',
+      changed_by: c.userId,
+      changes: [{ field: VISIT_TIME_FIELD, label: c.day ? `Arrival for the ${c.day} visit` : 'Visit arrival', old: visitTimeHistoryText(c.from), new: visitTimeHistoryText(c.to) }],
+    })
+  } catch (e) {
+    console.error('[service-plans] visit time history failed', e)
+  }
+}
 
 /** Who moved a visit from which crew to which, in the plan's history. Best-effort: never fails or undoes the change. */
 async function recordVisitCrewChange(

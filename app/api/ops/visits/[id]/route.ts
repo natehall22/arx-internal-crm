@@ -7,7 +7,7 @@ import { isYmd, parseVisitAction } from '@/lib/service-plans'
 
 export const dynamic = 'force-dynamic'
 
-/** POST — one visit: `{ action: 'done' (subId: who did it, for an unassigned visit; required on a door soft wash → 409 code 'pick_crew') | 'skip' (reason) | 'reopen' | 'move' (date) | 'assign' (subId) }`. jobs:edit only. */
+/** POST — one visit: `{ action: 'done' (subId: who did it, for an unassigned visit; required on a door soft wash → 409 code 'pick_crew') | 'skip' (reason) | 'reopen' | 'move' (date) | 'assign' (subId) | 'time' (arriveStart, arriveEnd: 'HH:MM' company zone or null; emergency) }`. jobs:edit only. */
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const ctx = await servicePlanRouteAuth('edit')
   if (ctx instanceof Response) return ctx

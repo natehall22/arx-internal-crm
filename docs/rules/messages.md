@@ -52,6 +52,8 @@ message OFF) — ARX is unchanged unless both. Migration `202611120050_customer_
   back on needs "the customer asked". A 5xx on the recipient at send time suppresses as bounced. **Not visible over plain
   SMTP:** later bounces (DSN mail) and spam complaints — needs a provider with webhooks.
 
+- **A visit's own arrival window (2026-12-22):** the reminder and "on the way" read it through `loadVisitTimes` (display only; before migration 202612220210 none). One shared window replaces the company-wide `visitWindow` text; mixed or different windows on one day → per-stop "Arrives" rows only (the company-wide text is dropped so it can never contradict a row); "on the way" adds an "Arrival window" row and a line in the text only while the window is still ahead. No window = the old wording, byte for byte.
+
 - `/m/<token>` (public) also shows a "done" visit's photos (signed 1 h URLs) for 90 days.
 
 ## Morning update and storm hits

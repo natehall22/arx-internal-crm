@@ -92,7 +92,7 @@ export function trayCards(queue: readonly QueueTradeRow[], today: string, tradeL
 export function unassignedCards(byDay: Map<string, DispatchCard[]>): DispatchCard[] {
   const seen = new Map<string, DispatchCard>()
   for (const cards of Array.from(byDay.values())) for (const c of cards) if (c.column === UNASSIGNED && !seen.has(c.key)) seen.set(c.key, c)
-  return Array.from(seen.values()).sort((a, b) => (a.start ?? '').localeCompare(b.start ?? '') || a.where.localeCompare(b.where, undefined, { numeric: true }))
+  return Array.from(seen.values()).sort((a, b) => Number(!!b.emergency) - Number(!!a.emergency) || (a.start ?? '').localeCompare(b.start ?? '') || a.where.localeCompare(b.where, undefined, { numeric: true }))
 }
 
 /** Bars for the cards over a run of days: a multi-day booking is ONE bar; overlapping bars get their own lane. */
@@ -343,7 +343,8 @@ export function daysWaiting(soldAt: string | null | undefined, today: string): n
 
 export function sortTray<T extends { card: DispatchCard; soldAt: string | null; trade: string }>(items: readonly T[], by: TraySort): T[] {
   const key = (x: T) => (by === 'town' ? townOf(x.card.address) ?? '\uffff' : by === 'trade' ? x.trade : x.soldAt ?? '\uffff')
-  return [...items].sort((a, b) => key(a).localeCompare(key(b), undefined, { numeric: true }) || (a.soldAt ?? '\uffff').localeCompare(b.soldAt ?? '\uffff') || a.card.key.localeCompare(b.card.key))
+  // Emergencies always lead Not assigned, whatever the sort.
+  return [...items].sort((a, b) => Number(!!b.card.emergency) - Number(!!a.card.emergency) || key(a).localeCompare(key(b), undefined, { numeric: true }) || (a.soldAt ?? '\uffff').localeCompare(b.soldAt ?? '\uffff') || a.card.key.localeCompare(b.card.key))
 }
 
 export type FitCrew = { id: string; name: string; services?: readonly string[] | null }
