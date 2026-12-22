@@ -10,6 +10,7 @@ import { getRoleDisplayName, isOrgSuperuserRoleSlug, permissionCategories } from
 import type { User, Team, Region, UserRole, CustomRole } from '@/lib/types/database'
 import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgreementPanel'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
@@ -1462,14 +1463,14 @@ export default function UsersPage() {
                 />
 
                 {editNoLogin && (
-                  <div className="rounded-lg border border-gray-300 p-4">
+                  <div className="rounded-ui border border-gray-300 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-medium text-ink">No CRM login</h3>
                         <p className="text-xs text-gray-700 mt-0.5">They can&apos;t sign in. Pay previews go to {editingUser.email}.</p>
                       </div>
                       {canTurnOnLogin ? (
-                        <button type="button" onClick={() => handleTurnOnLogin(editingUser)} className="min-h-tap px-3 py-1.5 bg-brand-700 text-white text-sm rounded-lg hover:bg-brand-800">Turn on login</button>
+                        <Button size="sm" onClick={() => handleTurnOnLogin(editingUser)}>Turn on login</Button>
                       ) : (
                         <p className="text-xs text-ink">Ask an owner to turn on a login.</p>
                       )}
