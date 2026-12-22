@@ -11,6 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import ProductionCalendarClient, { type ProductionCalendarCrew, type ProductionCalendarJob } from '../calendar/ProductionCalendarClient'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
+import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewDayHours } from '@/lib/crew-day-db'
@@ -72,6 +73,8 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       canViewCosts: access.canViewJobFinancials,
       canViewBilling: moneyGates.books,
       dayHours: await loadCrewDayHours(admin, profile.org_id),
+      // Fleet chip: the switch on and a person who manages equipment (the route checks again; others get no chip and no request).
+      fleetOn: (await isOrgFeatureOn(profile.org_id, 'equipment')) && (await resolveStockActor(admin, profile as never).then((a) => a.manage, () => false)),
     }
   }
   let calendarJobs: ProductionCalendarJob[] = []

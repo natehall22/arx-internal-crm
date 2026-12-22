@@ -57,6 +57,8 @@ export type DispatchDayProps = {
   canViewBilling: boolean
   /** The company's "Crew day (hours)" (lib/crew-day.ts). */
   dayHours?: number
+  /** Fleet is on and this person manages it: the column shows gear that is out of service and needed that day. */
+  fleetOn?: boolean
 }
 
 const PILL: Record<DispatchTone, string> = {
@@ -95,7 +97,7 @@ async function loadDay(day: string, visitsOn: boolean): Promise<Data> {
   }
 }
 
-export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS }: DispatchDayProps) {
+export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS, fleetOn = false }: DispatchDayProps) {
   const [day, setDay] = React.useState(initialDay)
   const [data, setData] = React.useState<Data | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -106,6 +108,15 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const [picking, setPicking] = React.useState<string | null>(null)
   const [over, setOver] = React.useState<string | null>(null)
   const [allQueue, setAllQueue] = React.useState(false)
+  // Fleet (read-only): a crew's assigned gear that is Out of service. Empty when Fleet is off or the person doesn't manage it.
+  const [fleetDown, setFleetDown] = React.useState<Record<string, string[]>>({})
+  React.useEffect(() => {
+    if (!fleetOn) return
+    void fetch(`/api/equipment/crew-status?day=${day}`, { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { down?: Record<string, string[]> } | null) => setFleetDown(d?.down ?? {}))
+      .catch(() => undefined)
+  }, [day, fleetOn])
   const dragged = React.useRef<string | null>(null)
   /** Only the newest read is shown: an older one that answers late never puts a moved card back. */
   const reads = React.useRef(0)
@@ -313,6 +324,11 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                 className={`flex min-w-0 flex-col gap-2 rounded-ui border p-3 ${open ? 'border-dashed border-surface-line bg-surface-subtle' : 'border-surface-line bg-surface-subtle'} ${over === col.id ? 'ring-2 ring-brand-600' : ''}`}
               >
                 <h2 className="break-words text-ui-base font-bold text-ink">{col.name}</h2>
+                {fleetDown[col.id]?.length ? (
+                  <a href="/equipment?show=needs" className="self-start rounded-full border border-red-800 bg-white px-2 py-0.5 text-ui-sm font-semibold text-red-800" data-testid="dispatch-fleet-down">
+                    {`Out of service: ${fleetDown[col.id].join(', ')}`}
+                  </a>
+                ) : null}
                 {open ? (
                   <p className="text-ui-sm font-semibold text-ink">{col.cards.length} waiting for a crew</p>
                 ) : (

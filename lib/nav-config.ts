@@ -131,7 +131,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/projects', label: 'Projects', show: (c) => !c.flags.projectsBarred && gated('projects:view', 'projects:edit')(c) },
       // Equipment / Inventory (2026-12-22): default-OFF switches (explicit true only), managers only (owner / admin / operations).
       // Everyone else may still open /equipment for what is assigned to them; the pages and APIs keep their own gates.
-      { href: '/equipment', label: 'Equipment', show: (c) => c.features?.equipment === true && STOCK_MANAGER(c) },
+      { href: '/equipment', label: 'Fleet & equipment', show: (c) => c.features?.equipment === true && STOCK_MANAGER(c) },
       { href: '/inventory', label: 'Inventory', show: (c) => c.features?.inventory === true && STOCK_MANAGER(c) },
     ],
   },
@@ -172,7 +172,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: 'sisu', label: 'Sisu', href: '/sisu', children: [], moreOnly: true, show: (c) => featureOn(c, 'incentives') && gated('leads:view')(c) },
   // "My equipment" (2026-12-22): everyone who does NOT manage equipment (field roles included) reaches the pieces assigned to them.
   // Same page as the managers' Equipment row; only one of the two ever shows. Switch on only; More-only (never a phone tab).
-  { id: 'equipment', label: 'My equipment', href: '/equipment', children: [], moreOnly: true, show: (c) => c.features?.equipment === true && c.permsReady && !STOCK_MANAGER(c) },
+  { id: 'equipment', label: 'My fleet & equipment', href: '/equipment', children: [], moreOnly: true, show: (c) => c.features?.equipment === true && c.permsReady && !STOCK_MANAGER(c) },
   // TODO(feat/crew-incentives, not merged): add { id: 'crew-bonuses', label: 'Crew bonuses', href: '/crew-bonuses', children: [],
   //   moreOnly: true, show: crewIncentives feature on AND the user is a crew member } here, after Sisu. Do not add until that
   //   branch lands (the page and the 'crewIncentives' feature key do not exist yet).

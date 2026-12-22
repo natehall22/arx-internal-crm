@@ -11,7 +11,9 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-
 const primary = `${btn} bg-[#2c2c2a] text-white`
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 // The crew day flow's day card (crew phone page): same sun-readable field style as the rest of the crew page.
-const flowCard = 'look-card flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]' // ui-ok: crew field UI, matches the crew stop cards
+/** A day clock can't honestly run past a day (forgotten clocks are stopped on read, `autoCloseForgotten`): never show 1000 h. */
+const MAX_SHOWN_MS = 24 * 3600_000
+const flowCard = 'look-card flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]' // ui-ok: crew field UI, matches the crew stop cards
 const flowNote = 'rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
 const flowStart = 'look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center rounded-xl bg-green-800 px-4 text-2xl font-extrabold text-white disabled:bg-gray-200 disabled:text-ink' // ui-ok: crew field UI, the green Start day
 
@@ -162,10 +164,11 @@ export function DayClockCard({
         ) : null}
         {started ? (
           <>
-            <p className="text-lg font-bold">
-              {everyBreak ? 'On break' : 'Day started'} {earliest ? `${clockTime(earliest, tz)} · ${durationText(now - Date.parse(earliest))}` : ''}
+            {/* One slim line (owner 2026-12-22): when, how long, who. */}
+            <p className="text-base">
+              <span className="font-bold">{everyBreak ? 'On break' : 'Day started'} {earliest ? `${clockTime(earliest, tz)}${now - Date.parse(earliest) < MAX_SHOWN_MS ? ` · ${durationText(now - Date.parse(earliest))}` : ''}` : ''}</span>
+              {` · ${onShift.length === people.length && multi ? 'whole crew' : onShift.map((p) => p.name).join(', ')}`}
             </p>
-            <p className="text-base">{onShift.length === people.length && multi ? 'Whole crew on the clock' : onShift.map((p) => p.name).join(', ')}</p>
             {/* At a stop, Pause sits on the running job; between stops the break is here. */}
             {onClock.length > 0 && !people.some((p) => p.open) ? (
               <button type="button" aria-pressed={everyBreak} className={outline} onClick={() => void tap(anyBreak ? 'break_end' : 'break_start', { userIds: anyBreak ? onClock.filter((p) => p.onBreak).map((p) => p.userId) : onClock.map((p) => p.userId) })}>

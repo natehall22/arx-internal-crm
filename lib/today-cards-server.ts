@@ -28,7 +28,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import type { Queue } from '@/lib/today'
 import { TODAY_CARD_HREF, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
 import { buildNeedsYouStrip, type NeedsYouStripItem } from '@/lib/needs-you-strip'
-import { countEquipmentServiceDue, resolveStockActor } from '@/lib/equipment-db'
+import { resolveStockActor } from '@/lib/equipment-db'
 import { countLowStock } from '@/lib/inventory-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
@@ -175,11 +175,12 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
   const stockOn = !!ctx.stock && (ctx.stock.equipment || ctx.stock.inventory) && companyWide
   const manage = stockOn ? (await resolveStockActor(admin, profile).catch(() => null))?.manage === true : false
   const stockToday = manage ? await orgTodayYmd(admin, profile.org_id, now).catch(() => null) : null
-  const [margin, bonuses, held, serviceDue, lowStock] = await Promise.all([
+  const [margin, bonuses, held, fleet, lowStock] = await Promise.all([
     owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
     mayApprovePay && companyWide ? countBonusLinesWaiting(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
     owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.length, () => null) : Promise.resolve(null),
-    manage && stockToday && ctx.stock?.equipment ? countEquipmentServiceDue(admin, profile.org_id, stockToday).catch(() => null) : Promise.resolve(null),
+    // Fleet: one read for both lines (equipment that needs someone, crews late on their rig check; never a push).
+    manage && stockToday && ctx.stock?.equipment ? import('@/lib/equipment-logs-db').then((m) => m.loadFleetNeedsYou(admin, profile.org_id, now)).catch(() => null) : Promise.resolve(null),
     manage && ctx.stock?.inventory ? countLowStock(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
   ])
   const ai = ctx.queues.find((q) => q.id === 'ai-changes')
@@ -190,7 +191,8 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
     payApprovals: bonuses === null ? null : { count: bonuses, href: '/admin/bonuses' },
     quoteApprovals: held === null ? null : { count: held, href: '/proposals' },
     aiDrafts: ai ? { count: ai.count, href: ai.items[0]?.href } : null,
-    serviceDue: serviceDue === null ? null : { count: serviceDue, href: '/equipment' },
+    serviceDue: fleet === null ? null : { count: fleet.count, down: fleet.down, href: '/equipment?show=needs' },
+    rigUnchecked: fleet ? { crews: fleet.lateCrews, href: '/equipment' } : null,
     lowStock: lowStock === null ? null : { count: lowStock, href: '/inventory' },
   })
 }
