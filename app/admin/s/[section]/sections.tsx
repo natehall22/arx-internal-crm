@@ -4,6 +4,7 @@ import type * as React from 'react'
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
 import CrewIncentivesSettingsCard from '@/components/admin/CrewIncentivesSettingsCard'
 import DailyWelcomeSettingsCard from '@/components/admin/DailyWelcomeCard'
+import ReviewLinkCard from '@/components/admin/ReviewLinkCard'
 import JobCatchUpSettingsCard from '@/components/admin/JobCatchUpSettingsCard'
 import OnlinePaymentsCard from '@/components/admin/OnlinePaymentsCard'
 import AutoDraftInvoiceCard from '@/components/admin/AutoDraftInvoiceCard'
@@ -55,7 +56,7 @@ export type SectionPage = { subtitle: string; cards: SectionCard[] }
  */
 export const SECTION_PAGES: Record<string, SectionPage> = {
   company: {
-    subtitle: 'Your type of business, which parts of the app are on, the look, and the daily welcome.',
+    subtitle: 'Your type of business, which parts of the app are on, the look, the daily welcome and your Google review link.',
     cards: [
       {
         anchor: 'industry-profile',
@@ -82,6 +83,14 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       {
         anchor: 'daily-welcome',
         render: async ({ admin, profile }) => <DailyWelcomeSettingsCard initialEnabled={(await loadDailyWelcomeSettings(admin, profile.org_id)).enabled} />,
+      },
+      {
+        anchor: 'google-review',
+        render: async ({ admin, profile }) => {
+          const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+          const stored = (data as { settings?: Record<string, unknown> | null } | null)?.settings?.google_review_url
+          return <ReviewLinkCard initialUrl={typeof stored === 'string' ? stored : ''} />
+        },
       },
     ],
   },

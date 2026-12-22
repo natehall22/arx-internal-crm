@@ -141,7 +141,6 @@
     "lib/repair-order-form-project.ts": 4,
     "lib/reporting/catalog.ts": 19,
     "lib/reporting/templates.ts": 16,
-    "lib/review-requests.ts": 1,
     "lib/roof-measure-solar-overlap.ts": 2,
     "lib/roof-plane-reconstruction.ts": 2,
     "lib/round-robin.ts": 3,

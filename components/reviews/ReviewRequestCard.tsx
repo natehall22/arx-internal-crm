@@ -10,6 +10,7 @@ type PrepareResponse = {
   sentAt: string | null
   sentByName: string | null
   error?: string
+  code?: string
 }
 
 type Props = {
@@ -62,6 +63,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PrepareResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [noLink, setNoLink] = useState(false)
   const [sentAt, setSentAt] = useState<string | null>(null)
   const [sentByName, setSentByName] = useState<string | null>(null)
   const [showActions, setShowActions] = useState(false)
@@ -79,7 +81,9 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
         })
         const json: PrepareResponse = await res.json()
         if (!active) return
-        if (!res.ok) {
+        if (json?.code === 'no_review_link') {
+          setNoLink(true)
+        } else if (!res.ok) {
           setError(json?.error || 'Could not load review request')
         } else {
           setData(json)
@@ -138,6 +142,15 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
     return (
       <div className={wrap}>
         <p className="text-sm text-gray-700">Loading review request…</p>
+      </div>
+    )
+  }
+
+  if (noLink) {
+    return (
+      <div className={wrap}>
+        <p className="text-sm font-semibold text-gray-900">Add your Google review link in Settings first.</p>
+        <p className="mt-0.5 text-sm text-gray-900">An owner can add it under Settings, Company &amp; features.</p>
       </div>
     )
   }
