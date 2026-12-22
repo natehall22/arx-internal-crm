@@ -157,8 +157,9 @@ export type TimeTrackingSettings = {
   /** A tap that reaches the server more than this many minutes after its stated time is flagged for the office ("came in late"). */
   lateTapFlagMinutes: number
   /**
-   * A crew phone link tap (no sign-in) stated more than this many hours before it reaches the server is refused: a forwarded
-   * link can't write a shift from earlier in the week. Offline taps replayed inside this window still go in (flagged).
+   * A crew phone link tap (no sign-in) stated more than this many hours before it reaches the server is not written: it is
+   * held for the office (Time page → Late crew taps) and counts nowhere until someone applies it. A forwarded link can't
+   * write a shift from earlier in the week. Offline taps replayed inside this window go in (flagged).
    */
   crewLinkMaxBackdateHours: number
 }
@@ -699,13 +700,15 @@ export const MAX_TAP_AGE_DAYS = 7
 /** The phone clock is trusted, but when it is this far off the server the entry is flagged for the office. */
 export const CLOCK_SKEW_FLAG_SECONDS = 5 * 60
 
-export type TapTime = { at: Date; skewSeconds: number; flag: string | null } | { error: string }
+export type TapTime = { at: Date; skewSeconds: number; flag: string | null } | { error: string; /** too_old: past MAX_TAP_AGE_DAYS; over_cap: past the crew link cap (held for the office, lib/time-tracking-db.ts). */ code: 'too_old' | 'over_cap'; statedAt?: Date }
 
 export type TapTimeRules = {
   /** Flag a tap whose (corrected) time is more than this many minutes before it reached the server. Default 15. */
   lateFlagMinutes?: number
   /** Refuse a tap stated more than this many hours before it reached the server (crew phone links only). Null = only MAX_TAP_AGE_DAYS. */
   maxBackdateHours?: number | null
+  /** The office applying a held late tap: no age limit at all (it decided the tap is real). */
+  officeApplied?: boolean
 }
 
 /** The rules a tap is judged by: the company's settings, and the backdating cap only for the crew phone link (no sign-in). */
@@ -731,10 +734,10 @@ export function resolveTapTime(tap: Pick<ClockTap, 'at' | 'deviceNow'>, serverNo
     at = serverNow.getTime()
     flag = flag ?? 'Tapped time was in the future — check this time'
   }
-  if (at < serverNow.getTime() - MAX_TAP_AGE_DAYS * 86_400_000) return { error: `That tap is more than ${MAX_TAP_AGE_DAYS} days old — ask the office to add the time.` }
+  if (!rules.officeApplied && at < serverNow.getTime() - MAX_TAP_AGE_DAYS * 86_400_000) return { error: `That tap is more than ${MAX_TAP_AGE_DAYS} days old — ask the office to add the time.`, code: 'too_old' }
   const lateMs = serverNow.getTime() - at
-  const cap = rules.maxBackdateHours
-  if (cap != null && cap > 0 && lateMs > cap * 3_600_000) return { error: `That tap is more than ${cap} hours old — ask the office to add the time.` }
+  const cap = rules.officeApplied ? null : rules.maxBackdateHours
+  if (cap != null && cap > 0 && lateMs > cap * 3_600_000) return { error: `That tap is more than ${cap} hours old — ask the office to add the time.`, code: 'over_cap', statedAt: new Date(at) }
   const lateFlagMinutes = rules.lateFlagMinutes ?? DEFAULT_TIME_TRACKING_SETTINGS.lateTapFlagMinutes
   if (lateMs > lateFlagMinutes * 60_000) {
     const late = `Came in ${formatDuration(Math.round(lateMs / 1000))} after its time — check this time`

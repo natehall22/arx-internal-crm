@@ -14,8 +14,8 @@ export default function TrialSignupPage() {
     teamSize: '1-5 people',
     currentCrm: '',
     howDidYouHear: '',
-    // Hidden from people (honeypot): left empty by a real visitor, filled by bots.
-    website: '',
+    // Hidden from people (honeypot): left empty by a real visitor, filled by bots. A name nothing autofills.
+    trial_hp_ref_7q: '',
   })
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -154,11 +154,8 @@ export default function TrialSignupPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-5">
-              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
-                <label>
-                  Website
-                  <input type="text" name="website" tabIndex={-1} autoComplete="off" value={formData.website} onChange={(e) => setFormData({ ...formData, website: e.target.value })} />
-                </label>
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
+                <input type="text" name="trial_hp_ref_7q" tabIndex={-1} autoComplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" aria-hidden="true" value={formData.trial_hp_ref_7q} onChange={(e) => setFormData({ ...formData, trial_hp_ref_7q: e.target.value })} />
               </div>
               <div className="grid sm:grid-cols-2 gap-5">
                 <div>

@@ -4,7 +4,18 @@ import { safeNextPath } from '@/lib/safe-next-path'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { waitForFailureTarget } from '@/lib/login-refusal-timing'
-import { clearLoginFailures, loginLockedFor, loginLockedMessage, loginThrottleKeys, recordLoginFailure } from '@/lib/login-throttle'
+import {
+  KNOWN_DEVICE_COOKIE_PATH,
+  KNOWN_DEVICE_MAX_AGE_SECONDS,
+  clearLoginFailures,
+  issueKnownDevice,
+  knownDeviceCookieName,
+  loginLockedFor,
+  loginLockedMessage,
+  loginThrottleKeys,
+  readKnownDevice,
+  recordLoginFailure,
+} from '@/lib/login-throttle'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 import {
   COMPANY_CODE_HEADER,
@@ -70,9 +81,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Database-backed throttle per account + address, account and address (lib/login-throttle.ts; fails open before its
-  // migration). A locked key is refused before the password is checked, with the same words for every account.
+  // migration). A locked key is refused before the password is checked, with the same words for every account. From a
+  // known device (signed cookie from an earlier sign-in) only that device's own key can refuse.
   const throttleDb = createServiceClient()
-  const throttleKeys = loginThrottleKeys(email, clientIpFromRequest(req))
+  const deviceId = readKnownDevice(req.cookies.get(knownDeviceCookieName(email))?.value, email)
+  const throttleKeys = loginThrottleKeys(email, clientIpFromRequest(req), deviceId)
   const lockedFor = await loginLockedFor(throttleDb, throttleKeys)
   if (lockedFor > 0) return await loginError(loginLockedMessage(lockedFor))
 
@@ -138,6 +151,12 @@ export async function POST(req: NextRequest) {
 
   // CREATE RESPONSE
   const res = NextResponse.redirect(redirectUrl, { status: 303 })
+
+  // This browser is now a known device for this account (renewed each sign-in; sent only to this route).
+  const device = issueKnownDevice(email, deviceId)
+  if (device) {
+    res.cookies.set(device.name, device.value, { path: KNOWN_DEVICE_COOKIE_PATH, httpOnly: true, secure: req.url.startsWith('https'), sameSite: 'lax', maxAge: KNOWN_DEVICE_MAX_AGE_SECONDS })
+  }
 
   // Get project ref from URL for cookie name
   const projectRef = new URL(supabaseUrl).hostname.split('.')[0]

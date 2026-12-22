@@ -44,5 +44,5 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (refused) return NextResponse.json({ error: refused, permanent: true }, { status: 409, headers: noStore })
   const res = await applyClockTap(c.admin, c.actor, parsed.tap)
   if (!res.ok) return NextResponse.json({ error: res.error, permanent: res.permanent ?? false }, { status: res.status, headers: noStore })
-  return NextResponse.json({ ok: true, done: res.done }, { headers: noStore })
+  return NextResponse.json({ ok: true, done: res.done, ...(res.held ? { held: true } : {}) }, { headers: noStore })
 }

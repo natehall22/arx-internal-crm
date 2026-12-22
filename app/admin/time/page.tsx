@@ -4,6 +4,7 @@ import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
 import TimeWeekClient from '@/components/time/TimeWeekClient'
+import LateTapsCard from '@/components/time/LateTapsCard'
 import { PageHeader } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import { getOrgFeatures, requireOrgFeaturePage } from '@/lib/org-features-server'
@@ -28,6 +29,7 @@ export default async function TimePage({ searchParams }: { searchParams?: { show
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
         <SettingsBackLink />
         <PageHeader title="Time" subtitle="Crew time for the pay week. Hours go to payroll and labor cost to each job and visit on their own." />
+        <LateTapsCard />
         <TimeWeekClient key={searchParams?.show ?? ''} show={timeShowFromParam(searchParams?.show)} />
         {isSuperAdmin(profile) ? <TimeClockSettingsCard canvassing={(await getOrgFeatures(profile.org_id)).canvassing} /> : null}
       </main>

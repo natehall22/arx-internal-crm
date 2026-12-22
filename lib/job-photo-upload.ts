@@ -19,8 +19,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
-import { PHOTO_IMAGE_TYPES, SNIFF_BYTES, sniffFileType, type SniffedType } from '@/lib/file-sniff'
-import { readStorageHead } from '@/lib/storage-head'
+import { uploadContentAllowed, type SniffedType } from '@/lib/file-sniff'
+import { checkStoredUpload } from '@/lib/storage-head'
 
 /** Largest file the server accepts for a photo (display copy or claim-evidence original). */
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
@@ -31,9 +31,8 @@ export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
  * unknown are refused. Returns the type to store, or null.
  */
 export function photoContentAllowed(sniffed: SniffedType | null, opts: { staff: boolean }): SniffedType | null {
-  if (!sniffed) return null
-  if (PHOTO_IMAGE_TYPES.has(sniffed)) return sniffed
-  return sniffed === 'application/pdf' && opts.staff ? sniffed : null
+  const r = uploadContentAllowed(sniffed, opts.staff ? 'photo_or_pdf' : 'photo')
+  return r.ok ? (r.mime as SniffedType) : null
 }
 
 const refusedTypeMessage = (staff: boolean) => (staff ? 'Only pictures and PDFs can be uploaded here.' : 'Only photos (JPG, PNG, HEIC or WebP) can be uploaded here.')
@@ -113,9 +112,9 @@ async function finalizePhoto(
   // the file's first bytes; a file that can't be read right now is left in place and the phone retries (503).
   const staff = !!args.uploadedBy
   const tooBig = (n: number | null) => n != null && n > MAX_PHOTO_BYTES
-  const sniff = async (storagePath: string): Promise<SniffedType | null | 'unreadable'> => {
-    const head = await readStorageHead(admin, FILES_BUCKET, storagePath, SNIFF_BYTES)
-    return head ? photoContentAllowed(sniffFileType(head), { staff }) : 'unreadable'
+  const sniff = async (storagePath: string): Promise<string | null | 'unreadable'> => {
+    const r = await checkStoredUpload(admin, FILES_BUCKET, storagePath, staff ? 'photo_or_pdf' : 'photo')
+    return r.ok ? r.mime : r.reason === 'unreadable' ? 'unreadable' : null
   }
   if (tooBig(found.size)) {
     await admin.storage.from(FILES_BUCKET).remove([found.storagePath])

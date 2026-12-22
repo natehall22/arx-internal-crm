@@ -93,8 +93,11 @@ export async function attachProblemPhoto(admin: SupabaseClient, orgId: string, e
   const file = ((files ?? []) as Array<{ name: string; metadata?: { size?: number; mimetype?: string } | null }>).find((f) => f.name === `${problemId}.jpg`)
   if (!file) return 'missing'
   const size = Number(file.metadata?.size ?? 0)
-  const type = String(file.metadata?.mimetype ?? 'image/jpeg')
-  if (size > PROBLEM_PHOTO_MAX_BYTES || !/^image\//i.test(type)) {
+  // The type from the file's own bytes (lib/file-sniff.ts), never the claimed one: photos only, SVG refused.
+  const { checkStoredUpload } = await import('@/lib/storage-head')
+  const content = size > PROBLEM_PHOTO_MAX_BYTES ? ({ ok: false, reason: 'refused' } as const) : await checkStoredUpload(admin, FILES_BUCKET, path, 'photo')
+  if (!content.ok && content.reason === 'unreadable') return 'missing' // try again later; nothing removed
+  if (!content.ok) {
     await admin.storage.from(FILES_BUCKET).remove([path])
     return 'bad'
   }

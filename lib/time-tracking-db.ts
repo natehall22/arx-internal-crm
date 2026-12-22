@@ -693,17 +693,44 @@ async function startDays(
   return started
 }
 
-export type TapResult = { ok: true; done: number } | (Fail & { permanent?: boolean })
+export type TapResult = { ok: true; done: number; /** Held for the office (a crew link tap past the cap): nothing written. */ held?: boolean } | (Fail & { permanent?: boolean })
+
+/** A tap with this id already went in (an entry carries it, or it is already held): a resend is a no-op, never an error. */
+async function tapAlreadyIn(admin: SupabaseClient, orgId: string, tapId: string): Promise<boolean> {
+  const [entry, hold] = await Promise.all([
+    orgDb(admin, orgId).from('time_entries').select('id').eq('client_tap_id', tapId).limit(1),
+    orgDb(admin, orgId).from('time_tap_holds').select('id').eq('tap_id', tapId).limit(1),
+  ])
+  return ((entry.data ?? []) as unknown[]).length > 0 || (!hold.error && ((hold.data ?? []) as unknown[]).length > 0)
+}
+
+/**
+ * A crew link tap past the company's backdating cap: kept for the office (Time page → Late crew taps), never written into
+ * time entries, so payroll, job cost, billing and reports don't count it until someone applies it. Before migration
+ * 202612220400 there is nowhere to keep it: refused as before (permanent), and logged.
+ */
+async function holdLateTap(admin: SupabaseClient, actor: ClockActor & { via: 'crew_link' }, tap: ClockTap, statedAt: Date, receivedAt: Date, refusal: string): Promise<TapResult> {
+  const { error } = await orgDb(admin, actor.orgId).from('time_tap_holds').insert({ sub_id: actor.subId, tap_id: tap.tapId, tap, stated_at: statedAt.toISOString(), received_at: receivedAt.toISOString(), status: 'waiting' })
+  if (!error || error.code === '23505') return { ok: true, done: 0, held: true }
+  if (isMissingTable(error)) console.warn('late crew tap refused: time_tap_holds not applied yet (migration 202612220400)')
+  else console.error('late crew tap hold failed', error.message)
+  return { ok: false, status: 400, error: refusal, permanent: true }
+}
 
 /**
  * Apply one tap (from the crew phone link or a signed-in job page). Idempotent per `tapId`: a resend from the offline
  * queue changes nothing the second time. Feeds (payroll hours, job labor cost) are refreshed after, best effort.
  */
-export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, tap: ClockTap, now = new Date()): Promise<TapResult> {
+export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, tap: ClockTap, now = new Date(), opts: { /** The office applying a held late tap (decideLateTap). */ officeApplied?: boolean; /** When the server first received the tap (a held tap): the phone's clock error is judged against it, never the office's later click. */ receivedAt?: Date } = {}): Promise<TapResult> {
   const config = await loadClockConfig(admin, actor.orgId)
-  // Late taps are flagged; a crew phone link may not backdate past the company's cap (security audit M1).
-  const time = resolveTapTime(tap, now, tapTimeRules(config.settings, actor.via))
-  if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
+  // Late taps are flagged; a crew phone link tap past the company's cap is held for the office (security audit M1).
+  const time = resolveTapTime(tap, opts.receivedAt ?? now, opts.officeApplied ? { lateFlagMinutes: config.settings.lateTapFlagMinutes, officeApplied: true } : tapTimeRules(config.settings, actor.via))
+  if ('error' in time) {
+    // A resend of a tap that already went in (or is already held) is a no-op, whatever its age.
+    if (await tapAlreadyIn(admin, actor.orgId, tap.tapId)) return { ok: true, done: 0 }
+    if (time.code === 'over_cap' && actor.via === 'crew_link' && time.statedAt) return holdLateTap(admin, actor, tap, time.statedAt, now, time.error)
+    return { ok: false, status: 400, error: time.error, permanent: true }
+  }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }
   let selfOnly = false // the cut-over exception: only rows this person started themselves may be ended
@@ -728,7 +755,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   const source: TapCtx['source'] = actor.via === 'signed_in' && tap.userIds.every((id) => id === actor.userId) ? 'self_tap' : 'lead_tap'
 
   // A tap for a week already approved is kept and flagged; its time is paid on the next open week (syncTimeFeeds carry).
-  let flag = time.flag
+  let flag = opts.officeApplied ? ['Late crew tap applied by the office', time.flag].filter(Boolean).join('. ') : time.flag
   const period = await clockWeekCutoff(admin, actor.orgId, time.at, config.payWeek).then((c) => findWeekNear(admin, actor.orgId, c, config.payWeek)).catch(() => null)
   if (!periodIsEditable(period)) flag = [flag, 'Came in after that week was approved — paid on the next open week'].filter(Boolean).join('. ')
 
@@ -2059,6 +2086,90 @@ export async function loadClockedWithoutRate(admin: SupabaseClient, orgId: strin
   if (out.length === 0) return []
   const names = await loadAnyNames(admin, orgId, out.map((o) => o.userId))
   return out.map((o) => ({ ...o, name: names.get(o.userId) ?? 'Someone' })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export type LateTap = { id: string; action: ClockTap['action']; statedAt: string; receivedAt: string; crew: string | null; people: string[]; tappedBy: string | null }
+
+/** Crew link taps waiting for the office (past the backdating cap). Empty before migration 202612220400. */
+export async function listLateTaps(admin: SupabaseClient, orgId: string): Promise<LateTap[]> {
+  const { data, error } = await orgDb(admin, orgId).from('time_tap_holds').select('id, sub_id, tap, stated_at, received_at').eq('status', 'waiting').order('received_at', { ascending: true }).limit(100)
+  if (error) {
+    if (isMissingTable(error)) return []
+    throw error
+  }
+  const rows = (data ?? []) as Array<{ id: string; sub_id: string | null; tap: ClockTap; stated_at: string; received_at: string }>
+  if (rows.length === 0) return []
+  const ids = Array.from(new Set(rows.flatMap((r) => [...(r.tap.userIds ?? []), ...(r.tap.tappedBy ? [r.tap.tappedBy] : [])])))
+  const subIds = Array.from(new Set(rows.map((r) => r.sub_id).filter((x): x is string => !!x)))
+  const [names, subs] = await Promise.all([
+    loadAnyNames(admin, orgId, ids),
+    subIds.length ? orgDb(admin, orgId).from('sub_contractors').select('id, company_name').in('id', subIds) : Promise.resolve({ data: [] }),
+  ])
+  const crewName = new Map(((subs.data ?? []) as Array<{ id: string; company_name: string | null }>).map((x) => [x.id, x.company_name ?? 'Crew']))
+  return rows.map((r) => ({
+    id: r.id,
+    action: r.tap.action,
+    statedAt: r.stated_at,
+    receivedAt: r.received_at,
+    crew: r.sub_id ? crewName.get(r.sub_id) ?? 'Crew' : null,
+    people: (r.tap.userIds ?? []).map((u) => names.get(u) ?? 'Someone'),
+    tappedBy: r.tap.tappedBy ? names.get(r.tap.tappedBy) ?? null : null,
+  }))
+}
+
+/** How many late crew taps wait for the office (Pay this week warns before Approve). */
+export async function countLateTaps(admin: SupabaseClient, orgId: string): Promise<number> {
+  const { count, error } = await orgDb(admin, orgId).from('time_tap_holds').select('id', { count: 'exact', head: true }).eq('status', 'waiting')
+  if (error) {
+    if (isMissingTable(error)) return 0
+    throw error
+  }
+  return count ?? 0
+}
+
+/**
+ * The office's decision on a held late tap. Apply = the normal tap writer, as the crew link would have (no age limit, every
+ * entry flagged "Late crew tap applied by the office"); Dismiss = never counted. Claimed with a conditional update first, so
+ * two tabs never apply it twice; a failed apply puts it back to waiting. The row keeps who decided and when (the audit).
+ */
+export async function decideLateTap(
+  admin: SupabaseClient,
+  orgId: string,
+  holdId: string,
+  decision: 'apply' | 'dismiss',
+  actorUserId: string,
+  now = new Date()
+): Promise<{ ok: true } | Fail> {
+  const db = orgDb(admin, orgId)
+  const { data: rows, error } = await db
+    .from('time_tap_holds')
+    .update({ status: decision === 'apply' ? 'applied' : 'dismissed', decided_by: actorUserId, decided_at: now.toISOString() })
+    .eq('id', holdId)
+    .eq('status', 'waiting')
+    .select('id, sub_id, tap, received_at')
+  if (error) return { ok: false, status: isMissingTable(error) ? 503 : 500, error: 'Could not save that. Try again.' }
+  const row = ((rows ?? []) as Array<{ id: string; sub_id: string | null; tap: ClockTap; received_at: string | null }>)[0]
+  if (!row) return { ok: false, status: 409, error: 'Someone already decided this tap.' }
+  if (decision === 'dismiss') return { ok: true }
+  const putBack = async (note: string) => {
+    await db.from('time_tap_holds').update({ status: 'waiting', decided_by: null, decided_at: null, decision_note: note.slice(0, 300) }).eq('id', holdId).eq('status', 'applied')
+  }
+  if (!row.sub_id) {
+    await putBack('The crew is gone')
+    return { ok: false, status: 409, error: 'That crew no longer exists. Add the time by hand.' }
+  }
+  try {
+    const receivedAt = row.received_at && Number.isFinite(Date.parse(row.received_at)) ? new Date(row.received_at) : now
+    const r = await applyClockTap(admin, { via: 'crew_link', orgId, subId: row.sub_id }, row.tap, now, { officeApplied: true, receivedAt })
+    if (!r.ok) {
+      await putBack(r.error)
+      return { ok: false, status: r.status === 500 ? 500 : 409, error: r.error }
+    }
+    return { ok: true }
+  } catch (e) {
+    await putBack('Apply failed')
+    throw e
+  }
 }
 
 /**

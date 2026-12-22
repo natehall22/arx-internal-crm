@@ -1,4 +1,6 @@
--- Staff sign-in throttle (security audit M2). NOT APPLIED — apply when Nathan is present.
+-- Staff sign-in throttle (security audit M2) + late crew clock taps held for the office (M1). NOT APPLIED — apply when
+-- Nathan is present. Both parts are additive; the code works without them (sign-in fails open; a late crew tap is refused
+-- as before).
 --
 -- Counts FAILED staff sign-ins per key in the database (so every server instance sees the same count). Keys are built by
 -- lib/login-throttle.ts and are hashes, never raw emails or addresses:
@@ -17,6 +19,7 @@
 --   drop function if exists public.auth_login_throttle_fail(text[], integer[], integer[], integer, integer);
 --   drop function if exists public.auth_login_throttle_clear(text[]);
 --   drop table if exists public.auth_login_throttle;
+--   drop table if exists public.time_tap_holds;
 
 begin;
 
@@ -117,5 +120,27 @@ revoke all on function public.auth_login_throttle_clear(text[]) from public, ano
 grant execute on function public.auth_login_throttle_check(text[]) to service_role;
 grant execute on function public.auth_login_throttle_fail(text[], integer[], integer[], integer, integer) to service_role;
 grant execute on function public.auth_login_throttle_clear(text[]) to service_role;
+
+-- ---- Late crew clock taps held for the office (security audit M1, review fix) -------------------------------------------
+-- A crew phone link tap stated more than the company's cap (default 36 h) before it arrived is not written into
+-- time_entries (so payroll, job cost, billing and reports never see it); it waits here until the office applies it
+-- (lib/time-tracking-db.ts decideLateTap → the normal tap writer) or dismisses it. One row per tap id.
+create table if not exists public.time_tap_holds (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.orgs(id) on delete cascade,
+  sub_id uuid null references public.sub_contractors(id) on delete set null,
+  tap_id text not null check (char_length(tap_id) <= 64),
+  tap jsonb not null,
+  stated_at timestamptz not null,
+  received_at timestamptz not null default now(),
+  status text not null default 'waiting' check (status in ('waiting', 'applied', 'dismissed')),
+  decided_by uuid null references public.users(id) on delete restrict,
+  decided_at timestamptz null,
+  decision_note text null check (decision_note is null or char_length(decision_note) <= 300),
+  unique (org_id, tap_id)
+);
+create index if not exists time_tap_holds_waiting on public.time_tap_holds (org_id, received_at) where status = 'waiting';
+alter table public.time_tap_holds enable row level security;
+revoke all on public.time_tap_holds from anon, authenticated;
 
 commit;

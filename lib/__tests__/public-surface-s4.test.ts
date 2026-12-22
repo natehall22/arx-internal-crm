@@ -19,8 +19,8 @@ type Fence = { kind: 'open' } | { kind: 'org'; orgId: string; source: 'host' }
 let fence: Fence = { kind: 'open' }
 jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () => fence, getRequestCompanyFence: async () => fence }))
 
-const HEADS: Record<string, Uint8Array | null> = {}
-jest.mock('@/lib/storage-head', () => ({ readStorageHead: async (_a: unknown, _b: string, p: string) => HEADS[p] ?? null }))
+jest.mock('@/lib/storage-head', () => jest.requireActual('@/lib/test-helpers/storage-head-fake').fakeStorageHead)
+import { FAKE_HEADS as HEADS, clearFakeHeads } from '@/lib/test-helpers/storage-head-fake'
 
 let service: unknown = {}
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => service }))
@@ -36,7 +36,7 @@ jest.mock('@/lib/crm-email-from', () => ({ getCrmEmailFrom: async () => 'from@ex
 
 beforeEach(() => {
   fence = { kind: 'open' }
-  for (const k of Object.keys(HEADS)) delete HEADS[k]
+  clearFakeHeads()
   signIn.mockReset()
   sendMail.mockClear()
   jest.spyOn(console, 'log').mockImplementation(() => {})
@@ -84,8 +84,18 @@ describe('crew / job photos: the type comes from the file, not the name or the c
     // Anything not recognised (an SVG behind a comment, HTML) is unknown, and unknown is refused too.
     expect(sniffFileType(bytes('<!-- x --><svg/>'))).toBeNull()
     expect(sniffFileType(PDF)).toBe('application/pdf')
-    expect(sniffFileType(bytes('<html>'))).toBeNull()
+    expect(sniffFileType(bytes('<html>'))).toBe('text/html')
+    expect(sniffFileType(bytes('plain notes'))).toBeNull()
     expect(sniffFileType(bytes([0, 0, 0, 0x18, ...Array.from('ftypmp42').map((c) => c.charCodeAt(0))]))).toBeNull()
+  })
+  it('documents (job, customer, cost attachments): anything people file, except active content, by its bytes', () => {
+    const { uploadContentAllowed } = jest.requireActual('@/lib/file-sniff') as typeof import('@/lib/file-sniff')
+    expect(uploadContentAllowed(sniffFileType(PDF), 'document', 'image/png')).toEqual({ ok: true, mime: 'application/pdf' })
+    expect(uploadContentAllowed(sniffFileType(SVG), 'document', 'application/pdf')).toEqual({ ok: false })
+    expect(uploadContentAllowed(sniffFileType(bytes('<!DOCTYPE html><script>')), 'document', 'text/plain')).toEqual({ ok: false })
+    const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    expect(uploadContentAllowed(sniffFileType(bytes('PK\u0003\u0004')), 'document', docx)).toEqual({ ok: true, mime: docx })
+    expect(uploadContentAllowed(null, 'document', 'image/svg+xml')).toEqual({ ok: true, mime: 'application/octet-stream' })
   })
   it('crews: photos only; staff: photos or PDF; SVG never', () => {
     expect(photoContentAllowed('image/heic', { staff: false })).toBe('image/heic')
@@ -201,15 +211,22 @@ describe('staff sign-in throttle', () => {
       from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { org_id: 'org-a', active: true }, error: null }) }) }) }),
     }
   }
-  const req = (email: string, ip = '203.0.113.7') => {
+  const req = (email: string, ip = '203.0.113.7', cookie?: string) => {
     const form = new FormData()
     form.set('email', email)
     form.set('password', 'pw')
-    return new NextRequest('https://old-app.vercel.app/api/auth/login', { method: 'POST', body: form, headers: { host: 'old-app.vercel.app', 'x-forwarded-for': `${ip}, 10.0.0.1` } })
+    return new NextRequest('https://old-app.vercel.app/api/auth/login', { method: 'POST', body: form, headers: { host: 'old-app.vercel.app', 'x-forwarded-for': `${ip}, 10.0.0.1`, ...(cookie ? { cookie } : {}) } })
+  }
+  /** The known-device cookie a successful sign-in set ("name=value"). */
+  const deviceCookieOf = (res: Response) => {
+    const m = /(capitol_kd_[0-9a-f]{16})=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')
+    if (!m) throw new Error('no known-device cookie set')
+    return `${m[1]}=${m[2]}`
   }
   const errorOf = (res: Response) => new URL(res.headers.get('location') ?? 'http://x').searchParams.get('error')
 
   beforeAll(() => {
+    process.env.LOGIN_DEVICE_SECRET = 'test-device-secret'
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://proj.supabase.co'
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon'
     delete process.env.APP_BASE_DOMAIN
@@ -224,7 +241,7 @@ describe('staff sign-in throttle', () => {
   })
   jest.setTimeout(20000)
 
-  it('keys: per account + address, per account, per address; the first x-forwarded-for hop; never the raw email', () => {
+  it('keys: per account + address (or + known device), per account, per address; never the raw email', () => {
     const { loginThrottleKeys } = jest.requireActual('@/lib/login-throttle') as typeof import('@/lib/login-throttle')
     const a = loginThrottleKeys(' Ann@Example.test ', '203.0.113.7')
     expect(a).toEqual(loginThrottleKeys('ann@example.test', '203.0.113.7'))
@@ -268,6 +285,59 @@ describe('staff sign-in throttle', () => {
     expect(failed).toEqual([])
   })
 
+  it('known device: an attacker hammering the owner’s email from many addresses cannot stop the owner’s correct sign-in', async () => {
+    const { POST } = await import('@/app/api/auth/login/route')
+    const { loginThrottleKeys } = jest.requireActual('@/lib/login-throttle') as typeof import('@/lib/login-throttle')
+    signIn.mockResolvedValue(okSession)
+    // The owner signed in from home once: that browser is now a known device (httpOnly, sent only to the sign-in route).
+    const first = await POST(req('owner@example.test', '198.51.100.20'))
+    const sc = first.headers.get('set-cookie') ?? ''
+    expect(sc).toMatch(/capitol_kd_[0-9a-f]{16}=/)
+    expect(sc).toMatch(/Path=\/api\/auth\/login/i)
+    expect(sc).toMatch(/HttpOnly/i)
+    const cookie = deviceCookieOf(first)
+    // The attack: the owner's account key is locked; every attacker address is locked; even owner-email + the owner's own
+    // address pair is locked (an attacker could share it).
+    const k = loginThrottleKeys('owner@example.test', '198.51.100.20')
+    locked[k.email] = 900
+    locked[k.pair] = 900
+    for (let i = 0; i < 20; i++) locked[loginThrottleKeys('owner@example.test', `192.0.2.${i}`).ip!] = 900
+    // A new device is refused before the password check…
+    signIn.mockClear()
+    expect(errorOf(await POST(req('owner@example.test', '198.51.100.20')))).toMatch(/Too many sign-in attempts/)
+    expect(signIn).not.toHaveBeenCalled()
+    // …the owner's known device signs in with the correct password.
+    const res = await POST(req('owner@example.test', '198.51.100.20', cookie))
+    expect(res.headers.get('set-cookie')).toContain('sb-proj-auth-token')
+    // A forged or other-account cookie counts for nothing.
+    const forgedCookie = cookie.replace(/=v1\.([^.]+)\./, '=v1.AAAAAAAAAAAAAAAAAAAAAAAA.')
+    expect(errorOf(await POST(req('owner@example.test', '198.51.100.20', forgedCookie)))).toMatch(/Too many sign-in attempts/)
+    const otherName = cookie.replace(/^capitol_kd_[0-9a-f]{16}/, (await import('@/lib/login-throttle')).knownDeviceCookieName('bob@example.test'))
+    signIn.mockResolvedValueOnce(badPassword)
+    await POST(req('bob@example.test', '198.51.100.20', otherName))
+    expect(failed.at(-1)?.[0]).toBe(loginThrottleKeys('bob@example.test', '198.51.100.20').pair) // treated as a new device
+  })
+
+  it('a shared office address with one bad bot: others with correct passwords on known devices still sign in', async () => {
+    const { POST } = await import('@/app/api/auth/login/route')
+    const { loginThrottleKeys } = jest.requireActual('@/lib/login-throttle') as typeof import('@/lib/login-throttle')
+    const OFFICE = '203.0.113.50'
+    signIn.mockResolvedValue(okSession)
+    const ann = deviceCookieOf(await POST(req('ann@example.test', OFFICE)))
+    const bob = deviceCookieOf(await POST(req('bob@example.test', OFFICE)))
+    // The bot burns the office address.
+    locked[loginThrottleKeys('x@example.test', OFFICE).ip!] = 900
+    for (const [email, cookie] of [['ann@example.test', ann], ['bob@example.test', bob]] as const) {
+      const res = await POST(req(email, OFFICE, cookie))
+      expect(res.headers.get('set-cookie')).toContain('sb-proj-auth-token')
+    }
+    // A known device still answers to its OWN key: wrong passwords from Ann's device lock Ann's device only.
+    const annDevice = (await import('@/lib/login-throttle')).readKnownDevice(ann.split('=').slice(1).join('='), 'ann@example.test')
+    locked[loginThrottleKeys('ann@example.test', OFFICE, annDevice).pair] = 60
+    expect(errorOf(await POST(req('ann@example.test', OFFICE, ann)))).toMatch(/Too many sign-in attempts/)
+    expect((await POST(req('bob@example.test', OFFICE, bob))).headers.get('set-cookie')).toContain('sb-proj-auth-token')
+  })
+
   it('before the migration (functions missing) sign-in works exactly as before, and says so in the log', async () => {
     const { POST } = await import('@/app/api/auth/login/route')
     missing = true
@@ -290,7 +360,7 @@ describe('/api/trial-signup: honeypot and a database rate limit', () => {
   const post = (b: unknown) => new NextRequest('https://x.test/api/trial-signup', { method: 'POST', body: JSON.stringify(b), headers: { 'content-type': 'application/json' } })
   it('a filled honeypot gets a normal answer and sends nothing', async () => {
     const { POST } = await import('@/app/api/trial-signup/route')
-    const res = await POST(post({ ...body, website: 'http://spam.test' }))
+    const res = await POST(post({ ...body, trial_hp_ref_7q: 'http://spam.test' }))
     expect(res.status).toBe(200)
     expect(sendMail).not.toHaveBeenCalled()
   })

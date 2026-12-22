@@ -712,12 +712,19 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
               })
             ),
           // Time clock: entries flagged "check this time" this week (late taps, phone clock off, forgotten clocks). Read-only.
+          // Late crew taps held for the office (not counted anywhere until applied).
           import('@/lib/time-tracking-db')
             .then((m) =>
-              m.countClockNeedsLook(admin, orgId, { fromIso: period.windowStartIso, toIso: new Date(period.cutoffAt).toISOString() }).catch((e) => {
-                console.error('pay-week: clock needs-a-look count failed', e)
-                return 0
-              })
+              Promise.all([
+                m.countClockNeedsLook(admin, orgId, { fromIso: period.windowStartIso, toIso: new Date(period.cutoffAt).toISOString() }).catch((e) => {
+                  console.error('pay-week: clock needs-a-look count failed', e)
+                  return 0
+                }),
+                m.countLateTaps(admin, orgId).catch((e) => {
+                  console.error('pay-week: late crew taps count failed', e)
+                  return 0
+                }),
+              ])
             ),
         ])
       : null,
@@ -726,7 +733,7 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     draft ? Promise.resolve(null) : loadNextWeekFixes(admin, orgId, period, schedule),
   ])
   if (draft && draftReads) {
-    const [[gaps, ended], disputes, { data: prior }, st, rc, goneNames, noRate, clockLooks] = draftReads
+    const [[gaps, ended], disputes, { data: prior }, st, rc, goneNames, noRate, [clockLooks, lateTaps]] = draftReads
     const noPlan = gaps.filter((g) => g.kind !== 'sale_date').flatMap((g) => g.people.map((p) => p.name))
     const onSaleDate = gaps.filter((g) => g.kind === 'sale_date').flatMap((g) => g.people.map((p) => `${p.name} (${p.detail})`))
     if (onSaleDate.length) needs.push({ kind: 'plans', text: `${onSaleDate.length} ${onSaleDate.length === 1 ? 'person has' : 'people have'} no pay plan on a sale date, so those jobs wait`, names: onSaleDate, href: '/admin/comp-plans' })
@@ -757,6 +764,7 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     // Time clock: their hours are not paid or costed; approval still goes through (Nathan, 2026-12-05), but nobody is missed.
     for (const p of noRate) warnings.push({ code: 'clock_no_rate', text: `${p.name} — ${p.hours} h clocked, no pay rate set. These hours aren't paid or costed.`, href: '/admin/comp-plans' })
     // Flagged clock times (a tap that came in late, a phone clock that was off, a forgotten clock): the owner sees them before paying.
+    if (lateTaps > 0) warnings.push({ code: 'clock_needs_look', text: `${lateTaps} late crew ${lateTaps === 1 ? 'tap waits' : 'taps wait'} for the office and ${lateTaps === 1 ? 'is' : 'are'} not paid until applied.`, href: '/admin/time', linkText: 'Check them' })
     if (clockLooks > 0) warnings.push({ code: 'clock_needs_look', text: `${clockLooks} clock ${clockLooks === 1 ? 'time is' : 'times are'} flagged “check this time” this week (late taps, phone clock off, forgotten clocks).`, href: '/admin/time', linkText: 'Check them' })
     // Late money still counts until the window closes: approving earlier leaves those jobs for next week.
     if (period.lateFundingUntil && now.getTime() < new Date(period.lateFundingUntil).getTime() && schedule.lateFunding) {

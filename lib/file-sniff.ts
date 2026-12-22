@@ -3,7 +3,7 @@
  * Used where a file arrives without our server seeing it on the way in (direct-to-storage photo uploads).
  */
 
-export type SniffedType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif' | 'image/gif' | 'image/svg+xml' | 'application/pdf'
+export type SniffedType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif' | 'image/gif' | 'image/svg+xml' | 'text/html' | 'application/pdf'
 
 /** Bytes needed to tell every type below apart. */
 export const SNIFF_BYTES = 64
@@ -26,8 +26,35 @@ export function sniffFileType(b: Uint8Array): SniffedType | null {
   // SVG / XML: text that opens with <svg or <?xml (after a BOM and whitespace). Named so callers can refuse it plainly.
   const head = ascii(b, 0, Math.min(b.length, SNIFF_BYTES)).replace(/^\uFEFF|^\xEF\xBB\xBF/, '').trimStart().toLowerCase()
   if (head.startsWith('<svg') || head.startsWith('<?xml') || head.startsWith('<!doctype svg')) return 'image/svg+xml'
+  if (head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<script') || head.startsWith('<head') || head.startsWith('<body')) return 'text/html'
   return null
 }
 
 /** Photos a crew or the office may upload: real raster pictures only (never SVG, GIF or anything unknown). */
 export const PHOTO_IMAGE_TYPES: ReadonlySet<SniffedType> = new Set<SniffedType>(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+
+/**
+ * What an upload may be, by kind (the ONE rule for direct-to-storage uploads; `checkStoredUpload` in lib/storage-head.ts
+ * reads the bytes):
+ * - photo: JPG / PNG / WebP / HEIC / HEIF only (crew photos, fleet problem pictures, inspection report photos).
+ * - photo_or_pdf: the same, or a PDF (signed-in staff job photos).
+ * - document: anything people file (PDF, Word, spreadsheets, pictures) EXCEPT active content (SVG, HTML), whatever its
+ *   name or claimed type; the stored type is the sniffed one when known, else the claimed one unless that claims active
+ *   content (then application/octet-stream).
+ */
+export type UploadKind = 'photo' | 'photo_or_pdf' | 'document'
+
+// Types a browser would run as a page or script (never the office xml formats like .docx / .xlsx).
+const ACTIVE_CLAIM = /svg|html|javascript|ecmascript|^text\/xml|^application\/xml/i
+
+export function uploadContentAllowed(sniffed: SniffedType | null, kind: UploadKind, claimed?: string | null): { ok: true; mime: string } | { ok: false } {
+  if (kind === 'document') {
+    if (sniffed === 'image/svg+xml' || sniffed === 'text/html') return { ok: false }
+    if (sniffed) return { ok: true, mime: sniffed }
+    const c = typeof claimed === 'string' ? claimed.trim().slice(0, 120) : ''
+    return { ok: true, mime: c && !ACTIVE_CLAIM.test(c) ? c : 'application/octet-stream' }
+  }
+  if (sniffed && PHOTO_IMAGE_TYPES.has(sniffed)) return { ok: true, mime: sniffed }
+  if (kind === 'photo_or_pdf' && sniffed === 'application/pdf') return { ok: true, mime: sniffed }
+  return { ok: false }
+}

@@ -8,7 +8,8 @@ import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /** The hidden field on /trial that people never see or fill; a bot that fills every field fills it (security audit L5). */
-const TRIAL_HONEYPOT_FIELD = 'website'
+// A name no browser or password manager autofills (never 'website', 'url', 'company'…), so a real visitor never fills it.
+const TRIAL_HONEYPOT_FIELD = 'trial_hp_ref_7q'
 /** Per visitor address, and for the whole form per day (an inbox-flood ceiling). */
 const TRIAL_PER_IP = { limit: 5, seconds: 60 * 60 }
 const TRIAL_PER_DAY = { limit: 50, seconds: 24 * 60 * 60 }

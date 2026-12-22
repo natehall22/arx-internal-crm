@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { SNIFF_BYTES, sniffFileType, uploadContentAllowed } from '@/lib/file-sniff'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
@@ -66,13 +67,17 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     }
     const storagePath = `${profile.org_id}/${params.id}/photos/${photoId}.jpg`
     const fileBuffer = Buffer.from(await raw.arrayBuffer())
+    // A real photo, by its bytes (lib/file-sniff.ts; never the name or claimed type): SVG and anything else refused.
+    const content = uploadContentAllowed(sniffFileType(new Uint8Array(fileBuffer.subarray(0, SNIFF_BYTES))), 'photo')
+    // The report PDF embeds these as they are: JPG or PNG only (the phone re-encodes every photo to JPG first).
+    if (!content.ok || (content.mime !== 'image/jpeg' && content.mime !== 'image/png')) return NextResponse.json({ error: 'Only JPG or PNG photos can be uploaded here.' }, { status: 400 })
 
     // upsert: a prior attempt may have uploaded the object but died before the row insert
     // (flaky roof signal) — the path embeds the client UUID, so overwriting is safe and
     // keeps retries idempotent instead of wedging on 409s forever.
     const { error: uploadError } = await admin.storage
       .from(REPORT_BUCKET)
-      .upload(storagePath, fileBuffer, { contentType: 'image/jpeg', upsert: true })
+      .upload(storagePath, fileBuffer, { contentType: content.mime, upsert: true })
     if (uploadError) {
       console.error('report photo upload error:', uploadError)
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 })

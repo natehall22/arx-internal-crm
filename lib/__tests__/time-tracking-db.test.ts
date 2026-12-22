@@ -16,6 +16,9 @@ import {
   addTimeEntry,
   applyClockTap,
   countClockNeedsLook,
+  countLateTaps,
+  decideLateTap,
+  listLateTaps,
   autoCloseForgotten,
   editTimeEntry,
   loadClockState,
@@ -467,12 +470,45 @@ describe('backdated taps (security audit M1)', () => {
   // A forged tap: deviceNow = the real now (no skew), at = days earlier. Before the fix this wrote a clean, unflagged shift.
   const forged = (action: ClockTap['action'], at: Date, now: Date, extra: Record<string, unknown> = {}) => ({ ...tap(action, at, extra), deviceNow: now.toISOString() })
 
-  it('crew link: a tap stated more than 36 h before it arrives is refused, permanently, and writes nothing', async () => {
+  it('crew link: a tap stated more than 36 h before it arrives is held for the office: nothing counts until applied', async () => {
     const db = seed()
+    db.tables.time_tap_holds = []
     const now = T('09:00', '2026-06-12')
-    const r = await applyClockTap(db.client, crew, forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 }), now)
-    expect(r).toMatchObject({ ok: false, status: 400, permanent: true, error: expect.stringMatching(/more than 36 hours old/) })
+    const t = forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 })
+    expect(await applyClockTap(db.client, crew, t, now)).toEqual({ ok: true, done: 0, held: true })
     expect(db.tables.time_entries).toHaveLength(0)
+    expect(db.tables.time_tap_holds).toHaveLength(1)
+    expect(db.tables.time_tap_holds[0]).toMatchObject({ org_id: 'org1', sub_id: 's1', tap_id: t.tapId, status: 'waiting', stated_at: T('07:00', '2026-06-10').toISOString() })
+    // The phone resends (lost answer): a no-op, never a second hold or an error.
+    expect(await applyClockTap(db.client, crew, t, T('09:05', '2026-06-12'))).toEqual({ ok: true, done: 0 })
+    expect(db.tables.time_tap_holds).toHaveLength(1)
+    expect(await countLateTaps(db.client, 'org1')).toBe(1)
+    const listed = await listLateTaps(db.client, 'org1')
+    expect(listed[0]).toMatchObject({ action: 'clock_in', crew: 'Green Team', people: ['Lead Larry', 'Crew Carla'] })
+
+    // The office applies it: the normal writer, every entry flagged; a second decision is refused.
+    const OFFICE = 'aaaaaaaa-0000-4000-8000-000000000010'
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', OFFICE, T('10:00', '2026-06-12'))).toEqual({ ok: true })
+    expect(open(db)).toHaveLength(2)
+    // At the time the crew stated (the phone's clock judged at receipt, not at the office's click), flagged.
+    expect(open(db).every((e) => e.started_at === T('07:00', '2026-06-10').toISOString() && e.needs_review === true && /^Late crew tap applied by the office\. Came in 50 h after its time/.test(String(e.review_note)))).toBe(true)
+    expect(db.tables.time_tap_holds[0]).toMatchObject({ status: 'applied', decided_by: OFFICE })
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'dismiss', OFFICE)).toMatchObject({ ok: false, status: 409 })
+    // Another resend after it was applied: still a no-op.
+    expect(await applyClockTap(db.client, crew, t, T('11:00', '2026-06-12'))).toEqual({ ok: true, done: 0 })
+    expect(open(db)).toHaveLength(2)
+  })
+
+  it('a dismissed late tap is never counted; another company cannot decide it', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const now = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 }), now)
+    const id = String(db.tables.time_tap_holds[0].id)
+    expect(await decideLateTap(db.client, 'org2', id, 'apply', X1)).toMatchObject({ ok: false, status: 409 })
+    expect(await decideLateTap(db.client, 'org1', id, 'dismiss', U1)).toEqual({ ok: true })
+    expect(db.tables.time_entries).toHaveLength(0)
+    expect(await countLateTaps(db.client, 'org1')).toBe(0)
   })
 
   it('crew link: an honest offline replay inside the cap goes in, flagged "came in late"', async () => {
@@ -491,8 +527,10 @@ describe('backdated taps (security audit M1)', () => {
 
     const strict = seed()
     strict.tables.orgs[0].settings = { timeTracking: { crewLinkMaxBackdateHours: 4, lateTapFlagMinutes: 60 } }
+    strict.tables.time_tap_holds = []
     const fiveHours = await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('12:00'), { workOrderId: WO1 }), T('12:00'))
-    expect(fiveHours).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/more than 4 hours old/) })
+    expect(fiveHours).toEqual({ ok: true, done: 0, held: true }) // past the company's 4 h: held, not written
+    expect(open(strict)).toHaveLength(0)
     await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('07:45'), { workOrderId: WO1 }), T('07:45'))
     expect(open(strict).every((e) => !e.needs_review)).toBe(true) // 45 min < the company's 60
   })

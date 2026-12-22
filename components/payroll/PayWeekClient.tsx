@@ -156,7 +156,7 @@ export default function PayWeekClient() {
   const waitingNeeds = openNeeds.filter((n) => n.kind !== 'minimum')
   const missingHours = week.needs.filter((n): n is Extract<PayWeekNeed, { kind: 'hours' }> => n.kind === 'hours')
   const noRateWarnings = week.warnings.filter((w) => w.code === 'clock_no_rate')
-  const clockLookWarning = week.warnings.find((w) => w.code === 'clock_needs_look')
+  const clockLookWarnings = week.warnings.filter((w) => w.code === 'clock_needs_look')
   const csvHref = `${API}/csv?period=${week.period.id}`
 
   return (
@@ -340,8 +340,11 @@ export default function PayWeekClient() {
               <Link href="/admin/comp-plans" className="font-semibold text-brand-700 underline">Set the pay rate</Link>
             </div>
           ) : null}
-          {clockLookWarning ? (
-            <p className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink">{clockLookWarning.text} <Link href="/admin/time" className="font-semibold text-brand-700 underline">Check them</Link></p>
+          {clockLookWarnings.length ? (
+            <div className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink">
+              <ul className="space-y-1">{clockLookWarnings.map((w, i) => <li key={i}>{w.text}</li>)}</ul>
+              <Link href="/admin/time" className="font-semibold text-brand-700 underline">Check them</Link>
+            </div>
           ) : null}
           <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
             <input type="checkbox" checked={emailIt} onChange={(e) => setEmailIt(e.target.checked)} className="h-5 w-5" />
