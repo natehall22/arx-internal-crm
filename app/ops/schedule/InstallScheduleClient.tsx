@@ -218,6 +218,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         color={colorOf(card, trades)}
         dayHours={dayHours}
         canDrag={opts.desktop && movable}
+        canEdit={canEdit}
         lifted={Boolean(held?.cards.some((c) => c.key === card.key))}
         saving={Boolean(moves.pending[card.key])}
         clippedStart={opts.clippedStart}

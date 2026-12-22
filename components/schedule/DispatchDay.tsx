@@ -9,6 +9,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 
+import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import {
   CustomerNoticeSheet,
   FleetDownChip,
@@ -131,8 +132,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
     const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule'
     return (
-      <article
+      <LockableArticle
         key={c.key}
+        lock={canEdit ? c.locked : null}
         data-card={c.key}
         data-job-id={c.jobId ?? undefined}
         draggable={movable}
@@ -160,7 +162,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         </Link>
         <span className={`mt-2 inline-block rounded-full px-2.5 py-1 text-ui-sm font-semibold ${PILL[c.tone]}`}>{moves.pending[c.key] ? 'Saving…' : c.status}</span>
         {c.note ? <p className="mt-1 text-ui-sm">{c.note}</p> : null}
-        {canEdit && c.locked ? <p className="mt-1 text-ui-sm">{c.locked}</p> : null}
+        {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
           <>
             <Button variant="secondary" className="mt-2 w-full" aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
@@ -177,7 +179,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             ) : null}
           </>
         ) : null}
-      </article>
+      </LockableArticle>
     )
   }
 

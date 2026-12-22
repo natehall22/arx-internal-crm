@@ -11,6 +11,7 @@ import * as React from 'react'
 
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import JobPanel from '@/components/ops/JobPanel'
+import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import { RollChips } from '@/components/schedule/RollButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
-import { assignOutcomeMessage, busyDatesInRange, UNASSIGNED, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
+import { assignOutcomeMessage, busyDatesInRange, lockLabel, UNASSIGNED, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
   customerNotices,
@@ -369,6 +370,7 @@ export function ScheduleCard({
   dayHours = DEFAULT_CREW_DAY_HOURS,
   compact = false,
   canDrag,
+  canEdit = false,
   lifted,
   saving,
   icons,
@@ -389,6 +391,8 @@ export function ScheduleCard({
   dayHours?: number
   compact?: boolean
   canDrag: boolean
+  /** May this person move cards at all? Only they are told why one is locked. */
+  canEdit?: boolean
   lifted?: boolean
   saving?: boolean
   /** Small marks beside the status (crew accepted, rolled). */
@@ -411,8 +415,10 @@ export function ScheduleCard({
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
   const when = time ?? (card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
+  const lock = canEdit ? card.locked : null
   return (
-    <article
+    <LockableArticle
+      lock={lock}
       data-card={card.key}
       data-job-id={card.jobId ?? undefined}
       draggable={canDrag}
@@ -431,7 +437,7 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${rgba(color, 0.06)}, ${rgba(color, 0.06)})`, ...style }}
-      title={compact ? `${when} · ${title} · ${card.what}` : undefined}
+      title={[compact ? `${when} · ${title} · ${card.what}` : null, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ') || undefined}
     >
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2.5 py-2'}`}>
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
@@ -469,6 +475,7 @@ export function ScheduleCard({
             </>
           )}
         </a>
+        {lock ? <LockMark reason={lock} className={compact ? 'h-5' : ''} /> : null}
         {onMove && !compact ? (
           <button
             type="button"
@@ -481,7 +488,7 @@ export function ScheduleCard({
           </button>
         ) : null}
       </div>
-    </article>
+    </LockableArticle>
   )
 }
 
@@ -761,6 +768,7 @@ export function NotAssignedTray({
                         color={colorOf(it.card, trades)}
                         dayHours={dayHours}
                         canDrag={canDrag}
+                        canEdit={canEdit}
                         lifted={Boolean(held?.cards.some((c) => c.key === it.card.key))}
                         saving={Boolean(pending[it.card.key])}
                         selected={isPicked}

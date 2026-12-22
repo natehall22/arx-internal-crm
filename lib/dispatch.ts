@@ -126,6 +126,19 @@ export type DayVisitRow = {
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : s)
 const DONE = 'Done work stays with its crew'
 export const STARTED = 'Work has started: change it on the job'
+const PAST_DAY = 'Go to today or later to schedule it'
+const SKIPPED = 'Skipped visits are not moved'
+const PERSONS_VISIT = 'This visit is a person’s, not a crew’s'
+
+/** A locked card's reason in the few words shown on it (the one mapping). An unmapped reason is shown as it is. */
+const LOCK_LABELS: Record<string, string> = {
+  [DONE]: 'Done: can’t move',
+  [STARTED]: 'Started: can’t move',
+  [PAST_DAY]: 'Past day: move to today or later',
+  [SKIPPED]: 'Skipped: can’t move',
+  [PERSONS_VISIT]: 'Person’s visit: can’t move',
+}
+export const lockLabel = (reason: string) => LOCK_LABELS[reason] ?? reason
 
 export function dispatchCards(input: {
   day: string
@@ -160,7 +173,7 @@ export function dispatchCards(input: {
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       status: sentence(t.job_status), tone: 'waiting',
-      locked: day < today ? 'Go to today or later to schedule it' : null,
+      locked: day < today ? PAST_DAY : null,
       note: null, start: null, installDays: 1, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
     })
   }
@@ -174,7 +187,7 @@ export function dispatchCards(input: {
       where: v.address || v.customerName || 'Visit',
       what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
-      locked: tone === 'done' ? DONE : tone === 'skipped' ? 'Skipped visits are not moved' : person ? 'This visit is a person’s, not a crew’s' : null,
+      locked: tone === 'done' ? DONE : tone === 'skipped' ? SKIPPED : person ? PERSONS_VISIT : null,
       note: null, start: v.scheduledDate, installDays: 1, customerName: v.customerName, address: v.address, workOrderNumber: v.workOrderNumber,
     })
   }
