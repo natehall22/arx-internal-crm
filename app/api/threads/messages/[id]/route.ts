@@ -4,10 +4,12 @@ import { NextResponse } from 'next/server'
 
 import { dealRefOf } from '@/lib/threads/get-thread'
 
+import { jobHiddenFrom } from '@/lib/category-scope'
 import { threadAuth, threadDeal } from '@/lib/threads/api'
+import { dealIdsForJobs } from '@/lib/threads/job-notes'
 import { scrubNotificationsForActivity } from '@/lib/threads/notify'
 import { loadMessage } from '@/lib/threads/post-message'
-import { AUDIENCES, canDeleteMessage, canPin, canReadMessage, canReclassify, looksLikePricing, type Audience } from '@/lib/threads/visibility'
+import { AUDIENCES, canDeleteMessage, canPin, canReadMessage, canReclassify, looksLikePricing, type Audience, type DealRef } from '@/lib/threads/visibility'
 
 const MAX_CUSTOMER_PINS = 3
 
@@ -17,17 +19,28 @@ async function handlePATCH(request: Request, { params }: { params: { id: string 
   if (ctx instanceof NextResponse) return ctx
   const { admin, viewer } = ctx
 
-  const { data: row } = await selectWithVisibleCol('id, org_id, opportunity_id, customer_id, user_id, body, created_at, audience, restricted_pricing, deleted_at, pinned_at, visible_user_ids', (cols) =>
+  const { data: row } = await selectWithVisibleCol('id, org_id, opportunity_id, production_job_id, customer_id, user_id, body, created_at, audience, restricted_pricing, deleted_at, pinned_at, visible_user_ids', (cols) =>
     admin.from('activities').select(cols).eq('id', params.id).eq('org_id', viewer.orgId).maybeSingle()
   )
   const r = row as {
-    id: string; opportunity_id: string | null; customer_id: string | null; user_id: string | null; body: string | null
+    id: string; opportunity_id: string | null; production_job_id: string | null; customer_id: string | null; user_id: string | null; body: string | null
     created_at: string; audience: Audience | null; restricted_pricing: boolean | null; deleted_at: string | null; visible_user_ids: string[] | null
   } | null
-  if (!r?.opportunity_id) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const deal = await threadDeal(ctx, r.opportunity_id)
-  if (!deal) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const dealRef = dealRefOf(deal)
+  if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  // A note written on a job with no deal: read as on the deal its job has now, else gated by the job itself.
+  const jobDealId = !r.opportunity_id && r.production_job_id ? (await dealIdsForJobs(admin, viewer.orgId, [r.production_job_id])).get(r.production_job_id) ?? null : null
+  const dealId = r.opportunity_id ?? jobDealId
+  const noDealJobId = !dealId ? r.production_job_id : null
+  if (!dealId && !noDealJobId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  let dealRef: DealRef = null
+  if (dealId) {
+    const deal = await threadDeal(ctx, dealId)
+    if (!deal) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    dealRef = dealRefOf(deal)
+  } else {
+    const { data: job } = await admin.from('production_jobs').select('id').eq('id', noDealJobId as string).eq('org_id', viewer.orgId).maybeSingle()
+    if (!job || (await jobHiddenFrom(admin, ctx.profile, noDealJobId as string))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
   if (!canReadMessage(viewer, dealRef, { audience: r.audience, restricted_pricing: r.restricted_pricing, user_id: r.user_id, visible_user_ids: r.visible_user_ids })) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
@@ -84,6 +97,8 @@ async function handlePATCH(request: Request, { params }: { params: { id: string 
     case 'reclassify': {
       const to = body.audience as Audience
       if (!(AUDIENCES as readonly string[]).includes(to) || !canReclassify(viewer, to, r.audience)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      // A job with no deal holds job talk only (the same audiences postMessage allows there).
+      if (noDealJobId && to !== 'production' && to !== 'crew') return NextResponse.json({ error: 'Only job notes can be on a job with no deal' }, { status: 409 })
       // Moving a priced message onto a wider audience (crew leaves the building) flags it; text is re-screened, never un-flagged.
       const flag = r.restricted_pricing === true || looksLikePricing(r.body ?? '')
       await admin.from('activities').update({ audience: to, restricted_pricing: flag ? true : r.restricted_pricing }).eq('id', r.id).eq('org_id', viewer.orgId)

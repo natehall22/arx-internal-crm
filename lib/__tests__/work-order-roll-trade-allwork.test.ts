@@ -31,7 +31,8 @@ function seed() {
     {
       orgs: [{ id: ORG, phone: null, install_scheduling_user_id: null, install_scheduling_calendar_id: null, settings: {}, timezone: 'America/New_York' }],
       org_trades: [{ org_id: ORG, slug: 'grading', label: 'Grading', sort: 1, active: true, match_keywords: [] }, { org_id: ORG, slug: 'lawn', label: 'Lawn care', sort: 2, active: true, match_keywords: [] }],
-      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0201', customer_id: 'c1', job_type: 'grading', status: 'scheduled', address_text: '9 Lot Ln', scheduled_date: '2026-11-13', install_days: 1, assigned_sub_id: 's1', cancelled_at: null }],
+      production_jobs: [{ id: 'j1', org_id: ORG, project_id: 'p1', job_number: '26-0201', customer_id: 'c1', job_type: 'grading', status: 'scheduled', address_text: '9 Lot Ln', scheduled_date: '2026-11-13', install_days: 1, assigned_sub_id: 's1', cancelled_at: null }],
+      projects: [{ id: 'p1', org_id: ORG, opportunity_id: null }],
       work_orders: [{ id: 'w1', org_id: ORG, job_id: 'j1', trade: 'grading', trade_source: 'manual', work_order_type: 'install', status: 'scheduled', assigned_sub_id: 's1', scheduled_date: '2026-11-13', scheduled_time_start: null, install_days: 1, crew_link_token: 'tok' }],
       sub_contractors: [{ id: 's1', org_id: ORG, company_name: 'Grade Crew', scheduling_email: 'g@example.test', active: true }],
       customers: [{ id: 'c1', name: 'Builder Co' }],
@@ -93,7 +94,7 @@ describe('rollWorkOrder — a trade work order', () => {
     const { rollWorkOrder } = await import('@/lib/work-order-roll')
     const res = await rollWorkOrder(db.client, ORG, 'w1', { reason: null, by: { userId: null, subId: 's1' }, schedulingUserId: '', onlySubId: 's1', expectFrom: '2026-11-13', now: NOW })
     expect(res).toMatchObject({ ok: true })
-    const notes = [...(db.tables.activities ?? []), ...(db.tables.production_job_notes ?? [])].map((n) => String(n.body ?? n.note))
+    const notes = (db.tables.activities ?? []).filter((n) => n.production_job_id === 'j1' && n.opportunity_id == null).map((n) => String(n.body))
     expect(notes).toContain('Calendar invite still shows the old day')
   })
 

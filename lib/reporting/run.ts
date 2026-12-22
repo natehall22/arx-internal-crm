@@ -17,6 +17,7 @@ import { DATASETS, columnOf, type Dataset, type DatasetColumn } from '@/lib/repo
 import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { hasFinancials } from '@/lib/financials-access'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { ymdInZone } from '@/lib/timezone'
 import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile } from '@/lib/org-profile'
 
@@ -155,8 +156,16 @@ function startOfWeek(iso: string): string {
   return d.toISOString().slice(0, 10)
 }
 
-function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | null | undefined): string {
+/** `@day` grouping (callers that pass `opts.day` only): a day-dated column as it is, a timestamp as the company's calendar day. */
+function dayKey(v: unknown, timeZone: string): string {
+  if (!v) return 'No date'
+  const s = String(v)
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ymdInZone(new Date(s), timeZone)
+}
+
+function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | null | undefined, day?: { timeZone: string; column?: string }): string {
   if (!groupBy) return 'Total'
+  if (groupBy === '@day' && day) return dayKey(row[day.column ?? ds.dateColumn], day.timeZone)
   if (groupBy === '@month' || groupBy === '@week') {
     const v = row[ds.dateColumn]
     if (!v) return 'No date'
@@ -171,11 +180,14 @@ function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | n
  * `opts.bounds` = exact timestamps to use in place of `spec.date` (a caller that knows its own time zone, e.g. the dashboard's
  * "this week"). Left out, nothing changes for any caller: `spec.date` is read through `dateBounds`.
  */
-export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec: ReportSpec, opts: { bounds?: { start: string | null; end: string | null } } = {}): Promise<ReportResult> {
+export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec: ReportSpec, opts: { bounds?: { start: string | null; end: string | null }; /** groupBy `@day`: which column (default the dataset's date) and the company's zone for timestamps. Code callers only (the spec parser never accepts `@day`). */ day?: { timeZone: string; column?: string } } = {}): Promise<ReportResult> {
   const ds = DATASETS[spec.dataset]
   checkAccess(ctx, ds, spec)
+  if (spec.groupBy === '@day' && !opts.day) throw new Error('A by-day report needs the company time zone')
+  if (opts.day?.column && !columnOf(ds, opts.day.column)) throw new Error('Unknown day column')
 
   const wanted = new Set<string>([ds.idColumn, ds.dateColumn])
+  if (opts.day?.column) wanted.add(opts.day.column)
   if (ds.ownerColumn) wanted.add(ds.ownerColumn)
   if (spec.groupBy && !spec.groupBy.startsWith('@')) wanted.add(spec.groupBy)
   if ('column' in spec.metric) wanted.add(spec.metric.column)
@@ -267,7 +279,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
 
   const groups = new Map<string, { n: number; sum: number; yes: number; extra: number[]; ratio: number[]; order: string | null }>()
   for (const r of all) {
-    const k = groupKey(r, ds, spec.groupBy)
+    const k = groupKey(r, ds, spec.groupBy, opts.day)
     const g = groups.get(k) ?? { n: 0, sum: 0, yes: 0, extra: alsoSum.map(() => 0), ratio: ratios.flatMap(() => [0, 0]), order: null }
     g.n += 1
     if (groupSort) { const o = String(r[groupSort] ?? ''); if (g.order === null || o < g.order) g.order = o }
@@ -287,7 +299,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     : spec.metric.kind === 'avg' ? (g.n ? g.sum / g.n : 0)
     : g.n ? (g.yes / g.n) * 100 : 0
   const round = (n: number) => Math.round(n * 100) / 100
-  const isTime = spec.groupBy === '@month' || spec.groupBy === '@week'
+  const isTime = spec.groupBy === '@month' || spec.groupBy === '@week' || spec.groupBy === '@day'
   const orderOf = new Map(Array.from(groups.entries()).map(([k, g]) => [k, g.order ?? k]))
   let rows = Array.from(groups.entries()).map(([group, g]) => ({
     group, value: round(valueOf(g)),
@@ -298,7 +310,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   })) as Array<Record<string, string | number | null>>
   rows.sort(isTime || spec.sortBy === '@group' ? (a, b) => String(orderOf.get(String(a.group))).localeCompare(String(orderOf.get(String(b.group)))) : (a, b) => (spec.sortDesc === false ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)))
   const limit = Math.min(spec.limit ?? MAX_ROWS_RETURNED, MAX_ROWS_RETURNED)
-  const groupCol = spec.groupBy && !isTime ? columnOf(ds, spec.groupBy)?.label ?? 'Group' : spec.groupBy === '@week' ? 'Week of' : spec.groupBy === '@month' ? 'Month' : 'All'
+  const groupCol = spec.groupBy && !isTime ? columnOf(ds, spec.groupBy)?.label ?? 'Group' : spec.groupBy === '@week' ? 'Week of' : spec.groupBy === '@month' ? 'Month' : spec.groupBy === '@day' ? 'Day' : 'All'
   const total = spec.metric.kind === 'count' ? all.length
     : spec.metric.kind === 'sum' ? rows.reduce((s, r) => s + Number(r.value), 0)
     : null
