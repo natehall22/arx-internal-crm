@@ -120,7 +120,7 @@ Fixing a split or an amount **before** approving: tap the line, choose "Change",
 | `reopen` and `cancel`-on-locked/paid in `app/api/admin/payroll/periods/[periodId]/route.ts` | Adjustment lines |
 | Lock-blocks-on-pending-bonus check (`periods/[periodId]/route.ts:155-168`) | Pending bonuses roll forward |
 | Separate bonus-line "paid" status update (`bonus-lines/[id]/status` paid transition) | Approve marks the bonus paid |
-| `app/api/commissions/weekly/route.ts` (reads the empty legacy `commissions` table), the `lib/ai/chat-aggregates.ts:168` reader | The My Pay endpoint (same draft function) |
+| `app/api/commissions/weekly/route.ts` (reads the empty legacy `commissions` table) | The My Pay endpoint (same draft function) |
 | Phantom statement fields `ntpCommission`, `holdStatus` and their unused columns' readers | Nothing (columns stay in the DB, unread) |
 | Ops "Ready for payroll" button (`JobPayrollSentBanner`, `payroll_sent_at` writes), **or** make it the gate (D9) | One signal |
 | `app/commissions/estimator` (545 lines), if usage confirms it's unused | The *Coming* list |

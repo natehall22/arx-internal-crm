@@ -118,7 +118,7 @@ describe('task registry', () => {
       expect(t.key).toBe(key)
       expect(MODEL_PRICES[t.model]).toBeDefined()
       expect(t.provider).toBe('openai')
-      expect(['signed_in', 'job_board', 'sales_docs']).toContain(t.permission)
+      expect(['job_board', 'sales_docs']).toContain(t.permission)
       expect(t.maxRunMicroUsd).toBeGreaterThan(0)
       expect(t.timeoutMs).toBeGreaterThan(0)
       expect(t.timeoutMs).toBeLessThanOrEqual(120_000)

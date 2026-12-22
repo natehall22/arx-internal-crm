@@ -25,6 +25,7 @@ const ALWAYS_ROOTS = ['middleware.ts', 'app/layout.tsx', 'app/dev-harness/layout
 /** Changed paths that can restyle or break every screen, or change how the suite runs. */
 export const FULL_TRIGGERS = [
   /^components\/ui\//,
+  /^components\/(Nav|NavGroups)\.tsx$/,
   /^app\/globals\.css$/,
   /^app\/layout\.tsx$/,
   /^tailwind\.config\./,
