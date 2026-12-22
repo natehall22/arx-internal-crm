@@ -1255,11 +1255,11 @@ export default function JobFileWorkspaceCard({
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 mb-2" data-testid="revision-fields">
                   <label className="text-sm text-gray-900">
                     Revision date
-                    <input type="date" value={revisionDate} onChange={(e) => setRevisionDate(e.target.value)} className="mt-1 block w-full text-sm border rounded-lg px-2 py-2 text-gray-900 bg-white" />
+                    <input type="date" value={revisionDate} onChange={(e) => setRevisionDate(e.target.value)} className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
                   </label>
                   <label className="text-sm text-gray-900 sm:col-span-3">
                     What changed (optional)
-                    <input type="text" value={revisionNote} maxLength={200} onChange={(e) => setRevisionNote(e.target.value)} placeholder="e.g. Rev B, garage moved 2 ft" className="mt-1 block w-full text-sm border rounded-lg px-2 py-2 text-gray-900 bg-white" />
+                    <input type="text" value={revisionNote} maxLength={200} onChange={(e) => setRevisionNote(e.target.value)} placeholder="e.g. Rev B, garage moved 2 ft" className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
                   </label>
                 </div>
               )}
@@ -1380,11 +1380,11 @@ export default function JobFileWorkspaceCard({
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-4">
                 <label className="text-sm text-gray-900">
                   Revision date
-                  <input type="date" value={pendingRevision.date} onChange={(e) => setPendingRevision((r) => (r ? { ...r, date: e.target.value } : r))} className="mt-1 block w-full text-sm border rounded-lg px-2 py-2 text-gray-900 bg-white" />
+                  <input type="date" value={pendingRevision.date} onChange={(e) => setPendingRevision((r) => (r ? { ...r, date: e.target.value } : r))} className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
                 </label>
                 <label className="text-sm text-gray-900 sm:col-span-3">
                   What changed (optional)
-                  <input type="text" value={pendingRevision.note} maxLength={200} onChange={(e) => setPendingRevision((r) => (r ? { ...r, note: e.target.value } : r))} placeholder="e.g. Rev C, window sizes" className="mt-1 block w-full text-sm border rounded-lg px-2 py-2 text-gray-900 bg-white" />
+                  <input type="text" value={pendingRevision.note} maxLength={200} onChange={(e) => setPendingRevision((r) => (r ? { ...r, note: e.target.value } : r))} placeholder="e.g. Rev C, window sizes" className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
                 </label>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
