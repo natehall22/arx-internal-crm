@@ -2,6 +2,8 @@ import type { DataHealthReport } from '../lib/data-health'
 import { buildLanding } from '../lib/development-landing'
 import { buildBoard, type BoardCrew, type BoardData, type BoardProperty } from '../lib/development-board'
 import type { LotFacts, LotJobFact } from '../lib/lot-stage'
+import { LOT_STAGE_LABELS, type LotStage } from '../lib/lot-stage'
+import type { BuilderPanel, BuildersList } from '../lib/builders-db'
 
 const problem = (code: string, area: string, message: string, fixLabel: string) => ({
   code, area, message, fixLabel, fixHref: '/ops/jobs/job-1', blocksPay: area === 'money' || area === 'credit',
@@ -1547,3 +1549,55 @@ export const HARNESS_SISU_STORE = {
   canRunStore: true,
   canEditItems: true,
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Builders view (Sell → Builders): the list as the owner (money) and as a closer (no money), and one builder's panel.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const builderCards = (money: boolean): BuildersList['builders'] =>
+  [
+    { id: 'b-pafford', name: 'Pafford Construction', status: 'active' as const, developmentCount: 2, lotCount: 4, percentDone: 25, owes: { owedCents: 319000, overdueCents: 120000, count: 2 } },
+    { id: 'b-golden', name: 'Golden Construction', status: 'active' as const, developmentCount: 1, lotCount: 2, percentDone: 50, owes: { owedCents: 820000, overdueCents: 0, count: 1 } },
+    { id: 'b-horton', name: 'DR Horton', status: 'active' as const, developmentCount: 1, lotCount: 2, percentDone: 0, owes: { owedCents: 550000, overdueCents: 0, count: 1 } },
+    { id: 'b-riverbend', name: 'Riverbend Builders', status: 'prospect' as const, developmentCount: 0, lotCount: 0, percentDone: null, owes: { owedCents: 0, overdueCents: 0, count: 0 } },
+  ].map(({ owes, ...c }) => (money ? { ...c, owes } : c))
+export const HARNESS_BUILDERS_OWNER: BuildersList = { builders: builderCards(true), truncated: false, money: true }
+export const HARNESS_BUILDERS_CLOSER: BuildersList = { builders: builderCards(false), truncated: false, money: false }
+
+const bJob = (id: string, name: string, detail: string, stage: LotStage): BuilderPanel['drill']['jobsWithoutLot'][number] => ({ id, name, detail, stage, stageLabel: LOT_STAGE_LABELS[stage] })
+const bLot = (propertyId: string, name: string, stage: LotStage, jobs: BuilderPanel['drill']['jobsWithoutLot']): BuilderPanel['drill']['lotsWithoutDevelopment'][number] => ({
+  propertyId, name, address: `${propertyId.replace('p', '')} Summerfield Dr`, stage, stageLabel: LOT_STAGE_LABELS[stage], jobs, detail: jobs.length ? `${jobs.length} job${jobs.length === 1 ? '' : 's'}` : 'No job yet',
+})
+const pafford = (money: boolean): BuilderPanel => ({
+  id: 'b-pafford',
+  name: 'Pafford Construction',
+  phone: '7045550100',
+  email: 'office@pafford.test',
+  status: 'active',
+  drill: {
+    developments: [
+      { key: 'crawford oaks', name: 'Crawford Oaks', percentDone: 0, detail: '1 lot', lots: [bLot('p3', 'Lot 3', 'not_started', [bJob('j3', 'Job 26-0103', 'Final clean · Not scheduled', 'not_started')])] },
+      {
+        key: 'summerfield', name: 'Summerfield', percentDone: 33, detail: '3 lots', lots: [
+          bLot('p12', 'Lot 12', 'in_progress', [bJob('j12', 'Job 26-0112', 'Landscaping · Tue, Dec 22', 'in_progress')]),
+          bLot('p16', 'Lot 16', 'scheduled', [bJob('j16', 'Job 26-0116', 'Sod · Wed, Dec 23', 'scheduled'), bJob('j17', 'Job 26-0117', 'Final grade · Not scheduled', 'not_started')]),
+          bLot('p22', 'Lot 22', 'done', [bJob('j22', 'Job 26-0122', 'Landscaping', 'done')]),
+        ],
+      },
+    ],
+    lotsWithoutDevelopment: [bLot('p40', '40 Mill Rd', 'scheduled', [bJob('j40', 'Job 26-0140', 'Sod · Mon, Dec 28', 'scheduled')])],
+    jobsWithoutLot: [bJob('j50', 'Job 26-0150', 'Model home cleanup · Not scheduled', 'not_started')],
+    percentDone: 25,
+  },
+  quotes: [{ id: 'q1', number: 'Q-2041', status: 'sent', href: '/proposals/q1' }, { id: 'q2', number: 'Q-2044', status: 'draft', href: '/proposals/q2' }],
+  changeOrders: [{ id: 'co1', number: 'CO-001', description: 'Extra pallet of sod, Lot 16', jobId: 'j16' }],
+  contacts: [
+    { name: 'Mark Ellis', role: 'Super', development: 'Summerfield', phone: '7045550101', email: null },
+    { name: 'Dana Price', role: 'Purchasing', development: null, phone: null, email: 'dana@pafford.test' },
+    { name: 'AP office', role: 'AP', development: null, phone: null, email: 'ap@pafford.test' },
+  ],
+  notes: [{ id: 'n1', author: 'Nathan Hall', body: 'Mark wants Lot 16 sod before the walk on the 28th.', at: 'Mon, Dec 21 at 4:12 PM' }],
+  ...(money ? { money: { owedCents: 319000, overdueCents: 120000, count: 2, invoices: [{ id: 'i1', number: 'INV-1042', balanceCents: 120000, due: 'Tue, Dec 1', overdue: true }, { id: 'i2', number: 'INV-1057', balanceCents: 199000, due: 'Fri, Jan 1', overdue: false }] } } : {}),
+  actions: { quoteHref: '/proposals/builder?opportunity_id=d1', logDealId: 'd1', statement: money, openJobs: money, addLotWork: money },
+})
+export const HARNESS_BUILDER_PANEL_OWNER = pafford(true)
+export const HARNESS_BUILDER_PANEL_CLOSER = pafford(false)

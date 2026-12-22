@@ -38,10 +38,11 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; /** Several builders at once (the Builders list); ignored when customerId is set. */ customerIds?: string[]; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
+  else if (filter.customerIds) q = q.in('customer_id', filter.customerIds.length ? filter.customerIds : ['00000000-0000-0000-0000-000000000000'])
   if (filter.development) q = q.ilike('community', likeExact(filter.development.replace(/\s+/g, ' ').trim()))
   const { data: props, error, count } = await q.order('community', { ascending: true }).order('id', { ascending: true }).limit(BOARD_MAX_LOTS)
   if (error) throw error
