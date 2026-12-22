@@ -11,7 +11,7 @@ import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/fore
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import DealPanel from '@/components/pipeline/DealPanel'
 import { useSidePanelUrl } from '@/components/ui/side-panel'
-import { withoutPanelParams } from '@/lib/side-panel'
+import { panelUrl, parsePanelState, withoutPanelParams } from '@/lib/side-panel'
 import { dealTypeLabel } from '@/lib/org-profile'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -357,7 +357,8 @@ export default function DealsView() {
       // A tile stays on while the person searches or filters inside it; only its chip (or Clear filters) takes it off.
       if (!opts?.dropTile && tileRef.current) next.set('tile', tileRef.current)
       if (!opts?.dropTile && forecastRef.current) { next.set('forecast', forecastRef.current.row); next.set('period', forecastRef.current.period) }
-      router.replace(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false })
+      // The open deal stays open while the list behind it is searched or filtered.
+      router.replace(panelUrl(pathname, next.toString(), parsePanelState(new URLSearchParams(window.location.search))), { scroll: false })
     },
     [activeView, pathname, router]
   )

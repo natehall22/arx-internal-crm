@@ -89,6 +89,41 @@ export function openInPanel(open: () => void) {
   }
 }
 
+/** Phones: the panel is the whole screen (Tailwind `sm` and down). */
+const COVERS_SCREEN = '(max-width: 639px)'
+
+/**
+ * While the panel covers the screen, what is behind it cannot be focused, tapped, scrolled or read aloud (`inert` does the
+ * focus trap). Wider screens stay as they are: the list is meant to be used. Done by hand so turning a phone does not remount
+ * the panel and lose what was typed.
+ */
+function useCoverScreen(node: HTMLElement | null, suspended: boolean) {
+  const [covers, setCovers] = React.useState(false)
+  React.useEffect(() => {
+    const query = window.matchMedia?.(COVERS_SCREEN)
+    if (!query) return
+    const update = () => setCovers(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  React.useEffect(() => {
+    // suspended = a window of the caller's own is on top, and it lives in the page behind.
+    if (!node || !covers || suspended) return
+    const behind = Array.from(document.body.children).filter(
+      (el) => !el.contains(node) && !el.hasAttribute('inert') && !el.matches('[aria-live], [role="status"], [role="alert"], script, style')
+    )
+    behind.forEach((el) => el.setAttribute('inert', ''))
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      behind.forEach((el) => el.removeAttribute('inert'))
+      document.body.style.overflow = overflow
+    }
+  }, [node, covers, suspended])
+  return covers && !suspended
+}
+
 // One panel at a time: a panel that opens asks the one already open to close (which respects its unsaved changes).
 let openPanel: { key: string; close: () => Promise<boolean> } | null = null
 
@@ -120,11 +155,17 @@ type Props = {
 export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHref, tabs, tab, onTabChange, children, guard: givenGuard, recordKey, returnFocusSelector, ignoreEscape }: Props) {
   const [ownGuard] = React.useState(createPanelGuard)
   const guard = givenGuard ?? ownGuard
-  const contentRef = React.useRef<HTMLDivElement>(null)
+  const contentRef = React.useRef<HTMLDivElement | null>(null)
   const opener = React.useRef<HTMLElement | null>(null)
   const selector = React.useRef(returnFocusSelector)
   if (open) selector.current = returnFocusSelector
   const me = React.useId()
+  const [node, setNode] = React.useState<HTMLDivElement | null>(null)
+  const attach = React.useCallback((el: HTMLDivElement | null) => {
+    contentRef.current = el
+    setNode(el)
+  }, [])
+  const covering = useCoverScreen(node, Boolean(ignoreEscape))
 
   const requestClose = React.useCallback(async () => {
     if (!(await guard.confirmLeave(askDiscard))) return false
@@ -190,13 +231,14 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
       ) : null}
     </div>
   )
-  const body = 'flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6'
+  const body = 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:px-6'
 
   return (
     <DialogPrimitive.Root open={open} modal={false}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
-          ref={contentRef}
+          ref={attach}
+          aria-modal={covering || undefined}
           tabIndex={-1}
           data-testid="side-panel"
           className="side-panel fixed inset-0 z-50 flex h-[100dvh] flex-col bg-surface bg-theme-card pb-[env(safe-area-inset-bottom)] text-ink focus:outline-none sm:left-auto sm:w-[520px] sm:border-l sm:border-theme-edge sm:shadow-[-18px_0_40px_rgba(20,33,28,0.18)]"

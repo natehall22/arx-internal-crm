@@ -106,9 +106,9 @@ function Money({ job, canViewCosts, canViewBilling }: { job: OpsBoardJob; canVie
         pay === undefined ? <p>Loading…</p> : pay === null ? <p>Could not load payments.</p> : (
           <>
             <dl className="divide-y divide-surface-line">
-              <Line label="To collect" value={formatCents(pay.sale_amount_cents)} />
+              <Line label="To collect (incl. tax)" value={formatCents(pay.sale_amount_cents)} />
               <Line label="Paid" value={formatCents(pay.collected_cents)} />
-              <Line label="Balance owed" value={formatCents(Math.max(0, pay.remaining_cents))} strong />
+              <Balance pay={pay} />
             </dl>
             <div>
               <h3 className="font-semibold">Payments</h3>
@@ -126,7 +126,7 @@ function Money({ job, canViewCosts, canViewBilling }: { job: OpsBoardJob; canVie
           </>
         )
       ) : (
-        <dl><Line label="Price" value={formatMoney(job.sale_amount)} strong /></dl>
+        job.sale_amount ? <dl><Line label="Price" value={formatMoney(job.sale_amount)} strong /></dl> : null
       )}
       {canViewCosts ? (
         <div>
@@ -143,6 +143,13 @@ function Money({ job, canViewCosts, canViewBilling }: { job: OpsBoardJob; canVie
       ) : null}
     </div>
   )
+}
+
+/** The answer is the summary's own (lib/job-collection.ts); nothing is worked out here. */
+function Balance({ pay }: { pay: JobPaymentSummary }) {
+  if (pay.paid_in_full) return <Line label="Balance" value="Paid in full" strong />
+  if (pay.tm_pending) return <Line label="Balance" value="Still billing (time & materials)" strong />
+  return <Line label="Balance owed" value={formatCents(Math.max(0, pay.remaining_cents))} strong />
 }
 
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
