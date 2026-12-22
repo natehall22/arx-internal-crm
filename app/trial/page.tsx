@@ -14,6 +14,8 @@ export default function TrialSignupPage() {
     teamSize: '1-5 people',
     currentCrm: '',
     howDidYouHear: '',
+    // Hidden from people (honeypot): left empty by a real visitor, filled by bots.
+    website: '',
   })
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -152,6 +154,12 @@ export default function TrialSignupPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-5">
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+                <label>
+                  Website
+                  <input type="text" name="website" tabIndex={-1} autoComplete="off" value={formData.website} onChange={(e) => setFormData({ ...formData, website: e.target.value })} />
+                </label>
+              </div>
               <div className="grid sm:grid-cols-2 gap-5">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">

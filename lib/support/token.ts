@@ -147,7 +147,6 @@ export const SUPPORT_OWN_TOKEN_ROUTES: readonly string[] = [
   '/api/proposals/builder',
   '/api/referrals',
   '/api/user/comp-plan',
-  '/api/whoami',
   '/canvass/stats',
   '/commissions/estimator',
 ]

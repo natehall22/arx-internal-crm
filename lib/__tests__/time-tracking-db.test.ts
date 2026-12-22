@@ -15,6 +15,7 @@ jest.mock('@/lib/payroll-hours', () => ({
 import {
   addTimeEntry,
   applyClockTap,
+  countClockNeedsLook,
   autoCloseForgotten,
   editTimeEntry,
   loadClockState,
@@ -459,5 +460,53 @@ describe('pay week = the company schedule, and weeks already stored win (payroll
     expect([week.weekStart, week.weekEnd]).toEqual(['2026-11-05', '2026-11-08'])
     const old = await loadTimeWeek(db.client, 'org1', '2026-11-02', T('12:00', '2026-11-06'))
     expect([old.weekEnd, old.editable]).toEqual(['2026-11-04', false])
+  })
+})
+
+describe('backdated taps (security audit M1)', () => {
+  // A forged tap: deviceNow = the real now (no skew), at = days earlier. Before the fix this wrote a clean, unflagged shift.
+  const forged = (action: ClockTap['action'], at: Date, now: Date, extra: Record<string, unknown> = {}) => ({ ...tap(action, at, extra), deviceNow: now.toISOString() })
+
+  it('crew link: a tap stated more than 36 h before it arrives is refused, permanently, and writes nothing', async () => {
+    const db = seed()
+    const now = T('09:00', '2026-06-12')
+    const r = await applyClockTap(db.client, crew, forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 }), now)
+    expect(r).toMatchObject({ ok: false, status: 400, permanent: true, error: expect.stringMatching(/more than 36 hours old/) })
+    expect(db.tables.time_entries).toHaveLength(0)
+  })
+
+  it('crew link: an honest offline replay inside the cap goes in, flagged "came in late"', async () => {
+    const db = seed()
+    const now = T('07:00', '2026-06-11') // a day later, inside 36 h
+    expect(await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), now, { workOrderId: WO1 }), now)).toMatchObject({ ok: true })
+    const rows = open(db)
+    expect(rows).toHaveLength(2)
+    expect(rows.every((e) => e.started_at === T('07:00').toISOString() && e.needs_review === true && /Came in 24 h after its time/.test(String(e.review_note)))).toBe(true)
+  })
+
+  it('a tap that arrives within 15 minutes is not flagged; the company can change both limits', async () => {
+    const db = seed()
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), T('07:10'), { workOrderId: WO1 }), T('07:10'))
+    expect(open(db).every((e) => !e.needs_review)).toBe(true)
+
+    const strict = seed()
+    strict.tables.orgs[0].settings = { timeTracking: { crewLinkMaxBackdateHours: 4, lateTapFlagMinutes: 60 } }
+    const fiveHours = await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('12:00'), { workOrderId: WO1 }), T('12:00'))
+    expect(fiveHours).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/more than 4 hours old/) })
+    await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('07:45'), { workOrderId: WO1 }), T('07:45'))
+    expect(open(strict).every((e) => !e.needs_review)).toBe(true) // 45 min < the company's 60
+  })
+
+  it('signed in (the job card): no 36 h cap (the 7-day limit stays), but the late tap is flagged and counted for Approve', async () => {
+    const db = seed()
+    const me: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
+    const now = T('09:00', '2026-06-12')
+    expect(await applyClockTap(db.client, me, forged('clock_in', T('07:00'), now, { jobId: JOB1, userIds: [U1] }), now)).toMatchObject({ ok: true })
+    expect(open(db)[0]).toMatchObject({ needs_review: true, review_note: expect.stringMatching(/Came in 50 h after its time/) })
+    // Pay this week counts it ("N clock times are flagged") for a company with the clock on; none with it off.
+    const week = { fromIso: T('00:00', '2026-06-08').toISOString(), toIso: T('23:59', '2026-06-14').toISOString() }
+    expect(await countClockNeedsLook(db.client, 'org1', week)).toBe(0)
+    db.tables.orgs[0].settings = { features: { timeTracking: true } }
+    expect(await countClockNeedsLook(db.client, 'org1', week)).toBe(1)
   })
 })

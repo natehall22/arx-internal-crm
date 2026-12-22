@@ -2,6 +2,16 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getMailTransport } from '@/lib/setter-email'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { escapeHtml } from '@/lib/html'
+import { createHash } from 'crypto'
+import { takeSharedAttempt } from '@/lib/db-rate-limit'
+import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
+import { createServiceClient } from '@/lib/supabase/service'
+
+/** The hidden field on /trial that people never see or fill; a bot that fills every field fills it (security audit L5). */
+const TRIAL_HONEYPOT_FIELD = 'website'
+/** Per visitor address, and for the whole form per day (an inbox-flood ceiling). */
+const TRIAL_PER_IP = { limit: 5, seconds: 60 * 60 }
+const TRIAL_PER_DAY = { limit: 50, seconds: 24 * 60 * 60 }
 
 // Public form: every field is escaped before it goes into the HTML email (security audit M4).
 const esc = (v: unknown) => escapeHtml(v == null ? '' : String(v))
@@ -10,6 +20,9 @@ const PLAIN_EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
+    // Honeypot filled → a bot. Answer as if it worked (a bot learns nothing), send nothing.
+    const trap = body?.[TRIAL_HONEYPOT_FIELD]
+    if (typeof trap === 'string' && trap.trim() !== '') return NextResponse.json({ success: true })
     const {
       firstName,
       lastName,
@@ -39,6 +52,14 @@ export async function POST(request: NextRequest) {
 
     if (!companyName?.trim()) {
       return NextResponse.json({ error: 'Company name is required' }, { status: 400 })
+    }
+
+    // Database-backed limits (every server instance shares the count): per visitor address, then a daily ceiling.
+    const admin = createServiceClient()
+    const ipKey = createHash('sha256').update(`trial|${clientIpFromRequest(request)}`).digest('hex').slice(0, 32)
+    for (const rule of [{ key: `trial-ip:${ipKey}`, ...TRIAL_PER_IP }, { key: 'trial-day', ...TRIAL_PER_DAY }]) {
+      const r = await takeSharedAttempt(admin, rule, { label: 'trial signup rate limit' })
+      if (!r.ok) return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: { 'Retry-After': String(r.retryAfterSec) } })
     }
 
     const transporter = getMailTransport(null)

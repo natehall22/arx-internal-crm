@@ -111,6 +111,9 @@ export default function ReportBuilder(props: Props) {
   )
   const [sentTo, setSentTo] = useState<string | null>(props.lastSentTo)
   const [sendOpen, setSendOpen] = useState(false)
+  // The public link's token: "Turn off link" replaces it, and Copy link then copies the new one.
+  const [shareToken, setShareToken] = useState(props.shareToken)
+  const linkBusy = useRef(false) // armed before the first await: a double tap never turns off two links
   const [toast, setToast] = useState<string | null>(null)
   const [coverOpen, setCoverOpen] = useState(true)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -696,14 +699,34 @@ export default function ReportBuilder(props: Props) {
   }, [viewPdf])
 
   const copyShareLink = useCallback(async () => {
-    const url = `${clientLinkBase()}/r/${props.shareToken}`
+    const url = `${clientLinkBase()}/r/${shareToken}`
     try {
       await navigator.clipboard.writeText(url)
       showToast('Share link copied')
     } catch {
       prompt('Copy this link:', url)
     }
-  }, [props.shareToken, showToast])
+  }, [shareToken, showToast])
+
+  // Kill a forwarded link: the old link stops opening for everyone; the next send / copy uses a new one.
+  const turnOffShareLink = useCallback(async () => {
+    if (linkBusy.current) return
+    linkBusy.current = true
+    try {
+      const ok = await confirmDialog({ title: 'Turn off the link you sent?', description: 'Anyone who has it (including forwards) can no longer open the report. Emailing it again sends a new link.', destructive: true })
+      if (!ok) return
+      const res = await fetch(`/api/inspection-reports/${props.reportId}/share-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: shareToken }) }).catch(() => null)
+      const out = (res ? await res.json().catch(() => ({})) : {}) as { shareToken?: string; error?: string }
+      if (!res?.ok || !out.shareToken) {
+        showToast(out.error || 'Couldn’t turn off the link')
+        return
+      }
+      setShareToken(out.shareToken)
+      showToast('Link turned off. The old link no longer opens.')
+    } finally {
+      linkBusy.current = false
+    }
+  }, [props.reportId, shareToken, showToast])
 
   // ---------------- derived ----------------
   const totalPhotos = Object.keys(photos).length
@@ -812,6 +835,13 @@ export default function ReportBuilder(props: Props) {
                 style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
               >
                 Copy link
+              </button>
+              <button
+                onClick={() => void turnOffShareLink()}
+                className="rounded-lg px-3 py-2 text-sm font-semibold"
+                style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
+              >
+                Turn off link
               </button>
               <button
                 onClick={() => setSendOpen(true)}

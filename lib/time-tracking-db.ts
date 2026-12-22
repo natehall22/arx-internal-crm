@@ -47,6 +47,7 @@ import {
   paidTimeByDay,
   readTimeTrackingSettings,
   resolveTapTime,
+  tapTimeRules,
   splitOvertime,
   subtractIntervals,
   stopWorkIntervals,
@@ -700,7 +701,8 @@ export type TapResult = { ok: true; done: number } | (Fail & { permanent?: boole
  */
 export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, tap: ClockTap, now = new Date()): Promise<TapResult> {
   const config = await loadClockConfig(admin, actor.orgId)
-  const time = resolveTapTime(tap, now)
+  // Late taps are flagged; a crew phone link may not backdate past the company's cap (security audit M1).
+  const time = resolveTapTime(tap, now, tapTimeRules(config.settings, actor.via))
   if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }
@@ -2057,6 +2059,28 @@ export async function loadClockedWithoutRate(admin: SupabaseClient, orgId: strin
   if (out.length === 0) return []
   const names = await loadAnyNames(admin, orgId, out.map((o) => o.userId))
   return out.map((o) => ({ ...o, name: names.get(o.userId) ?? 'Someone' })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * How many clock entries in a pay week are flagged "check this time" (needs_review: a tap that came in late, a phone clock
+ * that was off, a forgotten clock, a late tap for an approved week). Shown on Pay this week before Approve; the Time page
+ * lists them. 0 for a company without the time clock.
+ */
+export async function countClockNeedsLook(admin: SupabaseClient, orgId: string, week: { fromIso: string; toIso: string }): Promise<number> {
+  const stored = await readOrgFeatureSettings(admin, orgId)
+  if (!resolveOrgFeatures(stored, stored.entitlements).timeTracking) return 0
+  const { count, error } = await orgDb(admin, orgId)
+    .from('time_entries')
+    .select('id', { count: 'exact', head: true })
+    .eq('needs_review', true)
+    .is('removed_at', null)
+    .gte('started_at', week.fromIso)
+    .lte('started_at', week.toIso)
+  if (error) {
+    if (isTimeTrackingNotReadyError(error)) return 0
+    throw error
+  }
+  return count ?? 0
 }
 
 export type ClockHoursResync = { ok: true; people: number } | { ok: false; people: string[]; error: string }

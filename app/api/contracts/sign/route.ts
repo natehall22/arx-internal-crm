@@ -1128,10 +1128,8 @@ export async function POST(request: NextRequest) {
     // The signing page links relative to itself, so it keeps a download link even with no app address configured.
     return NextResponse.json({ success: true, ...result })
   } catch (error) {
+    // The detail (database / storage text) stays in the log; the customer sees plain words (security audit L9).
     console.error('Contract sign error:', error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to sign contract' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Something went wrong signing the contract. Please try again in a moment.' }, { status: 500 })
   }
 }

@@ -8,6 +8,8 @@ import { reportShareTitle } from '@/lib/inspection-report/brand-copy'
 import { normalizeReportDocForOrg } from '@/lib/inspection-report/server'
 import { brandNameRest, brandServiceRegion, brandWebsiteHref, contactPhone, resolveOrgBrand } from '@/lib/org-brand'
 import { telHref } from '@/lib/format'
+import { getRequestHostFence } from '@/lib/company-host-server'
+import { SHARE_TOKEN_RE, loadReportLinkSettings, reportLinkOpens } from '@/lib/inspection-report/share-link'
 
 // Public, tokenized share page for a roof inspection report. The customer forwards this
 // link to family, neighbors, or their insurance carrier — so it doubles as a branded
@@ -15,19 +17,21 @@ import { telHref } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
 
-const TOKEN_RE = /^[a-f0-9]{48,80}$/i
-
 // One lookup per request, shared by generateMetadata and the page (React cache): the report row, its
-// normalized doc, its org's brand and its rep's phone. null = junk or unknown token.
+// normalized doc, its org's brand and its rep's phone. null = junk or unknown token, a link turned off (its token was
+// replaced), a link opened on another company's address, or one past the company's expiry (lib/inspection-report/share-link.ts).
 const loadSharedReport = cache(async (token: string) => {
-  if (!TOKEN_RE.test(token)) return null
+  if (!SHARE_TOKEN_RE.test(token)) return null
   const admin = createServiceClient()
+  // org-scope-ok: lookup by a secret token column; the row names its own company, which the host fence then checks
   const { data: report } = await admin
     .from('inspection_reports')
-    .select('id, org_id, created_by_user_id, doc, pdf_storage_path, pdf_size_bytes, pdf_photo_count, pdf_generated_at')
+    .select('id, org_id, created_by_user_id, doc, pdf_storage_path, pdf_size_bytes, pdf_photo_count, pdf_generated_at, last_sent_at, created_at')
     .eq('share_token', token)
     .maybeSingle()
   if (!report) return null
+  const [fence, linkSettings] = await Promise.all([getRequestHostFence(), loadReportLinkSettings(admin, report.org_id)])
+  if (!reportLinkOpens(report, fence, linkSettings)) return null
   return { admin, report, ...(await normalizeReportDocForOrg(admin, report.doc, report)) }
 })
 

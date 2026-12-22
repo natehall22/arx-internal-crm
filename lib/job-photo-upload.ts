@@ -19,15 +19,24 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
+import { PHOTO_IMAGE_TYPES, SNIFF_BYTES, sniffFileType, type SniffedType } from '@/lib/file-sniff'
+import { readStorageHead } from '@/lib/storage-head'
 
 /** Largest file the server accepts for a photo (display copy or claim-evidence original). */
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
 
-/** What a stored photo / original may be: any image, or a PDF. Checked from the storage object's own metadata when it has one. */
-export function photoTypeAllowed(mime: string | null | undefined): boolean {
-  if (!mime) return true // storage gave no type: the extension-less case is not refused here
-  return /^image\//i.test(mime) || mime === 'application/pdf' || mime === 'application/octet-stream'
+/**
+ * What a stored photo / original may be, judged from the file's own first bytes (security audit L3; never the name or the
+ * type the phone claimed): JPG, PNG, WebP, HEIC / HEIF; a PDF only from a signed-in staff upload. SVG, GIF and anything
+ * unknown are refused. Returns the type to store, or null.
+ */
+export function photoContentAllowed(sniffed: SniffedType | null, opts: { staff: boolean }): SniffedType | null {
+  if (!sniffed) return null
+  if (PHOTO_IMAGE_TYPES.has(sniffed)) return sniffed
+  return sniffed === 'application/pdf' && opts.staff ? sniffed : null
 }
+
+const refusedTypeMessage = (staff: boolean) => (staff ? 'Only pictures and PDFs can be uploaded here.' : 'Only photos (JPG, PNG, HEIC or WebP) can be uploaded here.')
 
 type Registered =
   | { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } }
@@ -100,21 +109,35 @@ async function finalizePhoto(
   if (!found) {
     return { error: 'Upload not found in storage. Try uploading again.', status: 400 }
   }
-  // Size / type limits on what actually landed in storage (the browser's numbers are not trusted).
+  // Size / type limits on what actually landed in storage (the browser's numbers are not trusted). The type is read from
+  // the file's first bytes; a file that can't be read right now is left in place and the phone retries (503).
+  const staff = !!args.uploadedBy
   const tooBig = (n: number | null) => n != null && n > MAX_PHOTO_BYTES
-  if (tooBig(found.size) || !photoTypeAllowed(found.mimeType)) {
+  const sniff = async (storagePath: string): Promise<SniffedType | null | 'unreadable'> => {
+    const head = await readStorageHead(admin, FILES_BUCKET, storagePath, SNIFF_BYTES)
+    return head ? photoContentAllowed(sniffFileType(head), { staff }) : 'unreadable'
+  }
+  if (tooBig(found.size)) {
     await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
-    return { error: tooBig(found.size) ? 'That photo is too large (50 MB limit).' : 'Only pictures and PDFs can be uploaded here.', status: 400 }
+    return { error: 'That photo is too large (50 MB limit).', status: 400 }
+  }
+  const displayType = await sniff(found.storagePath)
+  if (displayType === 'unreadable') return { error: 'Couldn’t check the photo. Try again.', status: 503 }
+  if (!displayType) {
+    await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    return { error: refusedTypeMessage(staff), status: 400 }
   }
   let originalPath: string | null = null
   if (originalSlot?.isDisplay) originalPath = found.storagePath
   else if (originalSlot) {
     const orig = await findStorageObjectByRecordPrefix(admin, FILES_BUCKET, originalSlot.folder, args.photoId)
     if (!orig) return { error: 'The original file did not arrive. Try uploading again.', status: 400 }
-    if (tooBig(orig.size) || !photoTypeAllowed(orig.mimeType)) {
+    const origType = tooBig(orig.size) ? null : await sniff(orig.storagePath)
+    if (origType === 'unreadable') return { error: 'Couldn’t check the photo. Try again.', status: 503 }
+    if (!origType) {
       await admin.storage.from(FILES_BUCKET).remove([orig.storagePath])
       await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
-      return { error: tooBig(orig.size) ? 'That photo is too large (50 MB limit).' : 'Only pictures and PDFs can be uploaded here.', status: 400 }
+      return { error: tooBig(orig.size) ? 'That photo is too large (50 MB limit).' : refusedTypeMessage(staff), status: 400 }
     }
     originalPath = orig.storagePath
   }
@@ -127,7 +150,8 @@ async function finalizePhoto(
       storage_path: found.storagePath,
       filename: found.displayFilename,
       file_size: found.size ?? args.fileSize,
-      mime_type: args.mimeType || found.mimeType,
+      // The type read from the file itself, never the one the phone sent.
+      mime_type: displayType,
       photo_tag: args.photoTag || null,
       uploaded_by: args.uploadedBy,
   }

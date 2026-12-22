@@ -9,6 +9,7 @@ import JobCatchUpSettingsCard from '@/components/admin/JobCatchUpSettingsCard'
 import OnlinePaymentsCard from '@/components/admin/OnlinePaymentsCard'
 import AutoDraftInvoiceCard from '@/components/admin/AutoDraftInvoiceCard'
 import PaymentTermsCard from '@/components/admin/PaymentTermsCard'
+import ReportLinksCard from '@/components/admin/ReportLinksCard'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
 import ProposalContentCard from '@/components/admin/ProposalContentCard'
@@ -121,6 +122,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       { anchor: 'price-lock', render: () => <QuotePriceLockCard /> },
       { anchor: 'margin-travel', render: () => <QuoteMarginCard /> },
       { anchor: 'signing', render: () => <SigningSettingsCard /> },
+      { anchor: 'report-links', render: () => <ReportLinksCard /> },
     ],
   },
   jobs: {
