@@ -17,6 +17,7 @@ import {
 } from '@/lib/company-host'
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
+import { crossSiteWriteRefusal } from '@/lib/csrf-origin'
 import {
   isExpired,
   isExpiringSoon,
@@ -48,8 +49,18 @@ export async function middleware(request: NextRequest) {
   }
   const pass = () => NextResponse.next({ request: { headers: gate.requestHeaders } })
 
-  // API routes handle their own auth (no HTML redirects to API calls).
+  // API routes handle their own auth (no HTML redirects to API calls). A cookie-carrying write from another host is refused
+  // first (lib/csrf-origin.ts: sibling company addresses share a "site", so SameSite=Lax alone does not stop them).
   if (pathname.startsWith('/api/')) {
+    const crossSite = crossSiteWriteRefusal({
+      method: request.method,
+      pathname,
+      host: request.headers.get('host') ?? request.nextUrl.host,
+      origin: request.headers.get('origin'),
+      referer: request.headers.get('referer'),
+      hasCookies: request.cookies.getAll().length > 0,
+    })
+    if (crossSite) return NextResponse.json({ error: crossSite }, { status: 403, headers: { 'cache-control': 'no-store' } })
     return pass()
   }
 

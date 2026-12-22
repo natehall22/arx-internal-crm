@@ -12,6 +12,7 @@
  */
 
 import sharp from 'sharp'
+import type { OverlayOptions } from 'sharp'
 
 const STITCH_HEIGHT = 900       // px — tall enough for detail, not so large it balloons tokens
 const STITCH_MAX_WIDTH = 4096   // px — GPT-4o high-detail limit
@@ -70,8 +71,8 @@ export async function stitchElevationPhotos(images: ImageBuffer[]): Promise<stri
 
   // Build the composite: blank white canvas + each panel placed left-to-right
   let left = 0
-  const composites: sharp.OverlayOptions[] = scaledPanels.map((panel) => {
-    const overlay: sharp.OverlayOptions = { input: panel.buf, left, top: 0 }
+  const composites: OverlayOptions[] = scaledPanels.map((panel) => {
+    const overlay: OverlayOptions = { input: panel.buf, left, top: 0 }
     left += panel.width
     return overlay
   })

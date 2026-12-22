@@ -42,6 +42,8 @@ export async function GET(request: Request) {
     ok: true,
     supabase: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
     maps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
+    // Server-side Google calls use only this key (lib/google-server-key.ts); false = geocoding, Solar and Static Maps are off.
+    mapsServer: Boolean(process.env.GOOGLE_MAPS_API_KEY),
     openai: Boolean(process.env.OPENAI_API_KEY),
     serviceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     // Release migrations present in the database this deploy talks to (true / false / null = could not tell).

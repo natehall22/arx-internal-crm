@@ -1,3 +1,5 @@
+import { googleMapsServerKey } from '@/lib/google-server-key'
+
 type LeadPinSource = {
   id: string
   org_id: string
@@ -30,7 +32,7 @@ function parseCoordinate(value: number | string | null | undefined): number | nu
 }
 
 export async function geocodeAddressToLatLng(address: string): Promise<LatLng | null> {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const apiKey = googleMapsServerKey()
   if (!apiKey || !address.trim()) return null
 
   try {
@@ -83,7 +85,7 @@ async function getLeadMapPinResult(
   const address = lead.address_text?.trim()
   if (!address) return { ok: false, reason: 'missing_address' }
 
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const apiKey = googleMapsServerKey()
   if (!apiKey) return { ok: false, reason: 'missing_api_key' }
 
   const coords = await geocodeAddressToLatLng(address)

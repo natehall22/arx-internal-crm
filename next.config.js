@@ -8,6 +8,10 @@ const BASE_SECURITY_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+  // Security audit S5 (2026-12-22): HTTPS only for a year on this host and its subdomains (no preload: that is a one-way door).
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+  // Only our own pages may ask for the camera (crew / job photos) and location (canvass map); nothing uses the microphone.
+  { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=(), payment=(self)' },
 ]
 // Pages opened from a secret link (signing, customer report, crew photos): the token must never leave in a Referer
 // header, and nothing may frame them (clickjacking a signature). Later entries override the base for the same key.
@@ -15,7 +19,12 @@ const TOKEN_PAGE_HEADERS = [
   { key: 'Referrer-Policy', value: 'no-referrer' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  // A shared or back-button cache must never hand one person's signing / pay / report page to the next.
+  { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
 ]
+// The ONE list of secret-link pages (security audit L1, 2026-12-22: signing, pay, quote, message, booking, PO,
+// selection, pay-sheet approval, password reset and portal sign-in added). Staff screens are not here: /signing is the staff list
+// of documents out for signature (signed-in, no token), so it keeps the base headers.
 const TOKEN_PAGE_SOURCES = [
   '/contracts/:path*', // /contracts/sign/<token>, /contracts/<token>, /contracts/<token>/rep
   '/change-orders/sign/:path*',
@@ -23,6 +32,16 @@ const TOKEN_PAGE_SOURCES = [
   '/r/:path*',
   '/crew/:path*',
   '/oauth/:path*', // AI connector consent screen: nothing may frame the Allow button
+  '/sign/:path*', // a signer's own link (lib/signing/)
+  '/pay/:path*',
+  '/q/:path*', // quote approval
+  '/m/:path*', // customer message page
+  '/book/:path*',
+  '/po/:path*', // supplier purchase order
+  '/s/:path*',
+  '/payroll/approve/:path*', // owner's pay-sheet approval link
+  '/reset-password', // the recovery token arrives in the URL
+  '/portal/enter', // customer portal magic link (?t=)
 ]
 
 const nextConfig = {
