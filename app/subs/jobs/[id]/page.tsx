@@ -28,9 +28,9 @@ export default async function SubJobDetailPage({ params }: PageProps) {
   if (r.kind === 'finished') {
     return (
       <main className="min-h-screen bg-[#f7f6f2] px-4 py-10">
-        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center" data-testid="sub-job-finished">
+        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center" data-testid="sub-job-finished"> {/* ui-ok: same plain finished card as /crew/<token> */}
           <h1 className="text-xl font-bold text-[#2c2c2a]">{CREW_WORK_FINISHED_MESSAGE}</h1> {/* ui-ok: the same plain finished card as the crew link page (/crew/<token>) */}
-          <Link href="/subs/jobs" className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white">Back to my jobs</Link>
+          <Link href="/subs/jobs" className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white">Back to my jobs</Link> {/* ui-ok: same plain finished card as /crew/<token> */}
         </div>
       </main>
     )
