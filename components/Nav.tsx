@@ -294,6 +294,7 @@ export default function Nav() {
         <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
           <NavGroups
             groups={groups}
+            currentHref={activeHref}
             menu={menu}
             classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold uppercase tracking-wider text-gray-300' }}
             renderItem={(i) => {
@@ -396,6 +397,7 @@ export default function Nav() {
           <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
             <NavGroups
               groups={moreGroups}
+              currentHref={activeHref}
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold uppercase tracking-wider text-ink [&:is(button)]:border-b' }}
               renderItem={(l) => (

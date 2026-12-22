@@ -13,7 +13,7 @@ const GROUPS = [group('top', null, 2), group('sell', 'Sell', 6), group('run', 'R
 
 function Menu({ path, active, groups = GROUPS }: { path: string; active: MenuGroupId | null; groups?: MenuGroup[] }) {
   const menu = useMenuOpen(path, active)
-  return <NavGroups groups={groups} menu={menu} classes={{ group: '', header: '' }} renderItem={(i) => <a key={i.href} href={i.href}>{i.label}</a>} />
+  return <NavGroups groups={groups} currentHref={path} menu={menu} classes={{ group: '', header: '' }} renderItem={(i) => <a key={i.href} href={i.href}>{i.label}</a>} />
 }
 const header = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 const expanded = (name: string) => header(name).getAttribute('aria-expanded')
@@ -93,6 +93,16 @@ it('blocked or broken storage = the defaults, and taps still work', () => {
   expect(expanded('Sell')).toBe('false')
   fireEvent.click(header('Sell'))
   expect(expanded('Sell')).toBe('true')
+})
+
+it('a closed section holding the current page is marked on its header; open or elsewhere is not', () => {
+  render(<Menu path="/sell/0" active="sell" />)
+  const marked = () => Array.from(document.querySelectorAll('[data-here]')).map((d) => d.closest('button')!.textContent)
+  expect(marked()).toEqual([])
+  fireEvent.click(header('Sell'))
+  expect(marked()).toEqual(['Sell · 6, has the current page'])
+  expect(header('Sell').className).toContain('font-extrabold')
+  expect(header('Run').className).not.toContain('font-extrabold')
 })
 
 it('small menus never collapse: two or fewer pages, or a single named section', () => {
