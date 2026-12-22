@@ -60,7 +60,7 @@ import type { OrgFeatures } from '@/lib/org-features'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { DATASETS } from '@/lib/reporting/catalog'
-import type { ReportSpec } from '@/lib/reporting/report-spec'
+import { zonedDayBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { ReportAccessError, buildReportContext, runReport, type ReportContext, type ReportResult } from '@/lib/reporting/run'
 import { SKIP_REASON_LABELS, addDaysYmd, isOneOffPlan, ymdInZone } from '@/lib/service-plans'
 import { loadServicePlans, loadVisits, loadVisitsPage, type VisitView } from '@/lib/service-plans-db'
@@ -234,9 +234,7 @@ const tile = (card: DashboardCard, goal: number | null, value: number | null, su
 
 /** Exact bounds for a report card's window: this week or this month, as days or instants depending on the view's date column. */
 export function cardBounds(win: DashboardWindow, dataset: ReportSpec['dataset'], range: 'week' | 'month'): { start: string; end: string } {
-  const day = DATASETS[dataset].dateColumnIsDay
-  if (range === 'month') return day ? { start: win.monthStart, end: win.monthEnd } : { start: win.monthStartIso, end: new Date(Date.parse(win.nextMonthStartIso) - 1).toISOString() }
-  return day ? { start: win.from, end: win.weekEnd } : { start: win.fromIso, end: win.toIso }
+  return range === 'month' ? zonedDayBounds(dataset, win.monthStart, win.monthEnd, win.timeZone) : zonedDayBounds(dataset, win.from, win.weekEnd, win.timeZone)
 }
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

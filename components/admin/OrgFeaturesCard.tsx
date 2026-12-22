@@ -3,7 +3,7 @@
 import { useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
-import { coerceOrgFeatures, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { coerceOrgFeatures, featurePlatformOnly, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 /**
  * Settings → Features card (owners only — the Settings page renders it for super admins, and the save is refused for
@@ -47,6 +47,8 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
         </p>
         <ul className="divide-y divide-surface-line">
           {ORG_FEATURE_KEYS.map((key) => {
+            // Turned on or off by the platform owner only (Support → Plans): the company never gets a switch for it.
+            if (featurePlatformOnly(key)) return null
             const on = features[key]
             // A dependent switch (a Canvass map layer) sits under the one it needs, indented, and is locked while that one is off.
             const needs = featureRequires(key)

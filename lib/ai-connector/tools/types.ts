@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { z } from 'zod'
 
 import type { RateGate } from '@/lib/ai-connector/rate-limit'
+import type { OrgFeature } from '@/lib/org-features'
 import type { User } from '@/lib/types/database'
 
 /** What a tool may use. `profile` is the same object `requireAuthApi` returns: tools act AS this person, nothing wider. */
@@ -47,6 +48,8 @@ export type McpTool = {
   readOnly: boolean
   /** Hidden from tools/list and refused unless the connection may make changes (see ToolContext.writesAllowed). */
   needsWrites?: boolean
+  /** A company switch this tool needs (the paid "AI insights" add-on): hidden from tools/list and refused while it is off, decided fresh on every request. */
+  needsFeature?: OrgFeature
   /** MCP hint: the change overwrites something that already exists (a date), not only adds. */
   destructive?: boolean
   run(ctx: ToolContext, args: never): Promise<ToolResult>

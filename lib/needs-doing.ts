@@ -5,7 +5,7 @@ import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { loadNeedsYouForViewer } from '@/lib/data-health'
 import { hasFinancials } from '@/lib/financials-access'
 import { canBillService } from '@/lib/service-billing-access'
-import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
+import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
 import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
 import { loadCustomerMessagesBlockedQueue } from '@/lib/customer-messages-db'
@@ -23,10 +23,11 @@ import { daysBetweenYmd } from '@/lib/service-plans'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { runTasksCapped } from '@/lib/capped-tasks'
-import { listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, visibleVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadSmsInboxQueue, loadFailedQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
-import { applyTodayProfile, type loadOrgProfile } from '@/lib/org-profile'
+import { todayKindFor, listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, visibleVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadSmsInboxQueue, loadFailedQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
+import { applyTodayProfile, loadOrgProfile } from '@/lib/org-profile'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
-import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { isSuperAdmin } from '@/lib/super-admin'
 import type { requireAuth } from '@/lib/auth'
 
 type Profile = Awaited<ReturnType<typeof requireAuth>>['profile']
@@ -40,6 +41,25 @@ export async function canSeeInvoiceMoney(admin: SupabaseClient, profile: Profile
 
 type Perms = Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
 type OrgProfile = Awaited<ReturnType<typeof loadOrgProfile>>
+
+/**
+ * Who is looking at Today: their permissions, the company's industry profile and their Today kind. Moved from app/today/page.tsx
+ * (unchanged) so the AI connector's `what_needs_doing` decides the kind exactly as the page does.
+ */
+export async function resolveTodayViewer(admin: SupabaseClient, userId: string, profile: Profile): Promise<{ perms: Perms; orgProfile: OrgProfile; kind: TodayKind }> {
+  // Permissions, the custom role's name and the company's industry profile depend only on who is signed in: one wait for all three.
+  const customRoleId = (profile as { custom_role_id?: string | null }).custom_role_id
+  const [perms, customRole, orgProfile] = await Promise.all([
+    resolveEffectivePermissionNames(admin, userId, profile),
+    customRoleId
+      ? admin.from('custom_roles').select('name, display_name').eq('id', customRoleId).eq('org_id', profile.org_id).maybeSingle().then((r) => r.data)
+      : Promise.resolve(null),
+    // The company's industry profile (lib/org-profile.ts): feature switches + which Today cards, in what order, with what titles.
+    loadOrgProfile(admin, profile.org_id),
+  ])
+  const kind = todayKindFor({ role: profile.role, customRoleName: (customRole?.name as string | null) ?? null, customRoleDisplayName: (customRole?.display_name as string | null) ?? null, isSuperuser: isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile), canJobBoard: canAccessJobBoardFromPermissionNames(perms) })
+  return { perms, orgProfile, kind }
+}
 
 /**
  * Needs doing: the ONE place that decides which queues a person sees (Today's cards, and the Customer File strip).

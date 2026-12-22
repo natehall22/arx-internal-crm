@@ -27,6 +27,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { INDUSTRY_PROFILES, storedProfileId } from '@/lib/industry-profiles'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { AI_ADDON_NAME } from '@/lib/product'
 
 export const ORG_FEATURES_SETTINGS_KEY = 'features'
 
@@ -130,6 +131,15 @@ export const ORG_FEATURE_DEFS = {
     description: 'Lets connected AI apps PROPOSE changes (add a note, log a call, add a lead or customer, schedule a visit, add a cost, start a draft invoice or order). The person sees exactly what will change and confirms it first; nothing is sent, paid, deleted or approved. Needs the AI connector on, and each person must also allow it when they connect.',
     defaultOn: false,
   },
+  // Paid add-on, priced per company (never per person; owner 2026-12-22). The price is the owner's call: none in code.
+  aiInsights: {
+    label: `${AI_ADDON_NAME} (AI insights)`,
+    description: `${AI_ADDON_NAME}: gives connected AI apps three more look-ups: what needs doing today, a development’s lots with their notes and problems, and revenue by service and lead source. Each person still sees only what they can see in the CRM; money needs the financials permission. Needs the AI connector on.`,
+    defaultOn: false,
+    requires: 'aiConnector',
+    // The platform owner decides it per company (owner 2026-12-22): only the plan, never the company's own switch; a NULL plan = off.
+    platformOnly: true,
+  },
   customerPortal: {
     label: 'Customer portal',
     description: 'Customers sign in with a link emailed to them and see their own visits, invoices, quotes, shared documents and plan, pay, and message you. Nothing internal is ever shown.',
@@ -170,7 +180,7 @@ export const ORG_FEATURE_DEFS = {
     description: 'Send customers a quote link: they tick the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
     defaultOn: false,
   },
-} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string }>
+} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string; platformOnly?: boolean }>
 
 export type OrgFeature = keyof typeof ORG_FEATURE_DEFS
 export type OrgFeatures = Record<OrgFeature, boolean>
@@ -188,6 +198,15 @@ export function isOrgFeature(v: unknown): v is OrgFeature {
 export function featureRequires(k: OrgFeature): OrgFeature | null {
   const r = (ORG_FEATURE_DEFS[k] as { requires?: string }).requires
   return r && isOrgFeature(r) ? r : null
+}
+
+/**
+ * A feature only the platform owner (Support → Plans) turns on or off: the plan's yes/no decides it outright (entitled = on,
+ * not entitled = off) and a missing plan (NULL) means OFF — for these features only. The company never sees a switch for it and
+ * the settings save refuses it. Today: the AI insights add-on (`aiInsights`).
+ */
+export function featurePlatformOnly(k: OrgFeature): boolean {
+  return (ORG_FEATURE_DEFS[k] as { platformOnly?: boolean }).platformOnly === true
 }
 
 /** A feature's value when nothing is stored for it: ON unless its definition says `defaultOn: false`. */
@@ -214,7 +233,8 @@ function asObject(v: unknown): Record<string, unknown> {
  * An object = only the keys that are exactly `true` are entitled (a missing key or any other value is not).
  */
 export function resolveOrgEntitlements(raw: unknown): OrgFeatures {
-  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, true])) as OrgFeatures
+  // NULL plan = every module allowed, EXCEPT the platform-only ones (featurePlatformOnly), which need an explicit `true`.
+  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, !featurePlatformOnly(k)])) as OrgFeatures
   const o = raw as Record<string, unknown>
   return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, o[k] === true])) as OrgFeatures
 }
@@ -242,6 +262,8 @@ export function resolveOrgFeatures(stored: unknown, entitlements?: unknown): Org
   }
   const plan = resolveOrgEntitlements(entitlements)
   for (const k of ORG_FEATURE_KEYS) if (!plan[k]) out[k] = false
+  // Platform-only features: the plan alone decides (the company's saved switch and the profile are ignored).
+  for (const k of ORG_FEATURE_KEYS) if (featurePlatformOnly(k)) out[k] = plan[k]
   // A dependent feature (the Canvass map layers) follows the feature it needs: off there = off here. The saved switch is kept.
   for (const k of ORG_FEATURE_KEYS) {
     const needs = featureRequires(k)
@@ -264,6 +286,7 @@ export function parseOrgFeaturesPatch(body: unknown): { set: Partial<OrgFeatures
   const set: Partial<OrgFeatures> = {}
   for (const [k, v] of Object.entries(patch)) {
     if (!isOrgFeature(k)) return { error: `Unknown feature: ${k}` }
+    if (featurePlatformOnly(k)) return { error: `${ORG_FEATURE_DEFS[k].label} is turned on or off by support, not from this screen. Contact support to change it.` }
     if (typeof v !== 'boolean') return { error: `${ORG_FEATURE_DEFS[k].label} must be on or off` }
     set[k] = v
   }

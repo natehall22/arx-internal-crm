@@ -1,4 +1,6 @@
 import { DATASETS, DATASET_KEYS, columnOf, type DatasetKey } from '@/lib/reporting/catalog'
+import { addDaysYmd } from '@/lib/service-plans'
+import { zonedInstant } from '@/lib/timezone'
 
 export type DatePreset = '7d' | '30d' | '90d' | 'ytd' | 'all' | 'custom'
 export type FilterOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lte' | 'contains' | 'is_true' | 'is_false'
@@ -107,6 +109,16 @@ export function parseSpec(input: unknown): { ok: true; spec: ReportSpec } | { ok
       limit,
     },
   }
+}
+
+/**
+ * Exact `runReport` bounds for the company's calendar days `from`..`to` (inclusive): days for a day-dated view, else instants
+ * through the time-zone database (right on both clock-change days). The ONE zone-aware range rule: the dashboard's week / month
+ * (`cardBounds`) and the AI connector's date ranges both use it.
+ */
+export function zonedDayBounds(dataset: DatasetKey, from: string, to: string, timeZone: string): { start: string; end: string } {
+  if (DATASETS[dataset].dateColumnIsDay) return { start: from, end: to }
+  return { start: zonedInstant(from, '00:00', timeZone).toISOString(), end: new Date(zonedInstant(addDaysYmd(to, 1), '00:00', timeZone).getTime() - 1).toISOString() }
 }
 
 export function dateBounds(date: ReportSpec['date'], now = new Date()): { start: string | null; end: string | null } {

@@ -9,6 +9,7 @@ import { capResult } from '@/lib/ai-connector/mcp'
 import { approveAiChange, declineAiChange } from '@/lib/ai-connector/changes-review'
 import { MCP_TOOLS, READ_TOOLS } from '@/lib/ai-connector/tools'
 import { ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
+import { ORG_FEATURE_KEYS } from '@/lib/org-features'
 
 let world: World
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => world.db.client }))
@@ -32,6 +33,8 @@ function build(role: string) {
   const w = world
   const origRpc = (w.db.client as { rpc: (n: string, a: Record<string, unknown>) => unknown }).rpc
   ;(w.db.client as { rpc: unknown }).rpc = (name: string, args: Record<string, unknown>) => (name === 'search_all' ? Promise.resolve(searchRpc(args, w.db.tables as never)) : origRpc(name, args))
+  // The AI insights add-on is platform-only (a NULL plan = off): give both companies a full plan so its tools are exercised.
+  for (const o of w.db.tables.orgs ?? []) o.plan_entitlements = Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, true]))
   const profile = w.db.tables.users.find((u) => u.id === ATTACKER_ID) as never
   return { w, ctx: { admin: w.db.client as never, profile, userId: ATTACKER_ID, orgId: ORG_B, grantId: 'g-b', writesAllowed: true, rate: async () => ({ ok: true as const }) } }
 }
@@ -59,6 +62,11 @@ const ATTACKS: Array<[string, unknown]> = [
   ['get_thread', { deal_id: VICTIM_ID }],
   ['list_reports', {}],
   ['list_crews', {}],
+  // AI insights add-on (2026-12-22; build() gives both companies a full plan, so the add-on is on for both).
+  ['what_needs_doing', {}],
+  ['development_summary', { development: 'ALPHA_SECRET' }],
+  ['development_summary', { development: 'Oak Ridge', builder_customer_id: VICTIM_ID }],
+  ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-12-31' }],
 ]
 
 describe('every read tool is read-only and registered', () => {
@@ -100,6 +108,52 @@ describe("company B's person with company A's ids", () => {
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every((o) => o === ORG_B)).toBe(true)
     expect(seen).not.toContain(ORG_A)
+  })
+})
+
+describe('AI insights add-on: field roles and people without the financials permission', () => {
+  it.each(['setter', 'canvasser'])('%s: development_summary and revenue_by_service_and_source are refused', async (role) => {
+    const { ctx } = build(role)
+    const dev = await run(byName('development_summary'), ctx, { development: 'Oak Ridge' })
+    const rev = await run(byName('revenue_by_service_and_source'), ctx, { from: '2026-01-01', to: '2026-12-31' })
+    expect(dev.error).toBe(true)
+    expect(rev.error).toBe(true)
+    expect(rev.text).not.toMatch(/billed|sold_amount/)
+  })
+  it.each(['setter', 'canvasser'])('%s: what_needs_doing answers with only their own Today (no Needs you, no money lists)', async (role) => {
+    const { ctx } = build(role)
+    const res = await run(byName('what_needs_doing'), ctx, {})
+    expect(res.text).not.toMatch(/EXCEPTION/)
+    if (!res.error) {
+      const out = JSON.parse(res.text) as { needs_you: unknown; needs_doing: Array<{ group: string | null }> }
+      expect(out.needs_you).toBeNull()
+      expect(out.needs_doing.map((i) => i.group)).not.toContain('Unpaid invoices')
+    }
+  })
+  it('a sales rep without reports:financials is refused revenue in plain words', async () => {
+    const { ctx } = build('sales_rep')
+    const res = await run(byName('revenue_by_service_and_source'), ctx, { from: '2026-01-01', to: '2026-12-31' })
+    expect(res.error).toBe(true)
+    expect(res.text).toMatch(/financials permission/)
+  })
+  it('the insights tools are read-only and marked as needing the add-on', () => {
+    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source']) {
+      expect(byName(n).readOnly).toBe(true)
+      expect(byName(n).needsFeature).toBe('aiInsights')
+    }
+  })
+  it('control: with the plan granting the add-on, B\'s admin gets answers (the refusals above are not the add-on being off)', async () => {
+    const { ctx } = build('admin')
+    expect((await run(byName('what_needs_doing'), ctx, {})).error).toBe(false)
+    expect((await run(byName('revenue_by_service_and_source'), ctx, { from: '2026-01-01', to: '2026-01-31' })).error).toBe(false)
+  })
+  it('add-on off: every insights tool refuses even when called directly', async () => {
+    const { w, ctx } = build('admin')
+    for (const o of w.db.tables.orgs) o.plan_entitlements = { ...(o.plan_entitlements as object), aiInsights: false }
+    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }]] as Array<[string, unknown]>) {
+      const res = await run(byName(n), ctx, a)
+      expect(`${n}: ${res.error} ${res.text}`).toMatch(/: true .*not turned on/)
+    }
   })
 })
 

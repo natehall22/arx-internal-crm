@@ -8,7 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
-import { isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { featurePlatformOnly, isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
 
@@ -36,7 +36,8 @@ export async function setPlanEntitlement(admin: SupabaseClient, c: PlanChange): 
   if (!isOrgFeature(c.feature)) return { ok: false, status: 400, error: 'Unknown module' }
   if (typeof c.entitled !== 'boolean') return { ok: false, status: 400, error: 'entitled must be true or false' }
   const feature: OrgFeature = c.feature
-  const base = Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, true]))
+  // A NULL plan becomes this map on its first change: every module allowed, except the platform-only ones (off until the platform owner turns them on).
+  const base = Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, !featurePlatformOnly(k)]))
   const { data, error } = await admin.rpc('set_plan_entitlement', { p_org: c.orgId, p_staff: c.staffUserId, p_feature: feature, p_entitled: c.entitled, p_base: base })
   if (error) {
     if (error.code === 'P0002') return { ok: false, status: 404, error: 'No such company' }

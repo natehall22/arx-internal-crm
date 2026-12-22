@@ -349,6 +349,18 @@ export function isOneOffPlan(p: { one_off?: boolean | null }): boolean {
   return p.one_off === true
 }
 
+/**
+ * Was a RECURRING plan in force on `day` (YYYY-MM-DD), from its own dates: started on or before it and not ended before it.
+ * `unknown` = an ended plan with no end date (an import that ended in the old system): when it stopped cannot be known, so it is
+ * counted neither way. Pause history is not stored, so a plan paused on that day still counts. One-off visits never count.
+ */
+export function recurringPlanInForceOn(p: Pick<ServicePlanSchedule, 'status' | 'start_date' | 'end_date'> & { one_off?: boolean | null }, day: string): boolean | 'unknown' {
+  if (isOneOffPlan(p)) return false
+  if (p.start_date > day) return false
+  if (p.end_date) return p.end_date >= day
+  return p.status === 'ended' ? 'unknown' : true
+}
+
 export const ONE_OFF_DEFAULT_NAME = 'One-time visit'
 
 export type OneOffVisitInput = {
