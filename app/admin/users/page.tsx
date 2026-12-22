@@ -1,7 +1,7 @@
 'use client'
 
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import Link from 'next/link'
@@ -11,6 +11,7 @@ import type { User, Team, Region, UserRole, CustomRole } from '@/lib/types/datab
 import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgreementPanel'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
 import { activeCategories, type Category } from '@/lib/categories'
 import { NO_CATEGORY } from '@/lib/category-scope'
@@ -34,6 +35,8 @@ type UserWithDetails = User & {
   region?: Region | null
   custom_role?: CustomRole | null
   manager?: User | null
+  /** false = no CRM login (pay emails only; lib/crm-login.ts). Absent before migration 202612220110. */
+  crm_login?: boolean | null
 }
 
 const legacyRoleOptions: UserRole[] = [...USER_ROLE_CHOICES]
@@ -92,6 +95,13 @@ export default function UsersPage() {
   const [createFullName, setCreateFullName] = useState('')
   const [createPhone, setCreatePhone] = useState('')
   const [createPassword, setCreatePassword] = useState('')
+  // "No CRM login (pay emails only)": the one default rule (lib/crm-login-rule.ts) — a crew member who is not a lead has none.
+  const [createNoLogin, setCreateNoLogin] = useState(false)
+  const [createCrewLead, setCreateCrewLead] = useState(false)
+  const [canTurnOnLogin, setCanTurnOnLogin] = useState(false)
+  // The person being edited has no CRM login: asked from the server (the auth marker answers even before the crm_login column exists).
+  const [editNoLogin, setEditNoLogin] = useState(false)
+  const editingIdRef = useRef<string | null>(null)
   const [selectedPreset, setSelectedPreset] = useState<string>('')
   const [createPermissions, setCreatePermissions] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
@@ -123,6 +133,7 @@ export default function UsersPage() {
       setPermissionPresets(data.permissionPresets || [])
       setCategories(data.categories || [])
       setCanLimitCategories(data.canLimitCategories === true)
+      setCanTurnOnLogin(data.canTurnOnLogin === true)
     } catch (err) {
       setError('Failed to load data')
     }
@@ -200,6 +211,8 @@ export default function UsersPage() {
     setCreateFullName('')
     setCreatePhone('')
     setCreatePassword('')
+    setCreateNoLogin(false)
+    setCreateCrewLead(false)
     setFormRole('sales_rep')
     setFormCustomRoleId('')
     setFormTeamId('')
@@ -211,6 +224,11 @@ export default function UsersPage() {
     setCreatePermissions(new Set())
     setError(null)
   }
+
+  // The default follows the role and the crew-lead choice; the box can still be changed after.
+  useEffect(() => {
+    if (showCreateModal) setCreateNoLogin(defaultsToNoLogin({ role: formRole, crewLead: createCrewLead }))
+  }, [formRole, createCrewLead, showCreateModal])
 
   const openCreateModal = () => {
     resetCreateForm()
@@ -265,7 +283,7 @@ export default function UsersPage() {
       return
     }
 
-    if (!createPassword || createPassword.length < 6) {
+    if (!createNoLogin && (!createPassword || createPassword.length < 6)) {
       setError('Password must be at least 6 characters')
       return
     }
@@ -279,7 +297,7 @@ export default function UsersPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: createEmail.trim(),
-          password: createPassword,
+          ...(createNoLogin ? { no_login: true } : { password: createPassword }),
           full_name: createFullName.trim(),
           phone: createPhone.trim() || null,
           role: formRole,
@@ -313,6 +331,17 @@ export default function UsersPage() {
 
   const handleEdit = async (user: UserWithDetails) => {
     setEditingUser(user)
+    setEditNoLogin(user.crm_login === false)
+    editingIdRef.current = user.id
+    void fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, action: 'login_state' }) })
+      .then(async (r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || editingIdRef.current !== user.id) return
+        if (d.state === 'off') setEditNoLogin(true)
+        if (d.state === 'on') setEditNoLogin(false)
+        if (typeof d.canTurnOnLogin === 'boolean') setCanTurnOnLogin(d.canTurnOnLogin)
+      })
+      .catch(() => undefined)
     setFormRole(user.role as UserRole)
     setFormCustomRoleId(user.custom_role_id || '')
     setFormTeamId(user.team_id || '')
@@ -390,6 +419,8 @@ export default function UsersPage() {
       })
 
       if (response.ok) {
+        const body = await response.json().catch(() => ({}))
+        if (body?.warning) toast.error(body.warning)
         await loadData()
       } else {
         const err = await response.json().catch(() => ({}))
@@ -404,6 +435,23 @@ export default function UsersPage() {
     const action = user.active ? 'deactivate' : 'activate'
     if (!(await confirmDialog({ title: `${action.charAt(0).toUpperCase() + action.slice(1)} ${user.full_name || 'this user'}?` }))) return
     await setUserActive(user, !user.active)
+  }
+
+  // Owner only (the same rule the route enforces): lift the no-login ban and email them a link to set a password.
+  const handleTurnOnLogin = async (user: UserWithDetails) => {
+    if (!(await confirmDialog({ title: `Turn on a CRM login for ${user.full_name || user.email}?`, description: `They get an email at ${user.email} to set a password.` }))) return
+    try {
+      const response = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, action: 'enable_login' }) })
+      const data = await response.json().catch(() => ({}))
+      if (response.ok) {
+        toast.success(data.message || 'Login turned on')
+        await loadData()
+        setEditingUser((u) => (u && u.id === user.id ? { ...u, crm_login: true } : u))
+        setEditNoLogin(false)
+      } else toast.error(data.error || 'Could not turn on their login')
+    } catch {
+      toast.error('Could not turn on their login')
+    }
   }
 
   const handleSendPasswordReset = async (user: UserWithDetails) => {
@@ -678,6 +726,7 @@ export default function UsersPage() {
                       <div>
                         <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
                         <p className="text-sm text-gray-700 break-all">{user.email}</p>
+                        {user.crm_login === false && <p className="text-xs font-semibold text-ink">No login · pay emails only</p>}
                       </div>
                     </div>
                     <span className={`px-2 py-1 rounded text-xs font-medium ${
@@ -730,6 +779,7 @@ export default function UsersPage() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                       </svg>
                     </button>
+                    {user.crm_login !== false && (
                     <button
                       onClick={() => handleSendPasswordReset(user)}
                       className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
@@ -739,6 +789,7 @@ export default function UsersPage() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
                       </svg>
                     </button>
+                    )}
                     <button
                       onClick={() => handleToggleActive(user)}
                       className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
@@ -789,6 +840,7 @@ export default function UsersPage() {
                           <div className="min-w-0">
                             <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
                             <p className="text-sm text-gray-700 break-all" title={user.email ?? undefined}>{user.email}</p>
+                            {user.crm_login === false && <p className="text-xs font-semibold text-ink">No login · pay emails only</p>}
                             <p className="2xl:hidden text-sm text-gray-700">
                               {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
                               <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'} dashboard</span>
@@ -847,6 +899,7 @@ export default function UsersPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                             </svg>
                           </button>
+                          {user.crm_login !== false && (
                           <button
                             onClick={() => handleSendPasswordReset(user)}
                             className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
@@ -856,6 +909,7 @@ export default function UsersPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
                             </svg>
                           </button>
+                          )}
                           <button
                             onClick={() => handleToggleActive(user)}
                             className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
@@ -952,7 +1006,36 @@ export default function UsersPage() {
                       />
                     </div>
 
+                    {formRole === 'field_tech' && (
+                      <fieldset className="md:col-span-2">
+                        <legend className="block text-sm font-medium text-ink mb-2">Crew role</legend>
+                        <label className="flex min-h-tap items-center gap-3 text-sm text-ink">
+                          <input type="radio" name="crew-role" checked={createCrewLead} onChange={() => setCreateCrewLead(true)} className="h-5 w-5" />
+                          <span><span className="font-medium">Crew lead</span> · signs in and clocks the crew</span>
+                        </label>
+                        <label className="flex min-h-tap items-center gap-3 text-sm text-ink">
+                          <input type="radio" name="crew-role" checked={!createCrewLead} onChange={() => setCreateCrewLead(false)} className="h-5 w-5" />
+                          <span><span className="font-medium">Crew member</span> · no sign-in, gets pay emails</span>
+                        </label>
+                      </fieldset>
+                    )}
+
                     <div className="md:col-span-2">
+                      <label className="flex min-h-tap items-start gap-3 text-sm text-ink">
+                        <input
+                          type="checkbox"
+                          checked={createNoLogin}
+                          onChange={(e) => setCreateNoLogin(e.target.checked)}
+                          className="mt-0.5 h-5 w-5"
+                        />
+                        <span>
+                          <span className="font-medium">No CRM login (pay emails only)</span>
+                          <span className="block text-xs text-gray-700">They can&apos;t sign in and get no invite. Their email is used for pay previews. An owner can turn on a login later.</span>
+                        </span>
+                      </label>
+                    </div>
+
+                    {!createNoLogin && <div className="md:col-span-2">
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Temporary Password *
                       </label>
@@ -966,7 +1049,7 @@ export default function UsersPage() {
                       <p className="mt-1 text-xs text-gray-700">
                         User can change this after first login
                       </p>
-                    </div>
+                    </div>}
                   </div>
 
                   {/* Role Preset Selection */}
@@ -1378,8 +1461,24 @@ export default function UsersPage() {
                   user={{ id: editingUser.id, full_name: editingUser.full_name, email: editingUser.email }}
                 />
 
+                {editNoLogin && (
+                  <div className="rounded-lg border border-gray-300 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-medium text-ink">No CRM login</h3>
+                        <p className="text-xs text-gray-700 mt-0.5">They can&apos;t sign in. Pay previews go to {editingUser.email}.</p>
+                      </div>
+                      {canTurnOnLogin ? (
+                        <button type="button" onClick={() => handleTurnOnLogin(editingUser)} className="min-h-tap px-3 py-1.5 bg-brand-700 text-white text-sm rounded-lg hover:bg-brand-800">Turn on login</button>
+                      ) : (
+                        <p className="text-xs text-ink">Ask an owner to turn on a login.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Password Reset Section */}
-                <div className="bg-blue-50 rounded-lg p-4">
+                {!editNoLogin && <div className="bg-blue-50 rounded-lg p-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-medium text-gray-700">Password Reset</h3>
@@ -1418,7 +1517,7 @@ export default function UsersPage() {
                       {sendingReset ? 'Sending...' : 'Send Reset'}
                     </button>
                   </div>
-                </div>
+                </div>}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Custom Role (Recommended)

@@ -145,12 +145,17 @@ export type PaySheet = {
   carried: number
   preview: boolean
   showMath: boolean
+  /** Employee copy (pay preview email): no customer, street, office reason or commission math; job number only. */
+  employeeCopy?: boolean
   /** One line per fix / withholding with a typed reason ("26-0037 · Withholding: …"). Printed always, whatever show math says (Nathan, 2026-12-03); commission math stays show-math-only. Absent when there are none. */
   notes?: string[]
 }
 
 /** One person's sheet from the week's own lines. Pure. A zero line is left off; the running total follows the line order. */
-export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWeekPerson, settings: Pick<PaySheetSettings, 'labels' | 'showMath'>): PaySheet {
+export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWeekPerson, settings: Pick<PaySheetSettings, 'labels' | 'showMath'>, opts: { employeeCopy?: boolean } = {}): PaySheet {
+  // Employee copy (pay preview emails leave the CRM): same lines and totals, but no customer, street, office reason or math that can
+  // carry a job's price (commission base); only an hourly line keeps its own hours × rate when the company shows math.
+  const emp = opts.employeeCopy === true
   let running = 0
   const rows: PaySheetRow[] = []
   const notes: string[] = []
@@ -159,13 +164,19 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
     running = Math.round((running + l.amount) * 100) / 100
     // A line tied to a job names its customer and street; one with no job says what it is for, so no row is left blank.
     const payType = payTypeLabel(l, settings.labels)
+    if (emp) {
+      const job = l.jobId && l.jobNumber ? `Job ${l.jobNumber}` : ''
+      const what = job ? '' : l.kind === 'Adjustment' && SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : payType
+      rows.push({ customer: what, address: '', ...(job ? { job } : {}), payType, amount: l.amount, running, ...(settings.showMath && l.kind === 'Hourly' && l.math ? { math: l.math } : {}) })
+      continue
+    }
     const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : settings.showMath ? shortReason(l.math, payType) : payType) : '')
     const job = l.jobId ? jobLineLabel(l) : ''
     const reason = l.kind === 'Adjustment' && isTypedAdjustmentKind(l.adjustmentKind) ? (l.math ?? '').trim() : ''
     if (reason) notes.push(`${[l.jobNumber, payType].filter(Boolean).join(' · ')}: ${reason}`)
     rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), ...(job ? { job } : {}), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }
-  return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath, ...(notes.length ? { notes } : {}) }
+  return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath, ...(emp ? { employeeCopy: true } : {}), ...(notes.length ? { notes } : {}) }
 }
 
 /** First_Last_Pay_Sheet_YYYY-MM-DD.pdf (the pay date). */

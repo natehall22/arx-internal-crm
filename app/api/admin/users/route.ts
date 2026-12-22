@@ -6,8 +6,9 @@ import { isMissingColumn } from '@/lib/supabase/errors'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
-import { isSuperAdmin } from '@/lib/super-admin'
+import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
+import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN } from '@/lib/crm-login'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -128,6 +129,8 @@ export async function GET(request: NextRequest) {
       permissionPresets: presetsRes.data || [],
       currentUserOrgId: profile.org_id,
       canLimitCategories: isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile),
+      // The same rule PATCH enable_login enforces (lib/crm-login.ts).
+      canTurnOnLogin: isOwnerProfile(profile),
       categories: await loadOrgCategories(adminClient, profile.org_id),
     })
   } catch (err) {
@@ -284,10 +287,18 @@ export async function PUT(request: NextRequest) {
         })
         if (banErr) console.error('Disable user: auth ban', banErr)
       } else {
-        const { error: unbanErr } = await adminClient.auth.admin.updateUserById(id, {
-          ban_duration: 'none',
-        })
-        if (unbanErr) console.error('Enable user: auth unban', unbanErr)
+        // Turning a no-login person back on keeps them unable to sign in (lib/crm-login.ts); unreadable = keep the ban (fail closed).
+        const login = await crmLoginState(adminClient, profile.org_id, id)
+        if (login === 'on') {
+          const { error: unbanErr } = await adminClient.auth.admin.updateUserById(id, {
+            ban_duration: 'none',
+          })
+          if (unbanErr) console.error('Enable user: auth unban', unbanErr)
+        } else {
+          const { error: keepErr } = await adminClient.auth.admin.updateUserById(id, { ban_duration: NO_LOGIN_BAN })
+          if (keepErr) console.error('Enable user: keep no-login ban', keepErr)
+          if (login === 'unknown') return NextResponse.json({ success: true, warning: 'Turned on, but sign-in stays off: their login could not be checked. Use Turn on login if they should sign in.' })
+        }
       }
     } catch (authSyncErr) {
       console.error('Auth ban sync for user', id, authSyncErr)
@@ -330,19 +341,40 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json()
     const { userId, action } = body
 
-    if (!userId || action !== 'reset_password') {
+    if (!userId || !['reset_password', 'enable_login', 'login_state'].includes(action)) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
     }
 
     // Verify target user is in same org
     const { data: targetUser } = await adminClient
       .from('users')
-      .select('org_id, email')
+      .select('org_id, email, active')
       .eq('id', userId)
       .single()
 
     if (!targetUser || targetUser.org_id !== profile.org_id) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    // No-login people (pay emails only, lib/crm-login.ts): a reset link would not let them in; only an owner turns a login on.
+    const login = await crmLoginState(adminClient, profile.org_id, userId)
+    // The edit sheet asks this (works before the crm_login column exists: the auth marker answers).
+    if (action === 'login_state') return NextResponse.json({ state: login, canTurnOnLogin: isOwnerProfile(profile) })
+    if (action === 'enable_login') {
+      if (!isOwnerProfile(profile)) return NextResponse.json({ error: 'Only an owner can turn on a CRM login.' }, { status: 403 })
+      if (targetUser.active === false) return NextResponse.json({ error: 'Turn this person back on first.' }, { status: 409 })
+      if (login === 'on') return NextResponse.json({ success: true, message: 'They already have a login' })
+      if (!(await enableCrmLogin(adminClient, profile.org_id, userId))) return NextResponse.json({ error: 'Could not turn on their login' }, { status: 500 })
+      const sentLogin = await sendPasswordResetEmail(adminClient, {
+        orgId: targetUser.org_id,
+        email: targetUser.email,
+        intro: 'You can now sign in. Use the button below to set your password.',
+      })
+      return NextResponse.json({ success: true, message: sentLogin.ok ? 'Login turned on. They were emailed a link to set a password.' : 'Login turned on, but the email could not be sent. Use Send Reset.' })
+    }
+    // 'unknown' (auth unreadable twice) does not block an ordinary reset: the sign-in ban still keeps a no-login person out.
+    if (login === 'off') {
+      return NextResponse.json({ error: 'This person has no CRM login. An owner can turn one on.', code: 'no_login' }, { status: 409 })
     }
 
     const sent = await sendPasswordResetEmail(adminClient, {

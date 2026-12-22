@@ -44,6 +44,7 @@ import {
   localYmd,
   localTimeToInstant,
   paidTime,
+  paidTimeByDay,
   readTimeTrackingSettings,
   resolveTapTime,
   splitOvertime,
@@ -54,6 +55,7 @@ import {
   type ClockTap,
   type EntryEdit,
   type Interval,
+  type PaidDay,
   type TimeEntry,
   type TimeKind,
   type TimeTrackingSettings,
@@ -1360,6 +1362,8 @@ export type TimeListPerson = {
   warnings: TimeWarning[]
   /** Days that have a day clock (empty for old days / crews that never tapped Start day). */
   days: TimeDayView[]
+  /** Paid time by local day (job time, paid drive, lunch): pay previews. Display only. */
+  byDay: PaidDay[]
   entries: TimeListEntry[]
 }
 
@@ -1474,6 +1478,7 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
       typedHours: typedAside.has(userId) ? typedAside.get(userId)! : null,
       warnings: weekWarnings(entries, { timeZone: config.timeZone, settings: config.settings, weekFrom: from, weekTo: to, now: now.getTime() }),
       days: dayViews(shown, view, config.timeZone, from, to),
+      byDay: paidTimeByDay(t, from, to, config.timeZone),
       entries: shown.map((e) => ({ ...view(e), tappedBy: e.tappedBy ? names.get(e.tappedBy) ?? null : null })),
     })
   }

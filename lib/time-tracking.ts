@@ -393,6 +393,26 @@ export function paidTime(entries: TimeEntry[], opts: { timeZone: string; now?: n
 }
 
 /**
+ * One person's paid time split by local day (company zone), inside [from, to]: `paidSeconds` (what payroll pays that day),
+ * `driveSeconds` (the paid drive between stops inside it), `jobSeconds` (paid minus drive: on the job, in the shop) and
+ * `breakSeconds` (lunch, never paid). Days with nothing are left out. Display only (pay previews); pay itself is never re-added from
+ * it. Pure.
+ */
+export type PaidDay = { day: string; paidSeconds: number; jobSeconds: number; driveSeconds: number; breakSeconds: number }
+export function paidTimeByDay(t: Pick<PaidTime, 'paid' | 'travel' | 'breaks'>, from: number, to: number, timeZone: string): PaidDay[] {
+  const out: PaidDay[] = []
+  const paidDrive = subtractIntervals(t.travel, subtractIntervals(t.travel, t.paid))
+  for (const w of localDayWindows(from, to, timeZone)) {
+    const paidSeconds = totalSeconds(clipIntervals(t.paid, w.start, w.end))
+    const driveSeconds = totalSeconds(clipIntervals(paidDrive, w.start, w.end))
+    const breakSeconds = totalSeconds(clipIntervals(t.breaks, w.start, w.end))
+    if (paidSeconds <= 0 && breakSeconds <= 0) continue
+    out.push({ day: w.day, paidSeconds, jobSeconds: Math.max(0, paidSeconds - driveSeconds), driveSeconds, breakSeconds })
+  }
+  return out
+}
+
+/**
  * The local days that have a day clock, keyed on the shift's START day only (a 10 PM – 2 AM shift is Monday's day; Tuesday
  * morning's job taps are not inside "a day that has a day clock"). Same rule as hourly billing's day.
  */

@@ -6,7 +6,11 @@
  *
  * The new person always joins the caller's own company (`profile.org_id`); there is no way to name another one here.
  */
+import { randomBytes } from 'node:crypto'
+
 import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { NO_LOGIN_BAN, writeCrmLoginColumn } from '@/lib/crm-login'
 
 import { actorIsOwner, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -40,7 +44,13 @@ export async function foreignOrgRef(adminClient: SupabaseClient, orgId: string, 
 
 export type TeamMemberInput = {
   email: string
-  password: string
+  /** Not needed (ignored) with `no_login`. */
+  password?: string
+  /**
+   * No CRM login (pay emails only; Nathan 2026-12-22, crew members): the auth user gets a random password nobody sees and the auth
+   * ban, no invite or reset email is sent, and no permissions are granted. An owner turns a login on later (lib/crm-login.ts).
+   */
+  no_login?: boolean
   full_name: string
   phone?: string | null
   role?: string | null
@@ -64,13 +74,22 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
   if (!profile || !canAddTeamMembers(profile.role)) {
     return { ok: false, status: 403, error: 'Forbidden - Admin access required', reason: 'forbidden' }
   }
-  const { email, password, full_name, phone, role, custom_role_id, team_id, region_id, manager_user_id, permission_ids, canvass_pin_visibility, dashboard_view } = input
+  const { email, full_name, phone, role, custom_role_id, team_id, region_id, manager_user_id, canvass_pin_visibility, dashboard_view } = input
+  const noLogin = input.no_login === true
+  // No login: nobody (not even the person adding them) knows the password, and no permissions are handed out.
+  const password = noLogin ? randomBytes(32).toString('base64url') : input.password
+  const permission_ids = noLogin ? [] : input.permission_ids
 
-  if (!email || !password || !full_name) {
-    return { ok: false, status: 400, error: 'Email, password, and full name are required', reason: 'bad_input' }
-  }
-  if (password.length < 6) {
-    return { ok: false, status: 400, error: 'Password must be at least 6 characters', reason: 'bad_input' }
+  if (noLogin) {
+    if (!email || !full_name) return { ok: false, status: 400, error: 'Email and full name are required (the email is where their pay previews go)', reason: 'bad_input' }
+    if (isOrgSuperuserRoleSlug(role) || role === 'owner') return { ok: false, status: 400, error: 'An admin or owner needs a CRM login', reason: 'bad_input' }
+  } else {
+    if (!email || !password || !full_name) {
+      return { ok: false, status: 400, error: 'Email, password, and full name are required', reason: 'bad_input' }
+    }
+    if (password.length < 6) {
+      return { ok: false, status: 400, error: 'Password must be at least 6 characters', reason: 'bad_input' }
+    }
   }
 
   const targetOrgId: string = profile.org_id
@@ -86,11 +105,13 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
 
   const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
     email,
-    password,
+    password: password as string,
     email_confirm: true,
     user_metadata: {
       full_name,
     },
+    // No login: banned from the first second (the ban a deactivated person gets) and marked, so a reactivation never lifts it.
+    ...(noLogin ? { ban_duration: NO_LOGIN_BAN, app_metadata: { crm_login: false } } : {}),
   })
 
   if (authError) {
@@ -126,6 +147,8 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
     await adminClient.auth.admin.deleteUser(authData.user.id)
     return { ok: false, status: 500, error: `Failed to create user profile: ${profileError.message}`, reason: 'profile_failed' }
   }
+  // Own update after the insert (never in it): a database without the column still adds the person (the auth marker carries it).
+  if (noLogin) await writeCrmLoginColumn(adminClient, targetOrgId, authData.user.id, false)
 
   // Money permissions can only be given by an owner (use Settings > Money access).
   const requestedPermissionIds: string[] = Array.isArray(permission_ids) ? permission_ids : []
