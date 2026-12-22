@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fetchSolarRgbOverlayPayload } from '@/lib/solar-rgb-overlay'
+import { googleMapsServerKey } from '@/lib/google-server-key'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'lat, lng required' }, { status: 400 })
     }
 
-    const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+    const apiKey = googleMapsServerKey()
     if (!apiKey) {
       return NextResponse.json({ error: 'Google Maps API key missing' }, { status: 500 })
     }

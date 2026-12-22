@@ -174,6 +174,6 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  console.log('LOGIN success for', email, '- redirecting to', nextPath)
+  console.log('LOGIN success for user', data.session!.user.id, '- redirecting to', nextPath)
   return res
 }
