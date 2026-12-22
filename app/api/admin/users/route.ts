@@ -341,7 +341,7 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json()
     const { userId, action } = body
 
-    if (!userId || (action !== 'reset_password' && action !== 'enable_login')) {
+    if (!userId || !['reset_password', 'enable_login', 'login_state'].includes(action)) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
     }
 
@@ -358,6 +358,8 @@ export async function PATCH(request: NextRequest) {
 
     // No-login people (pay emails only, lib/crm-login.ts): a reset link would not let them in; only an owner turns a login on.
     const login = await crmLoginState(adminClient, profile.org_id, userId)
+    // The edit sheet asks this (works before the crm_login column exists: the auth marker answers).
+    if (action === 'login_state') return NextResponse.json({ state: login, canTurnOnLogin: isOwnerProfile(profile) })
     if (action === 'enable_login') {
       if (!isOwnerProfile(profile)) return NextResponse.json({ error: 'Only an owner can turn on a CRM login.' }, { status: 403 })
       if (targetUser.active === false) return NextResponse.json({ error: 'Turn this person back on first.' }, { status: 409 })
@@ -370,7 +372,8 @@ export async function PATCH(request: NextRequest) {
       })
       return NextResponse.json({ success: true, message: sentLogin.ok ? 'Login turned on. They were emailed a link to set a password.' : 'Login turned on, but the email could not be sent. Use Send Reset.' })
     }
-    if (login !== 'on') {
+    // 'unknown' (auth unreadable twice) does not block an ordinary reset: the sign-in ban still keeps a no-login person out.
+    if (login === 'off') {
       return NextResponse.json({ error: 'This person has no CRM login. An owner can turn one on.', code: 'no_login' }, { status: 409 })
     }
 

@@ -12,6 +12,7 @@ import { padPasswordResetAnswer } from '@/lib/password-reset-timing'
 import { sendPasswordResetEmail } from '@/lib/password-reset-email'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
 import { createServiceClient } from '@/lib/supabase/service'
+import { crmLoginState } from '@/lib/crm-login'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -63,13 +64,14 @@ export async function POST(req: NextRequest) {
         // On a company's address only that company's users are looked up; on the open (legacy) address any company's user may
         // ask, and the link goes to their own company's address.
         // org-scope-ok: open fence = the legacy shared address, unfenced on purpose during the overlap (same rule as login)
-        let query = admin.from('users').select('org_id, email, active').ilike('email', pattern)
+        let query = admin.from('users').select('id, org_id, email, active').ilike('email', pattern)
         if (fence.kind !== 'open') query = query.eq('org_id', fence.orgId)
         const { data: rows } = await query.limit(5)
         const person = (rows ?? []).find(
           (r) => String(r.email ?? '').toLowerCase() === email && r.active !== false && r.org_id && fenceAllowsOrg(fence, r.org_id as string)
         )
-        if (person) {
+        // A person with no CRM login (pay emails only) gets nothing; the answer is the same as for any email.
+        if (person && (await crmLoginState(admin, person.org_id as string, String(person.id))) !== 'off') {
           await sendPasswordResetEmail(admin, {
             orgId: person.org_id as string,
             email: String(person.email),

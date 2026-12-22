@@ -179,16 +179,14 @@ export type PreviewSend = { version: string; status: 'sent' | 'sending' | 'faile
 export type PayPreviewState = {
   /** Per person: their sends this week, newest first. */
   sends: Record<string, PreviewSend[]>
-  /** People (ids) who can't get a preview: no valid email, or switched off. */
+  /** People (ids) who can't get a preview: no valid email. (Someone who left still gets one for an open week with their pay on it.) */
   noEmail: string[]
-  inactive: string[]
   schedule: PayPreviewSchedule
   canEditSchedule: boolean
 }
 
 export type PersonPreviewStatus =
   | { kind: 'no_email' }
-  | { kind: 'inactive' }
   | { kind: 'sent'; atWords: string | null }
   | { kind: 'changed'; atWords: string | null }
   | { kind: 'sending' }
@@ -196,8 +194,7 @@ export type PersonPreviewStatus =
   | { kind: 'not_sent' }
 
 /** One person's line on Pay this week ("Preview sent 8:31 AM" / "Changed since preview" / "No email"). Pure. */
-export function personPreviewStatus(state: Pick<PayPreviewState, 'sends' | 'noEmail' | 'inactive'>, userId: string, currentVersion: string): PersonPreviewStatus {
-  if (state.inactive.includes(userId)) return { kind: 'inactive' }
+export function personPreviewStatus(state: Pick<PayPreviewState, 'sends' | 'noEmail'>, userId: string, currentVersion: string): PersonPreviewStatus {
   if (state.noEmail.includes(userId)) return { kind: 'no_email' }
   const sends = state.sends[userId] ?? []
   const current = sends.find((s) => s.version === currentVersion)

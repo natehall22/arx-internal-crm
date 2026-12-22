@@ -34,7 +34,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     ink(c.text)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(10)
-    doc.text('Job · customer · address', cols.customer + 6, y)
+    doc.text(sheet.employeeCopy ? 'Job / pay' : 'Job · customer · address', cols.customer + 6, y)
     doc.text('Pay type', cols.type, y)
     if (sheet.showMath) doc.text('How', cols.math, y)
     doc.text('Amount', cols.amount, y, { align: 'right' })

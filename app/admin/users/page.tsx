@@ -1,7 +1,7 @@
 'use client'
 
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import Link from 'next/link'
@@ -11,6 +11,7 @@ import type { User, Team, Region, UserRole, CustomRole } from '@/lib/types/datab
 import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgreementPanel'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
 import { activeCategories, type Category } from '@/lib/categories'
 import { NO_CATEGORY } from '@/lib/category-scope'
@@ -94,9 +95,13 @@ export default function UsersPage() {
   const [createFullName, setCreateFullName] = useState('')
   const [createPhone, setCreatePhone] = useState('')
   const [createPassword, setCreatePassword] = useState('')
-  // "No CRM login (pay emails only)": on by default for a Field Tech (crew member), off for every other role.
+  // "No CRM login (pay emails only)": the one default rule (lib/crm-login-rule.ts) — a crew member who is not a lead has none.
   const [createNoLogin, setCreateNoLogin] = useState(false)
+  const [createCrewLead, setCreateCrewLead] = useState(false)
   const [canTurnOnLogin, setCanTurnOnLogin] = useState(false)
+  // The person being edited has no CRM login: asked from the server (the auth marker answers even before the crm_login column exists).
+  const [editNoLogin, setEditNoLogin] = useState(false)
+  const editingIdRef = useRef<string | null>(null)
   const [selectedPreset, setSelectedPreset] = useState<string>('')
   const [createPermissions, setCreatePermissions] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
@@ -207,6 +212,7 @@ export default function UsersPage() {
     setCreatePhone('')
     setCreatePassword('')
     setCreateNoLogin(false)
+    setCreateCrewLead(false)
     setFormRole('sales_rep')
     setFormCustomRoleId('')
     setFormTeamId('')
@@ -219,10 +225,10 @@ export default function UsersPage() {
     setError(null)
   }
 
-  // A crew member (Field Tech) gets no login by default; the box can still be changed after.
+  // The default follows the role and the crew-lead choice; the box can still be changed after.
   useEffect(() => {
-    if (showCreateModal) setCreateNoLogin(formRole === 'field_tech')
-  }, [formRole, showCreateModal])
+    if (showCreateModal) setCreateNoLogin(defaultsToNoLogin({ role: formRole, crewLead: createCrewLead }))
+  }, [formRole, createCrewLead, showCreateModal])
 
   const openCreateModal = () => {
     resetCreateForm()
@@ -325,6 +331,17 @@ export default function UsersPage() {
 
   const handleEdit = async (user: UserWithDetails) => {
     setEditingUser(user)
+    setEditNoLogin(user.crm_login === false)
+    editingIdRef.current = user.id
+    void fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, action: 'login_state' }) })
+      .then(async (r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || editingIdRef.current !== user.id) return
+        if (d.state === 'off') setEditNoLogin(true)
+        if (d.state === 'on') setEditNoLogin(false)
+        if (typeof d.canTurnOnLogin === 'boolean') setCanTurnOnLogin(d.canTurnOnLogin)
+      })
+      .catch(() => undefined)
     setFormRole(user.role as UserRole)
     setFormCustomRoleId(user.custom_role_id || '')
     setFormTeamId(user.team_id || '')
@@ -430,6 +447,7 @@ export default function UsersPage() {
         toast.success(data.message || 'Login turned on')
         await loadData()
         setEditingUser((u) => (u && u.id === user.id ? { ...u, crm_login: true } : u))
+        setEditNoLogin(false)
       } else toast.error(data.error || 'Could not turn on their login')
     } catch {
       toast.error('Could not turn on their login')
@@ -988,6 +1006,20 @@ export default function UsersPage() {
                       />
                     </div>
 
+                    {formRole === 'field_tech' && (
+                      <fieldset className="md:col-span-2">
+                        <legend className="block text-sm font-medium text-ink mb-2">Crew role</legend>
+                        <label className="flex min-h-tap items-center gap-3 text-sm text-ink">
+                          <input type="radio" name="crew-role" checked={createCrewLead} onChange={() => setCreateCrewLead(true)} className="h-5 w-5" />
+                          <span><span className="font-medium">Crew lead</span> · signs in and clocks the crew</span>
+                        </label>
+                        <label className="flex min-h-tap items-center gap-3 text-sm text-ink">
+                          <input type="radio" name="crew-role" checked={!createCrewLead} onChange={() => setCreateCrewLead(false)} className="h-5 w-5" />
+                          <span><span className="font-medium">Crew member</span> · no sign-in, gets pay emails</span>
+                        </label>
+                      </fieldset>
+                    )}
+
                     <div className="md:col-span-2">
                       <label className="flex min-h-tap items-start gap-3 text-sm text-ink">
                         <input
@@ -1429,7 +1461,7 @@ export default function UsersPage() {
                   user={{ id: editingUser.id, full_name: editingUser.full_name, email: editingUser.email }}
                 />
 
-                {editingUser.crm_login === false && (
+                {editNoLogin && (
                   <div className="rounded-lg border border-gray-300 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -1446,7 +1478,7 @@ export default function UsersPage() {
                 )}
 
                 {/* Password Reset Section */}
-                {editingUser.crm_login !== false && <div className="bg-blue-50 rounded-lg p-4">
+                {!editNoLogin && <div className="bg-blue-50 rounded-lg p-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-medium text-gray-700">Password Reset</h3>

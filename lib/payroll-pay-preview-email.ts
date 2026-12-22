@@ -33,7 +33,7 @@ import {
   resolveRecipients,
   STALE_CLAIM_MS,
 } from '@/lib/payroll-accounting-email'
-import { loadPayWeek, resolvePayWeekPeriod, type PayWeek, type PayWeekPerson } from '@/lib/payroll-pay-week'
+import { findCurrentPayWeekPeriod, loadPayWeek, type PayWeek, type PayWeekPerson } from '@/lib/payroll-pay-week'
 import {
   autoPreviewDue,
   PAY_PREVIEW_SETTINGS_KEY,
@@ -63,7 +63,8 @@ const SEND_CONCURRENCY = 3
 export type PreviewPersonResult = {
   userId: string
   name: string
-  status: 'sent' | 'updated' | 'already_sent' | 'sending' | 'no_email' | 'inactive' | 'failed'
+  /** `approved`: the week was approved while the previews were going out; that person was not emailed. */
+  status: 'sent' | 'updated' | 'already_sent' | 'sending' | 'no_email' | 'approved' | 'failed'
 }
 
 export type PayPreviewSendResult =
@@ -133,16 +134,17 @@ export async function sendPayPreviews(
   const replyTo = await replyToFor(admin, orgId, brand.email)
 
   // Only people who will really be emailed get a PDF; loaded lazily so nothing heavy runs for a week with no one to email.
+  // Someone who left but still has pay lines on this OPEN week (their last check) still gets their preview.
   const sendable = people.filter((p) => {
     const u = users.get(p.userId)
-    return u && u.active !== false && validEmailOrNull(u.email)
+    return u && validEmailOrNull(u.email)
   })
   let sheets = new Map<string, { filename: string; pdf: Buffer }>()
   if (sendable.length) {
     try {
       const { renderPaySheets } = await import('@/lib/payroll-pay-sheet-server')
       const only: PayWeek = { ...week, people: sendable }
-      sheets = new Map((await renderPaySheets(admin, orgId, only, { now })).filter((s) => s.userId).map((s) => [s.userId as string, s]))
+      sheets = new Map((await renderPaySheets(admin, orgId, only, { now, employeeCopy: true })).filter((s) => s.userId).map((s) => [s.userId as string, s]))
     } catch (e) {
       console.error('pay preview: pay sheets not rendered (sending without them)', (e as Error)?.message || e)
     }
@@ -151,8 +153,7 @@ export async function sendPayPreviews(
   const sendOne = async (p: PayWeekPerson): Promise<PreviewPersonResult> => {
     const u = users.get(p.userId)
     const base = { userId: p.userId, name: p.name }
-    if (!u || u.active === false) return { ...base, status: 'inactive' }
-    const to = validEmailOrNull(u.email)?.toLowerCase()
+    const to = validEmailOrNull(u?.email)?.toLowerCase()
     if (!to) return { ...base, status: 'no_email' }
     const version = payPreviewVersion(p)
     const key = payPreviewKey(periodId, p.userId, version)
@@ -165,6 +166,12 @@ export async function sendPayPreviews(
     }
     if (claim.kind === 'sent') return { ...base, status: 'already_sent' }
     if (claim.kind === 'sending') return { ...base, status: 'sending' }
+    // Claim, then check: the week may have been approved while earlier people were being emailed. Release the claim and skip.
+    const { data: still } = await orgDb(admin, orgId).from('payroll_periods').select('status').eq('id', periodId).maybeSingle()
+    if ((still as { status?: string } | null)?.status !== 'open') {
+      await finishClaim(admin, orgId, claim.rowId, 'failed', new Date())
+      return { ...base, status: 'approved' }
+    }
     const updated = sentKeys.some((k) => k.startsWith(`${payPreviewKeyPrefix(periodId)}${p.userId}:`) && k !== key)
     const sheet = sheets.get(p.userId)
     const at = new Date()
@@ -206,7 +213,7 @@ export async function sendPayPreviews(
   return {
     ok: true,
     sent: results.filter((r) => r.status === 'sent' || r.status === 'updated').length,
-    skipped: results.filter((r) => r.status === 'no_email' || r.status === 'inactive' || r.status === 'already_sent' || r.status === 'sending').length,
+    skipped: results.filter((r) => r.status === 'no_email' || r.status === 'approved' || r.status === 'already_sent' || r.status === 'sending').length,
     failed: results.filter((r) => r.status === 'failed').length,
     people: results,
   }
@@ -225,7 +232,7 @@ export async function loadPayPreviewState(admin: SupabaseClient, orgId: string, 
   const db = orgDb(admin, orgId)
   const [{ data: rows }, { data: users }, { data: org }] = await Promise.all([
     db.from(LEDGER).select('blast_type, recipients_sent, claimed_at, sent_at').like('blast_type', `${payPreviewKeyPrefix(periodId)}%`).order('claimed_at', { ascending: false }).limit(2000),
-    db.from('users').select('id, email, active').limit(5000),
+    db.from('users').select('id, email').limit(5000),
     admin.from('orgs').select('timezone, settings').eq('id', orgId).maybeSingle(),
   ])
   const tz = orgTimeZone((org as { timezone?: unknown } | null)?.timezone)
@@ -239,12 +246,37 @@ export async function loadPayPreviewState(admin: SupabaseClient, orgId: string, 
     ;(sends[userId] ??= []).push({ version, status, atWords })
   }
   const noEmail: string[] = []
-  const inactive: string[] = []
-  for (const u of (users ?? []) as Array<{ id: string; email: string | null; active: boolean | null }>) {
-    if (u.active === false) inactive.push(u.id)
-    else if (!validEmailOrNull(u.email)) noEmail.push(u.id)
-  }
-  return { sends, noEmail, inactive, schedule: readPayPreviewSchedule((org as { settings?: unknown } | null)?.settings), canEditSchedule: isSuperAdmin(actor) }
+  for (const u of (users ?? []) as Array<{ id: string; email: string | null }>) if (!validEmailOrNull(u.email)) noEmail.push(u.id)
+  return { sends, noEmail, schedule: readPayPreviewSchedule((org as { settings?: unknown } | null)?.settings), canEditSchedule: isSuperAdmin(actor) }
+}
+
+/**
+ * "Add email" on a No email row (payroll admins and owners): fills `users.email` ONLY for a person who has none, so their next preview
+ * can go out. Never changes an existing email (that is the Users screen's admin-only edit, which also moves the sign-in) and never
+ * touches the sign-in itself. An address already used by another person is refused. Audited in the email ledger.
+ */
+export async function addPayEmail(admin: SupabaseClient, input: { orgId: string; actorUserId: string; userId: string; email: unknown }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const actor = await loadActor(admin, input.orgId, input.actorUserId)
+  if (!(await canHandleAccountingPay(admin, actor))) return { ok: false, status: 403, error: 'Only payroll admins can add a pay email.' }
+  const raw = typeof input.email === 'string' ? input.email.trim() : ''
+  const email = validEmailOrNull(raw)
+  if (!email || email !== raw) return { ok: false, status: 400, error: 'Enter a valid email address.' }
+  const { data: target } = await orgDb(admin, input.orgId).from('users').select('id, email').eq('id', input.userId).maybeSingle()
+  if (!target) return { ok: false, status: 404, error: 'Person not found' }
+  if (validEmailOrNull((target as { email?: string | null }).email)) return { ok: false, status: 409, error: 'They already have an email. Change it on the Users screen.' }
+  // org-scope-ok: emails are unique across every company (one sign-in table), so the duplicate check is global on purpose
+  const { data: taken } = await admin.from('users').select('id').ilike('email', email.replace(/[\\%_]/g, (c) => `\\${c}`)).neq('id', input.userId).limit(1)
+  if ((taken ?? []).length) return { ok: false, status: 409, error: 'That email is already used by someone else.' }
+  // Conditional on the value read (blank or not an email), so a change made meanwhile on the Users screen is never overwritten.
+  const cur = (target as { email?: string | null }).email ?? null
+  const upd = orgDb(admin, input.orgId).from('users').update({ email: email.toLowerCase() }).eq('id', input.userId)
+  const { data: updated, error } = await (cur === null ? upd.is('email', null) : upd.eq('email', cur)).select('id')
+  if (error) return { ok: false, status: 500, error: 'Could not save' }
+  if (!(updated ?? []).length) return { ok: false, status: 409, error: 'Their email changed just now. Reload and try again.' }
+  const at = new Date()
+  const { data: org } = await admin.from('orgs').select('timezone').eq('id', input.orgId).maybeSingle()
+  await ledgerAudit(admin, input.orgId, 'pay_preview_audit', { actorUserId: actor!.id, trigger: 'settings', result: `email_added-${input.userId}`, addresses: [email.toLowerCase()], sendDate: ymdInZone(at, orgTimeZone((org as { timezone?: unknown } | null)?.timezone)), at })
+  return { ok: true }
 }
 
 // ── Owner setting + the automatic weekly run ────────────────────────────────────────────────────────────────────────────────
@@ -269,11 +301,11 @@ export async function savePayPreviewSchedule(admin: SupabaseClient, input: { org
   return { ok: true, schedule }
 }
 
-export type AutoRunResult = { status: 'off' | 'not_due' | 'no_week' | 'already_ran' | 'owner_gone' | 'ran'; sent?: number; failed?: number }
+export type AutoRunResult = { status: 'off' | 'not_due' | 'no_week' | 'already_ran' | 'owner_gone' | 'skipped_approved' | 'ran'; sent?: number; failed?: number }
 
 /**
- * The hourly run for one company: on the owner's chosen local weekday, at or after the chosen hour, send previews for the week Pay
- * this week shows (only while it is still open). Once per week (ledger key `pay_preview_auto:<period>`), under the owner who turned
+ * The hourly run for one company: on the owner's chosen local weekday, at or after the chosen hour, send previews for the current
+ * week (the one that just ended; never created here), only while it is still open — an approved week is recorded as skipped. Once per week (ledger key `pay_preview_auto:<period>`), under the owner who turned
  * it on — if they are no longer an owner / payroll admin, nothing is sent. Then it is the same `sendPayPreviews`.
  */
 export async function runAutoPayPreviews(admin: SupabaseClient, org: { id: string; settings: unknown; timezone: string }, now: Date = new Date()): Promise<AutoRunResult> {
@@ -283,11 +315,16 @@ export async function runAutoPayPreviews(admin: SupabaseClient, org: { id: strin
   if (!autoPreviewDue(schedule, local)) return { status: 'not_due' }
   const owner = await loadActor(admin, org.id, schedule.savedBy)
   if (!isSuperAdmin(owner) || !(await canHandleAccountingPay(admin, owner))) return { status: 'owner_gone' }
-  // The week Pay this week opens on (never creates a week for a company that does not run payroll: the setting implies it does).
-  const period = await resolvePayWeekPeriod(admin, org.id, now)
-  if (!period || period.status !== 'open') return { status: 'no_week' }
+  // The CURRENT week (the one that just ended), never created here. Already approved: recorded as skipped so it shows in the ledger.
+  const period = await findCurrentPayWeekPeriod(admin, org.id, now)
+  if (!period) return { status: 'no_week' }
   const claim = await claimSend(admin, org.id, `pay_preview_auto:${period.id}`, period.weekEnding, now)
   if (claim.kind !== 'claimed') return { status: 'already_ran' }
+  if (period.status !== 'open') {
+    await finishClaim(admin, org.id, claim.rowId, { sent: 0 }, new Date())
+    await ledgerAudit(admin, org.id, 'pay_preview_audit', { periodId: period.id, actorUserId: owner!.id, trigger: 'auto', result: 'skipped_approved', addresses: [], sendDate: period.weekEnding, at: now })
+    return { status: 'skipped_approved' }
+  }
   const res = await sendPayPreviews(admin, { orgId: org.id, periodId: period.id, actorUserId: owner!.id, trigger: 'auto', now })
   // The weekly run is done either way (people who failed are shown on Pay this week with a Send button); a refusal is recorded failed.
   await finishClaim(admin, org.id, claim.rowId, res.ok ? { sent: res.sent } : 'failed', new Date())

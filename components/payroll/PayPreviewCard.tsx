@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
 import type { PayWeekPerson } from '@/lib/payroll-pay-week'
 import { payPreviewVersion, personPreviewStatus, previewPeople, scheduleWords, type PayPreviewState, type PersonPreviewStatus } from '@/lib/payroll-pay-preview'
@@ -23,8 +24,6 @@ function statusWords(s: PersonPreviewStatus): string {
       return "Couldn't send"
     case 'no_email':
       return 'No email'
-    case 'inactive':
-      return 'Not active'
     default:
       return 'Not sent'
   }
@@ -86,7 +85,6 @@ export default function PayPreviewCard({ periodId, people, refreshKey }: { perio
     count('changed') ? `${count('changed')} changed since preview` : null,
     count('failed') ? `${count('failed')} couldn't send` : null,
     count('no_email') ? `${count('no_email')} no email` : null,
-    count('inactive') ? `${count('inactive')} not active` : null,
     count('not_sent') ? `${count('not_sent')} not sent` : null,
   ].filter(Boolean).join(' · ')
 
@@ -116,6 +114,7 @@ export default function PayPreviewCard({ periodId, people, refreshKey }: { perio
               <span className="text-ui-base text-ink">{p.name}</span>
               <span className="flex items-center gap-2">
                 <span className={status.kind === 'failed' || status.kind === 'no_email' ? 'text-ui-sm font-semibold text-danger' : 'text-ui-sm text-ink'}>{statusWords(status)}</span>
+                {status.kind === 'no_email' ? <AddEmail userId={p.userId} onSaved={load} /> : null}
                 {status.kind === 'changed' || status.kind === 'failed' || status.kind === 'not_sent' ? (
                   <Button variant="secondary" size="sm" disabled={sending} onClick={() => send([p.userId])}>{status.kind === 'changed' ? 'Send update' : 'Send'}</Button>
                 ) : null}
@@ -123,9 +122,38 @@ export default function PayPreviewCard({ periodId, people, refreshKey }: { perio
             </li>
           ))}
         </ul>
-        {count('no_email') ? <p className="mt-1 text-ui-sm text-ink">Add an email on their profile (Settings → Users) and they will get the next preview.</p> : null}
       </details>
     </section>
+  )
+}
+
+/** "Add email" for someone with none (fills a missing email only; changing one stays on the Users screen). */
+function AddEmail({ userId, onSaved }: { userId: string; onSaved: () => Promise<void> }) {
+  const [open, setOpen] = React.useState(false)
+  const [email, setEmail] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  if (!open) return <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>Add email</Button>
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await fetch(API, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, email: email.trim() }) })
+      const body = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(body?.error || 'Could not save')
+      toast.success('Email added')
+      setOpen(false)
+      await onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Input type="email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@email.com" className="min-h-tap w-56" />
+      <Button size="sm" loading={busy} disabled={!email.trim()} onClick={save}>Save</Button>
+    </span>
   )
 }
 

@@ -42,6 +42,7 @@ jest.mock('@/lib/supabase/service', () => ({
 import { PATCH, POST, PUT } from '@/app/api/admin/users/route'
 import { createServiceClient } from '@/lib/supabase/service'
 import { NO_LOGIN_BAN } from '@/lib/crm-login'
+import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { createTeamMember } from '@/lib/team-member-create'
 
 const as = (id: string, role: string, extra: Record<string, unknown> = {}) => ({ authUser: { id, email: null }, profile: { id, org_id: 'org-a', role, active: true, ...extra } })
@@ -120,11 +121,32 @@ describe('turning people back on and turning a login on', () => {
   })
 
   it('an unreadable login state keeps the ban and says so', async () => {
-    getUserById.mockImplementationOnce(async () => ({ data: null, error: { message: 'down' } }) as never)
+    getUserById.mockImplementationOnce(async () => ({ data: null, error: { message: 'down' } }) as never).mockImplementationOnce(async () => ({ data: null, error: { message: 'down' } }) as never)
     delete user('u-crew')!.crm_login
     const res = await PUT(req('PUT', { id: 'u-crew', active: true }))
     expect((await res.json()).warning).toMatch(/sign-in stays off/)
     expect(updateUserById).toHaveBeenLastCalledWith('u-crew', { ban_duration: NO_LOGIN_BAN })
+  })
+
+  it('one failed auth read is retried', async () => {
+    getUserById.mockImplementationOnce(async () => ({ data: null, error: { message: 'blip' } }) as never)
+    delete user('u-crew')!.crm_login
+    await PUT(req('PUT', { id: 'u-crew', active: true }))
+    expect(updateUserById).toHaveBeenLastCalledWith('u-crew', { ban_duration: NO_LOGIN_BAN })
+  })
+
+  it('an unreadable login state never blocks an ordinary password reset (the sign-in ban still protects)', async () => {
+    getUserById.mockImplementationOnce(async () => ({ data: null, error: { message: 'down' } }) as never).mockImplementationOnce(async () => ({ data: null, error: { message: 'down' } }) as never)
+    expect((await PATCH(req('PATCH', { userId: 'u-rep', action: 'reset_password' }))).status).toBe(200)
+  })
+
+  it('the edit sheet asks the login state (works before the column exists)', async () => {
+    delete user('u-crew')!.crm_login
+    const r = await PATCH(req('PATCH', { userId: 'u-crew', action: 'login_state' }))
+    expect(await r.json()).toEqual({ state: 'off', canTurnOnLogin: false })
+    authResult = as('u-owner', 'admin', { is_super_admin: true })
+    const r2 = await PATCH(req('PATCH', { userId: 'u-rep', action: 'login_state' }))
+    expect(await r2.json()).toEqual({ state: 'on', canTurnOnLogin: true })
   })
 
   it('a password reset is refused for a no-login person (it would not let them in)', async () => {
@@ -148,5 +170,14 @@ describe('turning people back on and turning a login on', () => {
     authResult = as('u-owner', 'admin', { is_super_admin: true })
     user('u-crew')!.active = false
     expect((await PATCH(req('PATCH', { userId: 'u-crew', action: 'enable_login' }))).status).toBe(409)
+  })
+})
+
+describe('the one default rule', () => {
+  it('a crew member who is not a lead starts with no login; a lead and every other role start with one', () => {
+    expect(defaultsToNoLogin({ role: 'field_tech', crewLead: false })).toBe(true)
+    expect(defaultsToNoLogin({ role: 'field_tech', crewLead: true })).toBe(false)
+    expect(defaultsToNoLogin({ role: 'sales_rep', crewLead: false })).toBe(false)
+    expect(defaultsToNoLogin({ role: 'operations', crewLead: false })).toBe(false)
   })
 })

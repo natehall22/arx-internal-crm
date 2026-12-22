@@ -21,16 +21,29 @@ export const NO_LOGIN_BAN = '876000h'
  * unreadable answer is 'unknown', and callers keep sign-in off for 'unknown'.
  */
 export async function crmLoginState(admin: SupabaseClient, orgId: string, userId: string): Promise<'on' | 'off' | 'unknown'> {
-  const { data: row, error } = await orgDb(admin, orgId).from('users').select('crm_login').eq('id', userId).maybeSingle()
-  if (error && !isMissingColumn(error, 'crm_login')) return 'unknown'
-  if (!error && (row as { crm_login?: boolean | null } | null)?.crm_login === false) return 'off'
   try {
-    const { data, error: authErr } = await admin.auth.admin.getUserById(userId)
-    if (authErr || !data?.user) return 'unknown'
-    return (data.user.app_metadata as Record<string, unknown> | undefined)?.crm_login === false ? 'off' : 'on'
+    return await readCrmLoginState(admin, orgId, userId)
   } catch {
     return 'unknown'
   }
+}
+
+async function readCrmLoginState(admin: SupabaseClient, orgId: string, userId: string): Promise<'on' | 'off' | 'unknown'> {
+  const { data: row, error } = await orgDb(admin, orgId).from('users').select('crm_login').eq('id', userId).maybeSingle()
+  if (error && !isMissingColumn(error, 'crm_login')) return 'unknown'
+  const col = error ? null : (row as { crm_login?: boolean | null } | null)?.crm_login
+  if (col === false) return 'off'
+  if (col === true) return 'on'
+  // Before migration 202612220110 (or a person made before it): the auth marker written with the person. One retry on a failed read.
+  for (let i = 0; i < 2; i++) {
+    try {
+      const { data, error: authErr } = await admin.auth.admin.getUserById(userId)
+      if (!authErr && data?.user) return (data.user.app_metadata as Record<string, unknown> | undefined)?.crm_login === false ? 'off' : 'on'
+    } catch {
+      /* retried below */
+    }
+  }
+  return 'unknown'
 }
 
 /** Saves `users.crm_login`; a database without the column is fine (the auth marker carries it). Never throws. */

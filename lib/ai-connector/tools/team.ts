@@ -31,6 +31,7 @@ import { sendPasswordResetEmail } from '@/lib/password-reset-email'
 import { roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
 import { orgDb } from '@/lib/supabase/org-db'
 import { canAddTeamMembers, createTeamMember } from '@/lib/team-member-create'
+import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import type { UserRole } from '@/lib/types/database'
 
 /** Roles an AI never hands out, whoever asks: full access, payroll admin, and the empty `custom` base role. */
@@ -51,6 +52,8 @@ export const addTeamMemberSchema = z
     phone: text(40, 0).optional(),
     /** false = no CRM login (pay emails only, e.g. a crew member the lead clocks in): no invite email, cannot sign in. */
     sign_in: z.boolean().optional(),
+    /** A Field Tech who leads a crew (signs in, clocks the crew). Only used for the sign-in default. */
+    crew_lead: z.boolean().optional(),
   })
   .strict()
 type Args = z.infer<typeof addTeamMemberSchema>
@@ -160,9 +163,13 @@ async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRol
   throw new ToolError('bad_input', `No role called "${asked.slice(0, 80)}". Roles the AI can give: ${names.join(', ')}.`, rows.length > 1 ? 'role_ambiguous' : 'role_unknown')
 }
 
-async function prepareAdd(ctx: ToolContext, a: Args): Promise<{ preview: ChangePreview; role: ResolvedRole }> {
+/** sign_in given = that; else the Users screen's own default (lib/crm-login-rule.ts). */
+const signsIn = (a: Args, role: ResolvedRole) => a.sign_in ?? !defaultsToNoLogin({ role: role.role, crewLead: a.crew_lead === true })
+
+async function prepareAdd(ctx: ToolContext, a0: Args): Promise<{ preview: ChangePreview; role: ResolvedRole; a: Args }> {
   gate(ctx)
-  const role = await resolveRole(ctx, a.role)
+  const role = await resolveRole(ctx, a0.role)
+  const a: Args = { ...a0, sign_in: signsIn(a0, role) }
   // Only this company's own people: a sign-in elsewhere is never looked up or named here.
   const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('users').select('id, active').ilike('email', exactIlike(a.email)).limit(1)
   const existing = ((same ?? []) as Array<{ id: string; active: boolean | null }>)[0]
@@ -171,6 +178,7 @@ async function prepareAdd(ctx: ToolContext, a: Args): Promise<{ preview: ChangeP
   }
   return {
     role,
+    a,
     preview: {
       title: 'Add a team member',
       lines: [
@@ -201,7 +209,8 @@ export const addTeamMemberTool = writeTool({
       email: { type: 'string', maxLength: 254 },
       role: { type: 'string', maxLength: 80, description: 'Role name as shown on the Users screen, e.g. "Sales Rep".' },
       phone: { type: 'string', maxLength: 40 },
-      sign_in: { type: 'boolean', description: 'Default true. false = no CRM login (pay emails only), no invite email.' },
+      sign_in: { type: 'boolean', description: 'false = no CRM login (pay emails only), no invite email. Left out: a Field Tech who is not a crew lead gets none, everyone else gets one.' },
+      crew_lead: { type: 'boolean', description: 'For a Field Tech: true if they lead a crew (they sign in and clock the crew).' },
     },
     required: ['full_name', 'email', 'role'],
     additionalProperties: false,
@@ -211,8 +220,8 @@ export const addTeamMemberTool = writeTool({
     async prepare(ctx, a) {
       return (await prepareAdd(ctx, a)).preview
     },
-    async apply(ctx, a) {
-      const { role } = await prepareAdd(ctx, a)
+    async apply(ctx, a0) {
+      const { role, a } = await prepareAdd(ctx, a0)
       const made = await createTeamMember(
         ctx.admin,
         { userId: ctx.userId, profile: ctx.profile },

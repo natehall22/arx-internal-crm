@@ -18,17 +18,18 @@ export type PaySheetBundle = { companyName: string; colors: PaySheetColors; gene
  * The in-page view reads this as JSON and the PDF is drawn from the same objects, so the two can never show different numbers.
  * "Preview made" is today's date on the company's own clock.
  */
-export async function loadPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date } = {}): Promise<PaySheetBundle> {
+export async function loadPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date; employeeCopy?: boolean } = {}): Promise<PaySheetBundle> {
   const [brand, { data: org }, tz] = await Promise.all([getOrgBrand(admin, orgId), admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(), loadOrgTimeZone(admin, orgId)])
   const settings = readPaySheetSettings(org?.settings)
   const entries = week.people
     .filter((p) => (opts.userId ? p.userId === opts.userId : p.total > 0 || p.lines.length > 0))
-    .map((p) => ({ userId: p.userId, filename: paySheetFilename(p.name, week.period.payDate), sheet: buildPaySheet(week, p, settings) }))
+    .map((p) => ({ userId: p.userId, filename: paySheetFilename(p.name, week.period.payDate), sheet: buildPaySheet(week, p, settings, { employeeCopy: opts.employeeCopy }) }))
   return { companyName: brand.name, colors: settings.colors, generatedOn: ymdInZone(opts.now ?? new Date(), tz), entries }
 }
 
 /** The week's pay sheets as PDFs. An open week renders as a PREVIEW. */
-export async function renderPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date } = {}): Promise<RenderedSheet[]> {
+/** `employeeCopy`: the copy that leaves the CRM in a person's own inbox (pay preview): see buildPaySheet. */
+export async function renderPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date; employeeCopy?: boolean } = {}): Promise<RenderedSheet[]> {
   const [bundle, logo] = await Promise.all([loadPaySheets(admin, orgId, week, opts), loadLogo(admin, orgId)])
   return bundle.entries.map((e) => ({ userId: e.userId, filename: e.filename, pdf: buildPersonPaySheetPdf(e.sheet, { companyName: bundle.companyName, colors: bundle.colors, logo, generatedOn: bundle.generatedOn }) }))
 }

@@ -22,7 +22,8 @@ import { approvePayWeek } from '@/lib/payroll-approve'
 import { loadPayWeek } from '@/lib/payroll-pay-week'
 import { mergeOrgSettings, mergeSettingsAt } from '@/lib/org-settings'
 import { settingsForBrowser } from '@/lib/org-settings-browser'
-import { loadPayPreviewState, runAutoPayPreviews, savePayPreviewSchedule, sendPayPreviews } from '@/lib/payroll-pay-preview-email'
+import { addPayEmail, loadPayPreviewState, runAutoPayPreviews, savePayPreviewSchedule, sendPayPreviews } from '@/lib/payroll-pay-preview-email'
+import { buildPaySheet } from '@/lib/payroll-pay-sheet'
 import { autoPreviewDue, payPreviewBody, payPreviewVersion, personPreviewStatus, previewLineLabel, readPayPreviewSchedule } from '@/lib/payroll-pay-preview'
 import { paidTimeByDay } from '@/lib/time-tracking'
 
@@ -107,6 +108,10 @@ describe('sendPayPreviews', () => {
     expect(j.attachments).toHaveLength(1)
     expect(j.attachments[0].filename).toMatch(/_Preview\.pdf$/)
     expect(j.attachments[0].content.subarray(0, 4).toString()).toBe('%PDF')
+    // the attached sheet is the employee copy: no street, no commission base
+    const pdfText = j.attachments[0].content.toString('latin1')
+    expect(pdfText).not.toContain('Elm St')
+    expect(pdfText).not.toMatch(/20,000/)
     // brand: the company's own name, never ARX / ARX Capitol
     expect(`${j.subject}\n${j.text}`).toContain('Green Lawn Co')
     expect(`${j.subject}\n${j.text}`).not.toMatch(/ARX|Capitol/)
@@ -142,7 +147,7 @@ describe('sendPayPreviews', () => {
     expect(sendMail.mock.calls[0][0].text).toContain('Your pay preview changed')
   })
 
-  it('no email → skipped and shown; a switched-off person is skipped', async () => {
+  it('no email → skipped and shown; someone who left still gets the preview of their last check', async () => {
     const db = build({ riley: { email: null } })
     const res = await send(db)
     expect(res.ok && res.people.find((p) => p.userId === 's1')!.status).toBe('no_email')
@@ -151,7 +156,8 @@ describe('sendPayPreviews', () => {
     expect(state!.noEmail).toContain('s1')
     const db2 = build({ riley: { active: false } })
     const res2 = await send(db2)
-    expect(res2.ok && res2.people.find((p) => p.userId === 's1')!.status).toBe('inactive')
+    expect(res2.ok && res2.people.find((p) => p.userId === 's1')!.status).toBe('sent')
+    expect(mailTo('riley@home.test')).toHaveLength(1)
   })
 
   it('a company with no email set up sends nothing (never another company\u2019s From)', async () => {
@@ -188,6 +194,33 @@ describe('sendPayPreviews', () => {
     expect(sendMail.mock.calls[0][0].to).toBe('riley@home.test')
   })
 
+  it('the week approved while previews go out: the rest are skipped, not emailed', async () => {
+    const db = build()
+    const periodId = await periodOf(db)
+    // Approved the moment the first claim is written (after the week was loaded and found open).
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from.bind(client)
+    client.from = (t: string) => {
+      if (t === 'email_blast_sends') db.tables.payroll_periods.find((p) => p.id === periodId)!.status = 'locked'
+      return from(t)
+    }
+    const res = await sendPayPreviews(db.client, { orgId: ORG, periodId, actorUserId: 'ops', trigger: 'manual', now: NOW })
+    expect(res.ok && res.people.map((p) => p.status)).toEqual(['approved', 'approved'])
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('"Add email" fills a missing email only (payroll admins), then that person can get the preview', async () => {
+    const db = build({ riley: { email: null } })
+    expect(await addPayEmail(db.client, { orgId: ORG, actorUserId: 'rep2', userId: 's1', email: 'r@x.test' })).toEqual(expect.objectContaining({ ok: false, status: 403 }))
+    expect(await addPayEmail(db.client, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'nope' })).toEqual(expect.objectContaining({ ok: false, status: 400 }))
+    expect(await addPayEmail(db.client, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'jordan@greenlawn.test' })).toEqual(expect.objectContaining({ ok: false, status: 409 }))
+    expect(await addPayEmail(db.client, { orgId: ORG, actorUserId: 'ops', userId: 's1', email: 'riley@new.test' })).toEqual({ ok: true })
+    expect(db.tables.users.find((u) => u.id === 's1')!.email).toBe('riley@new.test')
+    expect(await addPayEmail(db.client, { orgId: ORG, actorUserId: 'ops', userId: 'c1', email: 'other@x.test' })).toEqual(expect.objectContaining({ ok: false, status: 409 }))
+    await send(db, { userIds: ['s1'] })
+    expect(mailTo('riley@new.test')).toHaveLength(1)
+  })
+
   it('a mail failure marks that person failed and a retry sends it', async () => {
     const db = build()
     sendMail.mockRejectedValueOnce(new Error('smtp down'))
@@ -213,6 +246,12 @@ describe('Pay this week status', () => {
     expect(personPreviewStatus(state, 'c1', payPreviewVersion(jordan())).kind).toBe('changed')
     expect(await loadPayPreviewState(db.client, ORG, periodId, 'rep2', NOW)).toBeNull()
   })
+
+  it('the screen\u2019s copy of the week (JSON from the API) gives the same version as the server', async () => {
+    const db = build()
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    for (const p of week.people) expect(payPreviewVersion(JSON.parse(JSON.stringify(p)))).toBe(payPreviewVersion(p))
+  })
 })
 
 describe('automatic weekly previews (owner setting)', () => {
@@ -225,8 +264,25 @@ describe('automatic weekly previews (owner setting)', () => {
     expect(settingsForBrowser(db.tables.orgs[0].settings)).not.toHaveProperty('payPreview')
   })
 
+  it('never creates a week: no week yet → nothing', async () => {
+    const db = build({ settings: { payPreview: { auto: true, weekday: 4, hour: 15, savedBy: 'admin' } } })
+    expect((await runAutoPayPreviews(db.client, { id: ORG, settings: db.tables.orgs[0].settings, timezone: 'America/New_York' }, NOW)).status).toBe('no_week')
+    expect(db.tables.payroll_periods).toHaveLength(0)
+  })
+
+  it('an already approved week is recorded as skipped in the ledger', async () => {
+    const db = build({ settings: { payPreview: { auto: true, weekday: 4, hour: 15, savedBy: 'admin' } } })
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    await approvePayWeek(db.client, { orgId: ORG, actorUserId: 'admin', periodId: week.period.id, expectedTotal: week.totals.amount, now: NOW })
+    sendMail.mockClear()
+    expect((await runAutoPayPreviews(db.client, { id: ORG, settings: db.tables.orgs[0].settings, timezone: 'America/New_York' }, NOW)).status).toBe('skipped_approved')
+    expect(db.tables.email_blast_sends.some((r) => String(r.blast_type).includes(':auto:skipped_approved:'))).toBe(true)
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
   it('runs once on the chosen local day and hour, under the owner who turned it on', async () => {
     const db = build({ settings: { payPreview: { auto: true, weekday: 4, hour: 15, savedBy: 'admin' } } })
+    await loadPayWeek(db.client, ORG, NOW) // the week exists (Pay this week made it)
     const org = { id: ORG, settings: db.tables.orgs[0].settings, timezone: 'America/New_York' }
     // 2026-10-22 is a Thursday; 20:00Z = 4 PM in New York.
     expect((await runAutoPayPreviews(db.client, org, new Date('2026-10-22T18:00:00Z'))).status).toBe('not_due')
@@ -237,6 +293,7 @@ describe('automatic weekly previews (owner setting)', () => {
 
   it('stops if the owner who turned it on is no longer an owner; off by default', async () => {
     const db = build({ settings: { payPreview: { auto: true, weekday: 4, hour: 15, savedBy: 'ops' } } })
+    await loadPayWeek(db.client, ORG, NOW)
     expect((await runAutoPayPreviews(db.client, { id: ORG, settings: db.tables.orgs[0].settings, timezone: 'America/New_York' }, NOW)).status).toBe('owner_gone')
     expect(readPayPreviewSchedule({}).auto).toBe(false)
     expect(autoPreviewDue(readPayPreviewSchedule({}), { weekday: 1, hour: 9 })).toBe(false)
@@ -244,6 +301,26 @@ describe('automatic weekly previews (owner setting)', () => {
 })
 
 describe('pure parts', () => {
+  it('employee copy of the pay sheet: same lines and total, no customer, street, office reason or commission math', () => {
+    const week = { state: 'draft' as const, period: { payDate: '2026-10-30', weekStart: '2026-10-19', weekEnding: '2026-10-25' } as never }
+    const person = {
+      userId: 'u', name: 'Jo', roleLabel: '', total: 1450, raw: 1450, hoursMissing: false,
+      lines: [
+        { kind: 'Commission' as const, what: '26-0141 · 12 Elm St', math: '7% of $20,000.00', amount: 1400, jobId: 'j1', jobNumber: '26-0141', customer: 'Pat Smith', address: '12 Elm St' },
+        { kind: 'Adjustment' as const, what: 'Fix', math: 'Office: he was late twice', amount: 50, adjustmentId: 'a1', adjustmentKind: 'fix' },
+      ],
+    }
+    const full = buildPaySheet(week, person, { labels: {}, showMath: true })
+    const emp = buildPaySheet(week, person, { labels: {}, showMath: true }, { employeeCopy: true })
+    expect(JSON.stringify(full)).toMatch(/Pat Smith|Elm St/)
+    const text = JSON.stringify(emp)
+    for (const bad of ['Pat Smith', 'Elm St', '20,000', 'late twice']) expect(text).not.toContain(bad)
+    expect(emp.total).toBe(full.total)
+    expect(emp.rows.map((r) => r.amount)).toEqual(full.rows.map((r) => r.amount))
+    expect(emp.rows[0].job).toBe('Job 26-0141')
+    expect(emp.employeeCopy).toBe(true)
+  })
+
   it('line words are fixed per kind: never math, never an adjustment reason or bonus text', () => {
     expect(previewLineLabel({ kind: 'Commission', what: '26-0141 · 12 Elm St', jobNumber: '26-0141' })).toBe('Commission · Job 26-0141')
     expect(previewLineLabel({ kind: 'Bonus', what: 'internal note about Sam' })).toBe('Bonus')

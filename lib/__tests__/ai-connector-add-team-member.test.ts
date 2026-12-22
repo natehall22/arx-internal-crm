@@ -195,6 +195,17 @@ describe('apply (after the person taps Approve)', () => {
     expect(out.summary).toMatch(/no CRM login/)
     expect(db.tables.users.find((u) => u.id === 'u-new')).toEqual(expect.objectContaining({ crm_login: false, active: true }))
   })
+  it('sign_in left out follows the Users screen default: a Field Tech crew member gets none, a crew lead gets one', async () => {
+    mockFeatures = { canvassing: true, servicePlans: true, timeTracking: true }
+    await apply(ctxAs('admin'), { ...base, role: 'Field Tech' })
+    expect((createUser.mock.calls[0] as [{ ban_duration?: string }])[0].ban_duration).toBe('876000h')
+    expect(mockSend).not.toHaveBeenCalled()
+    db.tables.users = db.tables.users.filter((u) => u.id !== 'u-new')
+    createUser.mockClear()
+    await apply(ctxAs('admin'), { ...base, role: 'Field Tech', crew_lead: true })
+    expect((createUser.mock.calls[0] as [{ ban_duration?: string }])[0].ban_duration).toBeUndefined()
+    expect(mockSend).toHaveBeenCalledTimes(1)
+  })
   it('a custom role is saved on the empty `custom` base role', async () => {
     await apply(ctxAs('admin'), { ...base, role: 'Office' })
     expect(db.tables.users.find((u) => u.id === 'u-new')).toEqual(expect.objectContaining({ role: 'custom', custom_role_id: 'cr-office' }))

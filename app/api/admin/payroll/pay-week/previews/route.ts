@@ -3,11 +3,12 @@
  *   GET  ?period=id — per person: preview sends this week, who has no email / is switched off, and the automatic schedule.
  *   POST { periodId, userIds? } — "Send pay previews" (everyone with pay lines, or the people named): the ONE send function.
  *   PUT  { auto, weekday, hour } — "Send pay previews automatically on <weekday> <time>" (owners).
+ *   PATCH { userId, email } — "Add email" on a No email row: fills a missing email only (payroll admins).
  */
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requirePayrollAdminApi } from '@/lib/payroll-admin-api'
-import { loadPayPreviewState, savePayPreviewSchedule, sendPayPreviews } from '@/lib/payroll-pay-preview-email'
+import { addPayEmail, loadPayPreviewState, savePayPreviewSchedule, sendPayPreviews } from '@/lib/payroll-pay-preview-email'
 import { isUuid } from '@/lib/payroll-pay-week'
 
 export const dynamic = 'force-dynamic'
@@ -59,6 +60,21 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(res)
   } catch (e) {
     console.error('PUT pay-week previews', e)
+    return NextResponse.json({ error: 'Could not save' }, { status: 500 })
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  const a = await requirePayrollAdminApi()
+  if ('error' in a) return a.error
+  const body = (await request.json().catch(() => null)) as { userId?: unknown; email?: unknown } | null
+  if (!isUuid(body?.userId)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
+  try {
+    const res = await addPayEmail(a.admin, { orgId: a.profile.org_id, actorUserId: a.profile.id, userId: body!.userId as string, email: body!.email })
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
+    return NextResponse.json(res)
+  } catch (e) {
+    console.error('PATCH pay-week previews', e)
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
 }
