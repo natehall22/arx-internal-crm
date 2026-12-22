@@ -21,11 +21,12 @@ import {
   HOME_BUILDER_PROPOSAL_CONTENT,
   LAWN_LANDSCAPE_PROPOSAL_CONTENT,
   ROOFING_PROPOSAL_CONTENT,
+  SERVICE_TRADES_PROPOSAL_CONTENT,
   type ProposalContentDefaults,
 } from '@/lib/industry-profiles-proposal'
 import { PRICE_SHEET_UNITS, PROFILE_ONLY_UNITS, SERVICE_UNIT_MIGRATION } from '@/lib/price-list'
 
-export const INDUSTRY_PROFILE_IDS = ['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder'] as const
+export const INDUSTRY_PROFILE_IDS = ['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder', 'service_trades'] as const
 export type IndustryProfileId = (typeof INDUSTRY_PROFILE_IDS)[number]
 export const DEFAULT_INDUSTRY_PROFILE: IndustryProfileId = 'roofing'
 
@@ -643,11 +644,99 @@ const homeBuilder: IndustryProfile = {
   scheduleTemplates: HOME_BUILDER_SCHEDULE_TEMPLATES,
 }
 
+/**
+ * Plumbing, HVAC and electrical. Starts from the lawn profile's switches, without yard measuring and with reminders,
+ * equipment, inventory and online payments on. Texting is not set: the company turns it on once a number is registered.
+ */
+const serviceTrades: IndustryProfile = {
+  id: 'service_trades',
+  siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the problem and give a quote', durationMinutes: 60 },
+  proposalContent: SERVICE_TRADES_PROPOSAL_CONTENT,
+  version: 1,
+  label: 'Service trades',
+  description: 'Plumbing, HVAC and electrical: service calls, repairs, installs and maintenance plans.',
+  features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, reminders: true, equipment: true, inventory: true, onlinePayments: true, areaMeasure: false, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
+  trades: [
+    { label: 'Plumbing', matchKeywords: ['plumb', 'water heater', 'faucet', 'toilet', 'leak'] },
+    { label: 'HVAC', matchKeywords: ['hvac', 'furnace', 'air condition', '\\ba/?c\\b', 'heat pump', 'duct'] },
+    { label: 'Electrical', matchKeywords: ['electric', 'wiring', 'breaker', 'outlet'] },
+    { label: 'Drain & sewer', matchKeywords: ['\\bdrain', 'sewer', 'septic', 'clog'] },
+    { label: 'Install & replacement', matchKeywords: ['install', 'replace'] },
+  ],
+  terms: {
+    subs: 'Techs & subcontractors',
+    sub: 'Tech or sub',
+    leadName: 'Customer / company name',
+    visit: 'Service call',
+    visits: 'Service calls',
+    inspection: 'Estimate',
+    proposal: 'Quote',
+    install: 'Work',
+    installed: 'Done',
+    addOn: 'Item',
+    addOns: 'Items',
+    proposalSettings: 'Quotes & price book',
+    subLabel: 'Tech',
+    customerLabel: 'Customer',
+  },
+  // Schedule (dispatch) is a page of the Jobs section, so Jobs sits right after Today.
+  nav: { order: ['today', 'jobs', 'customers', 'quotes', 'dashboard', 'pipeline', 'money', 'reports', 'sisu'], hidden: SERVICE_NAV_HIDDEN, phoneTabs: ['today', 'jobs', 'customers', 'quotes'] },
+  settingsHidden: LAWN_SETTINGS_HIDDEN,
+  outcomeText: {
+    no_problems_found: { label: 'Nothing needed', description: 'Everything checked out; no work needed' },
+    needs_repair: { label: 'Small job', description: 'A small fix, not a full job' },
+  },
+  dispositionText: { bad_roof: 'Not a fit (no contact)' },
+  settingsText: {
+    '/admin/proposals': 'Price book items, price visibility, quote templates and service prices',
+    '/admin/scheduling': 'Who takes estimates and your calendar settings',
+    '/admin/teams': 'Groups of people in your company',
+    '/admin/regions': 'The areas your company works in',
+    '/admin/email-blasts': 'Who gets sale and payment emails, and the owner morning update',
+    '/admin/subs': 'Your own techs and outside subs: members, phone links and calendar sharing',
+    '/admin/time': 'Tech time for the pay week; who clocks in is set on each crew under Techs & subcontractors',
+  },
+  today: {
+    order: ['todays-visits', 'skipped-visits', 'leads-waiting', 'unsigned-proposals', 'jobs-to-schedule', 'unscheduled-jobs', 'overdue-installs', 'door-collections', 'unpaid-invoices', 'awaiting-payment', 'today-appointments', 'outcomes-to-log', 'no-outcome'],
+    hidden: [],
+    texts: {
+      'Proposals waiting for a signature': 'Quotes awaiting approval',
+      'Proposals waiting over a week, still unsigned': 'Quotes waiting over a week',
+      'Sold jobs with no install date': 'Approved jobs with no date',
+      'Installs past their date and not started': 'Jobs past their date, not started',
+      'Finished, waiting on payment': 'Finished, not paid yet',
+      "Today's appointments": "Today's estimates",
+      'Appointments with no outcome logged': 'Estimates with no outcome logged',
+      'Nothing waiting on a customer.': 'No quotes waiting on a customer.',
+      'No more appointments today.': 'No more estimates today.',
+      'Every past appointment has an outcome.': 'Every past estimate has an outcome.',
+      'Every sold job has an install date.': 'Every approved job has a date.',
+    },
+    planned: [],
+    ownerTiles: SERVICE_OWNER_TILES,
+    allClear: 'No exceptions: every service call has an outcome, every plan has a next one, nothing is stuck.',
+  },
+  pricebook: {
+    serviceTypeUnits: [],
+    adderCategories: ['Plumbing', 'HVAC', 'Electrical', 'Drain & sewer', 'Install & replacement', 'Materials', 'Other'],
+    units: [
+      { value: 'each', label: 'Each' },
+      { value: 'job', label: 'Per job' },
+      { value: 'hour', label: 'Per hour' },
+    ],
+  },
+  starterReports: SERVICE_REPORTS,
+  reportsOverview: SERVICE_REPORTS_OVERVIEW,
+  hiddenLeadSources: ['door_to_door', 'call_center'],
+  dashboard: { cards: SERVICE_DASHBOARD_CARDS },
+}
+
 export const INDUSTRY_PROFILES: Readonly<Record<IndustryProfileId, IndustryProfile>> = Object.freeze({
   roofing,
   lawn_landscape: lawnLandscape,
   exterior_cleaning: exteriorCleaning,
   home_builder: homeBuilder,
+  service_trades: serviceTrades,
 })
 
 /** The profile id stored on a company (`settings.profile.id`), else roofing (today's app). Unknown ids → roofing. */

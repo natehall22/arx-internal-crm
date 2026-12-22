@@ -25,7 +25,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 ## Industry profiles (2026-11-10, Nathan's per-business customization decision)
 
-Layers: core → **industry profile** → company settings → roles/people. Definitions (versioned, pure data): `lib/industry-profiles.ts` — `roofing` (= the app before profiles; an org with no `settings.profile` IS roofing, byte-identical, test-locked), `lawn_landscape`, `exterior_cleaning`, `home_builder`. **ONE resolver: `lib/org-profile.ts`** (`resolveOrgProfile` / `loadOrgProfile`, `t(profile, key)`, `applyTodayProfile`, client payload on `/api/me/effective-permissions` `flags.profile` → `useOrgProfile()` in `hooks/useOrgFeatures.ts`).
+Layers: core → **industry profile** → company settings → roles/people. Definitions (versioned, pure data): `lib/industry-profiles.ts` — `roofing` (= the app before profiles; an org with no `settings.profile` IS roofing, byte-identical, test-locked), `lawn_landscape`, `exterior_cleaning`, `home_builder`. **ONE resolver: `lib/org-profile.ts`** (`resolveOrgProfile` / `loadOrgProfile`, `t(profile, key)`, `applyTodayProfile`, client payload on `/api/me/effective-permissions` `flags.profile` → `useOrgProfile()` in `hooks/useOrgFeatures.ts`). A fifth profile, `service_trades` (plumbing, HVAC, electrical; 2026-12-22), takes lawn's switches without yard measuring and adds reminders, equipment, inventory and online payments; after photos stay off, and job trades still ask for the four walk-around photos.
 
 - **Feature switches:** `resolveOrgFeatures` is profile-aware — saved switch (boolean in `settings.features`) > profile default > ON. Never read `settings.features` any other way.
 
