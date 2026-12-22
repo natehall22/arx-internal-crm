@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { PageHeader } from '@/components/ui/page-header'
 import { PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { StatTiles } from '@/components/ui/stat-tiles'
@@ -557,6 +558,11 @@ function EquipmentDetail({ row, data, onChanged, onRetired }: { row: EquipmentRo
                     <span className="text-ui-sm">{ymdLabel(l.loggedOn, { weekday: true })}</span>
                   </span>
                   {l.note ? <span className="break-words text-ui-sm">{l.note}</span> : null}
+                  {l.hasPhoto ? (
+                    <a href={`/api/equipment/${row.id}/photo?log=${l.id}`} target="_blank" rel="noopener noreferrer" className="text-ui-sm font-semibold text-ink underline">
+                      See the photo
+                    </a>
+                  ) : null}
                   {l.meter !== null || l.by ? <span className="text-ui-sm">{[l.meter !== null ? `${fmt(l.meter).toLocaleString('en-US')} ${meterOf(row.assetKind) === 'hours' ? 'h' : 'mi'}` : null, l.by].filter(Boolean).join(' · ')}</span> : null}
                 </li>
               ))}
@@ -630,6 +636,7 @@ function LogForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promise<v
 function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promise<void> }) {
   const [canUse, setCanUse] = React.useState<boolean | null>(null)
   const [note, setNote] = React.useState('')
+  const [photo, setPhoto] = React.useState<File | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [id] = React.useState(() => crypto.randomUUID())
   return (
@@ -639,7 +646,10 @@ function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promi
         e.preventDefault()
         if (saving || canUse === null) return
         setSaving(true)
-        const ok = await send(`/api/equipment/${row.id}`, 'PATCH', { action: 'problem', id, canUse, note })
+        // The picture first (its path is fixed by the problem id); a failed upload still sends the problem, without it.
+        const withPhoto = photo ? await uploadProblemPhoto(row.id, id, photo) : false
+        if (photo && !withPhoto) toast.error('The photo didn’t upload. The problem is sent without it.')
+        const ok = await send(`/api/equipment/${row.id}`, 'PATCH', { action: 'problem', id, canUse, note, photo: withPhoto })
         setSaving(false)
         if (ok) {
           toast.success('Sent. A task went to the fleet person.')
@@ -648,6 +658,7 @@ function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promi
       }}
     >
       <Field label="What’s wrong">{(p) => <Input {...p} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="Brakes squeal" />}</Field>
+      <FileDropZone multiple={false} accept="image/*" compact label={photo ? `✓ ${photo.name}` : 'Add a photo (optional): drop it here or tap'} onFiles={(f) => setPhoto(f[0] ?? null)} />
       <p className="font-semibold text-ink">Can it still be used?</p>
       <div className="grid grid-cols-2 gap-2">
         <Button type="button" variant={canUse === true ? 'primary' : 'secondary'} aria-pressed={canUse === true} onClick={() => setCanUse(true)}>
@@ -662,6 +673,21 @@ function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promi
       </Button>
     </form>
   )
+}
+
+/** Register → straight to storage (signed upload, the files bucket). True when the picture is up. */
+async function uploadProblemPhoto(equipmentId: string, problemId: string, file: File): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/equipment/${equipmentId}/photo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ problemId }) })
+    if (!res.ok) return false
+    const reg = (await res.json()) as { storagePath: string; bucket: string; signedUploadToken: string }
+    const [{ shrinkFileForUpload }, { createClientBrowser }] = await Promise.all([import('@/lib/photo-shrink'), import('@/lib/supabase/client')])
+    const blob = await shrinkFileForUpload(file)
+    const { error } = await createClientBrowser().storage.from(reg.bucket).uploadToSignedUrl(reg.storagePath, reg.signedUploadToken, blob, { contentType: blob.type || 'image/jpeg' })
+    return !error
+  } catch {
+    return false
+  }
 }
 
 function EquipmentForm({ data, row, submitLabel, onSubmit }: { data: EquipmentData; row?: EquipmentRow; submitLabel: string; onSubmit: (body: Record<string, unknown>) => Promise<void> }) {

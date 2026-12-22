@@ -252,6 +252,19 @@ describe('crew phone', () => {
     expect(l.ready && l.rows.find((r) => r.id === TRUCK)!.status).not.toBe('needs_attention')
     const view = await loadCrewFleet(admin(db), crewA, [], NOW)
     expect(view?.fixed).toEqual(['Truck 3: tail light — fixed'])
+    // The problem's Task is done, with the repair on it.
+    const task = db.tables.reminders.find((r) => r.id === fleetTaskId(ORG, TRUCK, 'problem', tap))!
+    expect(task.done_at).toBeTruthy()
+    expect(String(task.body)).toMatch(/\nFixed: New bulb$/)
+  })
+
+  test('a problem with a picture names its fixed path (the photo and the problem may land in either order)', async () => {
+    const db = make()
+    const tap = id(820)
+    await crewReportProblem(admin(db), crewA, { tapId: tap, equipmentId: TRAILER, canUse: true, note: 'flat tire', photo: true }, TODAY, NOW)
+    expect(db.tables.equipment_logs[0].photo_path).toBe(`${ORG}/equipment/${TRAILER}/${tap}.jpg`)
+    await crewReportProblem(admin(db), crewA, { tapId: id(821), equipmentId: TRAILER, canUse: true }, TODAY, NOW)
+    expect(db.tables.equipment_logs[1].photo_path).toBeUndefined()
   })
 
   test('a Service log resets the interval from its reading', async () => {
@@ -264,13 +277,13 @@ describe('crew phone', () => {
 describe('no money in fleet', () => {
   test('no cost, vendor or receipt column, field or log key', async () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612220090_fleet.sql'), 'utf8').replace(/--.*$/gm, '')
-    expect(sql).not.toMatch(/cost|vendor|receipt|photo/i)
+    expect(sql).not.toMatch(/cost|vendor|receipt/i)
     expect(parseLogInput({ kind: 'fuel' }, null)).toMatchObject({ ok: false })
     expect(parseLogInput({ kind: 'inspection', cost: 50, vendor: 'X' }, null)).toEqual({ ok: true, value: { kind: 'inspection', loggedOn: null, meter: null, note: null, resolves: [] } })
     const db = make()
     await addEquipmentLog(admin(db), owner, TRUCK, { kind: 'inspection', cost: 50 }, NOW)
     const keys = Object.keys(db.tables.equipment_logs[0])
-    expect(keys.some((k) => /cost|vendor|photo/.test(k))).toBe(false)
+    expect(keys.some((k) => /cost|vendor/.test(k))).toBe(false)
     const hist = await listEquipmentLogs(admin(db), owner, TRUCK, NOW)
     expect(hist.ok && Object.keys(hist.logs[0]).some((k) => /cost|vendor/.test(k))).toBe(false)
   })

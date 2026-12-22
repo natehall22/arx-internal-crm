@@ -1305,6 +1305,8 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'load-list', run: async (p) => {
+        // One line until tapped (it opens in place).
+        await p.getByTestId('load-list').getByRole('button', { expanded: false }).click()
         const t = await p.getByTestId('load-list').innerText()
         if (!/Sod pallet - Zoysia\s+18/.test(t) || !/Sod pallet - Bermuda\s+12/.test(t)) throw new Error(`load list should total by item: ${t}`)
         if (/\$/.test(t)) throw new Error('no money on the load list')

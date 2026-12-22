@@ -1123,22 +1123,36 @@ export default function CrewDayList({
         ) : null}
 
         {upNext.length > 0 ? (
-          <section aria-label="Up next" className="flex flex-col gap-2">
-            <h2 className="text-lg font-bold">Up next</h2>
-            <ul className="flex flex-col gap-2">
-              {upNext.map((s) => {
+          // One line (the next stop + how many after it); the rest opens in place. No buttons: finish or skip the open stop first.
+          <details className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3" data-testid="up-next-list">
+            <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 text-base">
+              {(() => {
+                const s = upNext[0]
                 const p = projectOf(s.id)
                 const v = visitOf(s.id)
                 return (
-                  <li key={s.id} className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3 py-2" data-testid="up-next">
+                  <span className="min-w-0" data-testid="up-next">
+                    <span className="font-bold">Up next: </span>
+                    {`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}
+                    {upNext.length > 1 ? <span className="font-semibold">{` + ${upNext.length - 1} more`}</span> : null}
+                  </span>
+                )
+              })()}
+              <span aria-hidden className="font-bold">›</span>
+            </summary>
+            <ul className="flex flex-col gap-1 pb-2">
+              {upNext.map((s, i) => {
+                const p = projectOf(s.id)
+                const v = visitOf(s.id)
+                return (
+                  <li key={s.id} className="border-t border-[#e5e3dc] py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
                     <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
                     <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
                   </li>
                 )
               })}
             </ul>
-            <p className="text-base">Finish or skip the stop above to open the next one.</p>
-          </section>
+          </details>
         ) : null}
 
         {doneStops.length > 0 ? (

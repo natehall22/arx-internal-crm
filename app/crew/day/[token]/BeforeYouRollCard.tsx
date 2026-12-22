@@ -1,6 +1,8 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+
+import { queueCrewPhotos } from '@/lib/crew-photo-queue'
 
 import { beforeYouRoll } from '@/lib/equipment'
 import type { CrewFleetView } from '@/lib/equipment-logs-db'
@@ -31,7 +33,10 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
   if (roll.rig.length === 0 && roll.problems.length === 0 && roll.reportable.length === 0) return null
 
   if (wrong) return <ProblemSheet gear={roll.reportable} onCancel={() => setWrong(false)} onSend={(p) => {
-    enqueue(url, { action: 'problem', tapId: newTapId(), equipmentId: p.id, canUse: p.canUse, note: p.note, at: new Date().toISOString() }, undefined, { label: `Problem on ${p.name}` })
+    const tapId = newTapId()
+    // The picture goes through the crew photo queue (saved on the phone first); its path is fixed by the problem id, so either may land first.
+    if (p.photo) void queueCrewPhotos(`fleet-${p.id}`, `${url}/${p.id}/photos`, [p.photo], tapId).catch(() => setSent('The photo didn’t save on this phone. The problem is still sent.'))
+    enqueue(url, { action: 'problem', tapId, equipmentId: p.id, canUse: p.canUse, note: p.note, photo: !!p.photo, at: new Date().toISOString() }, undefined, { label: `Problem on ${p.name}` })
     setWrong(false)
     setSent(`Sent to the office: ${p.name}`)
   }} />
@@ -46,8 +51,8 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
     // Ready (or no rig to check): one line; problems still show, one line each.
     return (
       <section aria-label="Before you roll" className="flex flex-col gap-1 rounded-xl border-2 border-[#2c2c2a] bg-white px-3 py-2 text-[#2c2c2a]" data-testid="fleet-card">
-        <div className="flex items-center justify-between gap-2">
-          <p className="whitespace-nowrap text-base font-bold" data-testid="fleet-ready">{readyAt ? `✓ Ready · ${timeIn(readyAt, timeZone)}` : roll.summary || 'Your gear'}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <p className="text-base font-bold" data-testid="fleet-ready">{readyAt ? `✓ Ready · ${timeIn(readyAt, timeZone)}` : roll.summary || 'Your gear'}</p>
           {roll.reportable.length > 0 ? wrongLink : null}
         </div>
         {roll.problems.map((p) => <p key={p.text} className={`text-base font-semibold ${p.tone === 'bad' ? 'text-red-800' : 'text-amber-900'}`}>{p.text}</p>)}
@@ -108,10 +113,12 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
   )
 }
 
-function ProblemSheet({ gear, onSend, onCancel }: { gear: CrewFleetView['gear']; onSend: (p: { id: string; name: string; canUse: boolean; note: string | null }) => void; onCancel: () => void }) {
+function ProblemSheet({ gear, onSend, onCancel }: { gear: CrewFleetView['gear']; onSend: (p: { id: string; name: string; canUse: boolean; note: string | null; photo: File | null }) => void; onCancel: () => void }) {
   const [pick, setPick] = useState(gear.length === 1 ? gear[0].id : '')
   const [canUse, setCanUse] = useState<boolean | null>(null)
   const [note, setNote] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const choice = gear.find((g) => g.id === pick)
   return (
     <section aria-label="Something’s wrong" className="flex flex-col gap-3 rounded-xl border-2 border-red-800 bg-white p-3 text-[#2c2c2a]" data-testid="fleet-problem">
@@ -135,9 +142,13 @@ function ProblemSheet({ gear, onSend, onCancel }: { gear: CrewFleetView['gear'];
         What happened (optional)
         <input className={`${input} mt-1`} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`} onClick={() => fileRef.current?.click()}>
+        {photo ? '✓ Photo added' : 'Add a photo (optional)'}
+      </button>
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`} onClick={onCancel}>Back</button>
-        <button type="button" className={`${btn} bg-red-800 text-white disabled:bg-gray-200 disabled:text-[#2c2c2a]`} disabled={!choice || canUse === null} onClick={() => choice && canUse !== null && onSend({ id: choice.id, name: choice.name, canUse, note: note.trim() || null })}>
+        <button type="button" className={`${btn} bg-red-800 text-white disabled:bg-gray-200 disabled:text-[#2c2c2a]`} disabled={!choice || canUse === null} onClick={() => choice && canUse !== null && onSend({ id: choice.id, name: choice.name, canUse, note: note.trim() || null, photo })}>
           Send
         </button>
       </div>

@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS public.equipment_logs (
   -- The odometer (miles) or hour meter (hours) at the time, when given.
   meter numeric(10, 1) NULL CHECK (meter IS NULL OR meter >= 0),
   note text NULL CHECK (note IS NULL OR char_length(note) <= 1000),
+  -- A problem's evidence picture (one; files bucket, <org>/equipment/<piece>/<log id>.jpg). Never a receipt.
+  photo_path text NULL CHECK (photo_path IS NULL OR char_length(photo_path) <= 300),
   -- A problem: can it still be used? false = Out of service until a repair closes it.
   can_use boolean NULL,
   resolved_at timestamptz NULL,
@@ -55,7 +57,7 @@ CREATE TABLE IF NOT EXISTS public.equipment_logs (
   created_by uuid NULL REFERENCES public.users(id) ON DELETE RESTRICT,
   crew_sub_id uuid NULL REFERENCES public.sub_contractors(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (kind = 'problem' OR (can_use IS NULL AND resolved_at IS NULL))
+  CHECK (kind = 'problem' OR (can_use IS NULL AND resolved_at IS NULL AND photo_path IS NULL))
 );
 
 CREATE INDEX IF NOT EXISTS equipment_logs_piece ON public.equipment_logs (org_id, equipment_id, logged_on DESC);
