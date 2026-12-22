@@ -44,6 +44,7 @@ import {
   localYmd,
   localTimeToInstant,
   paidTime,
+  paidTimeByDay,
   readTimeTrackingSettings,
   resolveTapTime,
   splitOvertime,
@@ -54,7 +55,9 @@ import {
   type ClockTap,
   type EntryEdit,
   type Interval,
+  type PaidDay,
   type TimeEntry,
+  type TimeKind,
   type TimeTrackingSettings,
   type TimeWarning,
 } from '@/lib/time-tracking'
@@ -1359,6 +1362,8 @@ export type TimeListPerson = {
   warnings: TimeWarning[]
   /** Days that have a day clock (empty for old days / crews that never tapped Start day). */
   days: TimeDayView[]
+  /** Paid time by local day (job time, paid drive, lunch): pay previews. Display only. */
+  byDay: PaidDay[]
   entries: TimeListEntry[]
 }
 
@@ -1473,6 +1478,7 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
       typedHours: typedAside.has(userId) ? typedAside.get(userId)! : null,
       warnings: weekWarnings(entries, { timeZone: config.timeZone, settings: config.settings, weekFrom: from, weekTo: to, now: now.getTime() }),
       days: dayViews(shown, view, config.timeZone, from, to),
+      byDay: paidTimeByDay(t, from, to, config.timeZone),
       entries: shown.map((e) => ({ ...view(e), tappedBy: e.tappedBy ? names.get(e.tappedBy) ?? null : null })),
     })
   }
@@ -2468,12 +2474,36 @@ export async function resyncPreDailyClockLines(admin: SupabaseClient, orgId: str
 
 /** People with a work / shift clock still running right now (the end-of-day nudge). Read-only: it never stops anyone's clock. Empty when the clock tables are not there yet. */
 export async function loadClockedInUserIds(admin: SupabaseClient, orgId: string): Promise<string[]> {
-  const { data, error } = await orgDb(admin, orgId).from('time_entries').select('user_id').in('kind', ['work', 'shift']).is('ended_at', null).is('removed_at', null).limit(1000)
+  return Array.from((await loadOpenClocks(admin, orgId, { kinds: ['work', 'shift'] })).userIds)
+}
+
+/**
+ * Clocks still running right now: the people and the crews they were tapped in for. `kinds` picks the entry kinds (job work =
+ * `work`); `startedSince` keeps only clocks started at or after that instant (Fleet: "today" from the company's midnight, so a
+ * forgotten clock from yesterday never says a truck is out). Read-only. Empty when the clock tables are not there yet.
+ */
+export async function loadOpenClocks(admin: SupabaseClient, orgId: string, opts: { kinds: TimeKind[]; startedSince?: string }): Promise<{ userIds: Set<string>; subIds: Set<string>; userStarts: Map<string, string>; subStarts: Map<string, string> }> {
+  let q = orgDb(admin, orgId).from('time_entries').select('user_id, sub_id, started_at').in('kind', opts.kinds).is('ended_at', null).is('removed_at', null)
+  if (opts.startedSince) q = q.gte('started_at', opts.startedSince)
+  const { data, error } = await q.limit(1000)
   if (error) {
-    if (isTimeTrackingNotReadyError(error)) return []
+    if (isTimeTrackingNotReadyError(error)) return { userIds: new Set(), subIds: new Set(), userStarts: new Map(), subStarts: new Map() }
     throw error
   }
-  return Array.from(new Set(((data ?? []) as Array<{ user_id: string | null }>).map((r) => r.user_id).filter((x): x is string => !!x)))
+  const rows = (data ?? []) as Array<{ user_id: string | null; sub_id: string | null; started_at: string | null }>
+  // The earliest running start per person / crew ("clocked in for 30 minutes").
+  const earliest = (m: Map<string, string>, k: string | null, at: string | null) => {
+    if (!k || !at) return
+    const cur = m.get(k)
+    if (!cur || Date.parse(at) < Date.parse(cur)) m.set(k, at)
+  }
+  const userStarts = new Map<string, string>()
+  const subStarts = new Map<string, string>()
+  for (const r of rows) {
+    earliest(userStarts, r.user_id, r.started_at)
+    earliest(subStarts, r.sub_id, r.started_at)
+  }
+  return { userIds: new Set(rows.map((r) => r.user_id).filter((x): x is string => !!x)), subIds: new Set(rows.map((r) => r.sub_id).filter((x): x is string => !!x)), userStarts, subStarts }
 }
 
 /**

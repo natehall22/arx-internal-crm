@@ -11,9 +11,25 @@ test('desktop sidebar', async ({ page }, info) => {
   await page.waitForSelector('text=Page content')
   const side = page.locator('aside[aria-label="Main"]')
   await expect(side).toBeVisible()
-  for (const label of ['Today', 'Dashboard', 'Pipeline', 'Customers', 'Reports', 'Sisu', 'Jobs', 'Schedule']) await expect(side.getByRole('link', { name: label, exact: true })).toBeVisible()
-  // Menu B: named groups, every page one click away (no dropdowns).
+  for (const label of ['Today', 'Dashboard']) await expect(side.getByRole('link', { name: label, exact: true })).toBeVisible()
+  // Menu B: named groups that drop down. This page is in none of them, so a first visit shows them closed with a count.
   for (const label of ['Sell', 'Run', 'Money']) await expect(side.getByRole('group', { name: label, exact: true })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'Pipeline', exact: true })).toBeHidden()
+  const sell = side.getByRole('button', { name: /^Sell · \d+$/ })
+  await expect(sell).toHaveAttribute('aria-expanded', 'false')
+  expect((await sell.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // Keyboard: Enter and Space toggle.
+  await sell.focus()
+  await page.keyboard.press('Enter')
+  await expect(side.getByRole('link', { name: 'Pipeline', exact: true })).toBeVisible()
+  await page.keyboard.press(' ')
+  await expect(side.getByRole('link', { name: 'Pipeline', exact: true })).toBeHidden()
+  await page.keyboard.press(' ')
+  for (const name of [/^Run · /, /^Money · /]) await side.getByRole('button', { name }).click()
+  for (const label of ['Pipeline', 'Customers', 'Reports', 'Sisu', 'Jobs', 'Schedule']) await expect(side.getByRole('link', { name: label, exact: true })).toBeVisible()
+  // Remembered across a reload.
+  await page.reload()
+  await expect(side.getByRole('link', { name: 'Schedule', exact: true })).toBeVisible()
   // Each person picks their own theme; dark is applied to the page and remembered.
   await page.getByRole('button', { name: 'Theme' }).click()
   await page.getByRole('button', { name: 'Dark' }).click()

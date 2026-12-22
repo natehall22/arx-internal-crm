@@ -35,8 +35,12 @@ describe('Financial performance', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/today/performance?period=week&metric=sold', { cache: 'no-store' })
     await waitFor(() => expect(screen.getByText('$3,000')).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Measure'), { target: { value: 'collected' } })
-    await waitFor(() => expect(screen.getByText('Nothing yet this week.')).toBeTruthy())
-    expect(screen.getByText('$0')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('Nothing yet this week')).toBeTruthy())
+    // No data: one line, no headline figure and no chart; the toggles stay.
+    expect(screen.queryByText('$0')).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Month' })).toBeTruthy()
+    expect(screen.getByLabelText('Measure')).toBeTruthy()
     // Collected has no goal store: no target line and no "Set a target" link.
     expect(screen.queryByText(/Target/)).toBeNull()
     expect(screen.queryByText('Set a target')).toBeNull()
@@ -53,6 +57,20 @@ describe('Financial performance', () => {
     render(<FinancialPerformance data={perf(pview({ goals: new Map() }))} />)
     expect(screen.getByText('No target set')).toBeTruthy()
     expect(screen.queryByText('Set a target')).toBeNull()
+  })
+
+  it('a period with no data is one line: with the target, or "Set a target"; a cut-short read is never called empty', () => {
+    const none = new Map<string, number>()
+    const first = render(<FinancialPerformance data={perf(pview({ daily: none }))} />)
+    expect(screen.getByText('Nothing yet this month').parentElement!.textContent).toBe('Nothing yet this month· Target $31,000')
+    expect(screen.queryByRole('img')).toBeNull()
+    first.unmount()
+    const second = render(<FinancialPerformance data={perf(pview({ daily: none, goals: new Map() }), '/admin/goals')} />)
+    expect(screen.getByText('Set a target').getAttribute('href')).toBe('/admin/goals')
+    second.unmount()
+    render(<FinancialPerformance data={perf(pview({ daily: none, truncated: true }))} />)
+    expect(screen.queryByText(/Nothing yet/)).toBeNull()
+    expect(screen.getByRole('img')).toBeTruthy()
   })
 
   it('a measure that failed to load says so (a dash, never $0); a capped read says the totals may be incomplete', async () => {

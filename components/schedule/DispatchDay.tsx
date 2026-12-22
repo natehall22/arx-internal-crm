@@ -11,6 +11,8 @@ import Link from 'next/link'
 
 import {
   CustomerNoticeSheet,
+  FleetDownChip,
+  useFleetDown,
   MoveSheet,
   NotAssignedTray,
   ScheduleJobPanel,
@@ -44,6 +46,8 @@ export type DispatchDayProps = {
   canViewBilling: boolean
   /** The company's "Crew day (hours)" (lib/crew-day.ts). */
   dayHours?: number
+  /** Fleet is on and this person manages it: the column shows gear that is out of service and needed that day. */
+  fleetOn?: boolean
 }
 
 const PILL: Record<DispatchTone, string> = {
@@ -54,7 +58,7 @@ const PILL: Record<DispatchTone, string> = {
   skipped: 'bg-gray-200 text-ink',
 }
 
-export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS }: DispatchDayProps) {
+export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS, fleetOn = false }: DispatchDayProps) {
   const [day, setDay] = React.useState(initialDay)
   const [data, setData] = React.useState<ScheduleData | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -62,6 +66,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const [picking, setPicking] = React.useState<string | null>(null)
   const [target, setTarget] = React.useState<{ crew: string; preview: DropPreview } | null>(null)
   const [sheet, setSheet] = React.useState<DispatchCard | null>(null)
+  const fleetDown = useFleetDown(fleetOn, day)
   /** Only the newest read is shown: an older one that answers late never puts a moved card back. */
   const reads = React.useRef(0)
   const read = React.useCallback(async () => {
@@ -246,6 +251,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 ${glow}`}
                   >
                     <h2 className="break-words text-ui-base font-bold text-ink">{col.name}</h2>
+                    <FleetDownChip names={fleetDown[col.id]} />
                     <div>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>

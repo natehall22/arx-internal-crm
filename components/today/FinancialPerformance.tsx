@@ -75,6 +75,8 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
   const last = points[points.length - 1]?.label
   const todayIndex = view?.todayIndex ?? -1
   const todayPoint = todayIndex >= 0 && s ? s.actual[todayIndex] : null
+  // Nothing to draw: one line, no headline or chart. Not when the read was cut short (that is not "nothing").
+  const empty = !!s && !view?.truncated && s.total === 0 && s.actual.every((v) => !v)
 
   return (
     <section aria-label={data.label} className="rounded-ui border border-surface-line bg-surface px-4 py-3">
@@ -90,6 +92,17 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
           <Button key={p} type="button" size="sm" variant={p === period ? 'primary' : 'secondary'} aria-pressed={p === period} onClick={() => choose(p, metric)}>{PERF_PERIOD_LABEL[p]}</Button>
         ))}
       </div>
+      {empty && s ? (
+        <p className="mt-2 flex min-h-tap flex-wrap items-center gap-x-1.5 text-ui-sm font-semibold text-ink">
+          <span>Nothing yet this {PERF_PERIOD_LABEL[period].toLowerCase()}</span>
+          {s.targetTotal !== null ? <span>· Target {perfMoney(s.targetTotal)}</span> : null}
+          {s.targetTotal === null && metric === 'sold' ? (
+            data.setTargetHref
+              ? <>· <Link href={data.setTargetHref} className="inline-flex min-h-tap items-center text-brand-800 underline">Set a target</Link></>
+              : <span>· No target set</span>
+          ) : null}
+        </p>
+      ) : (
       <div className="mt-3">
         <p className="whitespace-nowrap text-3xl font-bold tabular-nums text-ink">{s ? perfMoney(s.total) : '—'}</p>
         <p className="text-ui-sm text-ink-muted">{view ? `${view.rangeLabel} · ` : ''}{PERF_METRIC_NOTE[metric]}</p>
@@ -103,7 +116,8 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
           </p>
         ) : null}
       </div>
-      {s ? (
+      )}
+      {s && !empty ? (
         <div className="mt-2">
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${PERF_METRIC_LABEL[metric]} ${perfMoney(s.total)}${s.targetTotal !== null ? ` against a target of ${perfMoney(s.targetTotal)}` : ''}, ${view?.rangeLabel ?? ''}`}>
             <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} stroke="currentColor" strokeOpacity={0.25} className="text-ink-muted" />
@@ -120,7 +134,6 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-5 bg-current text-brand-700" />Actual</span>
             {target ? <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2 border-dashed border-ink" />Target</span> : null}
           </div>
-          {s.total === 0 ? <p className="mt-1 text-ui-sm text-ink-muted">Nothing yet this {PERF_PERIOD_LABEL[period].toLowerCase()}.</p> : null}
         </div>
       ) : null}
     </section>

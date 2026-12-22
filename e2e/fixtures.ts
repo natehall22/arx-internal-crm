@@ -1625,3 +1625,47 @@ const pafford = (money: boolean): BuilderPanel => ({
 })
 export const HARNESS_BUILDER_PANEL_OWNER = pafford(true)
 export const HARNESS_BUILDER_PANEL_CLOSER = pafford(false)
+
+/* ---- Fleet & equipment (2026-12-22) ---------------------------------------------------------------------------------- */
+const fleetRow = (o: Record<string, unknown>) => ({
+  id: 'f0', name: 'Piece', kind: null, serial: null, notes: null, holderId: null, holderName: null, serviceEveryDays: null, serviceDueOn: null, lastServicedOn: null,
+  serviceAssigneeId: null, serviceAssigneeName: null, serviceDue: false, assetKind: null, plate: null, vin: null, registrationExpiresOn: null, insuranceExpiresOn: null,
+  odometer: null, hourMeter: null, serviceEveryMiles: null, serviceEveryHours: null, lastServiceOdometer: null, lastServiceHours: null, crewId: null, crewName: null,
+  machineItemId: null, status: 'in_shop', why: 'In the shop', dueSoon: false, due: [], openProblems: [], today: null, ...o,
+})
+export const HARNESS_FLEET = {
+  ready: true,
+  fleet: true,
+  today: '2026-12-22',
+  manage: true,
+  people: [{ id: 'u1', name: 'Dana Office' }, { id: 'u2', name: 'Juan Rivera' }],
+  crews: [{ id: 'c1', name: 'Green Team' }, { id: 'c2', name: 'Blue Team' }],
+  machines: [{ id: 'm-mower', name: 'Mower' }, { id: 'm-washer', name: 'Pressure washer' }],
+  crewChecks: [{ crewId: 'c1', crewName: 'Green Team', checkedAt: '2026-12-22T12:02:00Z', late: false }, { crewId: 'c2', crewName: 'Blue Team', checkedAt: null, late: true }],
+  rows: [
+    fleetRow({ id: 'f1', name: 'Truck 3', kind: 'Ford F-250', assetKind: 'vehicle', plate: 'PMX 4471', odometer: 48210, crewId: 'c1', crewName: 'Green Team', status: 'out_on_jobs', why: 'Out on jobs with Green Team', today: 'Lot 14, Oak Ridge · 8:00 AM', due: [{ item: 'service', by: 'miles', due: false, soon: true, text: 'Service at 48,500 mi (now 48,210 mi)' }, { item: 'registration', by: 'date', due: false, soon: false, text: 'Registration expires Apr 30' }], dueSoon: true, serviceEveryMiles: 5000, lastServiceOdometer: 43500, registrationExpiresOn: '2027-04-30', insuranceExpiresOn: '2027-06-01' }),
+    fleetRow({ id: 'f2', name: 'Trailer B', assetKind: 'trailer', plate: 'TRL 220', crewId: 'c1', crewName: 'Green Team', status: 'out_on_jobs', why: 'Out on jobs with Green Team', today: 'Lot 14, Oak Ridge · 8:00 AM' }),
+    fleetRow({ id: 'f3', name: 'Washer 03', kind: 'Simpson 4200 psi', assetKind: 'machine', hourMeter: 412.5, crewId: 'c2', crewName: 'Blue Team', status: 'out_of_service', why: 'Out of service: pump won’t prime, reported by Blue Team Tue', openProblems: [{ id: 'p1', canUse: false, note: 'pump won’t prime', reportedBy: 'Blue Team', loggedOn: '2026-12-22' }] }),
+    fleetRow({ id: 'f4', name: 'Mower 2', kind: 'Scag Turf Tiger', assetKind: 'machine', hourMeter: 96, crewId: 'c1', crewName: 'Green Team', status: 'service_due', why: 'Service at 100 h (now 96 h)', due: [{ item: 'service', by: 'hours', due: true, soon: false, text: 'Service at 100 h (now 96 h)' }], dueSoon: true }),
+    fleetRow({ id: 'f5', name: 'Truck 5', kind: 'Chevy Silverado', assetKind: 'vehicle', plate: 'PMX 1290', odometer: 61020, status: 'in_shop', why: 'In the shop' }),
+    fleetRow({ id: 'f6', name: 'Blower 4', assetKind: 'machine', holderId: 'u2', holderName: 'Juan Rivera', status: 'needs_attention', why: 'Problem: pull cord sticking, reported by Juan Rivera Mon', openProblems: [{ id: 'p2', canUse: true, note: 'pull cord sticking', reportedBy: 'Juan Rivera', loggedOn: '2026-12-21' }] }),
+    fleetRow({ id: 'f7', name: 'Ladder 28 ft', assetKind: 'tool', status: 'in_shop', why: 'In the shop' }),
+  ],
+}
+export const HARNESS_FLEET_LOGS = [
+  { id: 'l1', kind: 'problem', loggedOn: '2026-12-22', meter: null, note: 'pump won’t prime', by: 'Blue Team', canUse: false, resolvedAt: null, createdAt: '2026-12-22T13:00:00Z' },
+  { id: 'l2', kind: 'service', loggedOn: '2026-11-02', meter: 380, note: 'Pump oil and filter', by: 'Dana Office', canUse: null, resolvedAt: null, createdAt: '2026-11-02T15:00:00Z' },
+  { id: 'l3', kind: 'inspection', loggedOn: '2026-10-20', meter: null, note: 'Daily check: all good', by: 'Blue Team', canUse: null, resolvedAt: null, createdAt: '2026-10-20T12:00:00Z' },
+]
+const crewGear = (o: Record<string, unknown>) => ({ id: 'g', name: 'G', assetKind: 'machine', machineItemId: null, status: 'assigned', why: 'With Green Team', dueSoon: null, asksReading: false, meter: null, ...o })
+export const HARNESS_CREW_FLEET = {
+  gear: [
+    crewGear({ id: 'f1', name: 'Truck 3', assetKind: 'vehicle', asksReading: true, meter: 'miles' }),
+    crewGear({ id: 'f2', name: 'Trailer B', assetKind: 'trailer' }),
+    crewGear({ id: 'f4', name: 'Mower 2', machineItemId: 'm-mower', dueSoon: 'service in 4 h' }),
+    crewGear({ id: 'f8', name: 'Washer 03', machineItemId: 'm-washer', status: 'out_of_service', why: 'Out of service: pump won’t prime, reported by Blue Team Tue' }),
+  ],
+  checkedAt: null,
+  fixed: [],
+  needed: [{ itemId: 'm-mower', name: 'mower' }, { itemId: 'm-washer', name: 'pressure washer' }, { itemId: 'm-blower', name: 'blower' }],
+}

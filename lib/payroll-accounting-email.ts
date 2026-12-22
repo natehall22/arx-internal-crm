@@ -6,7 +6,8 @@
  * ONE function sends it (`sendApprovedPayToAccounting`): the approve hook (after the Approve transaction committed), the screen's
  * Resend / "Send to accounting" button and, later, the AI connector call the same function. It checks the caller, claims the send in
  * the email ledger (`email_blast_sends`, unique per company + key + week ending: a double tap, two tabs or a retry never send twice),
- * sends, records the result and writes an audit row (in the same ledger: `ledgerAudit`, no migration).
+ * sends, records the result and writes an audit row (in the same ledger: `ledgerAudit`, no migration). The ledger helpers (claim,
+ * finish, audit, actor gate, recipients) are shared with the pay preview email (lib/payroll-pay-preview-email.ts), never copied.
  *
  * No spam (Nathan, 2026-12-20): Approve is per pay WEEK (everyone at once, owner only, one transaction), so a week is ONE email to
  * at most MAX_ACCOUNTING_RECIPIENTS addresses (all in To), never one per employee and never per person approved. Big crews: past
@@ -49,7 +50,9 @@ export const ATTACH_COMBINED_CAP_BYTES = 14 * 1024 * 1024
 export const STALE_CLAIM_MS = 15 * 60_000
 
 const LEDGER = 'email_blast_sends'
-const FAILED = -1
+/** `recipients_sent` of a claim whose send failed (Resend may take it over). Shared with the pay preview email. */
+export const LEDGER_FAILED = -1
+const FAILED = LEDGER_FAILED
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type AccountingRecipients = { userIds: string[]; emails: string[] }
@@ -69,15 +72,15 @@ export function accountingSendKey(periodId: string, lockedAt: string | null | un
   return `pay_approved:${periodId}:${Number.isFinite(t) ? t : 'locked'}`
 }
 
-type Actor = { id: string; role: string; full_name: string | null; is_super_admin: boolean | null; active: boolean | null; custom_role_id?: string | null }
+export type Actor = { id: string; role: string; full_name: string | null; is_super_admin: boolean | null; active: boolean | null; custom_role_id?: string | null }
 
-async function loadActor(admin: SupabaseClient, orgId: string, userId: string): Promise<Actor | null> {
+export async function loadActor(admin: SupabaseClient, orgId: string, userId: string): Promise<Actor | null> {
   const { data } = await orgDb(admin, orgId).from('users').select('id, role, full_name, is_super_admin, active, custom_role_id').eq('id', userId).maybeSingle()
   return (data as Actor | null) ?? null
 }
 
 /** Payroll admins (PAYROLL_ADMIN_ROLES, never widened) and owners, from the database, and never with the money switch OFF. */
-async function canHandleAccountingPay(admin: SupabaseClient, actor: Actor | null): Promise<boolean> {
+export async function canHandleAccountingPay(admin: SupabaseClient, actor: Actor | null): Promise<boolean> {
   if (!actor || actor.active === false) return false
   if (!isPayrollAdminRole(actor.role) && !isSuperAdmin(actor)) return false
   return !(await financialsSwitchedOff(admin, { id: actor.id, role: actor.role, custom_role_id: actor.custom_role_id ?? null }))
@@ -88,12 +91,12 @@ async function canHandleAccountingPay(admin: SupabaseClient, actor: Actor | null
  * `blast_type` = `<kind>:<period or ->:<ms>:<actor>:<trigger>:<result>:<address,address…>` (the addresses it went to, or the list
  * saved; at most 5), `recipients_sent` = how many, `sent_at` = when it happened. The ms makes every row its own key.
  */
-export type LedgerAuditKind = 'pay_approved_audit' | 'pay_accounting_recipients'
+export type LedgerAuditKind = 'pay_approved_audit' | 'pay_accounting_recipients' | 'pay_preview_audit' | 'pay_preview_schedule'
 export function ledgerAuditType(kind: LedgerAuditKind, input: { periodId?: string | null; at: Date; actorUserId: string; trigger: string; result: string; addresses: string[] }): string {
   return `${kind}:${input.periodId ?? '-'}:${input.at.getTime()}:${input.actorUserId}:${input.trigger}:${input.result}:${input.addresses.join(',')}`
 }
 
-async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAuditKind, row: { periodId?: string | null; actorUserId: string; trigger: string; result: string; addresses: string[]; sendDate: string; at: Date }) {
+export async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAuditKind, row: { periodId?: string | null; actorUserId: string; trigger: string; result: string; addresses: string[]; sendDate: string; at: Date }) {
   const { error } = await orgDb(admin, orgId).from(LEDGER).insert({
     blast_type: ledgerAuditType(kind, row),
     send_date: row.sendDate,
@@ -104,10 +107,10 @@ async function ledgerAudit(admin: SupabaseClient, orgId: string, kind: LedgerAud
   if (error) console.error('accounting pay: audit row not written', error)
 }
 
-type ResolvedRecipient = { email: string; label: string; userId?: string }
+export type ResolvedRecipient = { email: string; label: string; userId?: string }
 
 /** Who gets it now: the saved people who are still active in THIS company and have an email, plus the typed addresses. */
-async function resolveRecipients(admin: SupabaseClient, orgId: string, saved: AccountingRecipients): Promise<ResolvedRecipient[]> {
+export async function resolveRecipients(admin: SupabaseClient, orgId: string, saved: AccountingRecipients): Promise<ResolvedRecipient[]> {
   const out: ResolvedRecipient[] = []
   if (saved.userIds.length) {
     const { data } = await orgDb(admin, orgId).from('users').select('id, full_name, email, active').in('id', saved.userIds)
@@ -123,7 +126,7 @@ async function resolveRecipients(admin: SupabaseClient, orgId: string, saved: Ac
   return out.filter((r) => (seen.has(r.email) ? false : (seen.add(r.email), true)))
 }
 
-async function loadSavedRecipients(admin: SupabaseClient, orgId: string): Promise<AccountingRecipients> {
+export async function loadSavedRecipients(admin: SupabaseClient, orgId: string): Promise<AccountingRecipients> {
   const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   return readAccountingRecipients((data as { settings?: unknown } | null)?.settings)
 }
@@ -216,11 +219,11 @@ async function bellOwners(admin: SupabaseClient, orgId: string, actor: Actor, ad
 
 // ── Ledger (claim / result) ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-type LedgerRow = { id: string; blast_type: string; send_date: string; recipients_sent: number | null; claimed_at: string; sent_at: string | null }
+export type LedgerRow = { id: string; blast_type: string; send_date: string; recipients_sent: number | null; claimed_at: string; sent_at: string | null }
 
 type Claim = { kind: 'claimed'; rowId: string } | { kind: 'sent'; row: LedgerRow } | { kind: 'sending' }
 
-async function claimSend(admin: SupabaseClient, orgId: string, key: string, sendDate: string, now: Date): Promise<Claim> {
+export async function claimSend(admin: SupabaseClient, orgId: string, key: string, sendDate: string, now: Date): Promise<Claim> {
   const db = orgDb(admin, orgId)
   const ins = await db.from(LEDGER).insert({ blast_type: key, send_date: sendDate, recipients_sent: 0, claimed_at: now.toISOString() }).select('id').single()
   if (!ins.error && ins.data) return { kind: 'claimed', rowId: (ins.data as { id: string }).id }
@@ -244,7 +247,7 @@ async function claimSend(admin: SupabaseClient, orgId: string, key: string, send
 }
 
 /** Records the result, three tries. False = the result could not be written (the claim stays "sending", then "not confirmed"). */
-async function finishClaim(admin: SupabaseClient, orgId: string, rowId: string, result: { sent: number } | 'failed', now: Date): Promise<boolean> {
+export async function finishClaim(admin: SupabaseClient, orgId: string, rowId: string, result: { sent: number } | 'failed', now: Date): Promise<boolean> {
   const patch = result === 'failed' ? { recipients_sent: FAILED } : { recipients_sent: result.sent, sent_at: now.toISOString() }
   for (let i = 0; i < 3; i++) {
     try {

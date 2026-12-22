@@ -10,6 +10,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
@@ -47,9 +48,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const all = view === 'all'
   const day = view === 'day'
   // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
-  let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean } | null = null
+  let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean; fleetOn: boolean } | null = null
   if (day || calendar || view === 'board') {
-    const [timeZone, moneyGates, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), resolveJobMoneyGates(admin, profile, access), loadCrewDaySettings(admin, profile.org_id)])
+    // Fleet chip: the switch on and a person who manages equipment (the route checks again; others get no chip and no request).
+    const fleetOnP = isOrgFeatureOn(profile.org_id, 'equipment').then((on) => (on ? resolveStockActor(admin, profile as never).then((a) => a.manage, () => false) : false))
+    const [timeZone, moneyGates, crewDay, fleetOn] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), resolveJobMoneyGates(admin, profile, access), loadCrewDaySettings(admin, profile.org_id), fleetOnP])
     const now = new Date()
     board = {
       today: dispatchDay(null, now, timeZone),
@@ -59,6 +62,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       canEdit: access.canEditJobs,
       canViewCosts: access.canViewJobFinancials,
       canViewBilling: moneyGates.books,
+      fleetOn,
     }
   }
 
@@ -78,7 +82,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         <Link href="/ops/schedule?view=month" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Month</Link>
       </nav>
       {day && board ? (
-        <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} />
+        <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
       ) : all ? (
         <AllWorkCalendar />
       ) : visits ? (

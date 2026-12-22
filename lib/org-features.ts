@@ -146,8 +146,8 @@ export const ORG_FEATURE_DEFS = {
     defaultOn: false,
   },
   equipment: {
-    label: 'Equipment',
-    description: 'A list of your equipment, who has each piece now (or that it is in the shop), and service reminders that land in Tasks when service is due. Crew members see only what is assigned to them.',
+    label: 'Fleet & equipment',
+    description: 'Your trucks, trailers, machines and tools: which crew or person has each one, service by date, miles or hours, registration and insurance reminders, and problems the crew reports from their day page. Status updates itself; due items and problems land in Tasks and on Today.',
     defaultOn: false,
   },
   inventory: {

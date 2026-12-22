@@ -794,7 +794,12 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'nav-shell', path: '/dev-harness/nav', ready: 'text=Page content',
     states: [{ name: 'search-open', run: async (p) => { await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [{ kind: 'customer', id: 'c1', title: 'ASHLEY GAINES', subtitle: '1001 LYERLY RIDGE RD NW, CONCORD NC 28027 · (704)707-6274', href: '#' }, { kind: 'proposal', id: 'p1', title: 'ASHLEY P GAINES · #P-00118', subtitle: '(704)707-6274 · accepted', href: '#' }, { kind: 'job', id: 'j1', title: 'Job 26-0026', subtitle: '1001 LYERLY RIDGE RD NW · complete', href: '#' }] }) }));
-      await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('gaienes'); await p.waitForSelector('text=ASHLEY GAINES') } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')
+      await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('gaienes'); await p.waitForSelector('text=ASHLEY GAINES') } }, { name: 'search-page', run: async (p) => {
+      // A page inside a closed menu section is one search away.
+      await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [] }) }))
+      await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('sisu'); await p.getByRole('option', { name: /Go to Sisu/ }).waitFor() } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')
+      // Sections are closed on a first visit; Sell drops down to its pages.
+      for (const name of [/^Sell · /, /^Money · /]) await p.locator('[role=dialog]').getByRole('button', { name }).click()
       // Dashboard, Reports and Sisu live in More, never as a 6th bottom tab
       for (const l of ['Dashboard', 'Reports', 'Sisu']) await p.locator('[role=dialog]').getByRole('link', { name: l, exact: true }).waitFor()
       for (const l of ['Dashboard', 'Reports', 'Sisu']) if ((await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).count()) > 0 && (await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).first().isVisible())) throw new Error(`${l} must not be a bottom tab`) } }] },
@@ -1078,8 +1083,11 @@ const SCREENS: Screen[] = [
       { name: 'skip-undo', run: async (p) => { await p.getByRole('button', { name: 'Skip / Problem' }).first().click(); await p.getByRole('button', { name: 'Rain / weather' }).click(); await p.getByRole('button', { name: 'Undo' }).waitFor() } },
       // One stop open at a time: the later stop is "Up next" with no Start / Finish of its own.
       { name: 'next-stop-only', run: async (p) => {
+        // Up next is one line (the next stop + how many more), closed, and opens in place with no Start / Finish inside.
         await p.getByTestId('up-next').first().waitFor()
-        if ((await p.getByTestId('up-next').first().getByRole('button').count()) !== 0) throw new Error('an Up next stop must have no buttons')
+        if (await p.getByTestId('up-next-list').evaluate((d) => (d as HTMLDetailsElement).open)) throw new Error('Up next starts as one line')
+        await p.getByTestId('up-next-list').locator('summary').click()
+        if ((await p.getByTestId('up-next-list').getByRole('button').count()) !== 0) throw new Error('an Up next stop must have no buttons')
         if ((await p.getByTestId('finish-job').count()) !== 1) throw new Error('exactly one Finish job (the next stop)')
       } },
       // Both ways to add photos on a visit: the camera ("Take photo", capture) and the library ("Choose photos", several at once). The sweep checks both are 44px+.
@@ -1251,7 +1259,16 @@ const SCREENS: Screen[] = [
     },
     states: [
       // Visits come first in route order; the grading stop waits in Up next (day 2 of 2).
-      { name: 'project-up-next', run: async (p) => { await p.waitForSelector('[data-testid=up-next] >> text=Lot 14 · Oak Ridge'); if ((await p.getByTestId('up-next').getByRole('button').count()) !== 0) throw new Error('Up next has no Start') } },
+      { name: 'project-up-next', run: async (p) => {
+        // One line first (the next stop + how many more), closed; opened, it lists the grading stop with no Start of its own.
+        const list = p.getByTestId('up-next-list')
+        await list.locator('summary').getByText('Up next:').waitFor()
+        if (await list.evaluate((d) => (d as HTMLDetailsElement).open)) throw new Error('Up next starts as one line')
+        await list.locator('summary').click()
+        await list.locator('li').filter({ hasText: 'Lot 14 · Oak Ridge' }).first().waitFor()
+        if ((await list.locator('li').count()) < 1) throw new Error('the opened list shows the stops')
+        if ((await list.getByRole('button').count()) !== 0) throw new Error('Up next has no Start')
+      } },
     ] },
   // A builder's lot stop for a crew lead: Pallets used, Extra items (search + steppers), Required after photos (2 of 4), Done refused.
   // Primary crew buttons must be 48px+ (gloves, one hand); the generic sweep adds no sideways scroll, 44px targets and 16px inputs.
@@ -1314,6 +1331,8 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'load-list', run: async (p) => {
+        // One line until tapped (it opens in place).
+        await p.getByTestId('load-list').getByRole('button', { expanded: false }).click()
         const t = await p.getByTestId('load-list').innerText()
         if (!/Sod pallet - Zoysia\s+18/.test(t) || !/Sod pallet - Bermuda\s+12/.test(t)) throw new Error(`load list should total by item: ${t}`)
         if (/\$/.test(t)) throw new Error('no money on the load list')
@@ -1323,7 +1342,10 @@ const SCREENS: Screen[] = [
         const sent: Array<Record<string, unknown>> = []
         p.on('request', (r) => { if (r.url().includes('/clock') && r.method() === 'POST') sent.push(JSON.parse(r.postData() || '{}')) })
         if ((await p.getByTestId('start-job').count()) !== 1) throw new Error('one Start job for the side-by-side lots')
-        if ((await p.getByTestId('up-next').filter({ hasText: 'Pine Hill' }).getByRole('button').count()) !== 0) throw new Error('Lot 3 (Pine Hill) must have no Start')
+        // Lot 3 (Pine Hill) waits in the one-line Up next list, and that list has no Start of its own.
+        await p.getByTestId('up-next-list').locator('summary').click()
+        await p.getByTestId('up-next-list').getByText('Pine Hill').first().waitFor()
+        if ((await p.getByTestId('up-next-list').getByRole('button').count()) !== 0) throw new Error('Lot 3 (Pine Hill) must have no Start')
         await p.getByTestId('start-job').click()
         await p.waitForTimeout(800)
         const inTap = sent.find((b) => b.action === 'clock_in')

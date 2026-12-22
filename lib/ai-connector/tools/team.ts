@@ -31,6 +31,7 @@ import { sendPasswordResetEmail } from '@/lib/password-reset-email'
 import { roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
 import { orgDb } from '@/lib/supabase/org-db'
 import { canAddTeamMembers, createTeamMember } from '@/lib/team-member-create'
+import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import type { UserRole } from '@/lib/types/database'
 
 /** Roles an AI never hands out, whoever asks: full access, payroll admin, and the empty `custom` base role. */
@@ -49,6 +50,10 @@ export const addTeamMemberSchema = z
     email: z.string().trim().toLowerCase().pipe(z.string().email().max(254)),
     role: text(80),
     phone: text(40, 0).optional(),
+    /** false = no CRM login (pay emails only, e.g. a crew member the lead clocks in): no invite email, cannot sign in. */
+    sign_in: z.boolean().optional(),
+    /** A Field Tech who leads a crew (signs in, clocks the crew). Only used for the sign-in default. */
+    crew_lead: z.boolean().optional(),
   })
   .strict()
 type Args = z.infer<typeof addTeamMemberSchema>
@@ -158,9 +163,13 @@ async function resolveRole(ctx: ToolContext, asked: string): Promise<ResolvedRol
   throw new ToolError('bad_input', `No role called "${asked.slice(0, 80)}". Roles the AI can give: ${names.join(', ')}.`, rows.length > 1 ? 'role_ambiguous' : 'role_unknown')
 }
 
-async function prepareAdd(ctx: ToolContext, a: Args): Promise<{ preview: ChangePreview; role: ResolvedRole }> {
+/** sign_in given = that; else the Users screen's own default (lib/crm-login-rule.ts). */
+const signsIn = (a: Args, role: ResolvedRole) => a.sign_in ?? !defaultsToNoLogin({ role: role.role, crewLead: a.crew_lead === true })
+
+async function prepareAdd(ctx: ToolContext, a0: Args): Promise<{ preview: ChangePreview; role: ResolvedRole; a: Args }> {
   gate(ctx)
-  const role = await resolveRole(ctx, a.role)
+  const role = await resolveRole(ctx, a0.role)
+  const a: Args = { ...a0, sign_in: signsIn(a0, role) }
   // Only this company's own people: a sign-in elsewhere is never looked up or named here.
   const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('users').select('id, active').ilike('email', exactIlike(a.email)).limit(1)
   const existing = ((same ?? []) as Array<{ id: string; active: boolean | null }>)[0]
@@ -169,14 +178,17 @@ async function prepareAdd(ctx: ToolContext, a: Args): Promise<{ preview: ChangeP
   }
   return {
     role,
+    a,
     preview: {
       title: 'Add a team member',
       lines: [
         { label: 'Name', value: a.full_name },
-        { label: 'Email (their sign-in)', value: a.email },
+        { label: a.sign_in === false ? 'Email (pay emails)' : 'Email (their sign-in)', value: a.email },
         ...(a.phone ? [{ label: 'Phone', value: a.phone }] : []),
         { label: 'Role', value: role.label },
-        { label: 'Invite email', value: `When you tap Approve, an email goes to ${a.email} with a link to set their password and sign in. Nothing else is sent.` },
+        a.sign_in === false
+          ? { label: 'CRM login', value: 'None. They cannot sign in and no invite is sent. An owner can turn on a login later on the Users screen.' }
+          : { label: 'Invite email', value: `When you tap Approve, an email goes to ${a.email} with a link to set their password and sign in. Nothing else is sent.` },
       ],
       links: [{ label: 'Open Users', path: '/admin/users' }],
       recordIds: role.customRoleId ? [role.customRoleId] : [],
@@ -189,7 +201,7 @@ export const addTeamMemberTool = writeTool({
   name: 'add_team_member',
   title: 'Add a team member',
   description:
-    'Adds a new person (employee / user) to the company so they can sign in to the CRM, with one role. Give their full name, email, a role by its name (for example "Sales Rep", "Sales Manager", or a custom role name) and optionally a phone. Admin, owner and operations roles cannot be given by the AI. On approval they get an email to set their own password.',
+    'Adds a new person (employee / user) to the company so they can sign in to the CRM, with one role. Give their full name, email, a role by its name (for example "Sales Rep", "Sales Manager", or a custom role name) and optionally a phone. Admin, owner and operations roles cannot be given by the AI. On approval they get an email to set their own password. Set sign_in to false for someone who should NOT sign in (for example a crew member the crew lead clocks in): no invite is sent and their email is used only for pay emails.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -197,6 +209,8 @@ export const addTeamMemberTool = writeTool({
       email: { type: 'string', maxLength: 254 },
       role: { type: 'string', maxLength: 80, description: 'Role name as shown on the Users screen, e.g. "Sales Rep".' },
       phone: { type: 'string', maxLength: 40 },
+      sign_in: { type: 'boolean', description: 'false = no CRM login (pay emails only), no invite email. Left out: a Field Tech who is not a crew lead gets none, everyone else gets one.' },
+      crew_lead: { type: 'boolean', description: 'For a Field Tech: true if they lead a crew (they sign in and clock the crew).' },
     },
     required: ['full_name', 'email', 'role'],
     additionalProperties: false,
@@ -206,18 +220,21 @@ export const addTeamMemberTool = writeTool({
     async prepare(ctx, a) {
       return (await prepareAdd(ctx, a)).preview
     },
-    async apply(ctx, a) {
-      const { role } = await prepareAdd(ctx, a)
+    async apply(ctx, a0) {
+      const { role, a } = await prepareAdd(ctx, a0)
       const made = await createTeamMember(
         ctx.admin,
         { userId: ctx.userId, profile: ctx.profile },
-        // A random password nobody sees; the person sets their own from the invite email.
-        { email: a.email, password: randomBytes(24).toString('base64url'), full_name: a.full_name, phone: a.phone || null, role: role.role, custom_role_id: role.customRoleId }
+        // A random password nobody sees; the person sets their own from the invite email (or, with sign_in false, never signs in).
+        { email: a.email, ...(a.sign_in === false ? { no_login: true } : { password: randomBytes(24).toString('base64url') }), full_name: a.full_name, phone: a.phone || null, role: role.role, custom_role_id: role.customRoleId }
       )
       if (!made.ok) {
         if (made.reason === 'forbidden' || made.reason === 'admin_only') throw new ToolError('denied', REFUSED, made.reason)
         if (made.reason === 'email_taken') throw new ToolError('bad_input', EMAIL_UNUSABLE, 'email_taken')
         throw new ToolError('bad_input', 'The person could not be added. Try again on the Users screen.', made.reason)
+      }
+      if (a.sign_in === false) {
+        return { summary: 'Team member added with no CRM login. No invite was sent; their email is used for pay emails.', links: [{ label: 'Open Users', path: '/admin/users' }], recordIds: [made.userId] }
       }
       // The person is saved; a mail failure is told, never undone (they can be sent a reset from the Users screen).
       let invited = false

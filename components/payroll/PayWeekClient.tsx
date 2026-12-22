@@ -20,6 +20,7 @@ import { formatDateWeekday, formatMoney } from '@/lib/format'
 import type { PayWeek as PayWeekData, PayWeekLine, PayWeekNeed, PayWeekPerson } from '@/lib/payroll-pay-week'
 
 import AccountingPayCard from './AccountingPayCard'
+import PayPreviewCard from './PayPreviewCard'
 import JobSplitSheet from './JobSplitSheet'
 import PayWeekScheduleSheet from './PayWeekScheduleSheet'
 import { AdvancesSection, PayWeekExports, PaySheetButton } from './PayWeekExtras'
@@ -203,6 +204,7 @@ export default function PayWeekClient() {
         </div>
       ) : null}
 
+      {draft ? <PayPreviewCard periodId={week.period.id} people={week.people} refreshKey={`${week.state}:${week.totals.amount}`} /> : null}
       <AccountingPayCard periodId={week.period.id} approved={!draft} refreshKey={week.state} />
 
       {draft && (openNeeds.length > 0 || week.warnings.length > 0) ? (

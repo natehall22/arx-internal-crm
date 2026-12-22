@@ -14,6 +14,9 @@ export function themeKey(userId: string): string {
   return `arx-theme:${userId}`
 }
 
+/** The person who is signed in, as the root layout put it on <html>: the key for anything remembered per person on this device. */
+export const viewerId = () => document.documentElement.getAttribute('data-uid') || 'anon'
+
 export function readThemeMode(userId: string): ThemeMode {
   try {
     return window.localStorage.getItem(themeKey(userId)) === 'dark' ? 'dark' : 'light'

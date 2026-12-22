@@ -896,3 +896,33 @@ export function CustomerNoticeSheet({ notices, onClose }: { notices: CustomerNot
     </Dialog>
   )
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fleet (read-only): a crew's assigned gear that is Out of service, from the fleet's own status route
+// (`/api/equipment/crew-status`, which checks the person again). Day and Week crew headers show the same chip.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export function useFleetDown(fleetOn: boolean, day: string): Record<string, string[]> {
+  const [down, setDown] = React.useState<Record<string, string[]>>({})
+  React.useEffect(() => {
+    if (!fleetOn) return
+    let alive = true
+    void fetch(`/api/equipment/crew-status?day=${day}`, { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { down?: Record<string, string[]> } | null) => alive && setDown(d?.down ?? {}))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [day, fleetOn])
+  return down
+}
+
+export function FleetDownChip({ names }: { names?: string[] }) {
+  if (!names?.length) return null
+  return (
+    <a href="/equipment?show=needs" title={`Out of service: ${names.join(', ')}`} className="self-start rounded-full border border-red-800 bg-white px-2 py-0.5 text-ui-sm font-semibold text-red-800" data-testid="dispatch-fleet-down">
+      {`Out of service: ${names.join(', ')}`}
+    </a>
+  )
+}

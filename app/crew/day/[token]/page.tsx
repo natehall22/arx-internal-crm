@@ -18,7 +18,8 @@ import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { loadCrewLotPallets } from '@/lib/lot-pallets-db'
 import { loadCrewAddItemsOn, loadCrewLotItems } from '@/lib/lot-work-db'
 import { loadAfterPhotoRules, loadAfterPhotoTags } from '@/lib/after-photos-db'
-import { loadCrewDayNote } from '@/lib/truck-sheet-db'
+import { loadCrewDayNote, loadDayMachineIds } from '@/lib/truck-sheet-db'
+import { loadCrewFleet } from '@/lib/equipment-logs-db'
 import { loadOrgLookStyle } from '@/lib/company-look-server'
 import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
 import { loadCrewDayLoad, loadCrewLotScope, loadCrewStopClock, loadRememberedCrew } from '@/lib/crew-flow-db'
@@ -133,6 +134,18 @@ export default async function CrewDayPage({ params }: { params: { token: string 
   // The office's note for THIS crew and today (read by the link's own crew id, never a request value).
   const officeNote = (await loadCrewDayNote(admin, crew.orgId, crew.subId, today))?.note ?? null
   const lookVars = await loadOrgLookStyle(admin, crew.orgId)
+  // Fleet "Before you roll" (company switch `equipment`): this crew's rig and machines against the machines today's open stops need.
+  // Never money; a failed read (or the database update not applied) shows no card.
+  const fleet = (await isOrgFeatureOn(crew.orgId, 'equipment'))
+    ? await (async () => {
+        const open = visits.filter((v) => v.status === 'scheduled')
+        const needed = await loadDayMachineIds(admin, crew.orgId, open.map((v) => ({ id: v.id, planId: v.planId, step: v.step })), projects.filter((p) => p.status !== 'completed').map((p) => p.id))
+        return loadCrewFleet(admin, { orgId: crew.orgId, subId: crew.subId, crewName: crew.crewName }, needed)
+      })().catch((e) => {
+        console.error('[crew-day] fleet failed', e)
+        return null
+      })
+    : null
   // Each project job's checklist (items, who ticked, sign-offs; never a price). Null = the database update is not in: no checklist anywhere.
   // A failed read shows none (the Done route still checks the lock on the server).
   const checklists: Record<string, ChecklistRow[]> =
@@ -187,6 +200,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       palletsLoaded={{ ready: palletsLoaded.ready, value: palletsLoaded.palletsLoaded }}
       lookVars={Object.keys(lookVars).length > 0 ? lookVars : null}
       officeNote={officeNote}
+      fleet={fleet}
       scoreboard={scoreboard}
       token={params.token}
       onTheWay={onTheWay}

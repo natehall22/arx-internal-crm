@@ -12,7 +12,9 @@ import * as React from 'react'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import {
   CustomerNoticeSheet,
+  FleetDownChip,
   LoadBar,
+  useFleetDown,
   MoveSheet,
   NotAssignedTray,
   ScheduleCard,
@@ -60,6 +62,8 @@ export type WeekBoardProps = {
   canViewCosts?: boolean
   canViewBilling?: boolean
   initialDay?: string | null
+  /** Fleet is on and this person manages it: a crew shows gear that is out of service today (read-only). */
+  fleetOn?: boolean
 }
 
 const LABEL_W = 180
@@ -73,7 +77,7 @@ const browserToday = () => {
 
 type Avail = { source: string; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
 
-export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null }: WeekBoardProps = {}) {
+export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false }: WeekBoardProps = {}) {
   const today = todayProp ?? browserToday()
   const [start, setStart] = React.useState(() => weekStartOf(initialDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
@@ -89,6 +93,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const reads = React.useRef(0)
   const panel = useSidePanelUrl()
   const { held, ref: heldRef, pick } = useHeld()
+  const fleetDown = useFleetDown(fleetOn, today)
 
   const read = React.useCallback(async () => {
     const mine = ++reads.current
@@ -405,6 +410,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                           ) : null}
                         </div>
                         {crew?.services.length ? <span className="w-fit max-w-full truncate rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
+                        <FleetDownChip names={fleetDown[row.id]} />
                         {row.droppable ? <LoadBar planned={weekPlanned} dayHours={weekCap} label={`${Math.round(weekPlanned * 10) / 10}/${weekCap}h`} /> : <span className="text-ui-sm text-ink">{row.id.startsWith('person:') ? 'A person’s own visits' : 'Turned off'}</span>}
                       </div>
                       {days.map((d, i) => {

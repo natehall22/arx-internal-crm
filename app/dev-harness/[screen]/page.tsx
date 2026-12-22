@@ -32,6 +32,10 @@ import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
+import { HARNESS_FLEET, HARNESS_CREW_FLEET } from '@/e2e/fixtures'
+import { EquipmentScreen } from '@/components/equipment/EquipmentScreen'
+import type { EquipmentData } from '@/lib/equipment-page-data'
+import type { CrewFleetView } from '@/lib/equipment-logs-db'
 import { HARNESS_JOB_CHECKLISTS, HARNESS_CREW_FLOW, HARNESS_CREW_FLOW_PROJECTS, HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CREW_LOT, HARNESS_CREW_RUN_SHEETS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
 import JobLaborCard from '@/components/ops/JobLaborCard'
@@ -1454,6 +1458,15 @@ export default function Harness({ params }: { params: { screen: string } }) {
           />
         </div>
       )
+    case 'fleet':
+      return <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><EquipmentScreen initial={HARNESS_FLEET as unknown as EquipmentData} /></div>
+    case 'crew-day-typical':
+    case 'crew-day-typical-fleet':
+    case 'crew-day-typical-ready': {
+      // A typical day: 3 service visits + 3 lots, clocked in; with and without the Fleet "Before you roll" card.
+      const fleet = params.screen === 'crew-day-typical' ? null : { ...HARNESS_CREW_FLEET, checkedAt: params.screen === 'crew-day-typical-ready' ? '2026-11-10T12:02:00Z' : null }
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-f" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} fleet={fleet as CrewFleetView | null} />
+    }
     case 'crew-day':
       return <CrewDayList token="harness-token-harness-token-harness-1" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} />
     case 'crew-day-note':

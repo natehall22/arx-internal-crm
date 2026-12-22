@@ -12,7 +12,8 @@ const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white
  * an optional "Pallets loaded on truck" number the End day summary compares with the pallets used. Counts only — never a price.
  */
 export default function LoadListCard({ token, items, loaded, showPallets }: { token: string; items: LoadItem[]; loaded: { ready: boolean; value: number | null }; showPallets: boolean }) {
-  const [open, setOpen] = useState(true)
+  // One line until tapped (owner 2026-12-22: no endless scroll); the items and the pallets field open in place.
+  const [open, setOpen] = useState(false)
   const enqueue = useTimeClockQueue((s) => s.enqueue)
   const saved = loaded.value
   const [text, setText] = useState(loaded.value == null ? '' : String(loaded.value))
@@ -35,13 +36,13 @@ export default function LoadListCard({ token, items, loaded, showPallets }: { to
   }
 
   return (
-    <section aria-label="Load list for today" className="look-card crew-panel rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]" data-testid="load-list">
-      <button type="button" aria-expanded={open} className="flex min-h-[52px] w-full items-center justify-between text-left text-lg font-bold" onClick={() => setOpen((o) => !o)}>
-        <span>Load list for today</span>
-        <span aria-hidden>{open ? 'Hide' : 'Show'}</span>
+    <section aria-label="Load list for today" className="look-card crew-panel rounded-xl border-2 border-[#2c2c2a] bg-white px-3 py-1 text-[#2c2c2a]" data-testid="load-list">
+      <button type="button" aria-expanded={open} className="flex min-h-[48px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => setOpen((o) => !o)}>
+        <span>{`Load: ${items.length} item${items.length === 1 ? '' : 's'}${showPallets && loaded.ready && shown != null ? ` · ${shown} pallets loaded` : ''}`}</span>
+        <span aria-hidden>{open ? 'Hide' : '›'}</span>
       </button>
       {open ? (
-        <>
+        <div className="pb-2">
           {items.length > 0 ? (
             <ul className="mt-1 flex flex-col gap-1">
               {items.map((i) => (
@@ -68,7 +69,7 @@ export default function LoadListCard({ token, items, loaded, showPallets }: { to
               {msg ? <p className="mt-2 text-base font-bold" role="status">{msg}</p> : null}
             </div>
           ) : null}
-        </>
+        </div>
       ) : null}
     </section>
   )

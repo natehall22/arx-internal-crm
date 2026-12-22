@@ -99,6 +99,10 @@ export async function GET(request: NextRequest) {
       await ensureEquipmentServiceTasks(admin, orgId, now).catch((error) => {
         console.error(`[cron/morning-update] equipment service tasks failed for org ${orgId}:`, error)
       })
+      // Every open fleet problem has its Task (a report whose Task step failed gets one now).
+      await import('@/lib/equipment-logs-db').then((m) => m.ensureProblemTasks(admin, orgId, now)).catch((error) => {
+        console.error(`[cron/morning-update] fleet problem tasks failed for org ${orgId}:`, error)
+      })
     }
     // Reminders due today (or missed) ring their assignee's bell once (companies using reminders; each claimed once, so a re-run is quiet).
     if (await remindersOn(orgId)) {
