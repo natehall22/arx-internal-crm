@@ -37,6 +37,7 @@ A company can hide a note on a deal / job thread from everyone except owners, th
   Unknown roles (sub, custom-only) read nothing; setters/closers see team/sales only on deals they set/own/are the appointment closer for.
 
 - Job notes (`production_job_notes`) are no longer written: use `writeJobNote` / `loadJobNotes` (`lib/threads/job-notes.ts`).
+- **Jobs with no deal (2026-12-22, Precision owner report: "Failed to add note" on a lot job).** Lot / builder jobs (Add lots, `make_lot_jobs`) have a project but no opportunity. Their notes go through the SAME write path: `postMessage(admin, profile, null, draft, { job: JobAnchor })` writes an `activities` row with `opportunity_id` null, `production_job_id`, `project_id` and the job's customer, no thread; only Production / Crew may be written there (team, sales, customer, private → 403), a reply must be on the same job. `writeJobNote` does the same (no more `production_job_notes` fallback). `loadJobNotes` reads deal rows plus no-deal rows on the job (so they stay after a deal is linked); the no-deal Customer File reads them by customer (`canReadRowOnDeal` 'none'). Mentions call `notifyMessage` with the job label (address, else "Job <number>") and `deal.href` = `/ops/jobs/<id>/notes`. The job page toast shows the server's error text. Tests: `lib/__tests__/ops-job-notes-route-security.test.ts`.
 
 - The customer row is created when a deal is created (`customerIdForLead`), not at signing; signing only enriches it
   (`enrichCustomerFromContract`) and is the one moment QuickBooks hears about a customer.

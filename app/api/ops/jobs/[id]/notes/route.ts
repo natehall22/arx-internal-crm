@@ -15,15 +15,16 @@ import { getOrgBrand } from '@/lib/org-brand'
 /**
  * Legacy job-notes endpoint, kept for the old job page and any stale client. Notes now live in the deal's thread
  * (`activities`, audience Production) — this route is a thin adapter over the ONE read path (`getTimeline` rules via
- * canReadMessage) and the ONE write path (`postMessage`). It no longer writes `production_job_notes`.
+ * canReadMessage) and the ONE write path (`postMessage`). It no longer writes `production_job_notes`. A job with no deal
+ * (lot / builder jobs) gets the same Production message anchored on the job (`JobAnchor`); its mention links open the job page.
  */
 
 type LegacyNote = { id: string; note: string; created_at: string; user: { full_name: string | null } | null }
 
 /** The deal (opportunity) a job belongs to: job → project → opportunity. */
 async function dealForJob(admin: ReturnType<typeof createServiceClient>, orgId: string, jobId: string) {
-  const { data: job } = await admin.from('production_jobs').select('id, org_id, project_id').eq('id', jobId).eq('org_id', orgId).maybeSingle()
-  const j = job as { id: string; org_id: string; project_id: string | null } | null
+  const { data: job } = await admin.from('production_jobs').select('id, org_id, project_id, customer_id, job_number, address_text').eq('id', jobId).eq('org_id', orgId).maybeSingle()
+  const j = job as { id: string; org_id: string; project_id: string | null; customer_id: string | null; job_number: string | null; address_text: string | null } | null
   if (!j || j.org_id !== orgId) return { job: null, deal: null }
   const { data: project } = j.project_id ? await admin.from('projects').select('opportunity_id').eq('id', j.project_id).eq('org_id', orgId).maybeSingle() : { data: null }
   const oppId = (project as { opportunity_id: string | null } | null)?.opportunity_id
@@ -78,7 +79,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
     }
     const { job, deal } = await dealForJob(admin, profile.org_id, params.id)
     if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
-    if (!deal) return NextResponse.json({ error: 'This job has no deal to attach the note to' }, { status: 409 })
+    // A job with no deal (lot / builder jobs from Add lots): the note is anchored on the job itself, same write path.
+    if (!deal && !job.project_id) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
     const body = await request.json().catch(() => ({}))
     const note = typeof body?.note === 'string' ? body.note : ''
@@ -92,7 +94,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
         surface: 'job',
         selectedMentionIds: Array.isArray(body?.mentioned_user_ids) ? body.mentioned_user_ids.filter((x: unknown): x is string => typeof x === 'string') : [],
         source: 'web',
-      }
+      },
+      deal ? {} : { job: { id: job.id, projectId: job.project_id as string, customerId: job.customer_id } }
     )
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
 
@@ -102,7 +105,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
       senderId: profile.id,
       senderName: profile.full_name || `${(await getOrgBrand(admin, profile.org_id)).shortName || 'Your'} Team`,
       message: res.message,
-      deal: { id: deal.id, customerId: deal.customer_id, leadId: deal.lead_id, label: deal.address_text || 'Job' },
+      deal: deal
+        ? { id: deal.id, customerId: deal.customer_id, leadId: deal.lead_id, label: deal.address_text || 'Job' }
+        : { id: job.id, customerId: job.customer_id, leadId: null, label: job.address_text || (job.job_number ? `Job ${job.job_number}` : 'Job'), href: `/ops/jobs/${job.id}/notes` },
       recipients: res.recipients,
       blindMentions: res.blindMentions,
     }).catch((e) => console.error('notifyMessage', e))

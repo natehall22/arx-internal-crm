@@ -955,7 +955,8 @@ export default function JobDetailClient({
         setNewNoteText('')
         setPickedMentionIds([])
       } else {
-        toast.error('Failed to add note')
+        const err = await response.json().catch(() => null)
+        toast.error(typeof err?.error === 'string' && err.error ? err.error : 'Failed to add note')
       }
     } catch (error) {
       console.error('Error adding note:', error)
