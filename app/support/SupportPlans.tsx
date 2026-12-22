@@ -7,13 +7,13 @@ import { featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, t
 
 import ProfileSwitch from './ProfileSwitch'
 
-export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
+export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
 
 /** /support → Plans: pick a company, set its business type (industry profile) and switch each module's entitlement. Platform staff only (the page and PATCH /api/support/plans both check). */
 export default function SupportPlans({ companies }: { companies: PlanCompanyRow[] }) {
   const [rows, setRows] = useState<PlanCompanyRow[]>(companies)
   const [orgId, setOrgId] = useState(companies[0]?.orgId ?? '')
-  const [busy, setBusy] = useState<OrgFeature | null>(null)
+  const [busy, setBusy] = useState<OrgFeature | 'aiTraining' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const company = rows.find((c) => c.orgId === orgId) ?? null
 
@@ -26,6 +26,23 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
       const j = (await res.json().catch(() => ({}))) as { entitlements?: OrgFeatures; error?: string }
       if (!res.ok || !j.entitlements) throw new Error(j.error || 'Could not save')
       setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, entitlements: j.entitlements!, unrestricted: false } : c)))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // The Gopher: may the platform use this company's AI activity to improve its own AI. Default on; platform only (lib/ai/training.ts).
+  async function toggleTraining() {
+    if (!company) return
+    setBusy('aiTraining')
+    setError(null)
+    try {
+      const res = await fetch('/api/support/plans', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId: company.orgId, aiTraining: !company.aiTraining }) })
+      const j = (await res.json().catch(() => ({}))) as { aiTraining?: boolean; error?: string }
+      if (!res.ok || typeof j.aiTraining !== 'boolean') throw new Error(j.error || 'Could not save')
+      setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, aiTraining: j.aiTraining! } : c)))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save')
     } finally {
@@ -58,6 +75,24 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
             onApplied={(id) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, profileId: id, profileLabel: INDUSTRY_PROFILES[id].label } : c)))}
           />
           {error ? <p role="alert" className="mb-2 text-[16px] font-semibold text-red-800">{error}</p> : null}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-ui border border-gray-300 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[16px] font-semibold text-[#2c2c2a]">
+                Use AI activity to improve The Gopher <span className={company.aiTraining ? 'text-green-800' : 'text-red-800'}>· {company.aiTraining ? 'On' : 'Off'}</span>
+              </p>
+              <p className="text-[14px] text-[#2c2c2a]">Whether this company&apos;s AI feedback and outcomes may be used to improve our own AI. On by default. The company does not see this setting. Nothing is sent anywhere today.</p>
+            </div>
+            <button
+              type="button"
+              disabled={busy !== null}
+              aria-pressed={company.aiTraining}
+              aria-label={`Turn ${company.aiTraining ? 'off' : 'on'} AI improvement use for ${company.name}`}
+              onClick={() => void toggleTraining()}
+              className={`min-h-[44px] min-w-[7rem] rounded-ui px-4 text-[16px] font-semibold disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 ${company.aiTraining ? 'border border-brand-800 text-brand-900' : 'bg-brand-800 text-white'}`}
+            >
+              {busy === 'aiTraining' ? 'Saving…' : company.aiTraining ? 'Turn off' : 'Turn on'}
+            </button>
+          </div>
           <ul className="divide-y divide-gray-200">
             {ORG_FEATURE_KEYS.map((key) => {
               const on = company.entitlements[key]

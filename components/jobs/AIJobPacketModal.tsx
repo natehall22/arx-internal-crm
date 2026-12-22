@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import AiDraftFeedback, { reportAiOutcome } from '@/components/ai/AiDraftFeedback'
 import { useAISettings } from '@/hooks/useAISettings'
 
 interface AIJobPacketModalProps {
@@ -44,6 +45,7 @@ export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacket
   const [failed, setFailed] = useState(false)
   const [fetchedForCycle, setFetchedForCycle] = useState(false)
   const [summary, setSummary] = useState<PacketSummaryResponse | null>(null)
+  const [runId, setRunId] = useState<number | null>(null)
 
   useEffect(() => {
     if (!isOpen) {
@@ -78,6 +80,7 @@ export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacket
           return
         }
         setSummary(parsed)
+        setRunId(typeof data?.aiRunId === 'number' ? data.aiRunId : null)
       } catch {
         setFailed(true)
       } finally {
@@ -97,6 +100,8 @@ export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacket
     const text = summary.bullets.map((b) => `- ${b}`).join('\n')
     try {
       await navigator.clipboard.writeText(text)
+      // Copied as shown (the briefing cannot be edited here) = used as is.
+      reportAiOutcome(runId, 'used')
     } catch {
       // Silent failure by requirement.
     }
@@ -127,6 +132,7 @@ export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacket
           )}
 
           <p className="mt-4 text-xs text-gray-700">AI-generated — review before distributing to crew</p>
+          {!loading ? <AiDraftFeedback key={runId ?? 0} runId={runId} /> : null}
         </div>
 
         <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-end gap-2">

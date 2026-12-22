@@ -109,7 +109,9 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
       expires_in_seconds: CHANGE_TTL_SECONDS,
       next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
     },
-    recordIds: preview.recordIds,
+    // The change id leads, so the proposal's audit row links to its outcome rows (`change.<tool>` / `change.declined` /
+    // `change.refused`, detail = this id). None of those later = it expired unapproved (groundwork for The Gopher).
+    recordIds: [id, ...preview.recordIds],
   }
 }
 

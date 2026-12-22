@@ -9,8 +9,8 @@ import { resolveOrgEntitlements } from '@/lib/org-features'
 
 const all = resolveOrgEntitlements(null)
 const companies = [
-  { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape' as const, profileLabel: INDUSTRY_PROFILES.lawn_landscape.label, entitlements: all, unrestricted: true },
-  { orgId: 'o2', name: 'Other Co', profileId: 'roofing' as const, profileLabel: INDUSTRY_PROFILES.roofing.label, entitlements: all, unrestricted: true },
+  { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape' as const, profileLabel: INDUSTRY_PROFILES.lawn_landscape.label, entitlements: all, unrestricted: true, aiTraining: true },
+  { orgId: 'o2', name: 'Other Co', profileId: 'roofing' as const, profileLabel: INDUSTRY_PROFILES.roofing.label, entitlements: all, unrestricted: true, aiTraining: true },
 ]
 
 describe('/support → Plans → Business type', () => {
@@ -48,5 +48,20 @@ describe('/support → Plans → Business type', () => {
     fireEvent.click(screen.getByRole('button', { name: /Switch Summit Lawn Care/ }))
     await waitFor(() => screen.getByText('Could not log the change, so nothing was changed'))
     expect(screen.queryByText(/is now Home builder/)).toBeNull()
+  })
+})
+
+describe('/support → Plans → The Gopher (AI improvement use)', () => {
+  it('shows On by default and PATCHes aiTraining for the chosen company', async () => {
+    const bodies: unknown[] = []
+    global.fetch = jest.fn(async (_u: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      return { ok: true, json: async () => ({ ok: true, aiTraining: false }) }
+    }) as never
+    render(<SupportPlans companies={companies} />)
+    expect(screen.getByText('· On')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off AI improvement use for Summit Lawn Care' }))
+    await waitFor(() => screen.getByText('· Off'))
+    expect(bodies).toEqual([{ orgId: 'o1', aiTraining: false }])
   })
 })
