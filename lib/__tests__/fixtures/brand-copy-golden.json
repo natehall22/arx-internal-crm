@@ -90,8 +90,8 @@
     }
   },
   "reviewMessage": {
-    "default": "Hi Jane, it's Sam with ARX Roofing! It was a pleasure getting your new roof taken care of, and thank you for trusting us with your home. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: https://crm.example.test/api/r/abc",
-    "noRep": "Hi Jane, it's the ARX team with ARX Roofing! It was a pleasure getting your new roof taken care of, and thank you for trusting us with your home. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: https://crm.example.test/api/r/abc",
+    "default": "Hi Jane, it's Sam with ARX Roofing! It was a pleasure working with you, and thank you for choosing us. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: https://crm.example.test/api/r/abc",
+    "noRep": "Hi Jane, it's the ARX team with ARX Roofing! It was a pleasure working with you, and thank you for choosing us. When you get a quick minute, would you mind sharing your experience on Google? It means the world to me and the team: https://crm.example.test/api/r/abc",
     "custom": "Hey Jane - the ARX team: L"
   }
 }

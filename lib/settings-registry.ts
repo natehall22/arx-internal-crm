@@ -87,7 +87,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     id: 'system',
     title: 'System',
     items: [
-      { title: 'Company & features', description: 'Your type of business (set by the product team), and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features', '/admin/s/company#look', '/admin/s/company#daily-welcome'], keywords: 'industry profile switch' },
+      { title: 'Company & features', description: 'Your type of business (set by the product team), and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features', '/admin/s/company#look', '/admin/s/company#daily-welcome', '/admin/s/company#google-review'], keywords: 'industry profile switch' },
       { title: 'Company settings', description: 'Workflows, dispositions and system options', href: '/admin/settings', access: 'leadership' },
       { title: 'Move from Jobber', description: 'Bring customers, properties, plans, invoices and your price book over from Jobber (owners only)', href: '/admin/import/jobber', access: 'superAdmin', keywords: 'import migrate csv export switch move jobber clients data' },
       { title: 'Move signed documents', description: 'Bring contracts already signed in DocuSign, Dropbox Sign or PandaDoc into customer documents (owners only)', href: '/admin/import/signed-documents', access: 'superAdmin', keywords: 'import docusign dropbox sign pandadoc signed contracts envelopes zip pdf move' },
@@ -132,6 +132,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Features', description: 'Turn whole parts of the app on or off for your company (owners only)', href: '/admin/s/company#features', access: 'superAdmin', keywords: 'canvass insurance roof measure sisu incentives squares switch hide' },
       { title: 'Look', description: 'Your company’s own colors on the dashboard and quote builder: Plain, a ready-made look, or your colors (owners only)', href: '/admin/s/company#look', access: 'superAdmin', keywords: 'look color colour colors theme brand cream gold navy style appearance' },
       { title: 'Daily welcome', description: 'A good-morning card with the date and a quote, once a day for each person (owners only)', href: '/admin/s/company#daily-welcome', access: 'superAdmin', keywords: 'welcome greeting good morning quote verse pop-up popup' },
+      { title: 'Google review link', description: 'Where your review requests send customers (owners only)', href: '/admin/s/company#google-review', access: 'superAdmin', keywords: 'google reviews review request link' },
 ]
 
 /** Old `/admin#<card>` anchors -> the card's new place (`/admin/s/<page>#<card>`), for bookmarks and emails sent before the split. */

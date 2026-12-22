@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { resolveReviewRedirectUrl, DEFAULT_GOOGLE_REVIEW_URL } from '@/lib/review-requests'
+import { resolveReviewRedirectUrl } from '@/lib/review-requests'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -8,11 +8,11 @@ export const dynamic = 'force-dynamic'
 /**
  * Public tracked redirect for post-job review requests. The customer taps
  * /api/r/<token> in their text; we log the click and 302 them to the org's Google
- * review page. Lives under /api (excluded from auth middleware) because the
+ * review page. A company with no review link gets a plain "not available" page, never another company's. Lives under /api (excluded from auth middleware) because the
  * recipient is an unauthenticated homeowner — NOT under /r, which is the public
  * inspection-report share page.
  *
- * The destination is ALWAYS the org's stored (host-allowlisted) review URL —
+ * The destination is ALWAYS the token's own org's stored (host-allowlisted) review URL —
  * never anything from the request — so this cannot be abused as an open redirect.
  */
 export async function GET(
@@ -20,11 +20,12 @@ export async function GET(
   { params }: { params: { token: string } }
 ) {
   const token = params?.token
-  // Redirects must be absolute; the default is always a safe, valid https URL.
-  const fallback = () => NextResponse.redirect(DEFAULT_GOOGLE_REVIEW_URL, 302)
+  // Unknown token or no link on file: no brand, no redirect.
+  const unavailable = (status = 404) =>
+    new NextResponse('This review link is not available.', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
 
   if (!token || typeof token !== 'string' || token.length < 8 || token.length > 128) {
-    return fallback()
+    return unavailable()
   }
 
   try {
@@ -36,7 +37,7 @@ export async function GET(
       .eq('token', token)
       .maybeSingle()
 
-    if (!row) return fallback()
+    if (!row) return unavailable()
 
     const { data: org } = await supabase
       .from('orgs')
@@ -47,6 +48,7 @@ export async function GET(
     const target = resolveReviewRedirectUrl(
       (org?.settings as Record<string, unknown> | null)?.google_review_url
     )
+    if (!target) return unavailable()
 
     // Best-effort click logging; must never block or fail the redirect.
     // (Link-preview bots in some SMS clients can pre-fetch this, so click_count
@@ -61,12 +63,13 @@ export async function GET(
           updated_at: nowIso,
         })
         .eq('id', row.id)
+        .eq('org_id', row.org_id)
     } catch {
       // ignore — redirect the customer regardless
     }
 
     return NextResponse.redirect(target, 302)
   } catch {
-    return fallback()
+    return unavailable(503)
   }
 }
