@@ -53,6 +53,11 @@ export async function POST(request: Request) {
   if (backTo !== undefined && (!keepDate || typeof backTo !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(backTo))) {
     return NextResponse.json({ error: 'scheduledDate (YYYY-MM-DD) only goes with keepDate' }, { status: 400 })
   }
+  // With keepDate, the status it had before the move ('pending' default; 'scheduled' for a dated crewless trade that was scheduled).
+  const backStatus = (body as { status?: unknown } | null)?.status
+  if (backStatus !== undefined && (!keepDate || (backStatus !== 'pending' && backStatus !== 'scheduled'))) {
+    return NextResponse.json({ error: "status ('pending' or 'scheduled') only goes with keepDate" }, { status: 400 })
+  }
   // The Schedule's Undo of a first scheduling: only while the trade is still on that crew and day (else 409, code changed_since).
   const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
   if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || typeof ex.subId !== 'string')) {
@@ -82,7 +87,7 @@ export async function POST(request: Request) {
       ...(keepDate ? (typeof backTo === 'string' ? { scheduled_date: backTo } : {}) : { scheduled_date: null, install_days: null }),
       assigned_sub_id: null,
       crew_link_token: null,
-      ...(trade.status === 'cancelled' ? {} : { status: 'pending' }),
+      ...(trade.status === 'cancelled' ? {} : { status: backStatus === 'scheduled' ? 'scheduled' : 'pending' }),
     })
     .eq('id', trade.id)
     .eq('org_id', orgId)

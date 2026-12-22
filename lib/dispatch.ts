@@ -75,6 +75,8 @@ export type DispatchCard = {
   customerName: string | null
   address: string | null
   workOrderNumber: string | null
+  /** The row's own status as read (what an Undo puts back). */
+  rawStatus?: string
 }
 
 export type ScheduledTradeRow = {
@@ -149,7 +151,7 @@ export function dispatchCards(input: {
       status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'on_site' ? STARTED : null,
       note: span > 1 ? `Day ${daysBetweenDateOnly(t.scheduled_date, day) + 1} of ${span} · moving it moves both days` : null,
-      start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+      start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null, rawStatus: t.status,
     })
   }
   for (const t of input.queue) {

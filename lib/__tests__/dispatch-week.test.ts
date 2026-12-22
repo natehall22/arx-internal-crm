@@ -149,7 +149,10 @@ describe('one writer per thing, and Undo through the same writer', () => {
     const dated = card([trade({ id: 't7', assigned_sub_id: null })], 'wo:t7')
     expect(dated.column).toBe(UNASSIGNED)
     const dt = { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c1' }
-    expect(undoRequests(dated, moveRequests(dated, dt), dt)).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 't7', keepDate: true, scheduledDate: '2027-03-15', expect: { scheduledDate: '2027-03-17', subId: 'c1' } } }])
+    expect(undoRequests(dated, moveRequests(dated, dt), dt)).toEqual([{ url: '/api/ops/install-schedule/unassign', body: { workOrderId: 't7', keepDate: true, scheduledDate: '2027-03-15', status: 'scheduled', expect: { scheduledDate: '2027-03-17', subId: 'c1' } } }])
+    // A dated crewless trade that was still 'pending' goes back to 'pending' (the writer's default).
+    const pend = card([trade({ id: 't8', assigned_sub_id: null, status: 'pending' })], 'wo:t8')
+    expect(undoRequests(pend, moveRequests(pend, dt), dt)[0].body).toEqual({ workOrderId: 't8', keepDate: true, scheduledDate: '2027-03-15', expect: { scheduledDate: '2027-03-17', subId: 'c1' } })
     const v = card([], 'visit:v1', [visit({ subId: null, subName: null })])
     const vt = { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' }
     const both = moveRequests(v, vt)
