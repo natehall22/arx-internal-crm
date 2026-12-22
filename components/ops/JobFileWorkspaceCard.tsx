@@ -2,7 +2,7 @@
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import type { DragEvent } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
 import PhotoQueueNotice from '@/components/job/PhotoQueueNotice'
@@ -15,6 +15,10 @@ import PhotoLightbox from '@/components/PhotoLightbox'
 import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { isDealerFeeCostLine } from '@/lib/job-cost-ledger'
 import AddCostSheet from './AddCostSheet'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { formatDate as formatCalendarDay } from '@/lib/format'
+import { JOB_DOCUMENT_CATEGORIES, documentCategoryLabel, groupDocumentVersions, isDrawingCategory, parseRevisionNote } from '@/lib/files/drawings'
 
 type PhotoRow = {
   id: string
@@ -40,6 +44,9 @@ type DocumentRow = {
   updated_at: string
   /** Customer portal: staff chose to show this document to the customer. */
   shared_with_customer?: boolean
+  /** The version this one replaced (Replace Version), and its revision date + note (Drawings: lib/files/drawings.ts). */
+  parent_document_id?: string | null
+  version_note?: string | null
 }
 
 type CostLineRow = {
@@ -84,6 +91,8 @@ interface JobFileWorkspaceCardProps {
   claimEvidence?: boolean
   /** Job-page v2: no card chrome or long help text, photos as a tappable grid. */
   compact?: boolean
+  /** Drawings: after a new revision of a drawing, offer "Make a change order?" (opens the job's existing change-order form). Absent = no offer. */
+  onMakeChangeOrder?: () => void
 }
 
 type StatusMessage = {
@@ -172,6 +181,7 @@ export default function JobFileWorkspaceCard({
   sections,
   claimEvidence = false,
   compact = false,
+  onMakeChangeOrder,
 }: JobFileWorkspaceCardProps) {
   const rw = useRoofingWord()
   const show = (name: 'photos' | 'documents' | 'costs') => !sections || sections.includes(name)
@@ -196,6 +206,13 @@ export default function JobFileWorkspaceCard({
   const [documentTitle, setDocumentTitle] = useState('')
   const [documentDescription, setDocumentDescription] = useState('')
   const [pendingDocumentFiles, setPendingDocumentFiles] = useState<File[]>([])
+  // Drawings: revision date + note on the first upload and on each new revision (Replace Version).
+  const [revisionDate, setRevisionDate] = useState('')
+  const [revisionNote, setRevisionNote] = useState('')
+  const [pendingRevision, setPendingRevision] = useState<{ doc: DocumentRow; file: File; date: string; note: string } | null>(null)
+  const [changeOrderOffer, setChangeOrderOffer] = useState<string | null>(null)
+  const [openHistory, setOpenHistory] = useState<Record<string, boolean>>({})
+  const documentGroups = useMemo(() => groupDocumentVersions(documents), [documents])
   const [selectedCostLineId, setSelectedCostLineId] = useState('')
   const [statusMessage, setStatusMessage] = useState<StatusMessage>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
@@ -531,6 +548,7 @@ export default function JobFileWorkspaceCard({
             linked_record_id: null,
             mime_type: file.type || null,
             file_size: file.size,
+            ...(isDrawingCategory(documentCategory) ? { revision_date: revisionDate || null, revision_note: revisionNote || null } : {}),
           }),
         })
         ok++
@@ -544,6 +562,8 @@ export default function JobFileWorkspaceCard({
       setDocumentDescription('')
       setDocumentRole('')
       setDocumentCategory('misc')
+      setRevisionDate('')
+      setRevisionNote('')
       setPendingDocumentFiles([])
     }
     setStatusMessage({
@@ -623,7 +643,15 @@ export default function JobFileWorkspaceCard({
     if (costAttachmentInputRef.current) costAttachmentInputRef.current.value = ''
   }
 
-  const handleReplaceDocument = async (documentId: string, file?: File | null) => {
+  /** Replace Version: a drawing first asks for its revision date + note; any other file goes straight up (as before). */
+  const pickReplacement = (doc: DocumentRow, file?: File | null) => {
+    if (!file) return
+    setChangeOrderOffer(null)
+    if (isDrawingCategory(doc.category)) setPendingRevision({ doc, file, date: '', note: '' })
+    else void handleReplaceDocument(doc.id, file)
+  }
+
+  const handleReplaceDocument = async (documentId: string, file?: File | null, revision?: { date: string; note: string; category: string }) => {
     if (!file) return
     setReplacingDocumentId(documentId)
     setStatusMessage(null)
@@ -653,13 +681,17 @@ export default function JobFileWorkspaceCard({
           newDocumentId,
           mime_type: file.type || null,
           file_size: file.size,
+          ...(revision ? { revision_date: revision.date || null, revision_note: revision.note || null } : {}),
         }),
       })
 
       setStatusMessage({
         type: 'success',
-        text: 'New document version uploaded. Previous version is preserved in history.',
+        text: 'New version uploaded. The older version is under History.',
       })
+      setPendingRevision(null)
+      // A new revision of the drawings may change the price: offer the change order (a prompt only; nothing is made).
+      if (revision?.category === 'drawings' && onMakeChangeOrder) setChangeOrderOffer(documentId)
       await loadData(undefined, { keepLoadedUI: true })
     } catch (error: any) {
       setStatusMessage({
@@ -904,6 +936,65 @@ export default function JobFileWorkspaceCard({
     userRole === 'operations' ||
     userRole === 'regional_manager'
 
+  /** Drawings: "Rev Dec 20, 2026 · Moved the garage door" under a version that has one. */
+  const revisionLine = (doc: DocumentRow) => {
+    const rev = parseRevisionNote(doc.version_note)
+    if (!rev.date && !rev.note) return null
+    return (
+      <p className="text-sm text-gray-800" data-testid="revision-line">
+        {[rev.date ? `Rev ${formatCalendarDay(rev.date)}` : null, rev.note].filter(Boolean).join(' · ')}
+      </p>
+    )
+  }
+
+  /** Replace Version on the current version only (a drawing asks for its revision date + note first). */
+  const replaceControl = (doc: DocumentRow, className: string) =>
+    doc.status !== 'active' ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
+      <span className="text-xs text-gray-700">Restricted (protected doc)</span>
+    ) : (
+      <label className={className}>
+        {replacingDocumentId === doc.id ? 'Replacing...' : isDrawingCategory(doc.category) ? 'New revision' : 'Replace Version'}
+        <input
+          type="file"
+          className="hidden"
+          disabled={replacingDocumentId !== null}
+          onChange={(e) => {
+            pickReplacement(doc, e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+      </label>
+    )
+
+  const historyToggle = (docId: string, count: number) =>
+    count > 0 ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-expanded={openHistory[docId] === true}
+        onClick={() => setOpenHistory((h) => ({ ...h, [docId]: !h[docId] }))}
+        data-testid="document-history-toggle"
+      >
+        {openHistory[docId] ? 'Hide history' : `History (${count})`}
+      </Button>
+    ) : null
+
+  /** Older versions, newest first: open, version, revision date + note, when it was uploaded. */
+  const historyList = (history: DocumentRow[]) => (
+    <ul className="mt-1 space-y-2 border-l-2 border-gray-300 pl-3" data-testid="document-history">
+      {history.map((old) => (
+        <li key={old.id} className="text-sm text-gray-900">
+          <a href={`/api/ops/jobs/${jobId}/documents/${old.id}/download`} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center break-words text-brand-800 underline underline-offset-2">
+            {`v${old.version} · ${old.title || old.filename}`}
+          </a>
+          {revisionLine(old)}
+          <p className="text-gray-700">{`Uploaded ${formatDate(old.created_at)}`}</p>
+        </li>
+      ))}
+    </ul>
+  )
+
   return (
     <div className={compact ? 'min-w-0 max-w-full' : 'min-w-0 max-w-full bg-white rounded-xl shadow-sm border p-4 sm:p-6'}>
       {!compact && (
@@ -1136,12 +1227,9 @@ export default function JobFileWorkspaceCard({
                   onChange={(e) => setDocumentCategory(e.target.value)}
                   className="text-sm border rounded-lg px-2 py-2 text-gray-900"
                 >
-                  <option value="misc">Misc</option>
-                  <option value="contract">Contract</option>
-                  <option value="change_order">Change Order</option>
-                  <option value="permit">Permit</option>
-                  <option value="invoice">Invoice</option>
-                  <option value="warranty">Warranty</option>
+                  {JOB_DOCUMENT_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
+                  ))}
                 </select>
                 <select
                   value={documentRole}
@@ -1163,6 +1251,18 @@ export default function JobFileWorkspaceCard({
                   className="text-sm border rounded-lg px-2 py-2 text-gray-900"
                 />
               </div>
+              {isDrawingCategory(documentCategory) && (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 mb-2" data-testid="revision-fields">
+                  <label className="text-sm text-gray-900">
+                    Revision date
+                    <input type="date" value={revisionDate} onChange={(e) => setRevisionDate(e.target.value)} className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
+                  </label>
+                  <label className="text-sm text-gray-900 sm:col-span-3">
+                    What changed (optional)
+                    <input type="text" value={revisionNote} maxLength={200} onChange={(e) => setRevisionNote(e.target.value)} placeholder="e.g. Rev B, garage moved 2 ft" className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
+                  </label>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1271,8 +1371,55 @@ export default function JobFileWorkspaceCard({
               </p>
             )}
           </div>
-          <p className="text-xs text-gray-700 mb-3">Contracts, change orders, and supporting files.</p>
+          <p className="text-sm text-gray-700 mb-3">Drawings, permit sets, contracts, change orders, and supporting files.</p>
 
+          {pendingRevision && (
+            <Card className="mb-3 p-3" data-testid="new-revision-form">
+              <p className="text-sm font-semibold text-gray-900">{`New revision of ${pendingRevision.doc.title || pendingRevision.doc.filename}`}</p>
+              <p className="text-sm text-gray-800 break-words">{pendingRevision.file.name}</p>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-4">
+                <label className="text-sm text-gray-900">
+                  Revision date
+                  <input type="date" value={pendingRevision.date} onChange={(e) => setPendingRevision((r) => (r ? { ...r, date: e.target.value } : r))} className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
+                </label>
+                <label className="text-sm text-gray-900 sm:col-span-3">
+                  What changed (optional)
+                  <input type="text" value={pendingRevision.note} maxLength={200} onChange={(e) => setPendingRevision((r) => (r ? { ...r, note: e.target.value } : r))} placeholder="e.g. Rev C, window sizes" className="mt-1 block w-full text-sm border rounded-ui px-2 py-2 text-gray-900 bg-white" />
+                </label>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  loading={replacingDocumentId === pendingRevision.doc.id}
+                  disabled={replacingDocumentId !== null}
+                  onClick={() => void handleReplaceDocument(pendingRevision.doc.id, pendingRevision.file, { date: pendingRevision.date, note: pendingRevision.note, category: pendingRevision.doc.category })}
+                >
+                  {replacingDocumentId === pendingRevision.doc.id ? 'Saving...' : 'Save revision'}
+                </Button>
+                <Button type="button" variant="secondary" disabled={replacingDocumentId !== null} onClick={() => setPendingRevision(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </Card>
+          )}
+          {changeOrderOffer && onMakeChangeOrder && (
+            <Card className="mb-3 flex flex-wrap items-center gap-2 p-3" data-testid="change-order-offer" role="status">
+              <p className="text-sm font-semibold text-gray-900">New drawings saved. Make a change order?</p>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setChangeOrderOffer(null)
+                  onMakeChangeOrder()
+                }}
+              >
+                Make a change order
+              </Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => setChangeOrderOffer(null)}>
+                No thanks
+              </Button>
+            </Card>
+          )}
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
               documentDropActive ? 'border-brand-600 bg-brand-50/90' : 'border-gray-200'
@@ -1295,10 +1442,10 @@ export default function JobFileWorkspaceCard({
               <div className="p-4 text-sm text-gray-700">No documents yet.</div>
             ) : (
               <>
-              {/* Phones: one card per document (no sideways table). */}
+              {/* Phones: one card per document (no sideways table). Only the current version; older ones under History. */}
               <ul className="m-2 divide-y divide-gray-200 rounded-md border border-gray-200 sm:hidden">
-                {documents.map((doc) => (
-                  <li key={doc.id} className="space-y-1 p-3 text-sm">
+                {documentGroups.map(({ current: doc, history }) => (
+                  <li key={doc.id} className="space-y-1 p-3 text-sm" data-testid="document-row">
                     <div className="flex flex-wrap items-center gap-2">
                       <a
                         href={`/api/ops/jobs/${jobId}/documents/${doc.id}/download`}
@@ -1311,8 +1458,9 @@ export default function JobFileWorkspaceCard({
                       {doc.is_protected && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700">Protected</span>}
                     </div>
                     <p className="text-gray-700">
-                      {doc.category}{doc.document_role ? ` · ${doc.document_role}` : ''} · v{doc.version} · {doc.status} · {formatDate(doc.updated_at || doc.created_at)}
+                      {documentCategoryLabel(doc.category)}{doc.document_role ? ` · ${doc.document_role}` : ''} · v{doc.version}{doc.status !== 'active' ? ` · ${doc.status}` : ''} · {formatDate(doc.updated_at || doc.created_at)}
                     </p>
+                    {revisionLine(doc)}
                     <div className="flex flex-wrap items-center gap-4">
                       {portalShare?.canShare && (
                         <label className="inline-flex min-h-[44px] items-center gap-2 text-gray-900">
@@ -1320,20 +1468,10 @@ export default function JobFileWorkspaceCard({
                           Show to customer
                         </label>
                       )}
-                      {doc.is_protected && !canReplaceProtectedDocuments ? (
-                        <span className="text-xs text-gray-700">Restricted (protected doc)</span>
-                      ) : (
-                        <label className="inline-flex min-h-[44px] cursor-pointer items-center text-brand-800">
-                          {replacingDocumentId === doc.id ? 'Replacing...' : 'Replace Version'}
-                          <input
-                            type="file"
-                            className="hidden"
-                            disabled={replacingDocumentId !== null}
-                            onChange={(e) => handleReplaceDocument(doc.id, e.target.files?.[0])}
-                          />
-                        </label>
-                      )}
+                      {replaceControl(doc, 'inline-flex min-h-[44px] cursor-pointer items-center text-brand-800')}
+                      {historyToggle(doc.id, history.length)}
                     </div>
+                    {openHistory[doc.id] ? historyList(history) : null}
                   </li>
                 ))}
               </ul>
@@ -1352,8 +1490,9 @@ export default function JobFileWorkspaceCard({
                     </tr>
                   </thead>
                   <tbody>
-                    {documents.map((doc) => (
-                      <tr key={doc.id} className="border-t">
+                    {documentGroups.map(({ current: doc, history }) => (
+                      <Fragment key={doc.id}>
+                      <tr className="border-t">
                         <td className="px-3 py-2 text-gray-900">
                           <div className="flex items-center gap-2">
                             <a
@@ -1368,8 +1507,9 @@ export default function JobFileWorkspaceCard({
                               <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700">Protected</span>
                             )}
                           </div>
+                          {revisionLine(doc)}
                         </td>
-                        <td className="px-3 py-2 text-gray-700">{doc.category}</td>
+                        <td className="px-3 py-2 text-gray-700">{documentCategoryLabel(doc.category)}</td>
                         <td className="px-3 py-2 text-gray-700">{doc.document_role || '-'}</td>
                         <td className="px-3 py-2 text-gray-700">v{doc.version}</td>
                         <td className="px-3 py-2 text-gray-700">{doc.status}</td>
@@ -1383,21 +1523,18 @@ export default function JobFileWorkspaceCard({
                           </td>
                         )}
                         <td className="px-3 py-2 text-gray-700">
-                          {doc.is_protected && !canReplaceProtectedDocuments ? (
-                            <span className="text-xs text-gray-700">Restricted (protected doc)</span>
-                          ) : (
-                            <label className="text-sm text-brand-800 hover:text-brand-900 cursor-pointer">
-                              {replacingDocumentId === doc.id ? 'Replacing...' : 'Replace Version'}
-                              <input
-                                type="file"
-                                className="hidden"
-                                disabled={replacingDocumentId !== null}
-                                onChange={(e) => handleReplaceDocument(doc.id, e.target.files?.[0])}
-                              />
-                            </label>
-                          )}
+                          <div className="flex flex-wrap items-center gap-3">
+                            {replaceControl(doc, 'text-sm text-brand-800 hover:text-brand-900 cursor-pointer')}
+                            {historyToggle(doc.id, history.length)}
+                          </div>
                         </td>
                       </tr>
+                      {openHistory[doc.id] && history.length > 0 ? (
+                        <tr className="bg-gray-50">
+                          <td colSpan={portalShare?.canShare ? 8 : 7} className="px-3 py-2">{historyList(history)}</td>
+                        </tr>
+                      ) : null}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

@@ -700,6 +700,12 @@ export default function JobDetailClient({
     openSection(tab)
     setTimeout(() => (tab === 'notes' ? document.querySelector('[data-testid="job-side-panel"]') : document.getElementById(`job-section-${tab}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }, [openSection])
+  // Drawings: "Make a change order?" after a new revision opens the Money section and the existing change-order form.
+  const [changeOrderOpenSignal, setChangeOrderOpenSignal] = useState(0)
+  const openNewChangeOrder = useCallback(() => {
+    openSection('money')
+    setChangeOrderOpenSignal((n) => n + 1)
+  }, [openSection])
   const toggleJobTab = useCallback((tab: JobTab) => {
     tabChosen.current = true
     setOpenTabs((prev) => (prev.includes(tab) ? prev.filter((t) => t !== tab) : [...prev, tab]))
@@ -2150,6 +2156,7 @@ export default function JobDetailClient({
                 sections={['photos', 'documents']}
                 claimEvidence={job.job_source === 'insurance'}
                 compact
+                onMakeChangeOrder={changeOrdersSection ? openNewChangeOrder : undefined}
               />
             </div>
           </div>
@@ -2494,6 +2501,7 @@ export default function JobDetailClient({
                 jobId={changeOrdersSection.jobId}
                 repName={changeOrdersSection.repName}
                 changeOrders={changeOrdersSection.changeOrders}
+                openSignal={changeOrderOpenSignal}
               />
               </div>
             )}

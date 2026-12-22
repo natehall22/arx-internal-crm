@@ -7,6 +7,7 @@ import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { useCustomerSearch } from '@/hooks/useCustomerSearch'
 import { todayLocal, type PlanEditorOptions } from '@/components/service-plans/PlanForm'
 import { addDaysYmd, VISIT_HORIZON_DAYS } from '@/lib/service-plans'
+import { EMPTY_VISIT_TIME, VisitTimeFields, visitTimeDraftOk, type VisitTimeDraft } from '@/components/service-plans/VisitTime'
 
 type Found = { id: string; name: string | null; phone?: string | null }
 
@@ -30,12 +31,14 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
   const [saving, setSaving] = React.useState(false)
   const [customer, setCustomer] = React.useState<Found | null>(customerId ? { id: customerId, name: null } : null)
   const [query, setQuery] = React.useState('')
-  const [options, setOptions] = React.useState<(PlanEditorOptions & { canEdit?: boolean }) | null>(null)
+  const [options, setOptions] = React.useState<(PlanEditorOptions & { canEdit?: boolean; emergencyReady?: boolean }) | null>(null)
   const [optionsFailed, setOptionsFailed] = React.useState(false)
   // One key per opening of the sheet: a double tap or a retried request returns the same visit (the server checks it).
   const keyRef = React.useRef('')
   const [f, setF] = React.useState({ property_id: '', trade: '', name: '', date: '', sub_id: '', price: '', taxable: false, notes: '' })
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
+  // Arrival window (always) + Emergency (only when its database update is in: `options.emergencyReady`).
+  const [time, setTime] = React.useState<VisitTimeDraft>(EMPTY_VISIT_TIME)
   // The company's day (sent by the server for a reminder visit), never the phone's.
   const today = prefill?.today ?? todayLocal()
 
@@ -45,6 +48,7 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
     setOptions(null)
     setOptionsFailed(false)
     setF({ property_id: '', trade: '', name: '', date: prefill?.date ?? todayLocal(), sub_id: '', price: '', taxable: false, notes: '' })
+    setTime(EMPTY_VISIT_TIME)
     keyRef.current = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`
     setOpen(true)
   }
@@ -73,7 +77,8 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the prefill is read once, when the sheet opens
   }, [open, cid])
 
-  const ready = !!customer && !!options && !!f.property_id && !!f.trade && !!f.date && f.date >= today
+  const emergencyOn = options?.emergencyReady === true
+  const ready = !!customer && !!options && !!f.property_id && !!f.trade && !!f.date && f.date >= today && visitTimeDraftOk(time)
 
   async function save() {
     if (!customer) return
@@ -81,12 +86,17 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
     const res = await fetch('/api/ops/visits', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idempotency_key: keyRef.current, customer_id: customer.id, property_id: f.property_id, trade: f.trade, name: f.name, date: f.date, sub_id: f.sub_id || null, price: f.price, taxable: f.taxable, notes: f.notes, ...(prefill ? { reminder_id: prefill.reminderId } : {}) }),
+      body: JSON.stringify({
+        idempotency_key: keyRef.current, customer_id: customer.id, property_id: f.property_id, trade: f.trade, name: f.name, date: f.date, sub_id: f.sub_id || null, price: f.price, taxable: f.taxable, notes: f.notes,
+        ...(time.start || time.end || (emergencyOn && time.emergency) ? { arrive_start: time.start || null, arrive_end: time.end || null, emergency: emergencyOn && time.emergency } : {}),
+        ...(prefill ? { reminder_id: prefill.reminderId } : {}),
+      }),
     }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; workOrderNumber?: string | null; reminderDone?: boolean }
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; workOrderNumber?: string | null; reminderDone?: boolean; warning?: string }
     setSaving(false)
     if (!res || !res.ok) return toast.error(out.error || 'Could not save')
     toast.success(out.workOrderNumber ? `Visit ${out.workOrderNumber} added` : 'Visit added')
+    if (out.warning) toast.error(out.warning)
     if (prefill && out.reminderDone === false) toast.error('Visit added, but the reminder is still open. Tap Done on it.')
     setOpen(false)
     onCreated?.()
@@ -142,6 +152,7 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
                       <Field label="What are we doing? (optional)">{(a) => <Input {...a} className="text-base" maxLength={120} placeholder="One-time visit" value={f.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
                       <Field label="Day *" hint="Today or up to 6 weeks ahead.">{(a) => <Input {...a} type="date" className="text-base" min={today} max={addDaysYmd(today, VISIT_HORIZON_DAYS - 1)} value={f.date} onChange={(e) => set({ date: e.target.value })} />}</Field>
                       <Field label="Crew">{(a) => <Select {...a} className="text-base" value={f.sub_id} onChange={(e) => set({ sub_id: e.target.value })}><option value="">No crew yet</option>{options.crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>}</Field>
+                      <VisitTimeFields value={time} onChange={setTime} emergencyReady={emergencyOn} disabled={saving} />
                       {options.prices ? (
                         <>
                           <Field label="Price (optional)">{(a) => <Input {...a} inputMode="decimal" className="text-base" placeholder="0.00" value={f.price} onChange={(e) => set({ price: e.target.value })} />}</Field>

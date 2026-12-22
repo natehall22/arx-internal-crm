@@ -35,6 +35,8 @@ interface ChangeOrdersSectionProps {
   changeOrders: ChangeOrder[]
   /** Match ops job sidebar cards (rounded-xl, border) vs project page */
   variant?: 'default' | 'ops'
+  /** Bumped by the job page to open the New Change Order form (Drawings: "Make a change order?"). 0 = never. */
+  openSignal?: number
 }
 
 export default function ChangeOrdersSection({
@@ -51,6 +53,7 @@ export default function ChangeOrdersSection({
   repName,
   changeOrders: initialChangeOrders,
   variant = 'default',
+  openSignal = 0,
 }: ChangeOrdersSectionProps) {
   const router = useRouter()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -60,6 +63,10 @@ export default function ChangeOrdersSection({
   useEffect(() => {
     setChangeOrders(initialChangeOrders)
   }, [initialChangeOrders])
+
+  useEffect(() => {
+    if (openSignal > 0) setIsModalOpen(true)
+  }, [openSignal])
 
   const regeneratePdf = async (coId: string) => {
     setPdfBusyId(coId)

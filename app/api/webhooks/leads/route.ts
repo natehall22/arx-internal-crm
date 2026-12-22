@@ -232,9 +232,10 @@ export async function POST(request: NextRequest) {
     let body: any
     try {
       body = await request.json()
-      console.log('Received payload:', JSON.stringify(body, null, 2))
+      // Never log the payload itself: it carries names, phones, emails and addresses (security audit M2).
+      console.log('Lead webhook payload received, field count:', body && typeof body === 'object' ? Object.keys(body).length : 0)
     } catch (parseError) {
-      console.error('Failed to parse JSON body:', parseError)
+      console.error('Failed to parse JSON body:', parseError instanceof Error ? parseError.message : 'unknown')
       return NextResponse.json({
         error: 'Invalid JSON in request body'
       }, { status: 400, headers: cors })
@@ -245,7 +246,9 @@ export async function POST(request: NextRequest) {
     // Check for API key authentication
     const authHeader = request.headers.get('authorization')
     const apiKey = request.headers.get('x-api-key')
-    const sourceToken = request.nextUrl.searchParams.get('token') || request.headers.get('x-webhook-token')
+    // Header first. `?token=` stays for senders already set up with the URL form, but a token in the URL lands in request
+    // logs, so senders should move to the `x-webhook-token` header (security audit M2). The token is never logged here.
+    const sourceToken = request.headers.get('x-webhook-token') || request.nextUrl.searchParams.get('token')
 
     let leadSource: LeadSourceConfig | null = null
     if (sourceToken) {
@@ -256,7 +259,7 @@ export async function POST(request: NextRequest) {
         .single()
 
       if (error || !data) {
-        console.error('Invalid lead source token:', error)
+        console.error('Invalid lead source token:', error?.code ?? 'not found')
         return NextResponse.json({ error: 'Invalid webhook token' }, { status: 401, headers: cors })
       }
 
@@ -358,7 +361,6 @@ export async function POST(request: NextRequest) {
       fullName = [firstName, lastName].filter(Boolean).join(' ').trim()
     }
     
-    console.log('Name fields:', { firstName, lastName, fullNameDirect, resolvedFullName: fullName })
 
     // Extract phone - handle variations
     const phone = pickMappedField(body, fieldMapping, 'phone') || body.phone || body.phone_number || body.phoneNumber || body.telephone || body.tel || body.mobile || body.cell || ''
@@ -449,7 +451,7 @@ export async function POST(request: NextRequest) {
     const { lead, error: leadError } = await insertLeadWithSchemaFallback(adminClient, leadData)
 
     if (leadError) {
-      console.error('Lead creation error:', leadError)
+      console.error('Lead creation error:', leadError?.code, leadError?.message)
       return NextResponse.json({ error: 'Failed to create lead' }, { status: 500, headers: cors })
     }
 
@@ -561,7 +563,7 @@ export async function GET(request: NextRequest) {
     endpoint: '/api/webhooks/leads',
     method: 'POST',
     description: 'Webhook endpoint for receiving leads from external sources',
-    authentication: 'Use the lead source URL with ?token=... (Settings > Campaigns & lead sources). A shared Bearer/x-api-key works only on a single-company copy (DEPLOYMENT_ORG_ID) and writes to that company.',
+    authentication: 'Send the lead source token in the x-webhook-token header (Settings > Campaigns & lead sources). The older ?token=... URL form still works but puts the token in request logs; move to the header. A shared Bearer/x-api-key works only on a single-company copy (DEPLOYMENT_ORG_ID) and writes to that company.',
     field_mappings: {
       name: ['name', 'full_name', 'fullName', 'homeowner_name', 'customer_name', 'first_name + last_name'],
       first_name: ['first_name', 'firstName', 'firstname', 'fname', 'given_name'],

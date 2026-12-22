@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { createServiceClient } from '@/lib/supabase/service'
+import { drawingsClosedForJob, loadCurrentCrewDrawings, type CrewDrawing } from '@/lib/files/drawings'
 import { buildJobRunSheet, toCrewRunSheet, type CrewRunSheet } from '@/lib/job-run-sheet'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -69,6 +70,17 @@ export default async function SubJobDetailPage({ params }: PageProps) {
     runSheet = sheet ? toCrewRunSheet(sheet) : null
   } catch (e) {
     console.error('[subs] run sheet failed', e)
+  }
+
+  // Drawings: the job's current Drawings and Permit set (titles + revision dates, never a price or a note), read only AFTER the
+  // query above proved this job is assigned to this sub, for the job's own company. A finished job shows none; a failed read shows none.
+  let drawings: CrewDrawing[] = []
+  if (!drawingsClosedForJob({ status: job.status as string })) {
+    try {
+      drawings = (await loadCurrentCrewDrawings(createServiceClient(), job.org_id as string, [job.id]))[job.id] ?? []
+    } catch (e) {
+      console.error('[subs] drawings failed', e)
+    }
   }
 
   // Fetch accepted proposal line items
@@ -140,6 +152,7 @@ export default async function SubJobDetailPage({ params }: PageProps) {
     <SubJobDetailClient 
       job={jobDetail} 
       runSheet={runSheet}
+      drawings={drawings}
       companyName={subInfo?.company_name || 'Sub Portal'}
     />
   )
