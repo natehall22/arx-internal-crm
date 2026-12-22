@@ -50,7 +50,7 @@ export type ScheduleMonthProps = {
 
 /** Cards shown per day before "+N more". */
 const SHOWN_LANES = 3
-const DOT: Record<DayTone, string> = { fits: 'bg-emerald-600', near: 'bg-amber-500', over: 'bg-danger', empty: 'bg-transparent' }
+const DOT: Record<DayTone, string> = { fits: 'bg-emerald-600', near: 'bg-amber-500', over: 'bg-danger', empty: 'bg-transparent' } /* the day's load bar */
 const DOT_WORD: Record<DayTone, string> = { fits: 'room left', near: 'nearly full', over: 'over', empty: 'nothing planned' }
 
 export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn, canEdit, canViewCosts, canViewBilling, initialDay = null }: ScheduleMonthProps) {
@@ -227,18 +227,26 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const glow = isTarget ? (target.preview.ok && target.preview.over === 0 ? 'sched-cell-target' : 'sched-cell-over') : ''
                       return (
                         <React.Fragment key={d}>
-                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${d.slice(0, 7) !== month ? 'bg-surface-subtle' : isWeekend(d) ? 'bg-surface-subtle' : ''} ${d === today ? 'sched-today' : ''} ${glow}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
+                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${d.slice(0, 7) !== month || d < today || isWeekend(d) ? 'bg-surface-subtle' : ''} ${d === today ? 'sched-today' : ''} ${glow}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
                           <button
                             type="button"
                             onClick={() => setPicked(picked === d ? null : d)}
                             aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}`}
                             aria-pressed={picked === d}
-                            className="relative z-10 flex min-h-tap items-center justify-between gap-1 px-2 pt-1 text-left"
+                            className="relative z-10 flex min-h-tap flex-col items-stretch gap-1 px-2 pt-1 text-left"
                             style={{ gridColumn: i + 1, gridRow: 1 }}
                           >
-                            <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : d.slice(0, 7) === month ? 'text-ink' : 'text-ink-muted'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
-                            {cards.length ? <span aria-hidden="true" className="sched-num text-ui-sm font-semibold text-ink lg:hidden">{cards.length}</span> : null}
-                            {tone.tone !== 'empty' ? <span aria-hidden="true" title={`${Math.round(tone.planned * 10) / 10} of ${tone.capacity}h`} className={`h-2.5 w-2.5 rounded-full ${DOT[tone.tone]}`} /> : null}
+                            <span className="flex items-center justify-between gap-1">
+                              <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : d.slice(0, 7) === month && d >= today ? 'text-ink' : 'text-ink-muted'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
+                              {cards.length ? <span aria-hidden="true" className="sched-num text-ui-sm font-semibold text-ink lg:hidden">{cards.length}</span> : null}
+                            </span>
+                            {tone.tone !== 'empty' ? (
+                              <span aria-hidden="true" title={`${Math.round(tone.planned * 10) / 10} of ${tone.capacity}h planned`} className="block h-1 overflow-hidden rounded-full bg-surface-line">
+                                <span className={`block h-1 rounded-full ${DOT[tone.tone]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
+                              </span>
+                            ) : (
+                              <span aria-hidden="true" className="block h-1" />
+                            )}
                           </button>
                           {isTarget ? (
                             <span role="status" className={`sched-num relative z-30 mx-1 rounded-ui px-1.5 py-0.5 text-center text-ui-sm font-bold shadow-sm ${target.preview.ok && target.preview.over === 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`} style={{ gridColumn: i + 1, gridRow: 2 }}>
@@ -286,7 +294,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                 )
               })}
             </div>
-            {trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-80 shrink-0 lg:flex')}
+            {trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-72 shrink-0 lg:flex 2xl:w-80')}
           </div>
           {picked ? (
             <section aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">

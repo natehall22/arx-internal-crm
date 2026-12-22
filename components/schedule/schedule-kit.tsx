@@ -129,6 +129,13 @@ async function post(req: MoveRequest): Promise<PostResult> {
   return { ok: res.ok, status: res.status, body }
 }
 
+/** Crew leads whose today / tomorrow changed get one heads-up per batch (server reads the truth; lib/schedule-crew-alerts.ts). Fire and forget. */
+function alertCrews(moves: Array<{ workOrderId: string; fromCrew: string | null; fromDay: string | null }>) {
+  if (!moves.length) return
+  void fetch('/api/ops/schedule/crew-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ moves }) }).catch(() => undefined)
+}
+const realCrew = (id: string | null) => (id && id !== UNASSIGNED && !id.startsWith('person:') ? id : null)
+
 /** Undo stays on Cmd/Ctrl-Z as long as its toast does. */
 export const UNDO_MS = 10_000
 
@@ -149,9 +156,13 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
   const crewName = (id: string | null) => (id && id !== UNASSIGNED ? latest.current.crews.find((c) => c.id === id)?.name ?? 'the crew' : 'no crew')
 
   const runUndo = React.useCallback(
-    async (done: Array<{ card: DispatchCard; applied: MoveRequest[] }>) => {
+    async (done: Array<{ card: DispatchCard; applied: MoveRequest[]; target: DropTarget }>) => {
       const reqs = [...done].reverse().map((d) => ({ card: d.card, reqs: undoRequests(d.card, d.applied) }))
       const r = await runBatch(reqs, send)
+      alertCrews(r.done.map((u) => {
+        const d = done.find((x) => x.card.key === u.card.key)
+        return { workOrderId: u.card.id, fromCrew: realCrew(d?.target.crew ?? u.card.column), fromDay: d ? newStartFor(d.card, d.target) : null }
+      }))
       if (r.error) toast.error(`Couldn’t put it all back: ${r.error}`)
       else toast.success(done.length > 1 ? `Put ${done.length} back` : 'Put back')
       await latest.current.onChanged()
@@ -193,10 +204,11 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           async (req) => (lastBody = await send(req))
         )
         if (r.done.length) {
+          alertCrews(r.done.map((d) => ({ workOrderId: d.card.id, fromCrew: realCrew(d.card.column), fromDay: d.card.start })))
           const t = work[0].target
           const where = [dayLabel(t.day), t.crew ? crewName(t.crew) : null].filter(Boolean).join(' · ')
           const message = r.done.length > 1 ? `Moved ${r.done.length} to ${where}` : `Moved to ${where}`
-          const done = r.done
+          const done = r.done.map((d) => ({ ...d, target: work.find((w) => w.card.key === d.card.key)?.target ?? t }))
           const undo = async () => {
             if (last.current?.toastId != null) toast.dismiss(last.current.toastId)
             last.current = null
@@ -307,15 +319,6 @@ export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCard
 // Visuals
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Soft tint + dark text, all at or above 4.5:1 in light and dark (theme-tokens maps the tints). */
-export const TONE_CHIP: Record<DispatchTone, string> = {
-  waiting: 'bg-amber-100 text-amber-900',
-  scheduled: 'bg-emerald-50 text-emerald-900',
-  on_site: 'bg-blue-100 text-blue-900',
-  done: 'bg-gray-100 text-ink',
-  skipped: 'bg-gray-100 text-ink',
-}
-
 /** `#rrggbb` → `rgba(r,g,b,a)` (the trade tint behind a card). */
 export function rgba(hex: string, a: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
@@ -342,10 +345,17 @@ const hoursText = (card: DispatchCard, dayHours: number) => {
 const timeText = (time: string | null) => {
   if (!time) return null
   const [h, m] = time.split(':').map(Number)
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+  // "7am", "12:30pm": short enough for a narrow day column.
+  return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`
 }
 
-/** One card (week cell, month day, day column, tray). Click opens the side panel; "Move…" is the non-drag way (keyboard, phone). */
+/** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
+const TONE_DOT: Record<DispatchTone, string> = { waiting: 'bg-amber-500', scheduled: 'bg-emerald-600', on_site: 'bg-blue-600', done: 'bg-gray-400', skipped: 'bg-gray-400' }
+
+/**
+ * One card (week cell, month day, tray). Click opens the side panel. The non-drag way is the ⋯ button (on hover / keyboard
+ * focus; always shown on touch) and right-click / long-press, both opening the Move… sheet.
+ */
 export function ScheduleCard({
   card,
   color,
@@ -354,6 +364,7 @@ export function ScheduleCard({
   canDrag,
   lifted,
   saving,
+  icons,
   extra,
   clippedStart,
   clippedEnd,
@@ -373,6 +384,9 @@ export function ScheduleCard({
   canDrag: boolean
   lifted?: boolean
   saving?: boolean
+  /** Small marks beside the status (crew accepted, rolled). */
+  icons?: React.ReactNode
+  /** A line under the card's meta (tray: the day, waiting tag). */
   extra?: React.ReactNode
   clippedStart?: boolean
   clippedEnd?: boolean
@@ -389,6 +403,7 @@ export function ScheduleCard({
   const time = timeText(card.time)
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
+  const when = time ?? (card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
   return (
     <article
       data-card={card.key}
@@ -396,41 +411,62 @@ export function ScheduleCard({
       draggable={canDrag}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
+      onContextMenu={
+        onMove
+          ? (e) => {
+              e.preventDefault()
+              onMove()
+            }
+          : undefined
+      }
       data-lifted={lifted ? '' : undefined}
       data-saving={saving ? '' : undefined}
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${rgba(color, 0.06)}, ${rgba(color, 0.06)})`, ...style }}
+      title={compact ? `${when} · ${title} · ${card.what}` : undefined}
     >
-      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2.5 pt-2'}`}>
-        {onSelect ? (
-          <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" />
-        ) : null}
+      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2.5 py-2'}`}>
+        {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-          {!compact ? (
-            <span className="sched-num flex items-center justify-between gap-1 text-ui-sm font-semibold text-ink-muted">
-              <span className="truncate">
-                {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
-                {time ?? (card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')}
-              </span>
-              {dur ? <span className="shrink-0 text-ink">{dur}{clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}</span> : null}
+          {compact ? (
+            <span className="block truncate text-ui-sm leading-5 text-ink">
+              {time ? <span className="sched-num font-semibold">{time} </span> : null}
+              <span className="font-semibold">{title}</span>
             </span>
-          ) : null}
-          <span className={`font-semibold leading-5 text-ink ${compact ? 'block truncate text-ui-sm' : 'line-clamp-2 text-ui-sm'}`}>{title}</span>
-          {!compact ? <span className="block truncate text-ui-sm text-ink">{card.what}</span> : null}
+          ) : (
+            <>
+              <span className={`sched-num flex items-center gap-1.5 text-ui-sm font-semibold text-ink-muted ${onMove ? 'pr-7' : ''}`}>
+                <span className="truncate">
+                  {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
+                  {when}
+                  {dur && !(card.kind === 'trade' && card.installDays === 1) ? <span className="text-ink"> · {dur}</span> : null}
+                  {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
+                </span>
+              </span>
+              <span className="mt-0.5 line-clamp-2 text-ui-sm font-semibold leading-5 text-ink">{title}</span>
+              <span className="block truncate text-ui-sm leading-5 text-ink">{card.what}</span>
+              <span className="mt-1 flex items-center gap-1.5 text-ui-sm leading-5 text-ink">
+                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
+                <span className="truncate">{saving ? 'Saving…' : card.status}</span>
+                {icons}
+              </span>
+              {extra ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{extra}</span> : null}
+            </>
+          )}
         </a>
+        {onMove && !compact ? (
+          <button
+            type="button"
+            onClick={onMove}
+            aria-label={`Move ${card.where}…`}
+            title="Move…"
+            className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-ui text-ui-lg font-bold leading-none text-ink opacity-0 transition-opacity hover:bg-surface-subtle focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 group-hover:opacity-100 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap [@media(hover:none)]:opacity-100"
+          >
+            ⋯
+          </button>
+        ) : null}
       </div>
-      {!compact ? (
-        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-2 pt-1">
-          <span className={`inline-flex items-center rounded-full px-2 text-ui-sm font-semibold leading-5 ${TONE_CHIP[card.tone]}`}>{saving ? 'Saving…' : card.status}</span>
-          {extra}
-          {onMove ? (
-            <button type="button" onClick={onMove} aria-label={`Move ${card.where}…`} className="ml-auto inline-flex min-h-[32px] items-center rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(pointer:coarse)]:min-h-tap">
-              Move…
-            </button>
-          ) : null}
-        </div>
-      ) : null}
     </article>
   )
 }
@@ -726,7 +762,7 @@ export function NotAssignedTray({
                         onDragEnd={() => onPick(null)}
                         extra={
                           <>
-                            {it.card.start ? <span className="text-ui-sm font-semibold text-ink">{dayLabel(it.card.start)}</span> : null}
+                            {it.card.start ? <span className="text-ui-sm font-semibold text-ink">{dayLabel(it.card.start)} · no crew</span> : null}
                             {tag ? <Badge tone="warning" className="px-2 py-0 text-ui-sm font-semibold">{tag}</Badge> : waited !== null && waited > 0 ? <span className="text-ui-sm text-ink">{waited}d waiting</span> : null}
                           </>
                         }

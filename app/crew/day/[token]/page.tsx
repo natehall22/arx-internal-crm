@@ -25,6 +25,8 @@ import { loadCrewDayLoad, loadCrewLotScope, loadCrewStopClock, loadRememberedCre
 import { quantityText } from '@/lib/truck-sheet'
 import { loadJobChecklists } from '@/lib/job-checklist-db'
 import type { ChecklistRow } from '@/lib/job-checklist'
+import { tomorrowLine } from '@/lib/crew-tomorrow'
+import { addDaysYmd } from '@/lib/service-plans'
 import CrewDayList from './CrewDayList'
 
 export const dynamic = 'force-dynamic'
@@ -161,8 +163,20 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       }
     }),
   )
+  // "Tomorrow: 4 stops, first Pafford · Lot 16": one collapsed line from the same two readers as today. A failed read shows no line.
+  const tomorrowDay = addDaysYmd(today, 1)
+  const tomorrow = await Promise.all([
+    loadVisits(admin, crew.orgId, { from: tomorrowDay, to: tomorrowDay, subId: crew.subId, accessNotes: false }),
+    loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, tomorrowDay, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }),
+  ])
+    .then(([tv, tp]) => tomorrowLine(tv.filter((v) => v.status === 'scheduled').map((v) => ({ where: v.address, order: v.routePosition })), tp.filter((p) => p.status !== 'completed' && p.status !== 'cancelled').map((p) => ({ where: p.lot ?? p.address, order: p.position ?? null }))))
+    .catch((e) => {
+      console.error('[crew-day] tomorrow failed', e)
+      return null
+    })
   return (
     <CrewDayList
+      tomorrow={tomorrow}
       renderedAt={new Date().toISOString()}
       timeZone={timeZone}
       viewerId={await myDayViewerId(params.token)}

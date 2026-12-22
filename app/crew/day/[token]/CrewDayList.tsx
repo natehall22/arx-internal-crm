@@ -100,6 +100,7 @@ export default function CrewDayList({
   onTheWay = false,
   scoreboard = null,
   officeNote = null,
+  tomorrow = null,
   lookVars = null,
   runSheets = {},
   rememberedCrew = [],
@@ -131,6 +132,8 @@ export default function CrewDayList({
   scoreboard?: Scoreboard | null
   /** The office's note to this crew for today (the same words the printed sheet carries). */
   officeNote?: string | null
+  /** One collapsed line about tomorrow (lib/crew-tomorrow.ts); null = nothing booked or the read failed. */
+  tomorrow?: string | null
   /** The company's look as CSS variables (lib/company-look-server.ts loadOrgLookStyle); null = Plain, which renders as before. */
   lookVars?: Record<string, string> | null
   /** The office's run sheet per project job id (notes + scope counts; never prices). Lot work lines are merged in as scope by the page. */
@@ -1173,6 +1176,12 @@ export default function CrewDayList({
             onEndDay={clockOn && people.some((p) => p.shift || p.open) ? endDay : null}
             ended={dayEnded}
           />
+        ) : null}
+
+        {tomorrow ? (
+          <p data-testid="crew-tomorrow" className="look-card rounded-lg border border-[#c9c7c0] bg-white px-4 py-3 text-base font-semibold text-[#2c2c2a]">
+            {tomorrow}
+          </p>
         ) : null}
       </div>
     </main>
