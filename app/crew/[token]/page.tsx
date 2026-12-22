@@ -7,6 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { crewLinkPhotoCounts, resolveCrewLink } from '@/lib/crew-link'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { getDocumentBrand } from '@/lib/org-brand'
+import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { loadCrewNotes } from '@/lib/threads/crew-notes'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { lotLabel } from '@/lib/properties'
@@ -93,6 +94,7 @@ export default async function CrewPhotoPage({ params }: { params: { token: strin
       addressText={link.ctx.addressText}
       jobNumber={link.ctx.jobNumber}
       initialCounts={counts}
+      photosRequired={await loadJobPhotosRequired(admin, link.ctx.orgId)}
       brand={{ casualName: brand.casualName, shortName: brand.shortName }}
       crewNotes={notes}
       dailyLog={dailyLog}

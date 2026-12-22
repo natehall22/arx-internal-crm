@@ -7,6 +7,7 @@
  * "Lot stops" and "Service visits" (`orgs.settings.afterPhotos.lot` / `.visits`, read by
  * `loadAfterPhotoRules` in lib/after-photos-db.ts).
  */
+import { INDUSTRY_PROFILES, isIndustryProfileId } from '@/lib/industry-profiles'
 import { REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 
 /** The owner's switch when set, else ON for lawn & landscape and OFF for every other company (roofing is unchanged). */
@@ -15,18 +16,27 @@ export function afterPhotosOn(setting: boolean | null | undefined, profileId: st
   return typeof setting === 'boolean' ? setting : profileId === AFTER_PHOTOS_DEFAULT_PROFILE
 }
 
+/**
+ * "Finished jobs": must a crew's part of a job have the four walk-around photos to be done? The company's switch
+ * (`orgs.settings.afterPhotos.jobs`) when set, else the industry profile's default (every profile but service trades: yes).
+ */
+export function jobPhotosRequired(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
+  if (typeof setting === 'boolean') return setting
+  return !(isIndustryProfileId(profileId) && INDUSTRY_PROFILES[profileId].jobPhotos === 'optional')
+}
+
 /** `orgs.settings.afterPhotos` = `{ lot, visits }` (booleans; absent = the company default). Saved by Settings → Jobs & plans, owners and admins. */
 export const AFTER_PHOTOS_SETTINGS_KEY = 'afterPhotos'
 /**
  * `startAway` = "Flag job starts away from the lot" (the crew day flow's location guard, lib/crew-flow.ts): kept in the same small object
  * because it is the same owner card (Settings → Jobs & plans, crew checks on lot stops) and the same profile default.
  */
-export type AfterPhotosSettings = { lot: boolean | null; visits: boolean | null; startAway: boolean | null }
-const AFTER_PHOTOS_KEYS = ['lot', 'visits', 'startAway'] as const
+export type AfterPhotosSettings = { lot: boolean | null; visits: boolean | null; startAway: boolean | null; jobs: boolean | null }
+const AFTER_PHOTOS_KEYS = ['lot', 'visits', 'startAway', 'jobs'] as const
 
 export function readAfterPhotosSettings(stored: unknown): AfterPhotosSettings {
   const o = stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {}
-  return { lot: typeof o.lot === 'boolean' ? o.lot : null, visits: typeof o.visits === 'boolean' ? o.visits : null, startAway: typeof o.startAway === 'boolean' ? o.startAway : null }
+  return { lot: typeof o.lot === 'boolean' ? o.lot : null, visits: typeof o.visits === 'boolean' ? o.visits : null, startAway: typeof o.startAway === 'boolean' ? o.startAway : null, jobs: typeof o.jobs === 'boolean' ? o.jobs : null }
 }
 
 /** A save `{ lot?, visits?, startAway? }` (booleans; null = back to the company default) → keys to merge, or why not. */

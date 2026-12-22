@@ -43,6 +43,7 @@ const JOB_LEVEL = 'job'
 export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
+  const [required, setRequired] = useState(true)
   const [portal, setPortal] = useState<{ on: boolean; canShare: boolean; crewPhotos: boolean } | null>(null)
   const [uploading, setUploading] = useState(false)
   const [selectedTag, setSelectedTag] = useState<string>('final_front')
@@ -65,6 +66,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Failed to load photos')
       setPhotos((data.photos || []) as FinalPhoto[])
+      setRequired(data.photosRequired !== false)
       setPortal((data.portal ?? null) as { on: boolean; canShare: boolean; crewPhotos: boolean } | null)
     } catch (err) {
       console.error('Load photos error:', err)
@@ -156,10 +158,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Final Photos</h2>
         <span
           className={`text-xs px-2 py-1 rounded-full font-medium ${
-            allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
+            !required ? 'bg-gray-100 text-[#2c2c2a]' : allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
           }`}
         >
-          4 per crew
+          {required ? '4 per crew' : 'Optional'}
         </span>
       </div>
 
@@ -170,7 +172,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
         </label>
       )}
       <ul className="mb-4 space-y-1.5">
-        {checklistRows.map((row) => {
+        {(required ? checklistRows : []).map((row) => {
           const have = REQUIRED_FINAL_PHOTO_TAGS.filter((tag) => tagsByTrade.get(row.key)?.has(tag)).length
           return (
             <li key={row.key} className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-sm">
@@ -238,7 +240,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
         <div className="grid grid-cols-2 gap-2">
           {FINAL_PHOTO_TAGS.slice(0, 8).map((tag) => {
             const hasPhoto = selectedTags.has(tag.value)
-            const isRequired = (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).includes(tag.value)
+            const isRequired = required && (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).includes(tag.value)
             return (
               <button
                 key={tag.value}

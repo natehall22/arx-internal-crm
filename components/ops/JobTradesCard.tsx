@@ -29,6 +29,8 @@ export interface JobTradeView {
   calendar_sync_error: string | null
   has_calendar_event: boolean
   missing_photo_tags: string[]
+  /** false = the company requires no job photos (only the total is shown). */
+  photos_required?: boolean
   photo_count: number
   crew_link_url: string | null
   /** The crews ahead of this one on the same property (property tools on only). */
@@ -323,7 +325,10 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       <p className="mt-0.5 text-xs font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
                     {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
-                    {t.scheduled_date && (
+                    {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
+                      <p className="mt-0.5 text-xs text-[#2c2c2a]">Photos: {t.photo_count}</p>
+                    )}
+                    {t.scheduled_date && t.photos_required !== false && (
                       <p className={`mt-0.5 text-xs ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#57574f]'}`}>
                         Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
                       </p>

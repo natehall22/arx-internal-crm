@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (lock) return NextResponse.json({ error: lock, code: 'checklist_open', permanent: true }, { status: 409 })
   const gate = await checkAfterPhotoGate(admin, crew.orgId, stop.id, true)
   if (!gate.ok) return NextResponse.json({ error: gate.error, missingPhotoTags: gate.missingPhotoTags }, { status: gate.status })
-  const done = await completeTradeFromCrewPhotos(admin, { orgId: crew.orgId, jobId: stop.jobId, workOrderId: stop.id })
+  const done = await completeTradeFromCrewPhotos(admin, { orgId: crew.orgId, jobId: stop.jobId, workOrderId: stop.id, crewSaidDone: true })
   if (!done.completed && done.checklist) return done.retry ? NextResponse.json({ error: done.checklist }, { status: 503 }) : NextResponse.json({ error: done.checklist, code: 'checklist_open', permanent: true }, { status: 409 })
   if (!done.completed) return NextResponse.json({ error: 'Could not mark it done. Try again, or ask the office.' }, { status: 409 })
   return NextResponse.json({ ok: true })

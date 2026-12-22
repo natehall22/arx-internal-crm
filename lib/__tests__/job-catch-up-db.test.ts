@@ -148,7 +148,7 @@ describe('loadJobCatchUps', () => {
     // +1 (2026-11-10): invoice sales tax for the paid chip (lib/job-invoice-tax.ts), one read for all jobs.
     // +1 (2026-11-12): which jobs are billed by the hour (production_jobs.billing_mode), one read for all jobs.
     // +1 (2026-12-02): the company's default job owner (orgs.settings), one read for all jobs.
-    expect(big.calls.length).toBe(19)
+    expect(big.calls.length).toBe(20)
     expect(big.calls.filter((t) => t === 'job_invoices')).toHaveLength(1)
     // The company's trade labels: read once, shared by data health and catch-up (cached per client).
     expect(big.calls.filter((t) => t === 'org_trades')).toHaveLength(1)
