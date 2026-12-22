@@ -62,7 +62,7 @@ export default function LateTapsCard() {
       <p className="text-base">These came from a crew phone long after their time, so they aren’t counted anywhere yet. Apply one if it’s right, or dismiss it.</p>
       <ul className="flex flex-col gap-3">
         {taps.map((t) => (
-          <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-[#e5e3dc] p-3">
+          <li key={t.id} className="flex flex-col gap-2 border-t border-[#e5e3dc] pt-3">
             <span className="text-base font-semibold">{WORDS[t.action] ?? t.action} · {when(t.statedAt, timeZone)}</span>
             <span className="text-base">{[t.crew, t.people.join(', ')].filter(Boolean).join(' · ')}</span>
             <span className="text-sm">Sent {when(t.receivedAt, timeZone)}{t.tappedBy ? ` by ${t.tappedBy}` : ''}</span>

@@ -30,6 +30,7 @@ import {
   uploadReportPhoto,
 } from '@/lib/inspection-report/pending-store'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Button } from '@/components/ui'
 
 const GOLD = '#B0904E'
 const CHARCOAL = '#2B2A28'
@@ -836,13 +837,9 @@ export default function ReportBuilder(props: Props) {
               >
                 Copy link
               </button>
-              <button
-                onClick={() => void turnOffShareLink()}
-                className="rounded-lg px-3 py-2 text-sm font-semibold"
-                style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-              >
+              <Button variant="secondary" size="sm" onClick={() => void turnOffShareLink()}>
                 Turn off link
-              </button>
+              </Button>
               <button
                 onClick={() => setSendOpen(true)}
                 className="rounded-lg px-3 py-2 text-sm font-bold"
