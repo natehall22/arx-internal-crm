@@ -1,3 +1,5 @@
+import { googleMapsServerKey } from '@/lib/google-server-key'
+
 /**
  * Server-side reverse geocode for canvass (iOS + web parity via Google Geocoding API).
  */
@@ -25,7 +27,7 @@ export async function reverseGeocodeLatLng(lat: number, lng: number): Promise<Re
     return { ok: false, reason: 'invalid_coordinates' }
   }
 
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  const apiKey = googleMapsServerKey()
   if (!apiKey) {
     return { ok: false, reason: 'missing_api_key' }
   }

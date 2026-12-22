@@ -6,7 +6,7 @@ import { useRef, useState } from 'react'
 
 import { createClientBrowser } from '@/lib/supabase/client'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
-import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
+import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import type { DocumentBrand } from '@/lib/org-brand'
 import DailyLogForm from '@/components/project-tools/DailyLogForm'
 
@@ -36,6 +36,8 @@ type Props = {
   addressText: string | null
   jobNumber: string
   initialCounts: Record<string, number>
+  /** false = no photos are required: one optional "work done" photo instead of the walk-around. */
+  photosRequired?: boolean
   /** The company the crew works for (org brand): casual name in the header, short name in "Notes from …". */
   brand: Pick<DocumentBrand, 'casualName' | 'shortName'>
   /** Insurance job: send the original photo (no resize), it is claim evidence. */
@@ -59,15 +61,16 @@ async function postJson(url: string, body: unknown): Promise<Record<string, unkn
   return data
 }
 
-export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false, lookVars = null, runSheet = null }: Props) {
+export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false, lookVars = null, runSheet = null, photosRequired = true }: Props) {
   const [counts, setCounts] = useState<Record<string, number>>(initialCounts)
   const [started, setStarted] = useState(false)
   const [upload, setUpload] = useState<UploadState>({ status: 'idle' })
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const moreInputRef = useRef<HTMLInputElement>(null)
 
-  const missing = REQUIRED_FINAL_PHOTO_TAGS.filter((t) => !counts[t])
+  const missing = photosRequired ? REQUIRED_FINAL_PHOTO_TAGS.filter((t) => !counts[t]) : counts[WORK_DONE_PHOTO_TAG] ? [] : [WORK_DONE_PHOTO_TAG]
   const currentStep = missing[0] ?? null
+  const stepLabel = (tag: string) => (tag === WORK_DONE_PHOTO_TAG ? 'Work done' : STEP_LABELS[tag])
   const allRequiredDone = missing.length === 0
   const extraCount = counts.other_final ?? 0
   const busy = upload.status === 'uploading'
@@ -132,7 +135,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file || !currentStep) return
-    await uploadOne(file, currentStep, STEP_LABELS[currentStep])
+    await uploadOne(file, currentStep, stepLabel(currentStep))
   }
 
   async function onMorePhotos(e: React.ChangeEvent<HTMLInputElement>) {
@@ -165,7 +168,9 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
           </section>
         )}
 
-        <ol className="mt-5 space-y-2">
+        {!photosRequired && !allRequiredDone && <p className="mt-5 text-lg">Photo of the finished work (optional). Adding it marks your part done.</p>}
+
+        {photosRequired && <ol className="mt-5 space-y-2">
           {REQUIRED_FINAL_PHOTO_TAGS.map((tag) => {
             const done = Boolean(counts[tag])
             return (
@@ -180,7 +185,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
               </li>
             )
           })}
-        </ol>
+        </ol>}
 
         <input
           ref={cameraInputRef}
@@ -221,20 +226,22 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
               }}
               className="look-btn-primary min-h-[64px] w-full rounded-xl bg-[#2c2c2a] px-4 text-xl font-bold text-white active:bg-black"
             >
-              {started || missing.length < REQUIRED_FINAL_PHOTO_TAGS.length
-                ? `Take photo: ${STEP_LABELS[currentStep as string]}`
-                : 'Take photos'}
+              {!photosRequired
+                ? 'Add “work done” photo'
+                : started || missing.length < REQUIRED_FINAL_PHOTO_TAGS.length
+                  ? `Take photo: ${stepLabel(currentStep as string)}`
+                  : 'Take photos'}
             </button>
           )}
 
           {upload.status === 'idle' && allRequiredDone && (
             <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-5 text-center">
-              <p className="text-xl font-bold text-emerald-900">All 4 photos done ✓</p>
+              <p className="text-xl font-bold text-emerald-900">{photosRequired ? 'All 4 photos done ✓' : 'Photo added ✓'}</p>
               <p className="mt-1 text-base">{`Add close-ups or anything ${brand.shortName} should see.`}</p>
             </div>
           )}
 
-          {(allRequiredDone || extraCount > 0) && (
+          {(allRequiredDone || extraCount > 0 || !photosRequired) && (
             <button
               type="button"
               disabled={busy}

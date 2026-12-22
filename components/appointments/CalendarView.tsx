@@ -17,15 +17,12 @@ import {
   nyWeekRangeUtc,
   ymdInBusinessTz,
 } from '@/lib/calendar-business-tz'
-import { fetchSalesCalendarSlice } from '@/lib/calendar-sales'
 import { filterAppointmentsByCalendarScope } from '@/lib/calendar-scope-filters'
 import {
   canAccessJobBoard,
   canReassignAppointmentsFromProfile,
   deriveCalendarAccess,
 } from '@/lib/permissions'
-import { createClientBrowser } from '@/lib/supabase/client'
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import TeamLaneView from '@/components/calendar/TeamLaneView'
 
 type ViewMode = 'day' | 'week' | 'month' | 'agenda' | 'team'
@@ -129,7 +126,6 @@ export default function CalendarView() {
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   const dayScrollRef = useRef<HTMLDivElement>(null)
-  const supabase = createClientBrowser()
 
   const calendarAccess = deriveCalendarAccess(currentUser)
   const isCalendarAdmin = calendarAccess === 'admin'
@@ -230,72 +226,15 @@ export default function CalendarView() {
       return
     }
 
-    // auth_user_id is returned by the API for use in appointment filtering
-    const userId: string = profile.auth_user_id || profile.id
-
-    // Build an authenticated Supabase client using the access_token from the
-    // profile API. The default browser singleton can't read the auth cookie so
-    // all data queries (users, regions, teams, appointments) would return empty.
-    const authSupabase = profile.access_token
-      ? createSupabaseClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          {
-            auth: { autoRefreshToken: false, persistSession: false },
-            global: { headers: { Authorization: `Bearer ${profile.access_token}` } },
-          }
-        )
-      : supabase
-
     setCurrentUser(profile)
     setProfileLoadError(null)
     const desktopView: 'sales' | 'ops' = profile?.dashboard_view === 'ops' ? 'ops' : 'sales'
-    const role = profile?.role || ''
     const calendarAccess = deriveCalendarAccess(profile)
     const canAccessTeamCalendar = calendarAccess !== 'none'
-    const isCalendarAdmin = calendarAccess === 'admin'
     const isCalendarRegional = calendarAccess === 'regional'
     const isCalendarTeamManager = calendarAccess === 'team'
 
-    // Get users for filter
-    const { data: usersData } = await authSupabase
-      .from('users')
-      .select('id, full_name, role, team_id, region_id')
-      .eq('org_id', profile?.org_id)
-      .order('full_name')
-
-    setUsers(usersData || [])
-
     if (canAccessTeamCalendar) {
-      if (isCalendarAdmin || isCalendarRegional) {
-        const regionsQuery = authSupabase
-          .from('regions')
-          .select('id, name')
-          .eq('org_id', profile?.org_id)
-          .order('name')
-        const { data: regionsData } = await regionsQuery
-        setRegions(regionsData || [])
-      } else {
-        setRegions([])
-      }
-
-      let teamsQuery = authSupabase
-        .from('teams')
-        .select('id, name, region_id')
-        .eq('org_id', profile?.org_id)
-        .order('name')
-
-      if (isCalendarRegional && profile?.region_id) {
-        teamsQuery = teamsQuery.eq('region_id', profile.region_id)
-      }
-
-      if (isCalendarTeamManager && profile?.team_id) {
-        teamsQuery = teamsQuery.eq('id', profile.team_id)
-      }
-
-      const { data: teamsData } = await teamsQuery
-      setTeams(teamsData || [])
-
       if (isCalendarRegional) {
         setSelectedRegionId(profile?.region_id || '')
       } else if (isCalendarTeamManager) {
@@ -334,99 +273,37 @@ export default function CalendarView() {
 
     setCalendarLoadError(null)
 
-    const { rows: calendarRows, error: calendarErr } = await fetchSalesCalendarSlice(authSupabase, {
-      orgId: profile.org_id,
-      authUserId: userId,
-      profile,
-      start: startDate,
-      end: endDate,
-      canAccessTeamCalendar,
-      selectedMemberId,
+    // One server call (security audit M1): the server reads the session cookie and runs these reads under the
+    // person's own row-level security, so no sign-in token is handed to page JavaScript.
+    const qs = new URLSearchParams({
+      start: startDate.toISOString(),
+      end: endDate.toISOString(),
       selectedUserId,
+      selectedMemberId,
     })
-
-    if (calendarErr) {
-      setCalendarLoadError(calendarErr)
+    const dataRes = await fetch(`/api/calendar/data?${qs.toString()}`, { cache: 'no-store' })
+    const data = await dataRes.json().catch(() => ({}))
+    if (!dataRes.ok) {
+      setCalendarLoadError(data.error || `Calendar load failed (${dataRes.status})`)
+      setLoading(false)
+      return
+    }
+    if (data.calendarError) {
+      setCalendarLoadError(data.calendarError)
     }
 
-    const appointmentsData = (calendarRows || []) as Appointment[]
-
-    // Get lead IDs to fetch lead info
-    const leadIds = (appointmentsData || [])
-      .map(apt => apt.lead_id)
-      .filter(Boolean)
-    
-    let leadsMap: Record<string, any> = {}
-    if (leadIds.length > 0) {
-      const { data: leadsData } = await authSupabase
-        .from('leads')
-        .select('id, homeowner_name, address_text')
-        .in('id', leadIds)
-      
-      leadsMap = (leadsData || []).reduce((acc, lead) => {
-        acc[lead.id] = lead
-        return acc
-      }, {} as Record<string, any>)
+    setUsers(data.users || [])
+    if (canAccessTeamCalendar) {
+      setRegions(data.regions || [])
+      setTeams(data.teams || [])
     }
-
-    const opportunityIds = Array.from(
-      new Set(
-        (appointmentsData || [])
-          .map((a) => a.opportunity_id)
-          .filter(Boolean) as string[]
-      )
-    )
-    let opportunityNameById: Record<string, string> = {}
-    if (opportunityIds.length > 0) {
-      const { data: opps } = await authSupabase.from('opportunities').select('id, name').in('id', opportunityIds)
-      for (const o of opps || []) {
-        if (o?.id) opportunityNameById[o.id] = o.name || ''
-      }
-    }
-    
-    // Enrich appointments with closer/canvasser names and lead / opportunity labels
-    const enrichedAppointments = (appointmentsData || []).map(apt => {
-      const closer = usersData?.find(u => u.id === apt.closer_user_id)
-      const canvasser = usersData?.find(u => u.id === apt.canvasser_user_id)
-      let lead = apt.lead_id ? leadsMap[apt.lead_id] : null
-      if (!lead && apt._calendarSource === 'close_only') {
-        const label = apt.notes?.replace(/^Close — /, '') || 'Scheduled close'
-        lead = { homeowner_name: label, address_text: null }
-      }
-      const oid = apt.opportunity_id
-      const opportunity = oid
-        ? { id: oid, name: opportunityNameById[oid] ?? null }
-        : null
-      return {
-        ...apt,
-        closer: closer ? { full_name: closer.full_name } : null,
-        canvasser: canvasser ? { full_name: canvasser.full_name } : null,
-        lead: lead ? { homeowner_name: lead.homeowner_name, address_text: lead.address_text } : null,
-        opportunity: opportunity ?? undefined,
-      }
-    })
-    
-    setAppointments(enrichedAppointments)
+    setAppointments((data.appointments || []) as Appointment[])
 
     // Ops calendar: production jobs. Sales view: inspections + closes only (scheduling plumbing unchanged elsewhere).
     const canSeeJobs = desktopView === 'ops'
-    
-    if (canSeeJobs) {
-      const { data: jobsData } = await authSupabase
-        .from('production_jobs')
-        .select(`
-          id, job_number, scheduled_date, scheduled_time_start, address_text, job_type, status,
-          customer:customers(name),
-          assigned_crew:crews(name, color)
-        `)
-        .eq('org_id', profile?.org_id)
-        .not('scheduled_date', 'is', null)
-        .in('status', ['scheduled', 'in_progress'])
-        .gte('scheduled_date', startDate.toISOString().split('T')[0])
-        .lte('scheduled_date', endDate.toISOString().split('T')[0])
-        .order('scheduled_date')
 
-      const transformedJobs: ScheduledJob[] = (jobsData || []).map((job: any) => ({
+    if (canSeeJobs) {
+      const transformedJobs: ScheduledJob[] = (data.jobs || []).map((job: any) => ({
         id: job.id,
         job_number: job.job_number,
         scheduled_date: job.scheduled_date,
@@ -484,26 +361,10 @@ export default function CalendarView() {
     setReassigning(true)
     setReassignError(null)
     try {
-      // Refresh session token — stale Bearer from initial page load causes silent 401s.
-      let token = (currentUser as { access_token?: string })?.access_token
-      try {
-        const profileRes = await fetch('/api/calendar/profile')
-        if (profileRes.ok) {
-          const freshProfile = await profileRes.json()
-          if (freshProfile?.access_token) {
-            token = freshProfile.access_token
-            setCurrentUser(freshProfile)
-          }
-        }
-      } catch {
-        // Proceed with existing token / cookie fallback on the server.
-      }
-
       const res = await fetch(`/api/appointments/${appointmentId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ new_closer_id: newCloserId }),
       })
@@ -534,26 +395,10 @@ export default function CalendarView() {
     setCancelling(true)
     setCancelError(null)
     try {
-      // Refresh session token — stale Bearer from initial page load causes silent 401s.
-      let token = (currentUser as { access_token?: string })?.access_token
-      try {
-        const profileRes = await fetch('/api/calendar/profile')
-        if (profileRes.ok) {
-          const freshProfile = await profileRes.json()
-          if (freshProfile?.access_token) {
-            token = freshProfile.access_token
-            setCurrentUser(freshProfile)
-          }
-        }
-      } catch {
-        // Proceed with existing token / cookie fallback on the server.
-      }
-
       const res = await fetch(`/api/appointments/${appointmentId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ status: 'cancelled' }),
       })

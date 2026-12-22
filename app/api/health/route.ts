@@ -6,6 +6,7 @@ import { verifyCronSecret } from "@/lib/cron-auth";
 import { isOrgSuperuserRoleSlug } from "@/lib/org-role-constants";
 import { isSuperAdmin } from "@/lib/super-admin";
 import { createServiceClient } from "@/lib/supabase/service";
+import { mapsServerKeySource } from "@/lib/google-server-key";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,8 @@ export async function GET(request: Request) {
     ok: true,
     supabase: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
     maps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
+    // Which key server-side Google calls use (lib/google-server-key.ts): "server", "fallback" (public key, KR-132) or "missing".
+    mapsServer: mapsServerKeySource(),
     openai: Boolean(process.env.OPENAI_API_KEY),
     serviceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     // Release migrations present in the database this deploy talks to (true / false / null = could not tell).

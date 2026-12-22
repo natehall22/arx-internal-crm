@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
+import { revisionVersionNote } from '@/lib/files/drawings'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { newDocumentInsert, type DocumentRole, type LinkedRecordType } from '@/lib/files/documents'
 
@@ -118,6 +119,8 @@ export async function POST(
       title,
       description,
       uploadedBy: profile.id,
+      // Drawings: the first version's revision date + note (lib/files/drawings.ts, the one writer).
+      versionNote: body?.revision_date != null || body?.revision_note != null ? revisionVersionNote({ date: body?.revision_date, note: body?.revision_note }) : null,
     })
 
     const { data: document, error: insertError } = await supabase

@@ -9,6 +9,7 @@ import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
 import { cleanOverrideReason, missingAfterPhotoWords } from '@/lib/after-photos'
 import { jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
+import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { JOB_TRADE_COLUMNS, crewLinkUrl, installDaysOrDefault, type JobTradeRow } from '@/lib/job-trades'
 import { activeTrades, isAddableTrade, loadOrgTrades, sortTrades, tradeLabel, tradeOptions } from '@/lib/org-trades'
@@ -121,6 +122,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
   const todayYmd = rollEnabled ? ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)) : ''
   const rolls = rollEnabled ? await loadWorkOrderRollCounts(admin, orgId, tradeIds) : new Map<string, number>()
+  const photosRequired = await loadJobPhotosRequired(admin, orgId)
   return NextResponse.json({
     canEdit: canEditJobs,
     rollEnabled,
@@ -145,7 +147,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
           : null,
         calendar_sync_error: t.install_sync_failed_at ? t.install_sync_error : null,
         has_calendar_event: Boolean(t.install_google_event_id),
-        missing_photo_tags: missingRequiredPhotoTags(tags),
+        photos_required: photosRequired,
+        missing_photo_tags: photosRequired ? missingRequiredPhotoTags(tags) : [],
         photo_count: tags.length,
         crew_link_url: t.crew_link_token && appUrl ? crewLinkUrl(t.crew_link_token, appUrl) : null,
         roll_count: rolls.get(t.id) ?? 0,
@@ -183,8 +186,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
  * PATCH /api/ops/jobs/[id]/trades
  * body: { workOrderId, action: 'complete' | 'reopen' | 'remove', override? }
  *
- * - complete: the crew's portion is done. Needs the 4 required photos for THIS
- *   trade unless `override: true` (ops vouches for it). Never completes the JOB —
+ * - complete: the crew's portion is done. Where the company requires job photos (or the job is on a lot that does),
+ *   needs the 4 required photos for THIS trade unless `override: true` (ops vouches for it). Never completes the JOB —
  *   that stays a manual step because 'complete' starts payroll.
  * - reopen: undo a completion.
  * - remove: take the trade off the job — cancels its invite and link. Kept as a
@@ -236,12 +239,13 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         .is('deleted_at', null)
       const missing = missingRequiredPhotoTags(((photos || []) as { photo_tag: string | null }[]).map((p) => p.photo_tag))
       // "Required after photos" on a lot: the office may still override, but must say why, and it goes in the job's history.
-      if (body.override === true && missing.length > 0 && (await loadAfterPhotoRules(admin, orgId)).lot && (await jobIsOnLot(admin, orgId, job.id))) {
+      const lotRule = missing.length > 0 && (await loadAfterPhotoRules(admin, orgId)).lot && (await jobIsOnLot(admin, orgId, job.id))
+      if (body.override === true && lotRule) {
         const why = cleanOverrideReason(body.reason)
         if (!why.ok) return NextResponse.json({ error: why.error, needsReason: true, missingPhotoTags: missing }, { status: 400 })
         overrideNote = { missing: missingAfterPhotoWords(missing), reason: why.reason }
       }
-      if (body.override !== true && missing.length > 0) {
+      if (body.override !== true && missing.length > 0 && (lotRule || (await loadJobPhotosRequired(admin, orgId)))) {
         return NextResponse.json(
           { error: 'Required photos are missing for this trade', missingPhotoTags: missing },
           { status: 409 }

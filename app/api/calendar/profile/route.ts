@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getUserMfaChecked } from '@/lib/mfa-server'
+import { loadCalendarProfile } from '@/lib/calendar-profile'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,59 +61,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 })
     }
 
-    const admin = createServiceClient()
-
-    // Full profile fetch
-    const { data: profile, error: profileError } = await admin
-      .from('users')
-      .select('id, org_id, role, team_id, region_id, custom_role_id, dashboard_view')
-      .eq('id', user.id)
-      .single()
-
-    let profileBase = profile
-
-    if (profileError || !profileBase?.org_id) {
-      // Fallback: minimal fields in case a column is missing (not-yet-run migration)
-      const { data: minProfile, error: minError } = await admin
-        .from('users')
-        .select('id, org_id, role, team_id, region_id')
-        .eq('id', user.id)
-        .single()
-
-      if (minError || !minProfile?.org_id) {
-        return NextResponse.json(
-          { error: `Profile not found: ${minError?.message || profileError?.message}` },
-          { status: 404 }
-        )
-      }
-
-      return NextResponse.json({
-        ...minProfile,
-        custom_role_id: null,
-        dashboard_view: 'sales',
-        custom_role: null,
-        auth_user_id: user.id,
-        access_token: accessToken,
-      })
+    // Never returns the sign-in token (security audit M1): page JavaScript must not hold one. Calendar data comes from
+    // /api/calendar/data, which reads the session cookie on the server.
+    const result = await loadCalendarProfile(createServiceClient(), user.id)
+    if ('error' in result) {
+      return NextResponse.json({ error: result.error }, { status: 404 })
     }
-
-    // Load custom role + permissions if present
-    let customRole: any = null
-    if (profileBase.custom_role_id) {
-      const { data: cr } = await admin
-        .from('custom_roles')
-        .select(`id, name, display_name, role_permissions(permission:permissions(name))`)
-        .eq('id', profileBase.custom_role_id)
-        .single()
-      customRole = cr ?? null
-    }
-
-    return NextResponse.json({
-      ...profileBase,
-      custom_role: customRole,
-      auth_user_id: user.id,
-      access_token: accessToken,
-    })
+    return NextResponse.json(result.profile)
   } catch (err: any) {
     console.error('GET /api/calendar/profile error:', err)
     return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 })

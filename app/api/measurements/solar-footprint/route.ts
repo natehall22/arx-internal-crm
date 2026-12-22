@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
+import { googleSolarServerKey } from '@/lib/google-server-key'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'lat and lng are required' }, { status: 400 })
   }
 
-  const apiKey = process.env.GOOGLE_SOLAR_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''
+  const apiKey = googleSolarServerKey()
   if (!apiKey) return NextResponse.json({ ground_sqft: null, reason: 'not_configured' })
 
   const params = new URLSearchParams({

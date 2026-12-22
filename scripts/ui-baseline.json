@@ -470,10 +470,10 @@
     "radius": 7
   },
   "app/settings/page.tsx": {
-    "card": 7,
+    "card": 6,
     "h1": 1,
     "pill": 3,
-    "radius": 27
+    "radius": 23
   },
   "app/sisu/loading.tsx": {
     "radius": 15
@@ -695,6 +695,9 @@
   },
   "components/admin/QuickBooksBackfillCard.tsx": {
     "card": 1
+  },
+  "components/admin/ReviewLinkCard.tsx": {
+    "radius": 1
   },
   "components/admin/SigningSettingsCard.tsx": {
     "radius": 1

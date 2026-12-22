@@ -53,10 +53,10 @@ export function cleanClientKey(v: unknown): string | null {
   return typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : null
 }
 
-/** "Crew leads can add items in the field": the owner's switch when set, else ON for lawn & landscape and OFF for every other company. */
-export const CREW_ADD_ITEMS_DEFAULT_PROFILE = 'lawn_landscape'
+/** "Crew leads can add items in the field": the owner's switch when set, else ON for lawn & landscape and service trades, OFF for every other company. */
+export const CREW_ADD_ITEMS_DEFAULT_PROFILES: readonly string[] = ['lawn_landscape', 'service_trades']
 export function crewAddsLotItemsOn(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
-  return typeof setting === 'boolean' ? setting : profileId === CREW_ADD_ITEMS_DEFAULT_PROFILE
+  return typeof setting === 'boolean' ? setting : CREW_ADD_ITEMS_DEFAULT_PROFILES.includes(profileId ?? '')
 }
 
 /**

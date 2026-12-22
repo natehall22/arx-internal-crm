@@ -161,8 +161,6 @@ export async function GET(request: NextRequest) {
       users: allUsers,
       profile: { role: profile.role },
       canReassign,
-      /** Echo for client PATCH calls when cookie sync is flaky (same pattern as /api/calendar/profile). */
-      access_token: accessToken,
     })
   } catch (error) {
     console.error('Appointments API error:', error)
