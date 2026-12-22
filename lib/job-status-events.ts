@@ -24,7 +24,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
+import { WORK_DONE_PHOTO_TAG, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 
 /* ------------------------------------------------------------------------ *
@@ -213,15 +213,18 @@ const TRADE_FINAL_STATUSES = new Set(['completed', 'cancelled'])
 
 /**
  * Pure: should this trade flip to done now? Only an open trade with a crew and
- * every required angle in.
+ * every required angle in. Where the company requires no photos, only when the
+ * crew says so: its stop's Done, or the optional "work done" photo.
  */
 export function tradeDoneFromCrewPhotos(
   trade: { status: string; assigned_sub_id: string | null },
-  photoTags: Iterable<string | null | undefined>
+  photoTags: Iterable<string | null | undefined>,
+  rule: { required: boolean; crewSaidDone?: boolean } = { required: true }
 ): boolean {
   if (TRADE_FINAL_STATUSES.has(trade.status)) return false
   if (!trade.assigned_sub_id) return false
-  return missingRequiredPhotoTags(photoTags).length === 0
+  if (rule.required) return missingRequiredPhotoTags(photoTags).length === 0
+  return rule.crewSaidDone === true || Array.from(photoTags).includes(WORK_DONE_PHOTO_TAG)
 }
 
 /**
@@ -234,7 +237,7 @@ export function tradeDoneFromCrewPhotos(
  */
 export async function completeTradeFromCrewPhotos(
   admin: SupabaseClient,
-  ctx: { orgId: string; jobId: string; workOrderId: string }
+  ctx: { orgId: string; jobId: string; workOrderId: string; crewSaidDone?: boolean }
 ): Promise<{ completed: boolean; checklist?: string; retry?: boolean }> {
   const [{ data: trade }, { data: photos }] = await Promise.all([
     admin
@@ -254,7 +257,9 @@ export async function completeTradeFromCrewPhotos(
   ])
   if (!trade) return { completed: false }
   const tags = ((photos || []) as { photo_tag: string | null }[]).map((p) => p.photo_tag)
-  if (!tradeDoneFromCrewPhotos(trade, tags)) return { completed: false }
+  const { loadJobPhotosRequired } = await import('@/lib/job-photos-db')
+  const required = await loadJobPhotosRequired(admin, ctx.orgId)
+  if (!tradeDoneFromCrewPhotos(trade, tags, { required, crewSaidDone: ctx.crewSaidDone })) return { completed: false }
   // A crew never completes work while the job's checklist is open (lib/job-checklist.ts): the 4th photo and the stop Done both come here.
   // Loaded lazily (the checklist module stays out of every importer of this file). Unreadable = not completed (the phone retries).
   const { jobChecklistLock } = await import('@/lib/job-checklist-db')

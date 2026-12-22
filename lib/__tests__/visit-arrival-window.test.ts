@@ -12,6 +12,7 @@ import { cleanVisitTime, readVisitTime, visitWindowInstants, visitWindowLabel, v
 import { loadVisitTimes } from '@/lib/visit-window-db'
 import { dispatchCards, dispatchColumns, UNASSIGNED } from '@/lib/dispatch'
 import { sortTray } from '@/lib/dispatch-week'
+import { cardTimeText } from '@/components/schedule/schedule-kit'
 import { renderOnTheWay, renderVisitReminder } from '@/lib/customer-messages'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { crewLinesFor, mergeLines } from '@/lib/schedule-crew-alerts'
@@ -255,6 +256,8 @@ describe('boards and messages', () => {
     const cards = dispatchCards({ day: TODAY, today: TODAY, scheduled: [], queue: [], visits: [row('1'), row('2', { emergency: true, arriveStart: '11:00', arriveEnd: '13:00' }), row('3')], tradeLabel: (s) => s })
     const two = cards.find((c) => c.id === '2')!
     expect(two).toMatchObject({ time: '11:00', timeEnd: '13:00', emergency: true })
+    expect(cardTimeText({ time: '22:00', timeEnd: '02:00' })).toBe('10pm–2am (next day)')
+    expect(cardTimeText(two)).toBe('11am–1pm')
     expect(cards.find((c) => c.id === '1')).toMatchObject({ time: null })
     expect(cards.find((c) => c.id === '1')).not.toHaveProperty('emergency')
     const waiting = dispatchColumns([], cards).find((c) => c.id === UNASSIGNED)!

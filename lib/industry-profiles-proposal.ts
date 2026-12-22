@@ -126,6 +126,26 @@ export const HOME_BUILDER_PROPOSAL_CONTENT: ProposalContentDefaults = {
   ],
 }
 
+export const SERVICE_TRADES_PROPOSAL_CONTENT: ProposalContentDefaults = {
+  ...GENERIC_PROPOSAL_CONTENT,
+  coverSubtitle: 'Professional Plumbing, Heating, Cooling & Electrical Services',
+  processSubtitle: 'Your service from start to finish',
+  processSteps: [
+    { title: 'Service Call', body: 'We look at the problem, talk through what you need, and give you a clear quote.' },
+    { title: 'Choose Your Options', body: 'Pick the repair, replacement and extras that fit your needs and budget.' },
+    { title: 'Scheduling', body: 'We set a time that works for you and keep you posted.' },
+    { title: 'Professional Work', body: 'Our tech does the work with care and protects your space.' },
+    { title: 'Testing & Walk-Through', body: 'We test the work and show you what was done.' },
+    { title: 'Cleanup & Follow-Up', body: 'We leave the work area clean and make sure you are satisfied.' },
+  ],
+  whyUsItems: [
+    { title: 'Local & Long-Term', body: 'We are locally based and committed to serving our community for years to come.' },
+    { title: 'Clear Quotes', body: 'You know what the work is and what it costs before we start.' },
+    { title: 'Clear Communication', body: 'You always know what to expect and when we are coming.' },
+    { title: 'Care In Your Home', body: 'We respect your property and clean up after the work.' },
+  ],
+}
+
 /** Placeholder examples in the proposal-template form (Settings → Proposals → Create Template). Roofing = the original wording. */
 export type ProposalTemplateHints = { description: string; scope: string; warranty: string }
 export const ROOFING_TEMPLATE_HINTS: Readonly<ProposalTemplateHints> = Object.freeze({
@@ -141,6 +161,7 @@ export const NEUTRAL_TEMPLATE_HINTS: Readonly<ProposalTemplateHints> = Object.fr
 })
 const PROFILE_TEMPLATE_HINTS: Readonly<Record<string, ProposalTemplateHints>> = {
   lawn_landscape: { description: 'Default template for lawn and landscape work', scope: 'Mowing, edging, bed maintenance and cleanup at each visit...', warranty: 'Plant replacement or service guarantee, if any...' },
+  service_trades: { description: 'Default template for plumbing, HVAC and electrical work', scope: 'Repair or replace the items listed, test the work and clean up...', warranty: 'Parts and labor warranty, if any...' },
   exterior_cleaning: { description: 'Default template for exterior cleaning', scope: 'Soft wash or pressure wash the areas listed, with rinse and cleanup...', warranty: 'Re-clean guarantee, if any...' },
 }
 export function proposalTemplateHints(profileId: string | null | undefined): ProposalTemplateHints {
