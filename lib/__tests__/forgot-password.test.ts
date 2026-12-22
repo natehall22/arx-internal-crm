@@ -15,7 +15,10 @@ jest.mock('@/lib/company-host', () => ({
   fenceAllowsOrg: (f: { kind: string; orgId?: string }, o: string) => f.kind === 'open' || (f.kind === 'org' && f.orgId === o),
 }))
 jest.mock('@/lib/supabase/service', () => ({
-  createServiceClient: () => ({ from: () => { let org: unknown = null; const q: any = { select: () => q, ilike: () => q, eq: (_c: string, v: unknown) => { org = v; return q }, limit: async () => ({ data: org == null ? users : users.filter((u) => u.org_id === org) }) }; return q } }),
+  createServiceClient: () => ({
+    from: () => { let org: unknown = null; let id: unknown = null; const q: any = { select: () => q, ilike: () => q, eq: (c: string, v: unknown) => { if (c === 'id') id = v; else org = v; return q }, limit: async () => ({ data: org == null ? users : users.filter((u) => u.org_id === org) }), maybeSingle: async () => ({ data: users.find((u) => u.id === id) ?? null, error: null }) }; return q },
+    auth: { admin: { getUserById: async (id: string) => ({ data: { user: { id, app_metadata: users.find((u) => u.id === id)?.app_metadata ?? {} } }, error: null }) } },
+  }),
 }))
 import { POST } from '@/app/api/auth/forgot-password/route'
 import { resetPublicEstimateRateLimitForTests } from '@/lib/public-estimate-rate-limit'
@@ -53,6 +56,17 @@ test('disabled user and closed fence: nothing sent', async () => {
   expect(send).not.toHaveBeenCalled()
 })
 
+test('a person with no CRM login (pay emails only) gets no reset link, same answer', async () => {
+  users = [{ id: 'u1', org_id: 'A', email: 'u@a.com', active: true, crm_login: false }]
+  const res = await call('u@a.com')
+  expect(res.status).toBe(200)
+  expect(send).not.toHaveBeenCalled()
+  // before the column exists: the auth marker
+  users = [{ id: 'u1', org_id: 'A', email: 'u@a.com', active: true, app_metadata: { crm_login: false } }]
+  await call('u@a.com', '4.4.4.4')
+  expect(send).not.toHaveBeenCalled()
+})
+
 test('rate limit per email: 4th request in the hour sends nothing, still the same answer', async () => {
   for (let i = 0; i < 4; i++) { const r = await call('u@a.com', `9.9.9.${i}`); expect(r.status).toBe(200) }
   expect(send).toHaveBeenCalledTimes(3)
@@ -73,6 +87,7 @@ test('the answer does not wait for the lookup or the mail (it is sent before the
   send.mockImplementationOnce(() => new Promise((r) => { release = () => r({ ok: true }) }))
   const res = await POST(new NextRequest('https://a.example.com/api/auth/forgot-password', { method: 'POST', headers: { 'x-forwarded-for': '7.7.7.7', host: 'a.example.com' }, body: JSON.stringify({ email: 'u@a.com' }) }))
   expect(res.status).toBe(200)
+  for (let i = 0; i < 50 && send.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 0)) // the login check runs first
   release()
   await Promise.all(background.splice(0))
   expect(send).toHaveBeenCalledTimes(1)
