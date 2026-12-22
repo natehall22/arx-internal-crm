@@ -20,7 +20,7 @@ function serve(assignOk: boolean) {
     return answer(board)
   }) as never
 }
-const show = (canEdit: boolean) => render(<DispatchDay initialDay="2027-03-13" today="2027-03-13" visitsOn={false} canEdit={canEdit} canViewCosts={false} canViewBilling={false} />)
+const show = (canEdit: boolean, visitsOn = false, dayHours?: number) => render(<DispatchDay initialDay="2027-03-13" today="2027-03-13" visitsOn={visitsOn} canEdit={canEdit} canViewCosts={false} canViewBilling={false} dayHours={dayHours} />)
 const column = (name: string) => screen.getByRole('region', { name })
 
 it('without jobs:edit there is nothing to move with', async () => {
@@ -50,4 +50,58 @@ it('a refused move puts the card back', async () => {
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/assign'))).toBe(true))
   await waitFor(() => expect(column('Crew One')).toHaveTextContent('1 Elm'))
   expect(column('Crew Two')).not.toHaveTextContent('1 Elm')
+})
+
+it('a second drop while the move is still saving sends nothing more', async () => {
+  serve(true)
+  const served = global.fetch as unknown as (url: string, init?: { body?: string }) => Promise<unknown>
+  let release = () => {}
+  global.fetch = jest.fn((url: string, init?: { body?: string }) => {
+    const res = served(url, init)
+    return url.includes('/assign') ? new Promise((done) => (release = () => done(res))) : res
+  }) as never
+  show(true)
+  await screen.findByText('1 Elm')
+  const drag = () => {
+    fireEvent.dragStart(document.querySelector('[data-card="wo:t1"]')!, { dataTransfer: { setData: () => {} } })
+    fireEvent.drop(column('Crew Two'))
+  }
+  drag()
+  drag()
+  await waitFor(() => expect(column('Crew Two')).toHaveTextContent('Saving…'))
+  drag()
+  expect(calls.filter((c) => c.url.endsWith('/assign'))).toHaveLength(1)
+  release()
+  await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull())
+})
+
+const visit = { id: 'v1', planName: 'Mowing', step: 'service', status: 'scheduled', scheduledDate: '2027-03-13', customerName: 'C', address: '3 Pine', subId: 'c1', estimatedHours: 2 }
+
+it('moving a visit posts the assign action to the visit route', async () => {
+  serve(true)
+  const served = global.fetch as unknown as (url: string, init?: { body?: string }) => Promise<unknown>
+  global.fetch = jest.fn((url: string, init?: { body?: string }) => {
+    if (url.startsWith('/api/ops/visits')) {
+      calls.push({ url, body: init?.body })
+      return answer(url.includes('?') ? { visits: [visit] } : { ok: true })
+    }
+    return served(url, init)
+  }) as never
+  show(true, true)
+  await screen.findByText('3 Pine')
+  fireEvent.dragStart(document.querySelector('[data-card="visit:v1"]')!, { dataTransfer: { setData: () => {} } })
+  fireEvent.drop(column('Crew Two'))
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/ops/visits/v1')).toBe(true))
+  expect(JSON.parse(calls.find((c) => c.url === '/api/ops/visits/v1')!.body!)).toEqual({ action: 'assign', subId: 'c2' })
+})
+
+it('a failed visits read still shows the job crews, with a notice; free time follows the company crew day', async () => {
+  serve(true)
+  const served = global.fetch as unknown as (url: string) => Promise<unknown>
+  global.fetch = jest.fn((url: string) => (url.startsWith('/api/ops/visits') ? answer({ error: 'x' }, false) : served(url))) as never
+  show(true, true, 10)
+  expect(await screen.findByText(/Visits couldn’t load/)).toBeInTheDocument()
+  expect(column('Crew One')).toHaveTextContent('10h planned')
+  expect(column('Crew Two')).toHaveTextContent('10h free')
+  expect(screen.getByText(/10 of 20 crew-hours planned/)).toBeInTheDocument()
 })

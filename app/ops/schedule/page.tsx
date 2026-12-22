@@ -14,6 +14,7 @@ import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadCrewDayHours } from '@/lib/crew-day-db'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleViewFor } from '@/lib/schedule-view'
@@ -70,6 +71,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       canEdit: access.canEditJobs,
       canViewCosts: access.canViewJobFinancials,
       canViewBilling: moneyGates.books,
+      dayHours: await loadCrewDayHours(admin, profile.org_id),
     }
   }
   let calendarJobs: ProductionCalendarJob[] = []

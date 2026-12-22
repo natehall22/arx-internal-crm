@@ -18,7 +18,6 @@ import {
   assignOutcomeMessage,
   busyDatesInRange,
   canMoveTo,
-  CREW_DAY_HOURS,
   crewLoad,
   dispatchCards,
   dispatchColumns,
@@ -30,6 +29,7 @@ import {
   type QueueTradeRow,
   type ScheduledTradeRow,
 } from '@/lib/dispatch'
+import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDate, formatDateWeekday } from '@/lib/format'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { addDaysYmd } from '@/lib/service-plans'
@@ -42,6 +42,8 @@ type Data = {
   visits: DayVisitRow[]
   trades: Array<{ slug: string; label: string }>
   moreVisits: boolean
+  /** The visits read failed: crews still show, with a notice. */
+  visitsFailed: boolean
 }
 
 export type DispatchDayProps = {
@@ -53,6 +55,8 @@ export type DispatchDayProps = {
   canEdit: boolean
   canViewCosts: boolean
   canViewBilling: boolean
+  /** The company's "Crew day (hours)" (lib/crew-day.ts). */
+  dayHours?: number
 }
 
 const PILL: Record<DispatchTone, string> = {
@@ -75,7 +79,9 @@ async function getJson<T>(url: string): Promise<T> {
 async function loadDay(day: string, visitsOn: boolean): Promise<Data> {
   const [board, visits] = await Promise.all([
     getJson<{ subs: Array<{ id: string; company_name: string | null }>; scheduled: ScheduledTradeRow[]; unscheduled: QueueTradeRow[]; orgTrades: Data['trades'] }>(`/api/ops/install-schedule?start=${day}&end=${day}`),
-    visitsOn ? getJson<{ visits: DayVisitRow[]; hasMore?: boolean }>(`/api/ops/visits?from=${day}&to=${day}`) : Promise.resolve({ visits: [] as DayVisitRow[], hasMore: false }),
+    visitsOn
+      ? getJson<{ visits: DayVisitRow[]; hasMore?: boolean; failed?: boolean }>(`/api/ops/visits?from=${day}&to=${day}`).catch(() => ({ visits: [] as DayVisitRow[], hasMore: false, failed: true }))
+      : Promise.resolve({ visits: [] as DayVisitRow[], hasMore: false, failed: false }),
   ])
   return {
     day,
@@ -85,10 +91,11 @@ async function loadDay(day: string, visitsOn: boolean): Promise<Data> {
     visits: visits.visits ?? [],
     trades: board.orgTrades ?? [],
     moreVisits: Boolean(visits.hasMore),
+    visitsFailed: 'failed' in visits && visits.failed === true,
   }
 }
 
-export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling }: DispatchDayProps) {
+export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canViewCosts, canViewBilling, dayHours = DEFAULT_CREW_DAY_HOURS }: DispatchDayProps) {
   const [day, setDay] = React.useState(initialDay)
   const [data, setData] = React.useState<Data | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -132,13 +139,13 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const cards = React.useMemo(() => {
     if (!shown) return []
     const label = (slug: string) => shown.trades.find((t) => t.slug === slug)?.label ?? slug
-    return dispatchCards({ day, today, scheduled: shown.scheduled, queue: shown.queue, visits: shown.visits, tradeLabel: label }).map((c) => {
+    return dispatchCards({ day, today, scheduled: shown.scheduled, queue: shown.queue, visits: shown.visits, tradeLabel: label, dayHours }).map((c) => {
       const to = pending[c.key]
       if (!to) return c
       // Where it is going: shown with its real length while the save runs.
-      return { ...c, column: to, hours: c.kind === 'trade' && c.start === null ? CREW_DAY_HOURS : c.hours, status: c.tone === 'waiting' ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
+      return { ...c, column: to, hours: c.kind === 'trade' && c.start === null ? dayHours : c.hours, status: c.tone === 'waiting' ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
     })
-  }, [shown, day, today, pending])
+  }, [shown, day, today, pending, dayHours])
   const columns = React.useMemo(() => (shown ? dispatchColumns(shown.crews, cards) : []), [shown, cards])
 
   async function move(card: DispatchCard, crewId: string) {
@@ -181,8 +188,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   const work = cards.filter((c) => c.start !== null)
   const waiting = columns.find((c) => c.id === UNASSIGNED)?.cards.length ?? 0
-  const planned = columns.filter((c) => c.id !== UNASSIGNED).reduce((a, c) => a + crewLoad(c.cards.map((x) => x.hours)).planned, 0)
-  const summary = shown ? `${work.length} on this day · ${waiting} not assigned · ${planned} of ${shown.crews.length * CREW_DAY_HOURS} crew-hours planned` : ''
+  const planned = columns.filter((c) => c.droppable).reduce((a, c) => a + crewLoad(c.cards.map((x) => x.hours), dayHours).planned, 0)
+  const summary = shown ? `${work.length} on this day · ${waiting} not assigned · ${planned} of ${shown.crews.length * dayHours} crew-hours planned` : ''
 
   const openCard = panel.id ? cards.find((c) => (c.kind === 'visit' ? c.key === panel.id : c.jobId === panel.id)) : undefined
   const jobId = panel.id && !panel.id.startsWith('visit:') ? panel.id : null
@@ -268,13 +275,19 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         </div>
       ) : null}
       {!shown && !error ? <p className="text-ui-sm text-ink">Loading…</p> : null}
+      {shown?.visitsFailed ? (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-ui-sm font-semibold text-ink">
+          Visits couldn’t load, so hours here are job crews only.
+          <Button variant="secondary" onClick={() => setTick((t) => t + 1)}>Try again</Button>
+        </p>
+      ) : null}
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits here. See the Visits tab for the full day.</p> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
       {shown ? (
         <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(230px,1fr))]">
           {columns.map((col) => {
             const open = col.id === UNASSIGNED
-            const load = crewLoad(col.cards.map((c) => c.hours))
+            const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
             const list = open && !allQueue ? [...col.cards.filter((c) => c.start !== null), ...col.cards.filter((c) => c.start === null).slice(0, QUEUE_SHOWN)] : col.cards
             return (
               <section

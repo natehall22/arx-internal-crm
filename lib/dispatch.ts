@@ -7,11 +7,9 @@
  * Days are the company's calendar days (bare YYYY-MM-DD), so the arithmetic here cannot be shifted by DST.
  */
 import { daysBetweenDateOnly } from '@/lib/schedule-window'
-import { calendarDaySpan, HALF_DAY_HOURS, installDaysOrDefault } from '@/lib/job-trades'
+import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
+import { calendarDaySpan, installDaysOrDefault } from '@/lib/job-trades'
 import { addDaysYmd, isYmd, ymdInZone } from '@/lib/service-plans'
-
-/** One crew's working day. There is no per-crew hours setting yet (crews.daily_capacity is jobs per day on the old roofing list). */
-export const CREW_DAY_HOURS = HALF_DAY_HOURS * 2
 
 export const UNASSIGNED = 'unassigned'
 
@@ -21,11 +19,11 @@ export function dispatchDay(asked: string | null | undefined, now: Date, timeZon
   return ymdInZone(now, timeZone)
 }
 
-/** Hours a trade takes ON `day`: ½ = 4, 1 = 8, 1½ = 8 then 4, 2 = 8 and 8. 0 = it is not on that day. */
-export function tradeHoursOn(start: string, installDays: unknown, day: string): number {
+/** Hours a trade takes ON `day`: `install_days` is a share of the company's crew day (8h: ½ = 4, 1½ = 8 then 4). 0 = not on that day. */
+export function tradeHoursOn(start: string, installDays: unknown, day: string, dayHours = DEFAULT_CREW_DAY_HOURS): number {
   const index = daysBetweenDateOnly(start, day)
   if (index < 0 || index >= calendarDaySpan(installDays)) return 0
-  return Math.min(1, installDaysOrDefault(installDays) - index) * CREW_DAY_HOURS
+  return Math.min(1, installDaysOrDefault(installDays) - index) * dayHours
 }
 
 export type CrewLoad = { planned: number; unknown: number; over: number; free: number; pct: number; label: string; freeLabel: string }
@@ -33,17 +31,17 @@ export type CrewLoad = { planned: number; unknown: number; over: number; free: n
 const h = (n: number) => `${Math.round(n * 100) / 100}h`
 
 /** `hours` of each card in one crew's column; null = nobody set hours for it (never counted as zero work). */
-export function crewLoad(hours: ReadonlyArray<number | null>): CrewLoad {
+export function crewLoad(hours: ReadonlyArray<number | null>, dayHours = DEFAULT_CREW_DAY_HOURS): CrewLoad {
   const planned = hours.reduce<number>((a, n) => a + (n ?? 0), 0)
   const unknown = hours.filter((n) => n === null).length
-  const over = Math.max(0, planned - CREW_DAY_HOURS)
-  const free = Math.max(0, CREW_DAY_HOURS - planned)
+  const over = Math.max(0, planned - dayHours)
+  const free = Math.max(0, dayHours - planned)
   return {
     planned,
     unknown,
     over,
     free,
-    pct: Math.min(100, Math.round((planned / CREW_DAY_HOURS) * 100)),
+    pct: Math.min(100, Math.round((planned / dayHours) * 100)),
     label: `${h(planned)} planned${unknown ? ` · ${unknown} with no hours` : ''}`,
     freeLabel: over > 0 ? `${h(over)} over` : unknown ? `up to ${h(free)} free` : `${h(free)} free`,
   }
@@ -133,11 +131,12 @@ export function dispatchCards(input: {
   queue: readonly QueueTradeRow[]
   visits: readonly DayVisitRow[]
   tradeLabel: (slug: string) => string
+  dayHours?: number
 }): DispatchCard[] {
   const { day, today, tradeLabel } = input
   const out: DispatchCard[] = []
   for (const t of input.scheduled) {
-    const hours = tradeHoursOn(t.scheduled_date, t.install_days, day)
+    const hours = tradeHoursOn(t.scheduled_date, t.install_days, day, input.dayHours)
     if (!hours) continue
     const tone: DispatchTone = t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'on_site' : 'scheduled'
     const span = calendarDaySpan(t.install_days)

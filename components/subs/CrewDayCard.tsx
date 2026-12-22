@@ -1,0 +1,56 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
+
+/** "Crew day (hours)": what Dispatch counts free and over against (lib/crew-day.ts). Owners change it. */
+export default function CrewDayCard() {
+  const [state, setState] = useState<{ hours: number; canChange: boolean } | null>(null)
+  const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/admin/crew-day', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { hours?: number; canChange?: boolean } | null) => {
+        if (typeof d?.hours !== 'number') return
+        setState({ hours: d.hours, canChange: d.canChange === true })
+        setValue(String(d.hours))
+      })
+      .catch(() => undefined)
+  }, [])
+
+  if (!state) return null
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/crew-day', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours: Number(value) }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return void toast.error(data.error || 'Could not save. Try again.')
+      setState({ ...state, hours: data.hours })
+      toast.success('Saved')
+    } catch {
+      toast.error('Could not save. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="mb-6 rounded-ui border border-surface-line bg-surface p-4 text-ink" aria-labelledby="crew-day-heading">
+      <h2 id="crew-day-heading" className="text-ui-lg font-semibold text-ink">Crew day (hours)</h2>
+      <p className="mt-1 text-ui-sm text-ink">Dispatch shows free and over time against this.</p>
+      {state.canChange ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input aria-label="Crew day (hours)" type="number" inputMode="decimal" min={1} max={24} step={0.5} value={value} onChange={(e) => setValue(e.target.value)} className="min-h-tap w-28 rounded-ui border border-surface-line bg-surface px-3 text-ui-base text-ink" />
+          <Button onClick={save} disabled={saving || value === '' || Number(value) === state.hours}>{saving ? 'Saving…' : 'Save'}</Button>
+        </div>
+      ) : (
+        <p className="mt-2 text-ui-base font-semibold text-ink">{state.hours} hours. Only an owner can change this.</p>
+      )}
+    </section>
+  )
+}

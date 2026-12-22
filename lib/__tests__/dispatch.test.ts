@@ -91,3 +91,12 @@ describe('dispatch columns and moves', () => {
     expect(busyDatesInRange(new Set(['2027-03-14']), '2027-03-13', 1)).toEqual([])
   })
 })
+
+describe('company crew day', () => {
+  it('keeps install_days as a share of the day, and free / over follow it', () => {
+    expect(tradeHoursOn('2027-03-13', 0.5, '2027-03-13', 10)).toBe(5)
+    expect(tradeHoursOn('2027-03-13', 1.5, '2027-03-14', 10)).toBe(5)
+    expect(crewLoad([10], 10)).toMatchObject({ over: 0, freeLabel: '0h free', pct: 100 })
+    expect(crewLoad([8], 6)).toMatchObject({ freeLabel: '2h over' })
+  })
+})
