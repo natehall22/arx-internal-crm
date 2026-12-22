@@ -1,7 +1,7 @@
 /** Today's crews: the pure, client-safe parts (rows, pills, times). The loader is lib/today-crews.ts. */
 export type CrewPill = 'on_site' | 'scheduled' | 'done' | 'needs_crew'
 export const CREW_PILL_LABEL: Record<CrewPill, string> = { on_site: 'On site', scheduled: 'Scheduled', done: 'Done', needs_crew: 'Needs a crew' }
-export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null }
+export type TodayCrewRow = { id: string; time: string | null; where: string; crew: string; pill: CrewPill; href: string | null; /** The crew (sub_contractors id) when the row is one crew's work; Fleet reads it. */ subId?: string | null }
 
 export const TODAYS_CREWS_CAP = 8
 

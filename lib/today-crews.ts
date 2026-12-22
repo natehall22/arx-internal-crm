@@ -15,7 +15,8 @@ import { TODAYS_CREWS_CAP, crewPill, sortCrewRows, wallTime, type CrewPill, type
 
 export { CREW_PILL_LABEL, TODAYS_CREWS_CAP, crewPill, sortCrewRows, wallTime, type CrewPill, type TodayCrewRow } from '@/lib/today-crews-view'
 
-export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date()): Promise<{ rows: TodayCrewRow[]; total: number }> {
+/** `uncapped` also returns `all` rows (Fleet's "where is this crew today"); Today shows the capped `rows`. */
+export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), opts: { uncapped?: boolean } = {}): Promise<{ rows: TodayCrewRow[]; total: number; all: TodayCrewRow[] }> {
   const db = orgDb(admin, orgId)
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
   const [crewsRes, jobsRes, visits] = await Promise.all([
@@ -47,7 +48,7 @@ export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, feat
     if (!job || job.status === 'cancelled') continue
     covered.add(job.id)
     const crewName = c.assigned_sub_id ? subById.get(c.assigned_sub_id) ?? 'Crew' : 'No crew assigned'
-    rows.push({ id: c.id, time: wallTime(c.scheduled_time_start), where: place(job), crew: crewName, pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), href: `/ops/jobs/${job.id}` })
+    rows.push({ id: c.id, time: wallTime(c.scheduled_time_start), where: place(job), crew: crewName, pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), href: `/ops/jobs/${job.id}`, subId: c.assigned_sub_id })
   }
   for (const j of todaysJobs) {
     if (covered.has(j.id)) continue
@@ -65,8 +66,8 @@ export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, feat
   }
   for (const [key, g] of Array.from(byCrew.entries())) {
     const pill: CrewPill = key === 'none' ? 'needs_crew' : g.left === 0 ? 'done' : g.done > 0 ? 'on_site' : 'scheduled'
-    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: '/ops/schedule?view=visits' })
+    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: '/ops/schedule?view=visits', subId: key.startsWith('u:') || key === 'none' ? null : key })
   }
   const sorted = sortCrewRows(rows)
-  return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length }
+  return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, all: opts.uncapped ? sorted : [] }
 }

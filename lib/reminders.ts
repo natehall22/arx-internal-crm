@@ -567,6 +567,14 @@ export async function createReminder(
   return { ok: true, reminder }
 }
 
+/**
+ * Ring the "assigned" bell for a Task a server tool made for someone (a fleet problem): from a crew or a person named `fromName`.
+ * The same once-only bell as an assigned Task (unique notification per reminder + type), so a resend never rings twice.
+ */
+export async function ringAssignedBell(admin: SupabaseClient, orgId: string, reminder: ReminderRow, fromName: string, now = new Date()): Promise<boolean> {
+  return ring(admin, orgId, reminder, 'assigned', { id: null as unknown as string, name: fromName }, await orgTodayYmd(admin, orgId, now))
+}
+
 /** How long a save waits for the calendar before answering anyway (the sync keeps going; the task is already saved). */
 export const CALENDAR_SYNC_WAIT_MS = 4000
 

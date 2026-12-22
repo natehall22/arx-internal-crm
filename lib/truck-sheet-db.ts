@@ -42,6 +42,21 @@ export async function loadVisitEquipment(admin: SupabaseClient, orgId: string, w
   return out
 }
 
+/**
+ * Every machine a crew's day needs (distinct ids), by the sheet's own rule: a visit's own list, else (service visits only) its
+ * plan's; a job stop's visit-level list. Fleet's "Before you roll" checks these against the crew's equipment.
+ */
+export async function loadDayMachineIds(admin: SupabaseClient, orgId: string, visits: ReadonlyArray<{ id: string; planId: string; step: string }>, jobStopIds: readonly string[]): Promise<string[]> {
+  const { resolveEquipment } = await import('@/lib/truck-sheet')
+  const { SERVICE_STEP } = await import('@/lib/service-plans')
+  const planIds = Array.from(new Set(visits.filter((v) => v.step === SERVICE_STEP).map((v) => v.planId)))
+  const [plans, own] = await Promise.all([loadPlanEquipment(admin, orgId, planIds), loadVisitEquipment(admin, orgId, [...visits.map((v) => v.id), ...jobStopIds])])
+  const out = new Set<string>()
+  for (const v of visits) for (const id of resolveEquipment(own.get(v.id), v.step === SERVICE_STEP ? plans.get(v.planId) : null)) out.add(id)
+  for (const id of jobStopIds) for (const m of resolveEquipment(own.get(id), null)) out.add(m)
+  return Array.from(out)
+}
+
 /** Machine names for ids (turned-off items too: a plan keeps showing a machine the office later retired). Items of another company are never found. */
 export async function loadEquipmentNames(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()

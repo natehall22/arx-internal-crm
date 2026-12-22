@@ -34,6 +34,8 @@ import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import EndDayCard from './EndDayCard'
 import FinishSheet, { type FinishInput } from './FinishSheet'
 import LoadListCard from './LoadListCard'
+import BeforeYouRollCard from './BeforeYouRollCard'
+import type { CrewFleetView } from '@/lib/equipment-logs-db'
 import StopProblemSheet, { type ProblemInput } from './StopProblemSheet'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
@@ -109,6 +111,7 @@ export default function CrewDayList({
   timeZone = 'UTC',
   viewerId = null,
   checklists = {},
+  fleet = null,
 }: {
   token: string
   crewName: string
@@ -149,6 +152,8 @@ export default function CrewDayList({
   viewerId?: string | null
   /** Each project job's checklist (lib/job-checklist-db.ts loadJobChecklists), by job id. Missing = no checklist (or the database update is not in). */
   checklists?: Record<string, ChecklistRow[]>
+  /** Fleet "Before you roll" (company switch `equipment`): this crew's rig and machines vs what today's stops need. Null = no card. */
+  fleet?: CrewFleetView | null
 }) {
   const [baseVisits, setVisits] = useState<CrewDayVisit[]>(() => initial.map((v) => ({ ...v, checklist: v.checklist ?? [] })))
   // ---- No signal (lib/crew-offline.ts): the server's day + every tap still on the phone or sent since this page was read ----
@@ -1081,7 +1086,23 @@ export default function CrewDayList({
           </p>
         ) : null}
         {clockOn ? <DayClockCard clock={clock} selected={present} setSelected={setPresent} title="Crew day" variant="flow" /> : null}
-        {projects.length > 0 ? <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} /> : null}
+        {/* Before you roll: after the day is started (day-first clock) or at once for a crew without the clock. Whoever opens the
+            crew page gets it (the lead today); no member-specific rules. */}
+        {fleet && (!clockOn || people.some((p) => p.shift || p.open)) ? (
+          <BeforeYouRollCard
+            token={token}
+            fleet={fleet}
+            loadItems={projects.length > 0 ? loadItems.length : 0}
+            timeZone={timeZone}
+            canCheck
+            onLoadTap={() => document.getElementById('crew-load-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          />
+        ) : null}
+        {projects.length > 0 ? (
+          <div id="crew-load-list">
+            <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} />
+          </div>
+        ) : null}
 
         {group.length > 1 ? (
           <section aria-label="Lots side by side" className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-3" data-testid="side-by-side">
