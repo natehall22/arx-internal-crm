@@ -17,6 +17,7 @@ import {
   verifyTotp,
   type GoTrueSession,
 } from '@/lib/mfa-server'
+import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { PRODUCT_NAME } from '@/lib/product'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -121,6 +122,8 @@ export async function POST(req: NextRequest) {
   if (action === 'recover') {
     const code = normalizeBackupCode(body.code)
     if (!code) return json({ error: 'Backup codes look like ABCDE-FGHJK.' }, 400)
+    const gate = await dbRateGate(admin)(`mfa:recover:${userId}`, 5, 900)
+    if (!gate.ok) return json({ error: 'Too many tries. Wait 15 minutes and try again.' }, 429)
     if (!(await spendBackupCode(admin, userId, code))) return json({ error: 'That backup code did not work.' }, 400)
     await logMfaEvent(admin, { orgId, actorUserId: userId, targetUserId: userId, action: 'default', before: 'on', after: 'off (backup code used)' }).catch((e) => console.error('[mfa]', e))
     const removed = await removeAllFactors(admin, userId)

@@ -11,11 +11,15 @@
  * - Audit: `permission_audit` rows with permission_name 'two_step_sign_in' (set up = 'grant', removed / reset = 'default').
  */
 import { createHmac, randomInt, timingSafeEqual } from 'crypto'
+import { headers } from 'next/headers'
 import { AuthError, type SupabaseClient, type User as AuthUser } from '@supabase/supabase-js'
 
 import { hasVerifiedFactor, MFA_BACKUP_CODE_COUNT, readMfaSettings, mfaGraceEndsAt, mfaGraceOpen, tokenAal, type MfaSettings } from '@/lib/mfa'
 import { mergeOrgSettings } from '@/lib/org-settings'
+import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
+import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export const MFA_AUDIT_PERMISSION = 'two_step_sign_in'
 
@@ -37,6 +41,11 @@ export async function loadMfaSettings(admin: SupabaseClient, orgId: string | nul
     console.error('[mfa] could not read two-step settings', e)
     return readMfaSettings(null)
   }
+}
+
+/** "Require two-step in the iPhone app" (Bearer requests). Unreadable = off, the setting's default. */
+export async function mfaRequiredInApp(admin: SupabaseClient, orgId: string | null | undefined): Promise<boolean> {
+  return (await loadMfaSettings(admin, orgId)).requireInApp
 }
 
 /** Is the company's grace window open for a required person who has no app yet? */
@@ -65,9 +74,26 @@ export async function getUserMfaChecked(client: { auth: AuthLike }, token?: stri
     t = data.session?.access_token ?? null
   }
   if (tokenAal(t) !== 'aal2') {
+    // The iPhone app's Bearer token skips the rule while the company's "Require two-step in the iPhone app" is off.
+    if (t && bearerToken() === t) {
+      const admin = createServiceClient()
+      // org-scope-ok: the caller's own row by their verified user id, to find their company's setting
+      const { data: me } = await admin.from('users').select('org_id').eq('id', user.id).maybeSingle()
+      if (!(await mfaRequiredInApp(admin, (me as { org_id?: string } | null)?.org_id))) return res
+    }
     return { data: { user: null }, error: new AuthError('Two-step sign-in required', 401, 'mfa_required') } as UserResponse
   }
   return res
+}
+
+/** The request's own Bearer token, if it sent one (null outside a request). */
+function bearerToken(): string | null {
+  try {
+    const h = headers().get('authorization') ?? ''
+    return /^bearer\s/i.test(h) ? h.slice(7).trim() : null
+  } catch {
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -145,18 +171,25 @@ export async function removeAllFactors(admin: SupabaseClient, userId: string): P
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Backup codes.
+// Backup codes. Stored as keyed hashes in `public.user_mfa_backup_codes` (migration 202612220600, service role only): spending one
+// is ONE conditional update (used_at IS NULL), so a code works exactly once even with two taps at the same time. Until that
+// migration is applied they live in the auth user's `app_metadata.mfa_backup` (server-writable) instead.
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no I, O, 0, 1
+const BACKUP_TABLE = 'user_mfa_backup_codes'
 
-function backupKey(): string {
-  const k = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!k) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set')
-  return k
+/**
+ * Hash keys, newest first. MFA_BACKUP_CODE_SECRET is the dedicated key; without it the service role key is used (and is still
+ * accepted after the dedicated key is set, so codes issued before keep working).
+ */
+function backupKeys(): string[] {
+  const keys = [process.env.MFA_BACKUP_CODE_SECRET, process.env.SUPABASE_SERVICE_ROLE_KEY].filter((k): k is string => !!k && k.trim().length > 0)
+  if (!keys.length) throw new Error('MFA_BACKUP_CODE_SECRET / SUPABASE_SERVICE_ROLE_KEY is not set')
+  return keys
 }
 
-export function hashBackupCode(userId: string, normalizedCode: string): string {
-  return createHmac('sha256', backupKey()).update(`mfa-backup:${userId}:${normalizedCode}`).digest('hex').slice(0, 32)
+export function hashBackupCode(userId: string, normalizedCode: string, key: string = backupKeys()[0]): string {
+  return createHmac('sha256', key).update(`mfa-backup:${userId}:${normalizedCode}`).digest('hex').slice(0, 32)
 }
 
 export function generateBackupCodes(n: number = MFA_BACKUP_CODE_COUNT): string[] {
@@ -167,7 +200,7 @@ export function generateBackupCodes(n: number = MFA_BACKUP_CODE_COUNT): string[]
   })
 }
 
-function storedHashes(user: { app_metadata?: Record<string, unknown> } | null | undefined): string[] {
+function metadataHashes(user: { app_metadata?: Record<string, unknown> } | null | undefined): string[] {
   const v = user?.app_metadata?.mfa_backup
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
 }
@@ -176,6 +209,20 @@ function storedHashes(user: { app_metadata?: Record<string, unknown> } | null | 
 export async function issueBackupCodes(admin: SupabaseClient, userId: string): Promise<string[] | null> {
   const codes = generateBackupCodes()
   const hashes = codes.map((c) => hashBackupCode(userId, c.replace('-', '')))
+  const { error: delError } = await admin.from(BACKUP_TABLE).delete().eq('user_id', userId)
+  if (!delError) {
+    const { error } = await admin.from(BACKUP_TABLE).insert(hashes.map((code_hash) => ({ user_id: userId, code_hash })))
+    if (error) {
+      console.error('[mfa] could not save backup codes', userId, error.message)
+      return null
+    }
+    await admin.auth.admin.updateUserById(userId, { app_metadata: { mfa_backup: null } })
+    return codes
+  }
+  if (!isMissingTable(delError)) {
+    console.error('[mfa] could not replace backup codes', userId, delError.message)
+    return null
+  }
   const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: { mfa_backup: hashes } })
   if (error) {
     console.error('[mfa] could not save backup codes', userId, error.message)
@@ -185,24 +232,36 @@ export async function issueBackupCodes(admin: SupabaseClient, userId: string): P
 }
 
 export async function backupCodesLeft(admin: SupabaseClient, userId: string): Promise<number> {
+  const { count, error } = await admin.from(BACKUP_TABLE).select('code_hash', { count: 'exact', head: true }).eq('user_id', userId).is('used_at', null)
+  const inTable = error ? 0 : count ?? 0
   const { data } = await admin.auth.admin.getUserById(userId)
-  return storedHashes(data?.user).length
+  return inTable + metadataHashes(data?.user).length
 }
 
-/** Use one backup code: true = it matched and is now spent. */
+/** Use one backup code: true = it matched and is now spent (exactly once). */
 export async function spendBackupCode(admin: SupabaseClient, userId: string, normalizedCode: string): Promise<boolean> {
-  const { data, error } = await admin.auth.admin.getUserById(userId)
-  if (error || !data?.user) return false
-  const hashes = storedHashes(data.user)
-  const want = Buffer.from(hashBackupCode(userId, normalizedCode))
-  const idx = hashes.findIndex((h) => h.length === want.length && timingSafeEqual(Buffer.from(h), want))
+  const wanted = backupKeys().map((k) => hashBackupCode(userId, normalizedCode, k))
+  const { data, error } = await admin
+    .from(BACKUP_TABLE)
+    .update({ used_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .in('code_hash', wanted)
+    .is('used_at', null)
+    .select('code_hash')
+  if (!error && Array.isArray(data) && data.length > 0) return true
+  if (error && !isMissingTable(error)) return false
+  // Before the migration (or codes issued before it): app_metadata, read-then-write.
+  const { data: u, error: uErr } = await admin.auth.admin.getUserById(userId)
+  if (uErr || !u?.user) return false
+  const hashes = metadataHashes(u.user)
+  const idx = hashes.findIndex((h) => wanted.some((w) => h.length === w.length && timingSafeEqual(Buffer.from(h), Buffer.from(w))))
   if (idx < 0) return false
-  const rest = hashes.filter((_, i) => i !== idx)
-  const { error: saveError } = await admin.auth.admin.updateUserById(userId, { app_metadata: { mfa_backup: rest } })
+  const { error: saveError } = await admin.auth.admin.updateUserById(userId, { app_metadata: { mfa_backup: hashes.filter((_, i) => i !== idx) } })
   return !saveError
 }
 
 export async function clearBackupCodes(admin: SupabaseClient, userId: string): Promise<void> {
+  await admin.from(BACKUP_TABLE).delete().eq('user_id', userId)
   await admin.auth.admin.updateUserById(userId, { app_metadata: { mfa_backup: null } })
 }
 
@@ -220,4 +279,49 @@ export async function logMfaEvent(
     after_state: row.after,
   })
   if (error) throw new Error(`two-step audit failed: ${error.message}`)
+}
+
+/**
+ * THE reset (an owner at /admin/two-step, or product support's break-glass route): audit row FIRST (none → nothing changes), then
+ * the person's apps and backup codes are removed, every session they have is ended (`revoke_user_sessions`, sec/s1 migration
+ * 202612220300; missing → warned, their aal2 tokens still run out within the hour and refresh to aal1), and they are emailed.
+ */
+export async function resetTwoStep(
+  admin: SupabaseClient,
+  a: { orgId: string; actorUserId: string; targetUserId: string; by: 'owner' | 'support'; reason?: string }
+): Promise<{ ok: true; removed: number; sessionsEnded: boolean } | { ok: false; status: number; error: string }> {
+  const { data: target } = await orgDb(admin, a.orgId).from('users').select('id, email').eq('id', a.targetUserId).maybeSingle()
+  if (!target) return { ok: false, status: 404, error: 'Person not found' }
+  const after = a.by === 'owner' ? 'off (reset by owner)' : `off (reset by product support${a.reason ? `: ${a.reason.slice(0, 200)}` : ''})`
+  try {
+    await logMfaEvent(admin, { orgId: a.orgId, actorUserId: a.actorUserId, targetUserId: a.targetUserId, action: 'default', before: 'on', after })
+  } catch (e) {
+    console.error('[mfa] reset refused: audit failed', e)
+    return { ok: false, status: 500, error: 'Could not record the reset, so nothing was changed. Try again.' }
+  }
+  const removed = await removeAllFactors(admin, a.targetUserId)
+  if (removed === null) return { ok: false, status: 500, error: 'Could not reset. Try again.' }
+  await clearBackupCodes(admin, a.targetUserId)
+  let sessionsEnded = false
+  try {
+    const { error } = await admin.rpc('revoke_user_sessions', { p_user_id: a.targetUserId })
+    if (error) console.warn('[mfa] reset: sessions not ended (migration 202612220300 applied?)', error.message)
+    else sessionsEnded = true
+  } catch (e) {
+    console.warn('[mfa] reset: sessions not ended', e instanceof Error ? e.message : e)
+  }
+  const email = (target as { email?: string | null }).email
+  if (email) {
+    try {
+      await getMailTransport(a.orgId).sendMail({
+        from: await getCrmEmailFrom(a.orgId),
+        to: email,
+        subject: 'Your two-step sign-in was reset',
+        html: `<p>Your two-step sign-in was reset by ${a.by === 'owner' ? 'an owner of your company' : 'product support'}, and you were signed out.</p><p>Next time you sign in, set up your authenticator app again.</p><p>If you did not ask for this, tell an owner right away.</p>`,
+      })
+    } catch (e) {
+      console.error('[mfa] reset: email not sent', e instanceof Error ? e.message : e)
+    }
+  }
+  return { ok: true, removed, sessionsEnded }
 }

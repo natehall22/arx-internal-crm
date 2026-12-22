@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { MFA_MAX_GRACE_DAYS, mfaGraceEndsAt, mfaRequiredFor, verifiedFactors } from '@/lib/mfa'
-import { clearBackupCodes, loadMfaSettings, logMfaEvent, removeAllFactors } from '@/lib/mfa-server'
+import { dbRateGate } from '@/lib/ai-connector/rate-limit'
+import { loadMfaSettings, resetTwoStep } from '@/lib/mfa-server'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -57,6 +58,7 @@ export async function GET() {
   const tz = await loadOrgTimeZone(admin, orgId)
   return json({
     graceDays: settings.graceDays,
+    requireInApp: settings.requireInApp,
     graceEndsAt,
     // A day in the company's time zone.
     graceEndsLabel: graceEndsAt ? formatInTimeZone(new Date(graceEndsAt), tz, 'MMMM d, yyyy') : null,
@@ -69,32 +71,37 @@ export async function PUT(req: NextRequest) {
   const { auth, refused } = await owner()
   if (!auth) return refused
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
-  const n = Number(body.graceDays)
-  if (!Number.isInteger(n) || n < 0 || n > MFA_MAX_GRACE_DAYS) return json({ error: `Pick 0 to ${MFA_MAX_GRACE_DAYS} days.` }, 400)
-  const saved = await mergeOrgSettings(createServiceClient(), auth.profile.org_id, { graceDays: n }, { path: ['twoStep'] })
+  const set: Record<string, unknown> = {}
+  if ('graceDays' in body) {
+    const n = Number(body.graceDays)
+    if (!Number.isInteger(n) || n < 0 || n > MFA_MAX_GRACE_DAYS) return json({ error: `Pick 0 to ${MFA_MAX_GRACE_DAYS} days.` }, 400)
+    set.graceDays = n
+  }
+  if ('requireInApp' in body) {
+    if (typeof body.requireInApp !== 'boolean') return json({ error: 'Invalid request' }, 400)
+    set.requireInApp = body.requireInApp
+  }
+  if (!Object.keys(set).length) return json({ error: 'Invalid request' }, 400)
+  const saved = await mergeOrgSettings(createServiceClient(), auth.profile.org_id, set, { path: ['twoStep'] })
   if (saved.error) return json({ error: 'Could not save' }, 500)
   return json({ ok: true })
 }
 
-/** { action: 'reset', userId }: remove the person's authenticator apps and backup codes. Audit first: no audit row, no reset. */
+/**
+ * { action: 'reset', userId }: remove the person's authenticator apps and backup codes, end their sessions, email them
+ * (lib/mfa-server.ts resetTwoStep; audit row first). The owner must have passed two-step themselves, and resets are rate-limited.
+ */
 export async function POST(req: NextRequest) {
   const { auth, refused } = await owner()
   if (!auth) return refused
+  if (auth.mfa?.aal !== 'aal2') return json({ error: 'Set up two-step sign-in on your own account and sign in with it first.' }, 403)
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
   const userId = typeof body.userId === 'string' ? body.userId : ''
   if (body.action !== 'reset' || !userId) return json({ error: 'Invalid request' }, 400)
   const admin = createServiceClient()
-  const orgId = auth.profile.org_id
-  const { data: target } = await orgDb(admin, orgId).from('users').select('id').eq('id', userId).maybeSingle()
-  if (!target) return json({ error: 'Person not found' }, 404)
-  try {
-    await logMfaEvent(admin, { orgId, actorUserId: auth.profile.id, targetUserId: userId, action: 'default', before: 'on', after: 'off (reset by owner)' })
-  } catch (e) {
-    console.error('[mfa] reset refused: audit failed', e)
-    return json({ error: 'Could not record the reset, so nothing was changed. Try again.' }, 500)
-  }
-  const removed = await removeAllFactors(admin, userId)
-  if (removed === null) return json({ error: 'Could not reset. Try again.' }, 500)
-  await clearBackupCodes(admin, userId)
-  return json({ ok: true, removed })
+  const gate = await dbRateGate(admin)(`mfa:reset:${auth.profile.id}`, 10, 3600)
+  if (!gate.ok) return json({ error: 'Too many resets. Try again later.' }, 429)
+  const r = await resetTwoStep(admin, { orgId: auth.profile.org_id, actorUserId: auth.profile.id, targetUserId: userId, by: 'owner' })
+  if (!r.ok) return json({ error: r.error }, r.status)
+  return json({ ok: true, removed: r.removed, signedOut: r.sessionsEnded })
 }

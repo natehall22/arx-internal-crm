@@ -67,25 +67,29 @@ export function mfaDecision(input: { aal: 'aal1' | 'aal2'; enrolled: boolean; re
   return 'ok'
 }
 
-export type MfaSettings = { graceDays: number; graceStartedAt: string | null }
+/**
+ * `requireInApp`: "Require two-step in the iPhone app" (default OFF until the app has a two-step screen). Off = requests with a
+ * Bearer token skip the two-step rule, so payroll roles keep app access; the browser always follows it.
+ */
+export type MfaSettings = { graceDays: number; graceStartedAt: string | null; requireInApp: boolean }
 
-/** `orgs.settings.twoStep` → clean values. graceDays 0..30, default 7. */
+/** `orgs.settings.twoStep` → clean values. graceDays 0..30, default 7; requireInApp only when exactly true. */
 export function readMfaSettings(settings: unknown): MfaSettings {
   const s = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).twoStep : null
   const o = s && typeof s === 'object' && !Array.isArray(s) ? (s as Record<string, unknown>) : {}
   const raw = Number(o.graceDays)
   const graceDays = Number.isFinite(raw) && o.graceDays !== null && o.graceDays !== '' ? Math.min(MFA_MAX_GRACE_DAYS, Math.max(0, Math.floor(raw))) : MFA_DEFAULT_GRACE_DAYS
   const started = typeof o.graceStartedAt === 'string' && !Number.isNaN(Date.parse(o.graceStartedAt)) ? o.graceStartedAt : null
-  return { graceDays, graceStartedAt: started }
+  return { graceDays, graceStartedAt: started, requireInApp: o.requireInApp === true }
 }
 
 /** When the grace window ends (ISO), counted from the first time the company needed it. null start = starts now. */
-export function mfaGraceEndsAt(s: MfaSettings, now: Date = new Date()): string {
+export function mfaGraceEndsAt(s: Pick<MfaSettings, 'graceDays' | 'graceStartedAt'>, now: Date = new Date()): string {
   const start = s.graceStartedAt ? Date.parse(s.graceStartedAt) : now.getTime()
   return new Date(start + s.graceDays * 86_400_000).toISOString()
 }
 
-export function mfaGraceOpen(s: MfaSettings, now: Date = new Date()): boolean {
+export function mfaGraceOpen(s: Pick<MfaSettings, 'graceDays' | 'graceStartedAt'>, now: Date = new Date()): boolean {
   return now.getTime() < Date.parse(mfaGraceEndsAt(s, now))
 }
 

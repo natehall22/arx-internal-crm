@@ -6,7 +6,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, confirmDialog, toast 
 
 /** Settings → Two-step sign-in (owners): who has it, the grace days, and resetting a lost phone. Talks only to /api/admin/two-step. */
 type Person = { id: string; name: string; role: string | null; required: boolean; enrolled: boolean }
-type Data = { graceDays: number; graceEndsAt: string | null; graceEndsLabel: string | null; maxGraceDays: number; people: Person[] }
+type Data = { graceDays: number; requireInApp: boolean; graceEndsAt: string | null; graceEndsLabel: string | null; maxGraceDays: number; people: Person[] }
 
 const INK = 'text-[#1a1917]'
 
@@ -46,7 +46,7 @@ export default function TwoStepAdminCard() {
   async function reset(p: Person) {
     const ok = await confirmDialog({
       title: `Reset two-step sign-in for ${p.name}?`,
-      description: 'Their authenticator app and backup codes stop working. Next time they sign in they set up their phone again.',
+      description: 'Their authenticator app and backup codes stop working, they are signed out everywhere and emailed. Next time they sign in they set up their phone again. You need your own two-step sign-in to do this.',
       confirmLabel: 'Reset',
       destructive: true,
     })
@@ -86,6 +86,29 @@ export default function TwoStepAdminCard() {
                 {data.graceEndsLabel}.
               </p>
             ) : null}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>iPhone app</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col gap-3">
+            <p className={`text-[16px] ${INK}`}>
+              {data.requireInApp
+                ? 'On: the iPhone app asks for two-step sign-in like the website.'
+                : 'Off: the iPhone app does not ask for two-step sign-in yet, so these people keep using it. While off, a password alone opens the app for them.'}
+            </p>
+            <Button
+              variant="secondary"
+              className="min-h-[44px] self-start"
+              loading={busy === 'app'}
+              onClick={() => send('app', 'PUT', { requireInApp: !data.requireInApp }, 'Saved')}
+            >
+              {data.requireInApp ? 'Stop requiring it in the iPhone app' : 'Require two-step in the iPhone app'}
+            </Button>
           </div>
         </CardContent>
       </Card>

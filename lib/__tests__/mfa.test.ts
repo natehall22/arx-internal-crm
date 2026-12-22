@@ -40,19 +40,44 @@ jest.mock('next/navigation', () => ({
   }),
 }))
 
+let backupTable: Array<{ user_id: string; code_hash: string; used_at: string | null }> | null = null // null = migration not applied
+
 function query(table: string) {
-  const filters: Array<[string, unknown]> = []
-  let insertRow: Row | null = null
+  const filters: Array<[string, 'eq' | 'in' | 'is', unknown]> = []
+  let op: 'select' | 'insert' | 'update' | 'delete' = 'select'
+  let payload: unknown = null
+  const match = (r: Row) =>
+    filters.every(([k, how, v]) => (how === 'eq' ? r[k] === v : how === 'in' ? (v as unknown[]).includes(r[k]) : (r[k] ?? null) === v))
+  const missing = { data: null, error: { code: '42P01', message: 'relation does not exist' }, count: null }
   const rows = (): Row[] => {
-    if (table === 'users') return profiles.filter((p) => filters.every(([k, v]) => p[k] === v))
+    if (table === 'users') return profiles.filter(match)
     if (table === 'orgs') return [{ id: 'org-a', settings: orgSettings, timezone: 'America/New_York', name: 'Acme' }]
+    if (table === 'user_mfa_backup_codes') return (backupTable ?? []).filter(match)
     return []
   }
   const done = () => {
-    if (insertRow) {
+    if (table === 'user_mfa_backup_codes') {
+      if (!backupTable) return missing
+      if (op === 'delete') {
+        backupTable = backupTable.filter((r) => !match(r))
+        return { data: null, error: null }
+      }
+      if (op === 'insert') {
+        backupTable.push(...(payload as Array<{ user_id: string; code_hash: string }>).map((r) => ({ ...r, used_at: null })))
+        return { data: null, error: null }
+      }
+      if (op === 'update') {
+        const hit = backupTable.filter(match)
+        hit.forEach((r) => Object.assign(r, payload as Row))
+        return { data: hit.map((r) => ({ code_hash: r.code_hash })), error: null }
+      }
+      const r = rows()
+      return { data: r, error: null, count: r.length }
+    }
+    if (op === 'insert') {
       if (table === 'permission_audit') {
         if (auditFails) return { data: null, error: { message: 'boom' } }
-        auditRows.push(insertRow)
+        auditRows.push(payload as Row)
       }
       return { data: null, error: null }
     }
@@ -60,20 +85,31 @@ function query(table: string) {
   }
   const q: Record<string, unknown> = {
     select: () => q,
-    eq: (k: string, v: unknown) => {
-      filters.push([k, v])
-      return q
-    },
+    eq: (k: string, v: unknown) => (filters.push([k, 'eq', v]), q),
+    in: (k: string, v: unknown) => (filters.push([k, 'in', v]), q),
+    is: (k: string, v: unknown) => (filters.push([k, 'is', v]), q),
     order: () => q,
-    insert: (r: Row) => {
-      insertRow = r
-      return q
-    },
+    insert: (r: unknown) => ((op = 'insert'), (payload = r), q),
+    update: (r: unknown) => ((op = 'update'), (payload = r), q),
+    delete: () => ((op = 'delete'), q),
     maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
     then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(done()).then(res, rej),
   }
   return q
 }
+
+jest.mock('@/lib/setter-email', () => ({
+  getMailTransport: () => ({ sendMail: async (m: Row) => void sentMail.push(m) }),
+  getCrmEmailFrom: async () => 'crm@x.test',
+}))
+let sentMail: Row[] = []
+let staffCtx: Row | null = null
+jest.mock('@/lib/support/staff', () => ({
+  requirePlatformStaffApi: async () => {
+    const { NextResponse } = jest.requireActual('next/server')
+    return staffCtx ? { ctx: staffCtx } : { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) }
+  },
+}))
 
 jest.mock('@supabase/supabase-js', () => {
   const actual = jest.requireActual('@supabase/supabase-js')
@@ -114,7 +150,7 @@ jest.mock('@supabase/supabase-js', () => {
 
 import { getAuthContext, MfaRequiredError, requireAuth, requireAuthApi, requireAuthForTwoStep } from '@/lib/auth'
 import { mfaDecision, mfaGraceOpen, mfaRequiredFor, normalizeBackupCode, readMfaSettings, tokenAal } from '@/lib/mfa'
-import { getUserMfaChecked, issueBackupCodes, spendBackupCode } from '@/lib/mfa-server'
+import { getUserMfaChecked, hashBackupCode, issueBackupCodes, spendBackupCode } from '@/lib/mfa-server'
 import { supportRequestRefusal } from '@/lib/support/token'
 import { createClient } from '@supabase/supabase-js'
 
@@ -148,6 +184,9 @@ beforeEach(() => {
   auditFails = false
   rpcCalls = []
   deleted = []
+  backupTable = null
+  sentMail = []
+  staffCtx = null
   jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.spyOn(console, 'log').mockImplementation(() => {})
 })
@@ -199,9 +238,21 @@ describe('enforcement in requireAuth / requireAuthApi (one place)', () => {
     signIn('own', 'aal2')
     await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'own' }, mfa: { need: 'ok', aal: 'aal2' } })
   })
-  test('the iPhone app (Bearer) is checked the same way', async () => {
+  test('iPhone app (Bearer): skipped while "Require two-step in the iPhone app" is off (default); the browser is not', async () => {
     person('ops', { role: 'operations' }, VERIFIED)
     signIn('ops', 'aal1', 'bearer')
+    await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'ops' } })
+    const client = createClient('u', 'k')
+    expect((await getUserMfaChecked(client, jwt('ops', 'aal1'))).data.user).toMatchObject({ id: 'ops' })
+    signIn('ops', 'aal1', 'cookie')
+    await expect(requireAuthApi()).rejects.toBeInstanceOf(MfaRequiredError)
+    expect((await getUserMfaChecked(client, jwt('ops', 'aal1'))).data.user).toBeNull()
+  })
+  test('iPhone app (Bearer) with the setting on is checked the same way', async () => {
+    orgSettings = { twoStep: { graceDays: 7, graceStartedAt: new Date().toISOString(), requireInApp: true } }
+    person('ops', { role: 'operations' }, VERIFIED)
+    signIn('ops', 'aal1', 'bearer')
+    expect((await getUserMfaChecked(createClient('u', 'k'), jwt('ops', 'aal1'))).data.user).toBeNull()
     await expect(requireAuthApi()).rejects.toBeInstanceOf(MfaRequiredError)
     signIn('ops', 'aal2', 'bearer')
     await expect(requireAuthApi()).resolves.toMatchObject({ profile: { id: 'ops' } })
@@ -272,6 +323,30 @@ describe('owner reset (audited) and backup codes', () => {
     expect(res.status).toBe(200)
     expect(auditRows).toEqual([expect.objectContaining({ org_id: 'org-a', actor_user_id: 'own', target_user_id: 'adm', permission_name: 'two_step_sign_in', action: 'default' })])
     expect(deleted).toEqual([{ userId: 'adm', id: 'f-9' }])
+    expect(rpcCalls).toContainEqual({ fn: 'revoke_user_sessions', args: { p_user_id: 'adm' } })
+    expect(sentMail).toEqual([expect.objectContaining({ to: 'adm@x.test', subject: 'Your two-step sign-in was reset' })])
+  })
+  test('the resetting owner must have passed two-step themselves', async () => {
+    person('own', { role: 'owner' })
+    person('adm', { role: 'admin' }, VERIFIED)
+    signIn('own', 'aal1')
+    expect((await ownerReset({ action: 'reset', userId: 'adm' })).status).toBe(403)
+    expect(deleted).toEqual([])
+    expect(auditRows).toEqual([])
+  })
+  test('break-glass: platform staff at aal2 with a reason reset a person in any company (audited there); others get 404', async () => {
+    const { POST } = await import('@/app/api/support/two-step-reset/route')
+    const call = (body: Row) => POST(new Request('https://x.test/api/support/two-step-reset', { method: 'POST', body: JSON.stringify(body) }))
+    profiles.push({ id: 'solo', org_id: 'org-b', role: 'owner', active: true, email: 'solo@x.test' })
+    users.solo = { factors: VERIFIED }
+    expect((await call({ userId: 'solo', reason: 'called back on file number' })).status).toBe(404)
+    staffCtx = { authUser: { id: 'staff-1' }, mfa: { aal: 'aal1' } }
+    expect((await call({ userId: 'solo', reason: 'called back on file number' })).status).toBe(403)
+    staffCtx = { authUser: { id: 'staff-1' }, mfa: { aal: 'aal2' } }
+    expect((await call({ userId: 'solo', reason: 'no' })).status).toBe(400)
+    expect((await call({ userId: 'solo', reason: 'called back on file number' })).status).toBe(200)
+    expect(auditRows).toEqual([expect.objectContaining({ org_id: 'org-b', actor_user_id: 'staff-1', target_user_id: 'solo', after_state: expect.stringContaining('product support') })])
+    expect(deleted).toEqual([{ userId: 'solo', id: 'f-1' }])
   })
   test('no audit row → no reset', async () => {
     person('own', { role: 'owner' }, VERIFIED)
@@ -307,8 +382,43 @@ describe('owner reset (audited) and backup codes', () => {
   })
 })
 
+describe('backup codes in their table (migration applied)', () => {
+  test('a code is spent with one conditional update, exactly once; the dedicated secret is used, old service-key codes still work', async () => {
+    backupTable = []
+    const client = createClient('u', 'k')
+    users = { a: { factors: VERIFIED } }
+    process.env.MFA_BACKUP_CODE_SECRET = 'dedicated'
+    try {
+      const codes = (await issueBackupCodes(client, 'a'))!
+      expect(backupTable).toHaveLength(10)
+      expect(users.a.app_metadata?.mfa_backup).toBeNull()
+      const c = normalizeBackupCode(codes[0])!
+      const [first, second] = await Promise.all([spendBackupCode(client, 'a', c), spendBackupCode(client, 'a', c)])
+      expect([first, second].filter(Boolean)).toHaveLength(1)
+      // a code hashed with the service key before the dedicated secret existed
+      backupTable.push({ user_id: 'a', code_hash: hashBackupCode('a', 'ZZZZZYYYYY', 'service-key'), used_at: null })
+      expect(await spendBackupCode(client, 'a', 'ZZZZZYYYYY')).toBe(true)
+    } finally {
+      delete process.env.MFA_BACKUP_CODE_SECRET
+    }
+  })
+})
+
 describe('support access never touches two-step sign-in', () => {
   test.each(['/api/auth/mfa', '/two-step', '/api/admin/two-step', '/admin/two-step'])('%s is refused in every mode and method', (path) => {
     for (const level of ['view', 'full'] as const) for (const m of ['GET', 'POST']) expect(supportRequestRefusal(m, path, level)).toBe('Not available in support access')
+  })
+})
+
+describe('the database migration (not applied)', () => {
+  test('restrictive, authenticated only, the documented aal2-or-no-factor check, definer with search_path, exact rollback', () => {
+    const fs = jest.requireActual('fs') as typeof import('fs')
+    const sql = fs.readFileSync('supabase/migrations/202612220600_two_step_db_enforcement.sql', 'utf8')
+    expect(sql).toMatch(/as restrictive for all to authenticated using \(\(select arx_private\.mfa_level_ok\(\)\)\)/)
+    expect(sql).toMatch(/security definer\s+set search_path = ''/)
+    expect(sql).toMatch(/\(auth\.jwt\(\) ->> 'aal'\) = 'aal2'/)
+    expect(sql).toMatch(/not exists \(\s*select 1 from auth\.mfa_factors f\s+where f\.user_id = auth\.uid\(\) and f\.status = 'verified'/)
+    expect(sql).not.toMatch(/to service_role|to anon/)
+    expect(sql).toMatch(/-- ROLLBACK \(exact\):[\s\S]*drop table if exists public\.user_mfa_backup_codes;[\s\S]*drop function if exists arx_private\.mfa_level_ok\(\);/)
   })
 })

@@ -10,7 +10,7 @@ import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequest
 import { perRequest } from '@/lib/per-request'
 import { safeNextPath } from '@/lib/safe-next-path'
 import { hasVerifiedFactor, mfaDecision, mfaRequiredFor, tokenAal, type MfaNeed } from '@/lib/mfa'
-import { mfaGraceState } from '@/lib/mfa-server'
+import { mfaGraceState, mfaRequiredInApp } from '@/lib/mfa-server'
 
 export type AuthContext = {
   authUser: {
@@ -108,6 +108,14 @@ async function resolveSupport(): Promise<AuthResolution | null> {
   return {
     status: 'ok',
     context: { authUser: { id: checked.profile.id, email: checked.profile.email ?? null }, profile: checked.profile, support: checked.support },
+  }
+}
+
+function isBearerRequest(): boolean {
+  try {
+    return /^bearer\s/i.test(headers().get('authorization') ?? '')
+  } catch {
+    return false
   }
 }
 
@@ -245,7 +253,9 @@ async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Prom
     graceOpen = grace.open
     graceEndsAt = grace.endsAt
   }
-  const need = mfaDecision({ aal, enrolled, required, graceOpen })
+  let need = mfaDecision({ aal, enrolled, required, graceOpen })
+  // "Require two-step in the iPhone app" off (the default until the app has a two-step screen): Bearer requests skip the rule.
+  if (need !== 'ok' && isBearerRequest() && !(await mfaRequiredInApp(adminClient, row.org_id))) need = 'ok'
   const context: AuthContext = {
     authUser: { id: user.id, email: user.email ?? null },
     profile: row,
@@ -363,13 +373,7 @@ export async function requireAuthForTwoStep(): Promise<{ context: AuthContext; a
   const r = await resolveAuth()
   if (r.status === 'company_unavailable') throw new CompanyLookupUnavailableError()
   if (r.status !== 'ok' && r.status !== 'mfa_required') return null
-  let bearer = false
-  try {
-    bearer = /^bearer\s/i.test(headers().get('authorization') ?? '')
-  } catch {
-    bearer = false
-  }
-  return { context: r.context, accessToken: r.context.support ? null : getAccessToken(), bearer }
+  return { context: r.context, accessToken: r.context.support ? null : getAccessToken(), bearer: isBearerRequest() }
 }
 
 /**
