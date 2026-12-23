@@ -45,7 +45,7 @@ export default function GopherSettingsCard() {
     <Card className="mt-4 space-y-4 p-4">
       <div>
         <h2 className="text-ui-lg font-semibold text-ink">{AI_ADDON_NAME}: busy areas</h2>
-        <p className="text-ui-base text-ink">When work gathers in one area, owners get a marketing suggestion and sales managers a door knocking one. At most one a week.</p>
+        <p className="text-ui-base text-ink">When work gathers in one area, owners get a suggestion to send marketing there. If your company goes door to door, sales managers get one to send reps. At most one a week each.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">{MAIN.map(field)}</div>
       <details>

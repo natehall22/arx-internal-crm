@@ -85,13 +85,13 @@ const near = (homes: readonly Home[], c: RoutePoint, miles: number) => homes.fil
 const countHomes = (homes: readonly Home[]) => new Set(homes.map((h) => h.unit)).size
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
-/** "Oak St" from "123 Oak St, Unit 4, Concord, NC 28027"; null when the line is not a numbered street address. */
+/** "Oak St" from "123 Oak St, Unit 4, Town, ST 00000"; null when the line is not a numbered street address. */
 export function streetOf(address: string): string | null {
   const m = splitTypedUnit(address.split(',')[0] ?? '').street.match(/^\d+[a-z]?(?:-\d+)?\s+(\S.*)$/i)
   return m ? m[1].trim() : null
 }
 const zipOf = (s: WorkStop) => s.zip?.trim().slice(0, 5) || stripCountry(s.address).match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1] || null
-/** The part before "NC 28027" in the address, when the record has no city of its own. */
+/** The part before the state and ZIP in the address, when the record has no city of its own. */
 function cityOf(s: WorkStop): string | null {
   if (s.city?.trim()) return s.city.trim()
   const parts = stripCountry(s.address).split(',').map((p) => p.trim()).filter(Boolean)

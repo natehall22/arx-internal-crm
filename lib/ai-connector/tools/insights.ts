@@ -341,7 +341,7 @@ export const gopherFindings: McpTool = {
     if (!who) throw new ToolError('denied', 'These findings are for owners and sales managers.', 'not_audience')
     const features = await getOrgFeatures(ctx.orgId)
     const scope = categoryScopeOf(ctx.profile as never)
-    if (who === 'sales_manager' && !features.canvassing) throw new ToolError('denied', 'Door knocking is not used by this company.', 'feature_off')
+    if (who === 'sales_manager' && !features.canvassing) throw new ToolError('denied', 'There is nothing here for sales managers: this company does not use the door-to-door tools.', 'feature_off')
     const work = await loadCompanyWork(ctx.admin, ctx.orgId, new Date(ctx.now ?? Date.now()), features)
     const look = lookFor(work, scope)
     const areas = await Promise.all(
