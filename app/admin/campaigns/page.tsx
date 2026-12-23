@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -124,6 +123,7 @@ export default function CampaignsPage() {
   
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -131,12 +131,13 @@ export default function CampaignsPage() {
 
   const loadData = async () => {
     try {
-      const supabase = createClientBrowser()
-
-      const [campaignsRes, sourcesRes] = await Promise.all([
+      const [campaignsRes, sourcesRes, usersRes] = await Promise.all([
         fetch('/api/campaigns'),
         fetch('/api/lead-sources'),
+        // Assignment choices: the company's active people (GET /api/users; the browser holds no database session).
+        fetch('/api/users').catch(() => null),
       ])
+      setLoadError(!campaignsRes.ok)
 
       const campaignsJson = campaignsRes.ok ? await campaignsRes.json() : { campaigns: [] }
       const sourcesJson = sourcesRes.ok ? await sourcesRes.json() : { leadSources: [] }
@@ -145,27 +146,11 @@ export default function CampaignsPage() {
       setLeadSources(sourcesJson.leadSources || [])
 
       // User options are helpful for assignment, but they should not block the campaign list.
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        const { data: profile } = await supabase
-          .from('users')
-          .select('org_id')
-          .eq('id', user.id)
-          .single()
-
-        if (profile?.org_id) {
-          const { data: userRows } = await supabase
-            .from('users')
-            .select('id, full_name, email')
-            .eq('org_id', profile.org_id)
-            .eq('active', true)
-            .order('full_name')
-
-          setUsers(userRows || [])
-        }
-      }
+      const usersJson = usersRes && usersRes.ok ? await usersRes.json().catch(() => ({ users: [] })) : { users: [] }
+      setUsers(usersJson.users || [])
     } catch (err) {
       console.error('Error loading campaigns data:', err)
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
@@ -415,6 +400,12 @@ export default function CampaignsPage() {
             <p className="mt-1 text-gray-600">Track marketing campaigns and configure inbound lead sources</p>
           </div>
         </div>
+
+        {loadError && (
+          <div className="mb-6 rounded-ui border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+            Could not load campaigns. Refresh the page to try again.
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="border-b border-gray-200 mb-6">

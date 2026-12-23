@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 /**
  * Shrinks one queued photo at upload time (the original was saved first). Null = nothing to change.
@@ -32,7 +32,6 @@ async function json(res: Response) {
 
 /** The three network steps for a job photo (register -> storage -> finalize). Shared by the job cards and the domain hand-off. */
 export function jobPhotoUploadSteps(): UploadSteps {
-  const supabase = createClientBrowser()
   return {
     async register(id, filename, opts) {
       const res = await fetch(`/api/ops/jobs/${id}/photos/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename, ...(opts?.withOriginal ? { original: true, original_filename: opts.originalFilename ?? undefined } : {}) }) })
@@ -41,12 +40,12 @@ export function jobPhotoUploadSteps(): UploadSteps {
       return { photoId: String(body.photoId), storagePath: String(body.storagePath), bucket: String(body.bucket), signedUploadToken: String(body.signedUploadToken), original: body.original ? { storagePath: String(body.original.storagePath), signedUploadToken: String(body.original.signedUploadToken) } : null }
     },
     async upload(reg, blob, mime) {
-      const { error } = await supabase.storage.from(reg.bucket).uploadToSignedUrl(reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
+      const { error } = await uploadToSignedUrl(reg.bucket, reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
     },
     async uploadOriginal(reg, blob, mime) {
       if (!reg.original) throw new Error('No slot for the original file')
-      const { error } = await supabase.storage.from(reg.bucket).uploadToSignedUrl(reg.original.storagePath, reg.original.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
+      const { error } = await uploadToSignedUrl(reg.bucket, reg.original.storagePath, reg.original.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
     },
     async finalize(id, body) {

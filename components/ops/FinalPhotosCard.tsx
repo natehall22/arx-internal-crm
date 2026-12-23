@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
 import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { finalPhotoTagsFor, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel } from '@/lib/final-photo-tags'

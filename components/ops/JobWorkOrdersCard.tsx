@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { filesObjectHref } from '@/lib/files/files-object'
 
 interface WorkOrderPhoto {
@@ -74,78 +73,25 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
   const [loading, setLoading] = useState(true)
 
+  const [loadError, setLoadError] = useState(false)
+
+  // Read on the server (GET /api/ops/jobs/[id]/work-orders: job board, job visible to this person, this company).
   const loadWorkOrders = useCallback(async () => {
+    setLoadError(false)
     try {
-      const supabase = createClientBrowser()
-      
-      let query = supabase
-        .from('work_orders')
-        .select(`
-          id,
-          work_order_number,
-          title,
-          work_order_type,
-          status,
-          priority,
-          scheduled_date,
-          created_at,
-          sub_completion_notes,
-          completed_at,
-          assigned_user:users!work_orders_assigned_user_id_fkey(full_name),
-          assigned_sub:sub_contractors!work_orders_assigned_sub_id_fkey(company_name),
-          completed_by_sub:sub_contractors!work_orders_completed_by_sub_id_fkey(company_name)
-        `)
-        // Crews (trades) are shown in Schedule & Crews, not duplicated here.
-        .is('trade', null)
-        .order('created_at', { ascending: false })
-
-      // Prefer job_id, fallback to project_id for backwards compatibility
-      if (jobId) {
-        query = query.or(`job_id.eq.${jobId}${projectId ? `,project_id.eq.${projectId}` : ''}`)
-      } else if (projectId) {
-        query = query.eq('project_id', projectId)
-      }
-
-      const { data, error } = await query
-
-      if (error) {
-        console.error('Error loading work orders:', error)
+      const res = await fetch(`/api/ops/jobs/${jobId}/work-orders`, { cache: 'no-store' })
+      const body = (await res.json().catch(() => ({}))) as { workOrders?: WorkOrder[] }
+      if (!res.ok || !Array.isArray(body.workOrders)) {
+        setLoadError(true)
         return
       }
-
-      // Load photos for completed work orders
-      const completedIds = (data || []).filter(wo => wo.status === 'completed').map(wo => wo.id)
-      let photosMap: Record<string, WorkOrderPhoto[]> = {}
-      
-      if (completedIds.length > 0) {
-        const { data: photos } = await supabase
-          .from('work_order_photos')
-          .select('id, work_order_id, photo_type, storage_path')
-          .in('work_order_id', completedIds)
-        
-        if (photos) {
-          photos.forEach(photo => {
-            if (!photosMap[photo.work_order_id]) {
-              photosMap[photo.work_order_id] = []
-            }
-            photosMap[photo.work_order_id].push(photo)
-          })
-        }
-      }
-
-      // Attach photos to work orders
-      const workOrdersWithPhotos = (data || []).map(wo => ({
-        ...wo,
-        photos: photosMap[wo.id] || []
-      }))
-
-      setWorkOrders(workOrdersWithPhotos)
-    } catch (err) {
-      console.error('Error loading work orders:', err)
+      setWorkOrders(body.workOrders)
+    } catch {
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
-  }, [jobId, projectId])
+  }, [jobId])
 
   useEffect(() => {
     loadWorkOrders()
@@ -187,6 +133,13 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
 
       {loading ? (
         <p className="text-sm text-gray-700">Loading...</p>
+      ) : loadError ? (
+        <div className="flex flex-wrap items-center gap-3" role="alert">
+          <p className="text-sm text-gray-900">Could not load work orders.</p>
+          <button type="button" onClick={() => { setLoading(true); void loadWorkOrders() }} className="min-h-[44px] rounded-ui border px-3 text-sm font-medium text-gray-900">
+            Try again
+          </button>
+        </div>
       ) : workOrders.length === 0 ? (
         <p className="text-sm text-gray-700">No work orders for this job</p>
       ) : (

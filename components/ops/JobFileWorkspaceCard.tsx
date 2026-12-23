@@ -7,7 +7,7 @@ import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
 import PhotoQueueNotice from '@/components/job/PhotoQueueNotice'
 import { useJobPhotoQueue } from '@/components/job/useJobPhotoQueue'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 import { pickValidEmail } from '@/lib/email-address'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
@@ -185,7 +185,6 @@ export default function JobFileWorkspaceCard({
 }: JobFileWorkspaceCardProps) {
   const rw = useRoofingWord()
   const show = (name: 'photos' | 'documents' | 'costs') => !sections || sections.includes(name)
-  const supabase = useMemo(() => createClientBrowser(), [])
 
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<PhotoRow[]>([])
@@ -330,7 +329,11 @@ export default function JobFileWorkspaceCard({
               error: { message: data?.error || 'Failed to load cost lines', code: data?.code || null },
             }
           }
-          return { data: (data?.costLines || []) as JobCostLineQueryRow[], error: null }
+          return {
+            data: (data?.costLines || []) as JobCostLineQueryRow[],
+            attachmentCounts: (data?.attachmentCounts && typeof data.attachmentCounts === 'object' ? data.attachmentCounts : {}) as Record<string, number>,
+            error: null,
+          }
         })
         .catch((error: any) => ({
           data: null,
@@ -406,25 +409,8 @@ export default function JobFileWorkspaceCard({
       return firstAttachableLine?.id || ''
     })
 
-    if (normalizedCostLines.length > 0) {
-      const lineIds = normalizedCostLines.map((line) => line.id)
-      const attachmentRes = await supabase
-        .from('cost_attachments')
-        .select('job_cost_line_id')
-        .in('job_cost_line_id', lineIds)
-        .is('deleted_at', null)
-
-      if (aliveRef && !aliveRef.current) return
-
-      const counts: Record<string, number> = {}
-      for (const row of attachmentRes.data || []) {
-        const key = (row as { job_cost_line_id: string }).job_cost_line_id
-        counts[key] = (counts[key] || 0) + 1
-      }
-      setAttachmentCountByLine(counts)
-    } else {
-      setAttachmentCountByLine({})
-    }
+    // Counts come with the cost lines (GET /api/ops/jobs/[id]/cost-lines): the browser holds no database session.
+    setAttachmentCountByLine('attachmentCounts' in costRes && costRes.attachmentCounts ? costRes.attachmentCounts : {})
 
     setLoading(false)
   }
@@ -437,7 +423,7 @@ export default function JobFileWorkspaceCard({
       aliveRef.current = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, supabase])
+  }, [jobId])
 
   // The Materials card shares this ledger; reload quietly when it changes it.
   useEffect(() => {
@@ -528,9 +514,7 @@ export default function JobFileWorkspaceCard({
         const bucket = String(reg.bucket)
         const signedUploadToken = String(reg.signedUploadToken)
 
-        const { error: uploadError } = await supabase.storage
-          .from(bucket)
-          .uploadToSignedUrl(storagePath, signedUploadToken, file, {
+        const { error: uploadError } = await uploadToSignedUrl(bucket, storagePath, signedUploadToken, file, {
             contentType: file.type || 'application/octet-stream',
           })
         if (uploadError) throw new Error(uploadError.message)
@@ -605,9 +589,7 @@ export default function JobFileWorkspaceCard({
         const bucket = String(reg.bucket)
         const signedUploadToken = String(reg.signedUploadToken)
 
-        const { error: uploadError } = await supabase.storage
-          .from(bucket)
-          .uploadToSignedUrl(storagePath, signedUploadToken, file, {
+        const { error: uploadError } = await uploadToSignedUrl(bucket, storagePath, signedUploadToken, file, {
             contentType: file.type || 'application/octet-stream',
           })
         if (uploadError) throw new Error(uploadError.message)
@@ -667,9 +649,7 @@ export default function JobFileWorkspaceCard({
       const bucket = String(reg.bucket)
       const signedUploadToken = String(reg.signedUploadToken)
 
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .uploadToSignedUrl(storagePath, signedUploadToken, file, {
+      const { error: uploadError } = await uploadToSignedUrl(bucket, storagePath, signedUploadToken, file, {
           contentType: file.type || 'application/octet-stream',
         })
       if (uploadError) throw new Error(uploadError.message)
