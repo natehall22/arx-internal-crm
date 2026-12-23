@@ -12,6 +12,7 @@ import * as React from 'react'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import {
   CustomerNoticeSheet,
+  PREVIEW_CHIP,
   FleetDownChip,
   LoadBar,
   useFleetDown,
@@ -47,7 +48,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekStartOf, type BestFit, type DropPreview } from '@/lib/dispatch-week'
+import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekStartOf, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -256,7 +257,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const best = bestRef.current(held.cards[0])
     return { at: out, best: best ? `${best.crew}|${best.day}` : null }
   }, [held, rows]) // eslint-disable-line react-hooks/exhaustive-deps
-  const goodPreview = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
+  const goodPreview = (p: DropPreview) => previewTone(p) === 'ok'
 
   const rangeText = `${ymdFmt(days[0], { month: 'short', day: 'numeric' })} – ${ymdFmt(days[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
   const workdays = days.filter((d) => !isWeekend(d)).length || 7
@@ -510,7 +511,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         const isTarget = target?.crew === row.id && target.day === d
                         const hint = hints?.at.get(`${row.id}|${d}`)
                         // Held: good gold, full / refused red, a good weekend or holiday amber (it warns or asks).
-                        const glow = isTarget ? (goodPreview(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (!goodPreview(hint) ? 'sched-cell-bad' : holidays[d] || isWeekend(d) ? 'sched-cell-warn' : 'sched-cell-ok') : ''
+                        const glow = isTarget ? ({ ok: 'sched-cell-target', warn: 'sched-cell-warn', bad: 'sched-cell-over' }[previewTone(target.preview)]) : hint ? (!goodPreview(hint) ? `sched-cell-${previewTone(hint)}` : holidays[d] || isWeekend(d) ? 'sched-cell-warn' : 'sched-cell-ok') : ''
                         return <div key={d} aria-hidden="true" className={`border-l border-surface-line ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''} ${glow}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${row.lanes + 2}`, ...(avail?.busy.has(d) ? BUSY_HATCH : {}) }} />
                       })}
                       {row.droppable
@@ -521,11 +522,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                             return (
                               <div key={`cap-${d}`} className={`relative px-2 pt-2 ${isTarget ? 'z-30' : 'z-10'}`} style={{ gridColumn: i + 2, gridRow: 1 }}>
                                 {isTarget ? (
-                                  <span role="status" className={`sched-num block rounded-ui px-2 py-0.5 text-center text-ui-sm font-bold shadow-sm ${target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</span>
+                                  <span role="status" className={`sched-num block rounded-ui px-2 py-0.5 text-center text-ui-sm font-bold shadow-sm ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</span>
                                 ) : hints?.best === `${row.id}|${d}` ? (
                                   <span /* ui-ok: best-day tag while dragging */ className="block rounded-full bg-brand-700 px-2 text-center text-ui-sm font-bold text-white">Best</span>
                                 ) : hints?.at.get(`${row.id}|${d}`) && !goodPreview(hints.at.get(`${row.id}|${d}`) as DropPreview) ? (
-                                  <span className="block break-words text-center text-ui-sm font-semibold text-danger">{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
+                                  <span className={`block break-words text-center text-ui-sm font-semibold ${previewTone(hints.at.get(`${row.id}|${d}`) as DropPreview) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
                                 ) : row.byDay[i].length && !lane ? (
                                   <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} />
                                 ) : (

@@ -20,7 +20,7 @@ beforeEach(() => {
 it('counts and sends only what can send; a crew with no email is shown apart', async () => {
   render(<SendSchedule />)
   await screen.findByText('3 to send')
-  expect(screen.getByText('for 2 crews without the app')).toBeTruthy()
+  expect(screen.getByText('for 2 crews')).toBeTruthy()
   expect(screen.getByText('1 can’t send')).toBeTruthy()
 
   // The header button sends the listed set, never "everything changed by now".
@@ -30,6 +30,6 @@ it('counts and sends only what can send; a crew with no email is shown apart', a
 
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Send schedule/ })))
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
-  expect(screen.getByTestId('cant-send').textContent).toContain('Can’t send – no email')
+  expect(screen.getByTestId('cant-send').textContent).toContain('Can’t send – no email on file')
   expect(screen.queryByRole('button', { name: 'Send to Nomail' })).toBeNull()
 })

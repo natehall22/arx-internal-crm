@@ -74,7 +74,7 @@ export default function SendSchedule() {
           <span aria-hidden="true" className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
           Send schedule
           {sendable.length ? <span /* ui-ok: count badge */ className="sched-num whitespace-nowrap rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes} to send</span> : null}
-          {sendable.length ? <span className="hidden text-ui-sm font-normal text-ink sm:inline">for {sendable.length} crew{sendable.length === 1 ? '' : 's'} without the app</span> : null}
+          {sendable.length ? <span className="hidden text-ui-sm font-normal text-ink sm:inline">for {sendable.length} crew{sendable.length === 1 ? '' : 's'}</span> : null}
           {stuck.length ? <span /* ui-ok: cannot-send count badge */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">{stuckChanges} can’t send</span> : null}
         </button>
         {/* One send button at a time: the open list has its own. */}
@@ -94,7 +94,7 @@ export default function SendSchedule() {
           {stuck.map((c) => (
             <div key={c.subId} data-testid="cant-send" className="border-t border-surface-line pt-2">
               <p className="text-ui-base font-semibold text-ink">{c.name}</p>
-              <p className="text-ui-sm font-semibold text-amber-900">Can’t send – no email</p>
+              <p className="text-ui-sm font-semibold text-amber-900">Can’t send – no email on file</p>
               {lines(c)}
             </div>
           ))}

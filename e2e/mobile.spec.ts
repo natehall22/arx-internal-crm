@@ -3497,3 +3497,22 @@ test('+ Task beside Send on a note: full-size, fits, opens the same sheet with t
   await page.screenshot({ path: `test-results/task-from-note-${test.info().project.name}.png` })
   await expectNoSidewaysScroll(page)
 })
+
+for (const width of [1280, 1440])
+  for (const count of [5, 8])
+    test(`dispatch day at ${width}px shows all ${count} crews beside Not assigned`, async ({ page }) => {
+      await mockApi(page)
+      const subs = Array.from({ length: count }, (_, i) => ({ id: `s${i}`, company_name: `Carolina Siding Crew ${i + 1}` }))
+      await page.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json({ subs, scheduled: [], unscheduled: [{ id: 'q', job_id: 'j-q', job_number: '26-0022', trade: 'siding', customer_name: 'Pat Lee', address_text: null, job_status: 'sold' }], orgTrades: [] })))
+      await page.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [] })))
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/dev-harness/dispatch')
+      const columns = page.locator('section[data-column]')
+      await expect(columns).toHaveCount(count + 1)
+      const tray = (await page.getByPlaceholder('Search trade, builder, town').boundingBox())!
+      for (const box of await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number; width: number }))) {
+        expect(box.left).toBeGreaterThanOrEqual(0)
+        expect(box.right).toBeLessThan(tray.x)
+        expect(box.width).toBeGreaterThanOrEqual(200)
+      }
+    })

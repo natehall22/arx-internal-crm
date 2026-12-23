@@ -13,6 +13,7 @@ import Link from 'next/link'
 
 import {
   CustomerNoticeSheet,
+  PREVIEW_CHIP,
   MoveSheet,
   NotAssignedTray,
   ResizeHandle,
@@ -44,7 +45,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, type DropPreview } from '@/lib/dispatch-week'
+import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, previewTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
@@ -204,7 +205,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
         ? crewlessReason({ card, crews: shown?.crews ?? [], matches: (c) => crewDoesTrade(card, c, trades), busy: (id) => Boolean(busyRef.current.get(id)?.has(d)), day: d, cellCardsOn, dayHours, tradeName: trade?.label ?? card.what.split(' · ')[0] })
         : null
       const off = holidays[d] || isWeekend(d)
-      const tone = !p.ok || p.over > 0 || p.warn || reason?.toLowerCase().endsWith('crews full') ? 'bad' : off || reason ? 'warn' : 'ok'
+      const tone = p.warn ? 'warn' : !p.ok || p.over > 0 || reason?.toLowerCase().endsWith('crews full') ? 'bad' : off || reason ? 'warn' : 'ok'
       const text = reason ?? (tone === 'warn' ? (holidays[d] ? 'Holiday · will ask' : 'Weekend') : p.text)
       out.set(d, { ...p, text, tone })
     }
@@ -307,9 +308,9 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const hidden = cards.filter((c) => !visible.some((b) => b.card.key === c.key)).length
                       const isTarget = target?.day === d
                       const hint = hints?.byDay.get(d)
-                      const good = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
+                      const good = (p: DropPreview) => previewTone(p) === 'ok'
                       // Held: every good day gold, every full / refused day red; the one under the pointer is stronger.
-                      const glow = isTarget ? (good(target.preview) && hint?.tone !== 'bad' ? 'sched-cell-target' : 'sched-cell-over') : hint ? `sched-cell-${hint.tone}` : ''
+                      const glow = isTarget ? (target.preview.warn ? 'sched-cell-warn' : good(target.preview) && hint?.tone !== 'bad' ? 'sched-cell-target' : 'sched-cell-over') : hint ? `sched-cell-${hint.tone}` : ''
                       const holiday = holidays[d]
                       const off = Boolean(holiday) || isWeekend(d)
                       const dim = d.slice(0, 7) !== month || d < today
@@ -336,7 +337,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             <span className="relative hidden h-14 lg:block xl:h-10">
                               <span className="absolute inset-x-0 top-0 block text-ui-sm font-semibold leading-tight">
                                 {isTarget && target.preview.text ? (
-                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${hint?.tone !== 'bad' && good(target.preview) ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>
+                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${PREVIEW_CHIP[target.preview.warn ? 'warn' : hint?.tone !== 'bad' && good(target.preview) ? 'ok' : 'bad']}`}>
                                     {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
                                   </span>
                                 ) : hints?.best === d ? (

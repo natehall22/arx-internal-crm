@@ -13,6 +13,7 @@ import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import {
   CustomerNoticeSheet,
+  PREVIEW_CHIP,
   FleetDownChip,
   useFleetDown,
   MoveSheet,
@@ -41,7 +42,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, capacityTone, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { dayTone, dropPreview, trayCards, type BestFit, type DropPreview } from '@/lib/dispatch-week'
+import { dayTone, dropPreview, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
@@ -290,17 +291,18 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       ) : null}
       {shown ? (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-          <div className="min-w-0 flex-1 overflow-x-auto pb-2">
-            <div className="grid items-start gap-3 sm:auto-cols-[minmax(240px,1fr)] sm:grid-flow-col">
+          {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
+          <div className="min-w-0 flex-1 pb-2">
+            <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
               {columns.map((col) => {
                 const lane = col.id === UNASSIGNED
                 const droppable = lane || shown.crews.some((x) => x.id === col.id)
                 const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
                 const isTarget = target?.crew === col.id
-                const good = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
+                const good = (p: DropPreview) => previewTone(p) === 'ok'
                 const hint = hints?.at.get(col.id)
                 const offDay = Boolean(holiday) || isWeekend(day)
-                const glow = isTarget ? (good(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (!good(hint) ? 'sched-cell-bad' : offDay ? 'sched-cell-warn' : 'sched-cell-ok') : ''
+                const glow = isTarget ? ({ ok: 'sched-cell-target', warn: 'sched-cell-warn', bad: 'sched-cell-over' }[previewTone(target.preview)]) : hint ? (!good(hint) ? `sched-cell-${previewTone(hint)}` : offDay ? 'sched-cell-warn' : 'sched-cell-ok') : ''
                 return (
                   <section
                     key={col.id}
@@ -333,7 +335,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </h2>
                     {lane ? <p className="text-ui-sm text-ink">Has a day, needs a crew</p> : null}
-                    {hint && !good(hint) && !isTarget && hint.text ? <p className="text-ui-sm font-semibold text-danger">{hint.text}</p> : null}
+                    {hint && !good(hint) && !isTarget && hint.text ? <p className={`text-ui-sm font-semibold ${previewTone(hint) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{hint.text}</p> : null}
                     <FleetDownChip names={fleetDown[col.id]} />
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
@@ -344,7 +346,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                         <div className={`h-2 rounded-full ${CAPACITY_FILL[capacityTone(load.planned, dayHours)]}`} style={{ width: `${load.pct}%` }} />
                       </div>
                     </div>
-                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</p> : null}
+                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</p> : null}
                     {col.cards.map(cardView)}
                     {col.cards.length === 0 ? <p className="rounded-ui border-2 border-dashed border-surface-line p-4 text-center text-ui-sm text-ink">{holiday ? 'Holiday' : isWeekend(day) ? 'Weekend' : 'Open'}</p> : null}
                   </section>

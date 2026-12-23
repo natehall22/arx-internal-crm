@@ -231,6 +231,9 @@ export function dropPreview(card: DispatchCard, t: DropTarget, cellCardsOn: (day
   return { ok: true, over: 0, text: w.unknown ? `Fits · up to ${fmt(w.free)} spare` : w.free === 0 ? 'Fits · fills day' : `Fits · ${fmt(w.free)} spare` }
 }
 
+/** One colour per preview: amber is a warning that still books (wrong trade, Book asks), red is over hours or refused. */
+export const previewTone = (p: DropPreview): 'ok' | 'warn' | 'bad' => (p.warn ? 'warn' : p.ok && p.over === 0 ? 'ok' : 'bad')
+
 export type MoveRequest = { url: string; body: Record<string, unknown> }
 
 /**

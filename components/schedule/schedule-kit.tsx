@@ -744,6 +744,8 @@ export function ScheduleCard({
 }
 
 /** The one capacity color scale (every view): green open → amber nearly full → red over (`capacityTone`). */
+/** The words-over-the-cell chip for each `previewTone`. */
+export const PREVIEW_CHIP = { ok: 'bg-emerald-50 text-emerald-900', warn: 'bg-amber-100 text-amber-900', bad: 'bg-red-50 text-danger' } as const
 export const CAPACITY_FILL: Record<CapacityTone | 'empty', string> = { fits: 'bg-emerald-600', near: 'bg-amber-500', over: 'bg-danger', empty: 'bg-transparent' }
 
 /** Planned vs the crew day: a 4px bar in the one capacity scale. */
@@ -900,7 +902,7 @@ export function MoveSheet({
             </div>
           </fieldset>
         ) : null}
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="text-ui-sm font-semibold text-ink">Crew</legend>
           {/* A row is a choice (Book commits). Over the crew day still picks, with a red chip, and asks on Book. */}
           <ul className="mt-1 flex flex-col gap-1.5" role="radiogroup" aria-label="Crew">
@@ -915,12 +917,15 @@ export function MoveSheet({
                       <span className="min-w-0 break-words text-ui-base font-semibold">{c.name}</span>
                       {best === c.id ? <span /* ui-ok: why this crew is preselected */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </span>
-                    {p && p.over > 0 ? (
-                      <span /* ui-ok: over-capacity chip */ className="whitespace-nowrap rounded-full bg-red-50 px-2 text-ui-sm font-bold text-danger">{p.text}</span>
-                    ) : notListed(c.id) ? null : (
-                      <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{p?.text ?? ''}</span>
-                    )}
-                    {notListed(c.id) ? <span /* ui-ok: wrong-trade chip */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">Not this trade</span> : null}
+                    {/* Stacked, so two chips never push the row wider than the sheet. */}
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      {p && p.over > 0 ? (
+                        <span /* ui-ok: over-capacity chip */ className="whitespace-nowrap rounded-full bg-red-50 px-2 text-ui-sm font-bold text-danger">{p.text}</span>
+                      ) : notListed(c.id) ? null : (
+                        <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{p?.text ?? ''}</span>
+                      )}
+                      {notListed(c.id) ? <span /* ui-ok: wrong-trade chip */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">Not this trade</span> : null}
+                    </span>
                   </button>
                 </li>
               )
