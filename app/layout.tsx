@@ -13,6 +13,7 @@ import { Toaster } from '@/components/ui/toast'
 import { ConfirmHost } from '@/components/ui/confirm-dialog'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { getOrgBrand } from '@/lib/org-brand'
+import { companyIconVersion } from '@/lib/files/files-object'
 import { createServiceClient } from '@/lib/supabase/service'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
@@ -53,6 +54,17 @@ const companyAppTitle = cache(async (orgId: string): Promise<string> => {
   return (brand.shortName.trim() || brand.name.trim() || 'CRM').slice(0, 30)
 })
 
+/** Version tag of the company's icon file (null = unknown: the icon keeps its short cache). */
+const companyIconTag = cache(async (orgId: string): Promise<string | null> => {
+  try {
+    const { data } = await createServiceClient().from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
+    return companyIconVersion(data)
+  } catch (e) {
+    console.error('layout: company icon version not readable', e)
+    return null
+  }
+})
+
 /**
  * Per address (lib/company-host.ts, host only): unfenced legacy address → the original metadata, unchanged. Any
  * company copy (company address or DEPLOYMENT_ORG_ID) → neutral title/description, the company's own browser icon
@@ -66,11 +78,16 @@ export async function generateMetadata(): Promise<Metadata> {
   if (fence.kind === 'open') return LEGACY_METADATA
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
   const icon = fence.kind === 'org' ? '/api/company-icon' : null
-  const appTitle = fence.kind === 'org' ? await companyAppTitle(fence.orgId) : 'CRM'
+  const [appTitle, iconVersion] = fence.kind === 'org' ? await Promise.all([companyAppTitle(fence.orgId), companyIconTag(fence.orgId)]) : ['CRM', null]
+  // `?v=` changes with each upload, so the icon can be cached for good.
+  const iconHref = (apple: boolean) => {
+    const query = [apple ? 'for=apple' : '', iconVersion ? `v=${iconVersion}` : ''].filter(Boolean).join('&')
+    return query ? `${icon}?${query}` : `${icon}`
+  }
   return {
     title: 'CRM',
     description: 'CRM and estimating',
-    ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] }, manifest: '/manifest.webmanifest' } : {}),
+    ...(icon ? { icons: { icon: [{ url: iconHref(false) }], apple: [{ url: iconHref(true) }] }, manifest: '/manifest.webmanifest' } : {}),
     appleWebApp: { capable: true, statusBarStyle: 'default', title: appTitle },
     formatDetection: { telephone: true },
   }

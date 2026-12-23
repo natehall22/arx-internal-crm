@@ -86,6 +86,8 @@ export default async function TodayPage() {
     : Promise.resolve(null)
   const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
   const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
+  // Quick create and the shortcut tiles: the person's own menu (reads no business data).
+  const homePromise = loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: shortcuts failed', e); return null })
   // Waiting for a signature (never rejects; a failed read is an empty queue).
   const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
   const [todayQueues, finishSetup, myDayCards, waiting, signatures, kpis, team, timeZone, canOpenBilling, crews] = await Promise.all([
@@ -102,7 +104,7 @@ export default async function TodayPage() {
   ])
   const { queues, needsYou, needsYouAudience } = todayQueues
   // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
-  const strip = await loadNeedsYouStrip(admin, profile, {
+  const stripPromise = loadNeedsYouStrip(admin, profile, {
     kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: kpis?.financials ?? false,
     marginTarget: kpis?.marginTarget ?? null, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
     stock: { equipment: orgProfile.features.equipment, inventory: orgProfile.features.inventory },
@@ -110,7 +112,7 @@ export default async function TodayPage() {
   // People with no role cards (setters, crew, someone whose role resolves to no preset, or a failed role-card load) keep exactly the
   // tiles Today showed them before 2026-12-22: a service company's profile tiles (`today.ownerTiles`, every kind but the setter),
   // otherwise the field-sales week with last week's equal window (the same loaders as before, never a second definition).
-  const tiles: StatTile[] = kpis ? kpis.tiles : await (async (): Promise<StatTile[]> => {
+  const tilesPromise: Promise<StatTile[]> = kpis ? Promise.resolve(kpis.tiles) : (async (): Promise<StatTile[]> => {
     const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
     const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
     if (profileTiles) {
@@ -139,6 +141,7 @@ export default async function TodayPage() {
     if (kind === 'ops') return [t('Sales this week', mine.sales, prev?.sales)]
     return [t('Sits this week', mine.sits, prev?.sits), t('Sales this week', mine.sales, prev?.sales), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet), t('Appointments', mine.calendar, prev?.calendar)]
   })().catch((e) => { console.error('today: tiles failed', e); return [] })
+  const [strip, tiles, home] = await Promise.all([stripPromise, tilesPromise, homePromise])
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(myDayCards, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
@@ -155,8 +158,7 @@ export default async function TodayPage() {
     onJob ? `${onJob} on a job` : null,
     needsCount ? `${needsCount} ${needsCount === 1 ? 'thing needs' : 'things need'} you` : null,
   ].filter(Boolean).join(' · ')
-  // Quick create and the shortcut tiles: the person's own menu; counts come from the lists already loaded above.
-  const home = await loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: shortcuts failed', e); return null })
+  // Shortcut counts come from the lists already loaded above.
   const counted = (id: string, text: string): ShortcutCount | undefined => { const q = queues.find((x) => x.id === id); return q ? { count: q.count, text } : undefined }
   const unpaid = todayQueues.unpaidInvoices
   const shortcuts = home ? shortcutsFor(kind, home.items, {
@@ -172,7 +174,7 @@ export default async function TodayPage() {
       {ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : null}
       {/* Print the task list (reminders) — the print page has its own whose / when filter. */}
       {/* New task lives in Quick create (components/home/QuickCreate.tsx). */}
-      {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
+      {orgProfile.features.reminders ? <Button asChild variant="secondary"><Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`}>Print tasks</Link></Button> : null}
       {canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : null}
     </>
   ) : undefined

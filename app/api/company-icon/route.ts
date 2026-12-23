@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import sharp from 'sharp'
 
 import { getRequestHostFence } from '@/lib/company-host-server'
-import { fetchImageBytes, IMAGE_SERVE_HEADERS, signedOrgIconUrl, signedOrgLogoUrl } from '@/lib/org-logo-serve'
+import { fetchImageBytes, IMAGE_SERVE_HEADERS, LOGO_CACHE_VERSIONED, signedOrgImage } from '@/lib/org-logo-serve'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
@@ -41,8 +41,8 @@ async function fitToSquare(bytes: ArrayBuffer | Buffer, apple: boolean, appSize?
   return img.png().toBuffer()
 }
 
-function image(bytes: ArrayBuffer | Buffer, type: string) {
-  return new NextResponse(new Uint8Array(bytes), { status: 200, headers: { 'Content-Type': type, ...IMAGE_SERVE_HEADERS } })
+function image(bytes: ArrayBuffer | Buffer, type: string, current = false) {
+  return new NextResponse(new Uint8Array(bytes), { status: 200, headers: { 'Content-Type': type, ...IMAGE_SERVE_HEADERS, ...(current ? { 'Cache-Control': LOGO_CACHE_VERSIONED } : {}) } })
 }
 
 /**
@@ -60,15 +60,19 @@ export async function GET(request: Request) {
   try {
     const admin = createServiceClient()
 
-    const iconUrl = await signedOrgIconUrl(admin, fence.orgId)
-    const icon = iconUrl ? await fetchImageBytes(iconUrl) : null
+    const v = query.get('v')
+    const own = await signedOrgImage(admin, fence.orgId, 'icon', v)
+    const icon = own ? await fetchImageBytes(own.url) : null
+    let current = !!icon && !!own?.current
     const source = icon ?? (await (async () => {
-      const logoUrl = await signedOrgLogoUrl(admin, fence.orgId)
-      return logoUrl ? fetchImageBytes(logoUrl) : null
+      const logo = await signedOrgImage(admin, fence.orgId, 'main', v)
+      // The logo standing in for an icon that failed to load must not be kept for good.
+      current = !own && !!logo?.current
+      return logo ? fetchImageBytes(logo.url) : null
     })())
     if (!source) return notFound()
     try {
-      return image(await fitToSquare(source.bytes, forApple, appSize), 'image/png')
+      return image(await fitToSquare(source.bytes, forApple, appSize), 'image/png', current)
     } catch (error) {
       console.error('[company-icon] could not fit the image:', error)
       // Only an already-small image is served raw; a huge or hostile one is refused (404).

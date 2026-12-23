@@ -26,15 +26,21 @@ type Profile = Parameters<typeof resolveDashboardViewer>[1] & { category_limit?:
 
 /** May this person see the Operations pulse? The card's own rule (audience, features) and the company-wide fence. */
 export async function mayViewPulse(admin: SupabaseClient, profile: Profile): Promise<boolean> {
-  if (categoryScopeOf(profile as never).limited) return false
+  return (await pulseViewerProfile(admin, profile)) !== null
+}
+
+/** The company profile the gate had to read, or null when this person may not see the pulse. */
+async function pulseViewerProfile(admin: SupabaseClient, profile: Profile) {
+  if (categoryScopeOf(profile as never).limited) return null
   const [viewer, orgProfile] = await Promise.all([resolveDashboardViewer(admin, profile), loadOrgProfile(admin, profile.org_id)])
-  return cardsForViewer([{ key: 'operations-pulse', goal: null }], viewer, orgProfile.features).length > 0
+  return cardsForViewer([{ key: 'operations-pulse', goal: null }], viewer, orgProfile.features).length > 0 ? orgProfile : null
 }
 
 /** One range of the pulse for this person, or null when they may not see it. Throws on a failed read. */
 export async function loadPulseRange(admin: SupabaseClient, profile: Profile, range: PulseRange, now = new Date()): Promise<PulseRangeData | null> {
-  if (!(await mayViewPulse(admin, profile))) return null
-  const [timeZone, orgProfile, dayHours] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadOrgProfile(admin, profile.org_id), loadCrewDayHours(admin, profile.org_id)])
+  const orgProfile = await pulseViewerProfile(admin, profile)
+  if (!orgProfile) return null
+  const [timeZone, dayHours] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDayHours(admin, profile.org_id)])
   const span = rangeSpan(range, ymdInZone(now, timeZone))
   const items = await loadCrewWork(admin, profile.org_id, { servicePlans: orgProfile.features.servicePlans === true }, { from: span.start, to: span.end }, { thinVisits: true })
   return { range, rangeLabel: spanLabel(span), dayHours, truncated: items.truncated === true, ...crewRangeView(items, span, dayHours) }

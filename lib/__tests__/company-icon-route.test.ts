@@ -13,8 +13,11 @@ jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () =>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/org-logo-serve', () => ({
   ...jest.requireActual('@/lib/org-logo-serve'),
-  signedOrgIconUrl: async (_a: unknown, orgId: string) => { asked.push(`icon:${orgId}`); return icons[orgId] ?? null },
-  signedOrgLogoUrl: async (_a: unknown, orgId: string) => { asked.push(`logo:${orgId}`); return logos[orgId] ?? null },
+  signedOrgImage: async (_a: unknown, orgId: string, variant: string, v: string | null) => {
+    asked.push(`${variant === 'icon' ? 'icon' : 'logo'}:${orgId}`)
+    const url = (variant === 'icon' ? icons : logos)[orgId]
+    return url ? { url, current: v === 'now' } : null
+  },
 }))
 
 import { GET } from '@/app/api/company-icon/route'
@@ -134,4 +137,18 @@ test('home-screen app sizes (the company manifest): ?size=192 and ?size=512; any
     const out = await decode(res)
     expect([out.info.width, out.info.height]).toEqual([size, size])
   }
+})
+
+test('only a current ?v= is cached for good, and never a logo standing in for an icon that failed to load', async () => {
+  expect((await get()).headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300')
+  expect((await get('?v=old')).headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300')
+  expect((await get('?v=now')).headers.get('cache-control')).toContain('immutable')
+  icons = { [A]: null }
+  expect((await get('?v=now')).headers.get('cache-control')).toContain('immutable')
+  icons = { [A]: 'https://s/icon-a.png' }
+  ;(global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string) =>
+    url.includes('icon-') ? new Response('', { status: 500 }) : new Response(new Uint8Array(wide), { headers: { 'content-type': 'image/png' } }))
+  const res = await get('?v=now')
+  expect(res.status).toBe(200)
+  expect(res.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=300')
 })

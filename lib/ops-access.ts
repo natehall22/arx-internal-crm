@@ -25,9 +25,11 @@ const LEGACY_OPS_JOB_CREATOR_ROLE = new Set([
 export async function resolveOpsAccess(
   admin: SupabaseClient,
   userId: string,
-  profile: { role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
+  profile: { role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null },
+  /** Already resolved for this same person by the caller. */
+  known?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
 ) {
-  const permissions = await resolveEffectivePermissionNames(admin, userId, profile)
+  const permissions = known ?? (await resolveEffectivePermissionNames(admin, userId, profile))
 
   const roleNorm = String(profile.role || '').toLowerCase().trim()
 

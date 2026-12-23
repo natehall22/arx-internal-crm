@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getPermissions, isCrewFieldRole, isFieldRoleLike } from '@/lib/permissions'
 import { ORG_SUPERUSER_ROLE_SLUGS } from '@/lib/org-role-constants'
+import { oncePerRequest } from '@/lib/per-request'
 import type { UserRole } from '@/lib/types/database'
 
 /** Org superusers — same unrestricted access (`fullAccess`). Legacy `owner` slug is normalized to `admin` via migration; both remain in enum set until Postgres cleanup. */
@@ -48,6 +49,16 @@ export const OWNER_ONLY_MONEY_PERMISSIONS = [...DENIABLE_PERMISSIONS, 'jobs:fina
  * - `custom_role_id` set: only permissions from that role + `user_permissions` extras (not the generic `custom` matrix).
  */
 export async function resolveEffectivePermissionNames(
+  admin: SupabaseClient,
+  userId: string,
+  profile: { role: string; custom_role_id?: string | null }
+): Promise<EffectivePermissionsResult> {
+  const r = await oncePerRequest(admin, `perms|${userId}|${profile.role}|${profile.custom_role_id ?? ''}`, () => readEffectivePermissionNames(admin, userId, profile))
+  // Each caller gets its own sets, so one that changes them cannot change another's answer.
+  return { ...r, permissionNames: new Set(r.permissionNames), ...(r.denied ? { denied: new Set(r.denied) } : {}) }
+}
+
+async function readEffectivePermissionNames(
   admin: SupabaseClient,
   userId: string,
   profile: { role: string; custom_role_id?: string | null }
