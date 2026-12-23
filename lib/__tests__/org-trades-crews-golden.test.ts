@@ -111,6 +111,20 @@ describe.each([
     expect(c.orgTrades.map((t: { label: string }) => t.label)).toEqual(['Roofing', 'Gutters', 'Siding', 'Windows', 'Other'])
   })
 
+  it('every board card shows its OWN job’s number and address, never a neighbour’s', async () => {
+    const { ensureJobTrades } = await import('@/lib/job-trades-db')
+    await ensureJobTrades(db.client, ORG, ['j1', 'j2'])
+    const board = await (await (await import('@/app/api/ops/install-schedule/route')).GET(new Request('http://localhost/api/ops/install-schedule?start=2026-11-09&end=2026-11-15'))).json()
+    const { dispatchCards } = await import('@/lib/dispatch')
+    const cards = dispatchCards({ day: '2026-11-10', today: '2026-11-09', scheduled: board.scheduled, queue: board.unscheduled, visits: [], tradeLabel: (s) => s })
+    expect(new Set(cards.map((c) => c.jobId))).toEqual(new Set(['j1', 'j2']))
+    for (const card of cards) {
+      const job = db.tables.production_jobs.find((j) => j.id === card.jobId)!
+      expect([card.address, card.where]).toEqual([job.address_text, job.address_text])
+      expect(card.what).toContain(job.job_number)
+    }
+  })
+
   it('the crews list still loads with no app address — crew links are left out, not a 500', async () => {
     const route = await import('@/app/api/ops/jobs/[id]/trades/route')
     const call = () => route.GET(new Request('http://localhost'), { params: { id: 'j1' } })

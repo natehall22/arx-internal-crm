@@ -911,21 +911,20 @@ export function MoveSheet({
               const picked = crewPick === c.id
               return (
                 <li key={c.id}>
-                  <button type="button" role="radio" aria-checked={picked} disabled={!p?.ok} onClick={() => setCrewPick(c.id)} className={`flex min-h-tap w-full items-center gap-3 rounded-ui border px-3 py-2 text-left text-ink ${picked ? 'border-brand-700 ring-2 ring-brand-700' : 'border-surface-line'} bg-white disabled:border-dashed disabled:bg-surface-subtle`}>
+                  <button type="button" role="radio" aria-checked={picked} disabled={!p?.ok} onClick={() => setCrewPick(c.id)} className={`flex min-h-tap w-full scroll-mb-24 items-center gap-3 rounded-ui border px-3 py-2 text-left text-ink ${picked ? 'border-brand-700 ring-2 ring-brand-700' : 'border-surface-line'} bg-white disabled:border-dashed disabled:bg-surface-subtle`}>
                     <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(c.name)}</span>
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <span className="min-w-0 break-words text-ui-base font-semibold">{c.name}</span>
                       {best === c.id ? <span /* ui-ok: why this crew is preselected */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </span>
-                    {/* Stacked, so two chips never push the row wider than the sheet. */}
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      {p && p.over > 0 ? (
-                        <span /* ui-ok: over-capacity chip */ className="whitespace-nowrap rounded-full bg-red-50 px-2 text-ui-sm font-bold text-danger">{p.text}</span>
-                      ) : notListed(c.id) ? null : (
-                        <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{p?.text ?? ''}</span>
-                      )}
-                      {notListed(c.id) ? <span /* ui-ok: wrong-trade chip */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">Not this trade</span> : null}
-                    </span>
+                    {/* ONE chip, even when both apply: two stacked made a row tall enough to hide behind the Book button. */}
+                    {p && p.over > 0 ? (
+                      <span /* ui-ok: over-capacity chip */ className="max-w-[45%] shrink-0 rounded-ui bg-red-50 px-2 text-right text-ui-sm font-bold text-danger">{notListed(c.id) ? `${p.text.replace('Over by', 'Over')} · not this trade` : p.text}</span>
+                    ) : notListed(c.id) ? (
+                      <span /* ui-ok: wrong-trade chip */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">Not this trade</span>
+                    ) : (
+                      <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{p?.text ?? ''}</span>
+                    )}
                   </button>
                 </li>
               )

@@ -309,8 +309,10 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const isTarget = target?.day === d
                       const hint = hints?.byDay.get(d)
                       const good = (p: DropPreview) => previewTone(p) === 'ok'
+                      /** The day under the pointer: a holiday or weekend stays amber there too (it still books, and asks). */
+                      const heldTone = (p: DropPreview, day: 'ok' | 'warn' | 'bad' | undefined) => (p.warn ? 'warn' : !good(p) || day === 'bad' ? 'bad' : day ?? 'ok')
                       // Held: every good day gold, every full / refused day red; the one under the pointer is stronger.
-                      const glow = isTarget ? (target.preview.warn ? 'sched-cell-warn' : good(target.preview) && hint?.tone !== 'bad' ? 'sched-cell-target' : 'sched-cell-over') : hint ? `sched-cell-${hint.tone}` : ''
+                      const glow = isTarget ? { ok: 'sched-cell-target', warn: 'sched-cell-warn', bad: 'sched-cell-over' }[heldTone(target.preview, hint?.tone)] : hint ? `sched-cell-${hint.tone}` : ''
                       const holiday = holidays[d]
                       const off = Boolean(holiday) || isWeekend(d)
                       const dim = d.slice(0, 7) !== month || d < today
@@ -337,7 +339,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             <span className="relative hidden h-14 lg:block xl:h-10">
                               <span className="absolute inset-x-0 top-0 block text-ui-sm font-semibold leading-tight">
                                 {isTarget && target.preview.text ? (
-                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${PREVIEW_CHIP[target.preview.warn ? 'warn' : hint?.tone !== 'bad' && good(target.preview) ? 'ok' : 'bad']}`}>
+                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${PREVIEW_CHIP[heldTone(target.preview, hint?.tone)]}`}>
                                     {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
                                   </span>
                                 ) : hints?.best === d ? (
