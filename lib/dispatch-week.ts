@@ -186,6 +186,9 @@ export function newStartFor(card: DispatchCard, t: DropTarget): string {
   return addDaysYmd(t.day, -Math.max(0, daysBetweenYmd(card.start, t.fromDay)))
 }
 
+/** The one refusal for booking onto a past day (the boards, and the staff door on the server). */
+export const DAY_PASSED = 'That day has passed'
+
 const crewOf = (card: DispatchCard, t: DropTarget) => t.crew ?? card.column
 
 /** Why this drop can't happen (plain words), or null. A drop onto the place it already is returns 'same' (nothing to send). */
@@ -195,7 +198,7 @@ export function dropRefusal(card: DispatchCard, t: DropTarget, crews: ReadonlyAr
   const keepsNoCrew = t.crew === null && crew === UNASSIGNED
   if (!keepsNoCrew && !crews.some((c) => c.id === crew)) return 'Pick a crew'
   const start = newStartFor(card, t)
-  if (start < today) return 'That day has passed'
+  if (start < today) return DAY_PASSED
   if (card.column === crew && card.start === start) return 'same'
   return null
 }

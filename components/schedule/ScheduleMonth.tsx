@@ -45,7 +45,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, previewTone, offDayWords, type DropPreview } from '@/lib/dispatch-week'
+import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, previewTone, offDayWords, DAY_PASSED, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
@@ -180,7 +180,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const previewFor = (day: string, h = heldRef.current): DropPreview => {
     if (!h) return { ok: false, over: 0, text: '' }
     if (h.resize) return resizePreview(h.cards[0], day)
-    if (h.cards.length > 1) return day < today ? { ok: false, over: 0, text: 'That day has passed' } : { ok: true, over: 0, text: `${h.cards.length} jobs` }
+    if (h.cards.length > 1) return day < today ? { ok: false, over: 0, text: DAY_PASSED } : { ok: true, over: 0, text: `${h.cards.length} jobs` }
     const [item] = itemsFor(h.cards, day, h.fromDay)
     const p = dropPreview(item.card, item.target, cellCardsOn, shown?.crews ?? [], today, dayHours)
     if (!p.ok) return p

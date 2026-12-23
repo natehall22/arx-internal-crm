@@ -47,6 +47,22 @@ export async function recordWorkOrderMoves(admin: SupabaseClient, orgId: string,
   }
 }
 
+/** Long enough for any Undo toast (it pauses under the pointer), short enough that an old tab cannot use it. */
+const UNDO_WINDOW_MS = 15 * 60_000
+
+/** Was this order moved `from` → `to` just now? Then putting it back is an Undo. False when the log cannot be read. */
+export async function justMoved(admin: SupabaseClient, orgId: string, workOrderId: string, from: string, to: string, now: Date = new Date()): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId)
+    .from('work_order_moves')
+    .select('id')
+    .eq('work_order_id', workOrderId)
+    .eq('from_date', from)
+    .eq('to_date', to)
+    .gte('moved_at', new Date(now.getTime() - UNDO_WINDOW_MS).toISOString())
+    .limit(1)
+  return !error && (data ?? []).length > 0
+}
+
 const ROLL_PAGE = 1000
 
 /** Roll moves (kind 'roll') of some work orders: the ONLY thing "Rolled N×" counts. Empty when the table is not there yet. */
