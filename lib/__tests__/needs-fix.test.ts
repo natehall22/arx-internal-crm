@@ -1,0 +1,121 @@
+/** "Fix it" links: every issue type's link, "is it fixed" through the rules that list it, "Already done", and page wiring. */
+import fs from 'fs'
+import path from 'path'
+
+import { FIX_ISSUES, canFix, fixOutcome, jobFixHref, type FixKey } from '@/lib/needs-fix'
+import { buildNeedsYouList } from '@/lib/needs-you-strip'
+import { isInstallPastDue, isJobAwaitingMaterials } from '@/lib/job-queue-rules'
+import { loadJobFixState } from '@/lib/needs-fix-server'
+import type { DataHealthReport, HealthProblemCode } from '@/lib/data-health'
+import type { Queue } from '@/lib/today'
+
+const world = {
+  job: { id: 'j1', status: 'sold', scheduled_date: null as string | null, materials_status: 'ordered', customer_id: 'c1' },
+  problems: [] as HealthProblemCode[],
+  invoices: [] as Array<{ jobId: string; dueAt: string; balanceCents: number }>,
+  fail: false,
+  hidden: false,
+}
+const problem = (code: HealthProblemCode, blocksPay = false) => ({ code, area: 'ops' as const, message: '', fixLabel: '', fixHref: '#', blocksPay })
+jest.mock('@/lib/data-health', () => {
+  const real = jest.requireActual('@/lib/data-health')
+  return {
+    ...real,
+    loadDataHealth: async () => {
+      if (world.fail) throw new Error('down')
+      return { generatedAt: '', count: 1, appointments: [], jobs: [{ kind: 'job', jobId: 'j1', jobNumber: '1', status: world.job.status, addressText: null, problems: world.problems.map((code) => ({ code, area: 'ops', message: '', fixLabel: '', fixHref: '#', blocksPay: false })) }] }
+    },
+  }
+})
+jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: world.job, error: null }) }) }) }) }) }))
+jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: true, canEditJobs: true }) }))
+jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: async () => true }))
+jest.mock('@/lib/category-scope', () => ({ categoryScopeOf: () => ({ limited: false }), jobHiddenFrom: async () => world.hidden }))
+jest.mock('@/lib/project-tools/org-today', () => ({ orgTodayYmd: async () => '2026-12-23' }))
+jest.mock('@/lib/job-materials-need', () => ({ loadMaterialsPolicy: async () => 'always', loadMaterialsNeed: async () => new Map() }))
+jest.mock('@/lib/job-collection-db', () => ({ jobCollections: async () => new Map() }))
+jest.mock('@/lib/service-billing-db', () => ({ loadUnpaidInvoices: async () => ({ rows: world.invoices, capped: false }) }))
+jest.mock('@/lib/today', () => ({ loadCrewNotDoneQueue: async () => ({ items: [] }) }))
+
+const owner = { id: 'u1', org_id: 'o1', role: 'admin', is_super_admin: true }
+const ops = { id: 'u2', org_id: 'o1', role: 'operations' }
+const state = (p: typeof owner | typeof ops = owner) => loadJobFixState({} as never, p.id, p as never, 'j1')
+
+beforeEach(() => {
+  world.job = { id: 'j1', status: 'sold', scheduled_date: null, materials_status: 'ordered', customer_id: 'c1' }
+  world.problems = []
+  world.invoices = []
+  world.fail = false
+  world.hidden = false
+})
+
+const caps = { edit: true, billing: true }
+const q = (id: string, itemId: string, over: Partial<Queue['items'][number]> = {}): Queue => ({ id, title: id, count: 1, empty: '', items: [{ id: itemId, title: 'Job 1', detail: '', href: `/ops/jobs/${itemId}`, ref: 'Job 1', note: '', ...over }] })
+const list = (queues: Queue[], health: DataHealthReport | null = null, c = caps) => buildNeedsYouList({ queues, health, strip: [], caps: c, names: new Map([['j1', 'Melony']]) })
+
+describe('links', () => {
+  it.each([
+    ['jobs-to-schedule', 'no_install_date'],
+    ['unscheduled-jobs', 'no_install_date'],
+    ['overdue-installs', 'install_past_due'],
+    ['orders-to-send', 'materials_to_order'],
+    ['awaiting-payment', 'awaiting_payment'],
+  ])('%s → %s', (queue, key) => {
+    expect(list([q(queue, 'j1')]).rows[0].action?.href).toBe(`/ops/jobs/j1?fix=${key}`)
+  })
+  it('crew not done links the job, not the work order; an overdue invoice links its job; one not due is no work', () => {
+    expect(list([q('crew-not-done', 'w9', { href: '/ops/jobs/j1' })]).rows[0].action?.href).toBe('/ops/jobs/j1?fix=crew_not_done')
+    expect(list([q('unpaid-invoices', 'i1', { jobId: 'j1', overdue: true })]).rows[0].action?.href).toBe('/ops/jobs/j1?fix=invoice_overdue')
+    expect(list([q('unpaid-invoices', 'i1', { jobId: 'j1' })]).rows).toEqual([])
+  })
+  it.each(Object.keys(FIX_ISSUES).filter((k) => !['no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done'].includes(k)))('data health %s', (code) => {
+    const health = { generatedAt: '', count: 1, appointments: [], jobs: [{ kind: 'job' as const, jobId: 'j1', jobNumber: '1', status: 'sold', addressText: null, problems: [problem(code as HealthProblemCode)] }] }
+    expect(list([], health).rows[0]).toMatchObject({ sentence: `Melony – ${FIX_ISSUES[code as FixKey].problem}`, action: { href: jobFixHref('j1', code as FixKey) } })
+  })
+  it('one row per job, overdue money first; nothing the person may not fix', () => {
+    const r = list([q('jobs-to-schedule', 'j1'), q('unpaid-invoices', 'i2', { jobId: 'j2', overdue: true }), q('orders-to-send', 'j1')])
+    expect(r.rows.map((x) => x.key)).toEqual(['job:j2', 'job:j1'])
+    expect(r.rows[1]).toMatchObject({ sentence: 'Melony – install has no date', detail: 'Job 1 · and 1 more on this job' })
+    expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows).toEqual([])
+    expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
+  })
+  it('every issue has a highlight target on the job page', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../app/ops/jobs/[id]/JobDetailClient.tsx'), 'utf8')
+    const marked = new Set(Array.from(src.matchAll(/data-fix="([^"]+)"/g)).flatMap((m) => m[1].split(' ')))
+    expect(Object.keys(FIX_ISSUES).filter((k) => !marked.has(k))).toEqual([])
+  })
+})
+
+describe('is it fixed', () => {
+  it('no install date: open until the date is saved, then already done', async () => {
+    let s = (await state())!
+    expect(fixOutcome('no_install_date', s)).toBe('open')
+    world.job.scheduled_date = '2027-01-05'
+    s = (await state())!
+    expect(fixOutcome('no_install_date', s)).toBe('done')
+  })
+  it('data health, queue predicates and invoices answer from their own rules', async () => {
+    world.job = { ...world.job, status: 'scheduled', scheduled_date: '2026-12-01', materials_status: 'not_ordered' }
+    world.problems = ['permit_pending', 'no_closer']
+    world.invoices = [{ jobId: 'j1', dueAt: '2026-12-01', balanceCents: 100 }, { jobId: 'other', dueAt: '2026-12-01', balanceCents: 100 }]
+    expect((await state())!.open.sort()).toEqual(['install_past_due', 'invoice_overdue', 'materials_to_order', 'no_closer', 'permit_pending'])
+    expect(isInstallPastDue(world.job, '2026-12-23')).toBe(true)
+    expect(isJobAwaitingMaterials(world.job)).toBe(true)
+  })
+  it('ops is never checked for (or told about) the owner’s codes', async () => {
+    world.problems = ['no_closer', 'permit_pending']
+    const s = (await state(ops))!
+    expect(s.open).toContain('permit_pending')
+    expect(s.open).not.toContain('no_closer')
+    expect(fixOutcome('no_closer', s)).toBe('none')
+  })
+  it('a failed read throws (never "fixed"); a field role or a hidden job gets nothing; a made-up key says nothing', async () => {
+    world.fail = true
+    await expect(state()).rejects.toThrow('down')
+    world.fail = false
+    expect(await state({ id: 'u3', org_id: 'o1', role: 'setter' })).toBeNull()
+    world.hidden = true
+    expect(await state()).toBeNull()
+    expect(fixOutcome('<script>', { open: [], checked: [] })).toBe('none')
+  })
+})

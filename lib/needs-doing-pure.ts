@@ -93,6 +93,3 @@ export function queuesToNeeds(queues: Queue[]): TodayNeeds {
   ranked.sort((a, b) => NEEDS_SEVERITY_ORDER[a.item.severity] - NEEDS_SEVERITY_ORDER[b.item.severity] || a.at - b.at)
   return { items: ranked.map((r) => r.item), more, upcoming }
 }
-
-/** Past this many rows the list gets group headings (one per queue); shorter lists stay flat. */
-export const NEEDS_GROUP_AFTER = 8

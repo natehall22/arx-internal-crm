@@ -8,6 +8,7 @@ import { loadOrgProfile } from '@/lib/org-profile'
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefsFor, loadDeal } from '@/lib/threads/get-thread'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { isFixKey } from '@/lib/needs-fix'
 
 /**
  * Old record URLs → the Customer File. Server-side lookups (next.config redirects can't hit the DB).
@@ -33,7 +34,7 @@ export function customerFileDefaultFor(role: string, profileId: string, env = pr
   return fileRedirectsEnabledFor(role, env) || profileId !== DEFAULT_INDUSTRY_PROFILE
 }
 
-type Target = { customerId: string; dealId: string; tab: 'sales' | 'job' | 'overview' }
+type Target = { customerId: string; dealId: string; tab: 'sales' | 'job' | 'overview'; query?: string }
 
 /** Only redirect into a file the person can actually open; otherwise the old page stays (no 404 for the closer assigned by appointment). */
 async function canOpen(admin: ReturnType<typeof createServiceClient>, profile: Parameters<typeof resolveThreadViewer>[1], dealId: string): Promise<boolean> {
@@ -47,7 +48,7 @@ async function canOpen(admin: ReturnType<typeof createServiceClient>, profile: P
 
 function go(route: string, role: string, t: Target): never {
   console.info('[customer-file] redirect', JSON.stringify({ route, role }))
-  redirect(`/c/${t.customerId}/d/${t.dealId}/${t.tab}`)
+  redirect(`/c/${t.customerId}/d/${t.dealId}/${t.tab}${t.query ?? ''}`)
 }
 
 /** A company not on the roofing profile has no old page to keep (Nathan, 2026-11-23). Roofing / nothing stored = false. */
@@ -105,7 +106,7 @@ export async function redirectProjectToFile(id: string) {
 }
 
 /** /ops/jobs/[id] (the page itself; orders, sheets, measure and run-sheet stay) → Job tab. */
-export async function redirectJobToFile(id: string) {
+export async function redirectJobToFile(id: string, fix?: unknown) {
   const { profile } = await requireAuth()
   if (!fileRedirectsEnabledFor(profile.role)) return
   const admin = createServiceClient()
@@ -115,7 +116,7 @@ export async function redirectJobToFile(id: string) {
   if (!project?.opportunity_id) return
   const { data: opp } = await admin.from('opportunities').select('id, customer_id').eq('id', project.opportunity_id).eq('org_id', profile.org_id).maybeSingle()
   if (!opp?.customer_id || !(await canOpen(admin, profile, opp.id))) return
-  go('/ops/jobs/[id]', profile.role, { customerId: opp.customer_id, dealId: opp.id, tab: 'job' })
+  go('/ops/jobs/[id]', profile.role, { customerId: opp.customer_id, dealId: opp.id, tab: 'job', query: isFixKey(fix) ? `?fix=${fix}` : '' })
 }
 
 /** /customers/[id] → the Customer File, where it is the default and the viewer can open it (else the old page stays). */

@@ -3,44 +3,65 @@
 import Link from 'next/link'
 import { useState } from 'react'
 
+import CloseOutAppointments from '@/components/ops/CloseOutAppointments'
+import FixPayPlanButton from '@/components/ops/FixPayPlanButton'
+import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
+import { ReminderVisitButton } from '@/components/reminders/ReminderVisitButton'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
-import { needsYouTotal, type NeedsYouStripItem } from '@/lib/needs-you-strip'
+import type { NeedsYouList, NeedsYouRow } from '@/lib/needs-you-strip'
 
-/**
- * Today's "Needs you" strip: counts that open the list behind them (lib/needs-you-strip.ts; every count is loaded and gated on the
- * server). Phone: one row per count (thumb-sized); wider screens: one row — two counts (three when wide), the rest behind "+N more".
- * Nothing to show = nothing drawn.
- */
-export function NeedsYouStrip({ items }: { items: NeedsYouStripItem[] }) {
-  const [all, setAll] = useState(false)
-  if (items.length === 0) return null
-  const total = needsYouTotal(items)
+export const NEEDS_YOU_SHOWN = 5
+
+function Row({ row }: { row: NeedsYouRow }) {
   return (
-    <section aria-label="Needs you" className="rounded-ui border border-amber-200 bg-amber-50 px-4 py-3">
-      <h2 className="text-ui-lg font-bold text-ink">{total} {total === 1 ? 'thing needs' : 'things need'} you</h2>
-      <ul className={cn('mt-2 flex flex-col sm:flex-row sm:gap-2', all && 'sm:flex-wrap')}>
-        {items.map((i, n) => {
-          const body = (
-            <>
-              <span className={cn('inline-flex h-7 min-w-[1.75rem] items-center justify-center rounded-full px-2 text-ui-sm font-bold tabular-nums', i.tone === 'bad' ? 'bg-red-700 text-white' : 'bg-amber-800 text-white')}>{i.count}</span>
-              <span className={cn('flex-1 font-medium text-ink', !all && 'sm:truncate')}>{i.label}</span>
-              {i.href ? <span aria-hidden="true" className="text-ink-muted sm:hidden">›</span> : null}
-            </>
-          )
-          const cls = 'flex min-h-tap items-center gap-3 border-t border-amber-200 py-1 sm:rounded-ui sm:border sm:bg-surface sm:px-3'
-          return (
-            <li key={i.key} className={cn('sm:min-w-0', !all && n >= 3 && 'sm:hidden', !all && n === 2 && 'sm:hidden lg:list-item')}>
-              {i.href ? <Link href={i.href} className={cn(cls, 'hover:underline')}>{body}</Link> : <div className={cls}>{body}</div>}
-            </li>
-          )
-        })}
-        {!all && items.length > 2 ? <li className="hidden shrink-0 sm:block lg:hidden"><MorePill count={items.length - 2} onClick={() => setAll(true)} /></li> : null}
-        {!all && items.length > 3 ? <li className="hidden shrink-0 lg:block"><MorePill count={items.length - 3} onClick={() => setAll(true)} /></li> : null}
-      </ul>
-    </section>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 sm:flex-nowrap" data-needs-row={row.key}>
+      <span aria-hidden="true" className={cn('h-2.5 w-2.5 shrink-0 rounded-full', row.rank <= 1 ? 'bg-red-700' : row.rank === 2 ? 'bg-amber-700' : 'bg-gray-400')} />
+      <span className="flex min-w-0 flex-1 basis-40 flex-col">
+        <span className="break-words font-semibold text-ink">{row.sentence}</span>
+        {row.detail ? <span className="break-words text-ui-sm text-ink-muted">{row.detail}</span> : null}
+      </span>
+      <span className="ml-auto flex flex-wrap items-center gap-2">
+        {row.action ? <Button asChild variant="secondary"><Link href={row.action.href}>{row.action.label}</Link></Button> : null}
+        {row.planFix ? <FixPayPlanButton {...row.planFix} /> : null}
+        {row.reminder?.visit ? <ReminderVisitButton reminderId={row.reminder.id} {...row.reminder.visit} /> : null}
+        {row.reminder ? <ReminderDoneButton id={row.reminder.id} /> : null}
+      </span>
+    </li>
   )
 }
 
-function MorePill({ count, onClick }: { count: number; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="inline-flex min-h-tap items-center whitespace-nowrap rounded-full border border-amber-200 bg-surface px-3 font-semibold text-ink hover:underline">+{count} more</button>
+/**
+ * Today's ONE "Needs you" list (lib/needs-you-strip.ts `buildNeedsYouList`): a sentence and one button each, most urgent first,
+ * five on screen and "See all (N)". Every row is decided and gated on the server.
+ */
+export function NeedsYouStrip({ list, empty }: { list: NeedsYouList; empty?: React.ReactNode }) {
+  const [all, setAll] = useState(false)
+  const { rows, upcoming, more, total, hiddenOldAppointments } = list
+  if (total === 0 && upcoming.length === 0 && hiddenOldAppointments === 0) return empty ? <>{empty}</> : null
+  const shown = all ? rows : rows.slice(0, NEEDS_YOU_SHOWN)
+  const hasMore = rows.length > NEEDS_YOU_SHOWN || more.length > 0 || hiddenOldAppointments > 0
+  return (
+    <section aria-label="Needs you" className="rounded-ui border border-amber-200 bg-surface px-4 py-3">
+      <h2 className="text-ui-lg font-bold text-ink">{total === 0 ? 'Needs you' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
+      <ul className="mt-1 divide-y divide-surface-line">{shown.map((r) => <Row key={r.key} row={r} />)}</ul>
+      {all ? (
+        <>
+          {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink-muted">+ {m.count} more in {m.group}</p>)}
+          {hiddenOldAppointments > 0 ? <CloseOutAppointments hidden={hiddenOldAppointments} /> : null}
+        </>
+      ) : null}
+      {hasMore ? (
+        <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="mt-1 inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-2">
+          {all ? 'Show less' : `See all (${total})`}
+        </button>
+      ) : null}
+      {upcoming.length > 0 ? (
+        <details>
+          <summary className="min-h-tap cursor-pointer py-2 text-ui-sm font-semibold text-ink">Upcoming ({upcoming.length})</summary>
+          <ul className="divide-y divide-surface-line">{upcoming.map((r) => <Row key={r.key} row={r} />)}</ul>
+        </details>
+      ) : null}
+    </section>
+  )
 }

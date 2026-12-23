@@ -61,7 +61,8 @@ import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
 import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_STATUSES, HARNESS_SETTER_DIRECTORY } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
-import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
+import { buildNeedsYouList, buildNeedsYouStrip } from '@/lib/needs-you-strip'
+import type { HealthProblemCode } from '@/lib/data-health'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
 import type { CardData as TodayCardData } from '@/lib/dashboard-cards'
@@ -158,8 +159,7 @@ import { HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_CUSTOMER_DOCUMENTS }
 import type { CustomFieldDefinition } from '@/lib/custom-fields'
 import type { Property } from '@/lib/properties'
 import { visibleSettingsGroups } from '@/lib/settings-registry'
-import { NeedsDoingList } from '@/components/today/NeedsDoingList'
-import { queuesToNeeds } from '@/lib/needs-doing-pure'
+import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { PageShell } from '@/components/ui/page-shell'
 import { Button } from '@/components/ui/button'
@@ -532,6 +532,12 @@ const HARNESS_HOME_EMPTY: TodayCardData[] = [
   { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 0, goal: null },
 ]
 
+/** Data-health rows for the harness's Needs you list (made-up jobs). */
+function harnessHealth() {
+  const job = (jobId: string, jobNumber: string, codes: HealthProblemCode[]) => ({ kind: 'job' as const, jobId, jobNumber, status: 'sold', addressText: null, problems: codes.map((code) => ({ code, area: 'ops' as const, message: '', fixLabel: '', fixHref: '#', blocksPay: code === 'completed_no_costs' })) })
+  return { generatedAt: '', count: 3, appointments: [], jobs: [job('j1', '26-0040', ['permit_pending', 'materials_not_ordered']), job('j2', '26-0031', ['completed_no_costs']), job('j3', '26-0044', ['crew_past_due'])] }
+}
+
 function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', empty = false) {
   const now = new Date('2026-12-21T19:00:00Z')
   const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
@@ -588,7 +594,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '#' },
   ]) } : null
   const summary = empty ? '' : lead ? '3 on a job · 7 things need you' : role === 'office' ? '4 jobs today · 1 not assigned · 3 on a job · 2 things need you' : ''
-  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
+  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesFolded={role !== 'field'} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} needs={buildNeedsYouList({ queues: [], health: empty || role === 'field' || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true } })} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
 export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } }) {
@@ -1167,7 +1173,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Today</h1>
           <StatTiles tiles={[{ label: 'Sits this week', value: 4, compare: { current: 4, previous: 3, vs: 'vs last week' } }, { label: 'Sales this week', value: 2, compare: { current: 2, previous: 2, vs: 'vs last week' } }]} />
-          <NeedsDoingList needs={queuesToNeeds(HARNESS_QUEUES)} />
+          <NeedsYouStrip list={buildNeedsYouList({ queues: HARNESS_QUEUES, health: null, strip: [], caps: { edit: true, billing: true } })} />
         </div>
       )
     case 'page-shell':

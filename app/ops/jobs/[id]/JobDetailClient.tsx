@@ -16,6 +16,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
+import FixSpotlight from '@/components/needs-you/FixSpotlight'
 import JobTradesCard, { type JobTradeView } from '@/components/ops/JobTradesCard'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
@@ -719,6 +720,10 @@ export default function JobDetailClient({
   const openNewChangeOrder = useCallback(() => {
     openSection('money')
     setChangeOrderOpenSignal((n) => n + 1)
+  }, [openSection])
+  const openFixSpot = useCallback((el: HTMLElement) => {
+    const tab = el.closest('[data-job-tab]')?.getAttribute('data-job-tab')
+    if (tab) openSection(tab as JobTab)
   }, [openSection])
   const toggleJobTab = useCallback((tab: JobTab) => {
     tabChosen.current = true
@@ -1824,7 +1829,7 @@ export default function JobDetailClient({
           </div>
 
           {/* Desktop: one primary CTA + outlined secondaries + More (pause/delete) */}
-          <div className="hidden lg:flex flex-wrap items-center gap-2 pt-4 border-t">
+          <div className="hidden lg:flex flex-wrap items-center gap-2 pt-4 border-t" data-fix="crews_done_job_open paid_not_marked_collected">
             {(() => {
               const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
               const wfOpts = {
@@ -1898,8 +1903,10 @@ export default function JobDetailClient({
           </div>
         </div>
 
+        <FixSpotlight jobId={job.id} open={openFixSpot} />
+
         {/* Mobile Quick Actions — same workflow priority as desktop; kept above every banner too. */}
-        <div className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4">
+        <div className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4" data-fix="crews_done_job_open paid_not_marked_collected">
           <div className="flex flex-col gap-2">
             {(() => {
               const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
@@ -2171,7 +2178,7 @@ export default function JobDetailClient({
                 </div>
               )}
               {materialsStep && (
-                <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
+                <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status" data-fix="materials_not_ordered materials_to_order">
                   <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
                   <p className={`text-xl font-bold ${materialsState.color}`}>
                     {materialsState.label}
@@ -2228,7 +2235,7 @@ export default function JobDetailClient({
 
           <div className="contents">
             {/* CREWS TAB — Schedule & Crews: one row per trade (roofing, gutters, siding…) */}
-            <div data-job-tab="crews" className={onTab('crews')} style={ord(2, 'crews')}>
+            <div data-job-tab="crews" className={onTab('crews')} style={ord(2, 'crews')} data-fix="no_install_date install_past_due crew_past_due crew_not_done trade_done_no_photos">
               <JobTradesCard
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
@@ -2271,7 +2278,7 @@ export default function JobDetailClient({
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (
-              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')}>
+              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')} data-fix="no_signed_contract missing_commission_base commission_base_mismatch sale_amount_mismatch no_deal_linked">
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Financials</h2>
@@ -2472,7 +2479,7 @@ export default function JobDetailClient({
             )}
 
             {job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) && (
-              <div data-job-tab="money" id="payroll-attribution-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(6, 'money')}>
+              <div data-job-tab="money" id="payroll-attribution-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(6, 'money')} data-fix="no_closer no_setter self_gen_setter_conflict">
                 <PayrollAttributionEditor
                   opportunityId={job.payroll_attribution.opportunity_id}
                   initial={job.payroll_attribution}
@@ -2490,7 +2497,7 @@ export default function JobDetailClient({
               </div>
             ) : null}
 
-            <div data-job-tab="money" id="payments-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(3, 'money')}>
+            <div data-job-tab="money" id="payments-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(3, 'money')} data-fix="awaiting_payment collected_but_short">
               {canViewJobBilling ? (
                 <JobPaymentsCard
                   jobId={job.id}
@@ -2510,7 +2517,7 @@ export default function JobDetailClient({
             </div>
 
             {canViewJobBilling && (
-              <div data-job-tab="money" id="invoices-section" className={onTab('money')} style={ord(4, 'money')}>
+              <div data-job-tab="money" id="invoices-section" className={onTab('money')} style={ord(4, 'money')} data-fix="invoice_overdue">
                 <JobInvoicesCard
                   jobId={job.id}
                   saleAmount={job.sale_amount}
@@ -2531,7 +2538,7 @@ export default function JobDetailClient({
               </div>
             )}
 
-            <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} style={ord(7, 'money')}>
+            <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} style={ord(7, 'money')} data-fix="completed_no_costs">
               {jobMaterialsCard}
             </div>
             <div data-job-tab="money" id="job-files-workspace-section" className={onTab('money')} style={ord(8, 'money')}>
@@ -2596,7 +2603,7 @@ export default function JobDetailClient({
 
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
+            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')} data-fix="permit_pending">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-2">Permit</h2>
               <p className="text-sm text-[#2c2c2a] mb-3">
                 {!job.permit_required

@@ -12,16 +12,15 @@ import type { TodayCrewRow } from '@/lib/today-crews-view'
 import { PageHeader } from '@/components/ui/page-header'
 import { cn } from '@/lib/cn'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import type { NeedsYouStripItem } from '@/lib/needs-you-strip'
+import type { NeedsYouList } from '@/lib/needs-you-strip'
 import type { TeamPerson } from '@/lib/team-status-server'
 import { withStarts, type HomeShortcut, type QuickCreateData } from '@/lib/home-actions'
 
 /**
  * The top of Today (2026-12-22, approved layouts Main / PhoneToday): the company's date and a greeting with a one-line summary, the
- * role's number cards, the "Needs you" strip, Financial performance, the Operations pulse (or "Today's crews") and "Team right now". Phone: Needs you before the numbers; wider screens: the numbers
- * first. Pure markup: the page decides every number and who sees what (lib/today-cards-server.ts, lib/team-status-server.ts).
+ * role's number cards, the "Needs you" strip, Financial performance, the Operations pulse (or "Today's crews") and "Team right now". Pure markup: the page decides every number and who sees what (lib/today-cards-server.ts, lib/team-status-server.ts).
  */
-export function TodayTop({ eyebrow, greeting, summary, actions, actionsBelowOnPhone = false, tiles, tilesLabel, strip, team, crews, performance, pulse, quickCreate, shortcuts, logoHref, setup }: {
+export function TodayTop({ eyebrow, greeting, summary, actions, actionsBelowOnPhone = false, tiles, tilesFolded = false, tilesLabel, needs, needsEmpty, team, crews, performance, pulse, quickCreate, shortcuts, logoHref, setup }: {
   eyebrow: string
   greeting: string
   summary?: string
@@ -29,8 +28,11 @@ export function TodayTop({ eyebrow, greeting, summary, actions, actionsBelowOnPh
   /** Phone: draw the secondary actions under the numbers, so the numbers start on the first screen (role cards only). */
   actionsBelowOnPhone?: boolean
   tiles: StatTile[]
+  /** Role cards: the numbers are closed until asked for. */
+  tilesFolded?: boolean
   tilesLabel: string
-  strip: NeedsYouStripItem[]
+  needs: NeedsYouList | null
+  needsEmpty?: ReactNode
   team: TeamPerson[] | null
   crews?: { rows: TodayCrewRow[]; total: number } | null
   /** Today's panels (on the viewer's card list, cut on the server). The pulse takes the place of Today's crews. */
@@ -60,11 +62,15 @@ export function TodayTop({ eyebrow, greeting, summary, actions, actionsBelowOnPh
         />
       </div>
       {setup}
-      <div className="flex flex-col gap-4">
-        {tiles.length > 0 ? <section aria-label={tilesLabel} className="order-2 sm:order-1"><StatTiles tiles={withStarts(tiles, quickCreate)} /></section> : null}
-        {strip.length > 0 ? <div className="order-1 sm:order-2"><NeedsYouStrip items={strip} /></div> : null}
-        {below ? <div className="order-3 flex flex-wrap gap-2 sm:hidden">{actions}</div> : null}
-      </div>
+      {/* What needs you comes first; numbers that are nowhere else sit folded under it. */}
+      {needs ? <NeedsYouStrip list={needs} empty={needsEmpty} /> : null}
+      {tiles.length > 0 && tilesFolded ? (
+        <details>
+          <summary className="min-h-tap cursor-pointer py-2 font-semibold text-ink">{tilesLabel}</summary>
+          <section aria-label={tilesLabel} className="mt-2"><StatTiles tiles={withStarts(tiles, quickCreate)} /></section>
+        </details>
+      ) : tiles.length > 0 ? <section aria-label={tilesLabel}><StatTiles tiles={withStarts(tiles, quickCreate)} /></section> : null}
+      {below ? <div className="flex flex-wrap gap-2 sm:hidden">{actions}</div> : null}
       {shortcuts ? <HomeShortcuts items={shortcuts} /> : null}
       {performance ? <FinancialPerformance data={performance} /> : null}
       {pulse || crews || team ? (

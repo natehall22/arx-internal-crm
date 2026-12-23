@@ -144,12 +144,12 @@ describe('Operations pulse', () => {
 
   it('on Today the pulse takes the place of Today’s crews (one list, never two)', () => {
     const crews = { rows: pulse().rows, total: 2 }
-    const { unmount } = render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" strip={[]} team={null} crews={crews} pulse={pulse()} performance={perf()} />)
+    const { unmount } = render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" needs={null} team={null} crews={crews} pulse={pulse()} performance={perf()} />)
     expect(screen.queryByRole('region', { name: "Today's crews" })).toBeNull()
     expect(screen.getByRole('region', { name: 'Operations pulse' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Financial performance' })).toBeTruthy()
     unmount()
-    render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" strip={[]} team={null} crews={crews} />)
+    render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" needs={null} team={null} crews={crews} />)
     expect(screen.getByRole('region', { name: "Today's crews" })).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Financial performance' })).toBeNull()
   })

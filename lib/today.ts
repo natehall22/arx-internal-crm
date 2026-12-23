@@ -3,7 +3,7 @@
  * capped and every row links straight to where the work is done. One definition per queue — the owner view is the same
  * queues counted org-wide, "exceptions only".
  */
-import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
+import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, ORDER_MATERIALS_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -41,7 +41,9 @@ export type TodayKind = 'setter' | 'ops' | 'owner' | 'closer' | 'crew'
  */
 export type QueueItem = { id: string; title: string; detail: string; href: string; ref: string; note: string; phone?: string | null; /** A reminder row: the card shows a Done button for it. */ reminderId?: string
   /** A reminder about a customer / property when the viewer may make visits: what the "Make a visit" sheet starts with. */
-  visit?: { customerId: string; propertyId: string | null; date: string; today: string; text: string } }
+  visit?: { customerId: string; propertyId: string | null; date: string; today: string; text: string }
+  /** An invoice row on a job: what the Needs you list needs to link to the spot (lib/needs-you-strip.ts). */
+  jobId?: string; overdue?: boolean }
 export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number }
 
 export function todayKindFor(args: { role: string | null | undefined; isSuperuser: boolean; canJobBoard: boolean; customRoleName?: string | null; customRoleDisplayName?: string | null }): TodayKind {
@@ -341,8 +343,8 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
     jobsToScheduleQueue(admin, orgId, (n) => base().in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n)),
     // Roofing: unchanged (8 rows + the count). Per job: a wider read, narrowed below to the jobs that need materials.
     perJob
-      ? admin.from('production_jobs').select(toOrderCols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled').in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(1000)
-      : base().in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
+      ? admin.from('production_jobs').select(toOrderCols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled').in('status', [...ORDER_MATERIALS_STATUSES]).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(1000)
+      : base().in('status', [...ORDER_MATERIALS_STATUSES]).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
     base().eq('status', AWAITING_PAYMENT_STATUS).order('sale_date', { ascending: true }).limit(LIST_CAP),
   ])
   ;[toOrderRaw, awaiting].forEach(ok)
@@ -744,7 +746,7 @@ export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: stri
       const late = due ? dayNumber(today) - dayNumber(due) : 0
       const when = !due ? 'no due date' : late > 0 ? `${late} day${late === 1 ? '' : 's'} overdue` : late === 0 ? 'due today' : `due ${formatDateShort(due)}`
       const note = [opts.money ? `${formatCents(r.balanceCents)} owed` : null, when].filter(Boolean).join(' · ')
-      return { id: r.id, title: r.customerName, detail: note, href: `/invoices/${r.id}/print`, ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`, note }
+      return { id: r.id, title: r.customerName, detail: note, href: `/invoices/${r.id}/print`, ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`, note, ...(r.jobId ? { jobId: r.jobId } : {}), ...(late > 0 ? { overdue: true } : {}) }
     }),
   }
 }

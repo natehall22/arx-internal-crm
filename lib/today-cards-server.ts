@@ -39,6 +39,8 @@ export type TodayKpis = {
   /** Today's panels on this person's list (each already cut by the card rules; null = not on it, not allowed, or failed). */
   performance: PerformanceData | null
   pulse: PulseData | null
+  /** Card keys this person's Dashboard already shows: those numbers leave Today. */
+  onDashboard: string[]
 }
 
 /**
@@ -80,10 +82,12 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
     const t = c ? todayTile(c, { marginTarget: settings.marginTarget, href: TODAY_CARD_HREF[card.key] }) : null
     return t ? [t] : []
   })
+  // A failed read keeps every number on Today (folded), never drops one.
+  const onDashboard = await roleDashboardKeys(admin, profile, orgSettings, features, viewer).catch(() => [] as string[])
   const performance = byKey.get('financial-performance')
   const pulse = byKey.get('operations-pulse')
   return {
-    role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials,
+    role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials, onDashboard: Array.from(onDashboard),
     performance: performance?.kind === 'performance' ? performance : null,
     pulse: pulse?.kind === 'pulse' ? pulse : null,
   }

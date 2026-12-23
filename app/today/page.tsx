@@ -9,8 +9,6 @@ import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
 import { loadWaitingForSignature } from '@/lib/signing/waiting'
-import NeedsYouList from '@/components/ops/NeedsYouList'
-import { NeedsDoingList } from '@/components/today/NeedsDoingList'
 import type { StatTile } from '@/components/ui/stat-tiles'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -38,12 +36,13 @@ import { hasFinancials } from '@/lib/financials-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadNeedsYouStrip, loadTodayKpis } from '@/lib/today-cards-server'
-import { needsYouTotal } from '@/lib/needs-you-strip'
+import { buildNeedsYouList } from '@/lib/needs-you-strip'
+import { loadFixCaps, loadJobNames } from '@/lib/needs-fix-server'
 import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
-import { loadTodayQueues, queuesToNeeds, resolveTodayViewer } from '@/lib/needs-doing'
+import { loadTodayQueues, resolveTodayViewer } from '@/lib/needs-doing'
 import { loadHomeActions } from '@/lib/home-server'
 import { shortcutsFor, type ShortcutCount } from '@/lib/home-actions'
 
@@ -102,7 +101,7 @@ export default async function TodayPage() {
     canOpenBillingPromise,
     crewsPromise,
   ])
-  const { queues, needsYou, needsYouAudience } = todayQueues
+  const { queues, needsYou } = todayQueues
   // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
   const stripPromise = loadNeedsYouStrip(admin, profile, {
     kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: kpis?.financials ?? false,
@@ -151,7 +150,12 @@ export default async function TodayPage() {
   const jobsToday = tileValue('jobs-today')
   const notAssigned = tileValue('office-not-assigned')
   const onJob = team ? team.people.filter((p) => p.status.tier === 'on_job' || p.status.tier === 'on_break').length : null
-  const needsCount = needsYouTotal(strip)
+  // The one "Needs you" list: the same loads as above, one sentence and one button per record.
+  // A failed caps read links nothing that needs a permission.
+  const caps = kind === 'owner' || kind === 'ops' ? await loadFixCaps(admin, authUser.id, profile as never).catch(() => ({ edit: false, billing: false })) : { edit: false, billing: false }
+  const jobIds = [...(needsYou?.jobs.map((j) => j.jobId) ?? []), ...queues.flatMap((q) => q.items.flatMap((i) => (i.jobId ? [i.jobId] : i.href.startsWith('/ops/jobs/') ? [i.href.slice('/ops/jobs/'.length)] : [])))]
+  const needs = buildNeedsYouList({ queues, health: needsYou, names: await loadJobNames(admin, profile.org_id, jobIds), strip, caps, canFixPayPlans: isOwnerProfile(profile) })
+  const needsCount = needs.total
   const summary = [
     jobsToday !== null ? `${jobsToday} ${jobsToday === 1 ? orgProfile.terms.job.toLowerCase() : orgProfile.terms.jobs.toLowerCase()} today` : null,
     notAssigned ? `${notAssigned} not assigned` : null,
@@ -187,17 +191,12 @@ export default async function TodayPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
-        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} actionsBelowOnPhone={!!kpis} tiles={tiles} tilesLabel={kpis ? 'Your numbers' : 'This week'} strip={strip} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }} shortcuts={shortcuts} logoHref={logoHref} setup={finishSetup ? <FinishSetupCard items={finishSetup} /> : null} />
+        <TodayTop eyebrow={hello.dateLabel} greeting={hello.greeting} summary={summary} actions={actions} actionsBelowOnPhone={!!kpis} tiles={kpis ? tiles.filter((x) => !kpis.onDashboard.includes(x.key ?? '')) : tiles} tilesFolded={!!kpis} tilesLabel={kpis ? 'Your numbers' : 'This week'} needs={needs} needsEmpty={kind === 'owner' ? <EmptyState title="All clear" body={orgProfile.today.allClear ?? "No exceptions: every appointment has an outcome, every sold job has a date, nothing is stuck."} /> : undefined} team={team?.people ?? null} crews={crews} performance={kpis?.performance ?? null} pulse={kpis?.pulse ?? null} quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }} shortcuts={shortcuts} logoHref={logoHref} setup={finishSetup ? <FinishSetupCard items={finishSetup} /> : null} />
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
         <WaitingForSignatureCard items={signatures.items} total={signatures.total} mayOpenForms={signatures.mayOpenForms} maySend={signatures.maySend} />
-        {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
-        <NeedsDoingList
-          needs={queuesToNeeds(queues)}
-          empty={kind === 'owner' && (!needsYou || needsYou.count === 0) ? <EmptyState title="All clear" body={orgProfile.today.allClear ?? "No exceptions: every appointment has an outcome, every sold job has a date, nothing is stuck."} /> : undefined}
-        />
       </main>
     </div>
   )

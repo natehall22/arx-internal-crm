@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test'
+
+/**
+ * "Fix it" links (lib/needs-fix.ts): open a job with ?fix=, the spot is highlighted and focused below the header, it stays
+ * until the rule passes, and clears after the save that fixes it. A fix already made says "Already done". The harness renders
+ * the real job page; /api is mocked, with the fix check answering from whether the permit has been saved.
+ */
+async function mock(page: import('@playwright/test').Page, state: { fixed: boolean; status?: number }) {
+  await page.route('**/api/**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }))
+  await page.route('**/api/needs-you/fix**', (route) => route.fulfill({ status: state.status ?? 200, contentType: 'application/json', body: JSON.stringify({ open: state.fixed ? [] : ['permit_pending'], checked: ['permit_pending', 'no_install_date'] }) }))
+  await page.route('**/api/ops/jobs/*/permit', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
+    state.fixed = true
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+  })
+}
+
+test('the spot is highlighted, stays while broken, and clears once fixed', async ({ page }) => {
+  await mock(page, { fixed: false })
+  await page.goto('/dev-harness/job-page?fix=permit_pending')
+  const spot = page.locator('[data-fix~="permit_pending"]')
+  await expect(spot).toHaveAttribute('data-fix-on', 'open')
+  await expect(spot).toHaveAttribute('data-fix-label', 'Needs permit approval')
+  await expect(spot).toBeInViewport()
+  await expect(spot).toBeFocused()
+  // A tap on the spot (not a fix) leaves the highlight on.
+  await spot.getByRole('heading', { name: 'Permit' }).click()
+  await page.waitForTimeout(800)
+  await expect(spot).toHaveAttribute('data-fix-on', 'open')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/highlight-${test.info().project.name}.png` })
+  await spot.getByRole('button', { name: 'No permit needed' }).click()
+  await expect(page.getByTestId('fix-note')).toHaveText('Fixed')
+  await expect(spot).not.toHaveAttribute('data-fix-on', /.*/, { timeout: 10_000 })
+})
+
+test('already fixed by someone else: says so, no highlight', async ({ page }) => {
+  await mock(page, { fixed: true })
+  await page.goto('/dev-harness/job-page?fix=permit_pending')
+  await expect(page.getByTestId('fix-note')).toHaveText('Already done')
+  await expect(page.locator('[data-fix-on]')).toHaveCount(0)
+})
+
+test('no access, or a made-up key: the page just opens', async ({ page }) => {
+  await mock(page, { fixed: false, status: 403 })
+  await page.goto('/dev-harness/job-page?fix=permit_pending')
+  await expect(page.getByText('26-0042').first()).toBeVisible()
+  await page.goto('/dev-harness/job-page?fix=%3Cscript%3E')
+  await expect(page.getByText('26-0042').first()).toBeVisible()
+  await expect(page.locator('[data-fix-on]')).toHaveCount(0)
+  await expect(page.getByTestId('fix-note')).toHaveCount(0)
+})

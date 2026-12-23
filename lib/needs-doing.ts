@@ -164,7 +164,7 @@ export async function loadTodayQueues(
 // is not here (no second query is written for it). Design: design-main-pages.md 0.1.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export { NEEDS_SEVERITY_ORDER, NEEDS_GROUP_AFTER, queuesToNeeds, sortNeeds, type NeedsItem, type NeedsSeverity, type TodayNeeds } from '@/lib/needs-doing-pure'
+export { NEEDS_SEVERITY_ORDER, queuesToNeeds, sortNeeds, type NeedsItem, type NeedsSeverity, type TodayNeeds } from '@/lib/needs-doing-pure'
 import { sortNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
 
 export type RecordNeedsScope = { customerId: string; dealId?: string | null; jobId?: string | null }

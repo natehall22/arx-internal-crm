@@ -1,4 +1,4 @@
-import { NEEDS_GROUP_AFTER, queuesToNeeds } from '@/lib/needs-doing-pure'
+import { queuesToNeeds } from '@/lib/needs-doing-pure'
 import type { Queue } from '@/lib/today'
 
 const item = (id: string, over: Partial<Queue['items'][number]> = {}) => ({ id, title: `T-${id}`, detail: `D-${id}`, href: `/x/${id}`, ref: 'R', note: '', ...over })
@@ -34,10 +34,6 @@ describe('Today as one ranked list', () => {
     expect(n.more).toEqual([{ group: 'Q unsigned-proposals', count: 8 }])
     expect(n.upcoming.map((i) => i.queueItem?.id)).toEqual(['u'])
     expect(n.upcoming[0].severity).toBe('soon')
-  })
-
-  it('group headings are for long lists only', () => {
-    expect(NEEDS_GROUP_AFTER).toBe(8)
   })
 })
 

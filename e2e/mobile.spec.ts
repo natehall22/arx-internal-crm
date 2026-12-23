@@ -1714,11 +1714,12 @@ const SCREENS: Screen[] = [
     states: [{ name: 'saved', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).click(); await p.waitForSelector('text=You can go back to Claude now.') } }] },
   { name: 'settings-hub', path: '/dev-harness/settings-hub', ready: 'text=People & access',
     states: [{ name: 'searching', run: async (p) => { await p.getByRole('searchbox').fill('commission'); await p.waitForTimeout(200) } }] },
-  // Tickers on top (with the vs-last-week change), then the one ranked Needs doing list.
-  { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Needs doing' },
+  // Tickers on top (with the vs-last-week change), then the one ranked Needs you list.
+  { name: 'today-queues', path: '/dev-harness/today', ready: 'text=things need you' },
   // The home screens' top: greeting, Quick create, number tiles with the month's line, shortcut tiles; and a company with nothing yet.
   { name: 'today-home', path: '/dev-harness/today-owner', ready: 'text=Quick create',
     states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }, { name: 'bottom-nav-clears-numbers', run: async (p) => {
+      await p.locator('summary', { hasText: 'Your numbers' }).click()
       // The real viewport, not a full-page picture: every number tile can be scrolled clear of the fixed bottom bar.
       const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
       if (!bar) throw new Error('no bottom bar')
@@ -1734,14 +1735,16 @@ const SCREENS: Screen[] = [
       if (last && last.y + last.height > bar.y) throw new Error('the bottom bar covers the numbers at the end of the page')
     } }] },
   { name: 'today-first-screen', path: '/dev-harness/today-owner', ready: 'text=Quick create',
-    states: [{ name: 'numbers-on-first-screen', run: async (p) => {
+    states: [{ name: 'needs-you-on-first-screen', run: async (p) => {
       await p.evaluate(() => window.scrollTo(0, 0))
       const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
-      const tile = await p.locator('section[aria-label="Your numbers"] .home-card').first().boundingBox()
+      const first = await p.locator('[data-needs-row]').first().boundingBox()
       const create = await p.getByRole('button', { name: '+ Quick create' }).boundingBox()
-      if (!bar || !tile || !create) throw new Error('bar, tile or Quick create missing')
-      if (tile.y > bar.y - 24) throw new Error(`no number on the first screen (tile at ${tile.y}, bar at ${bar.y})`)
+      if (!bar || !first || !create) throw new Error('bar, first row or Quick create missing')
+      if (first.y > bar.y - 24) throw new Error(`no Needs you row on the first screen (row at ${first.y}, bar at ${bar.y})`)
       if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
+      if ((await p.locator('[data-needs-row]').count()) !== 5) throw new Error('five rows before See all')
+      await p.getByRole('button', { name: /See all \(\d+\)/ }).click()
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
   { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
