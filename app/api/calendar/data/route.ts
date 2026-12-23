@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
 import { loadCalendarProfile } from '@/lib/calendar-profile'
 import { fetchSalesCalendarSlice, loadCalendarDealNames, type DealNameReader } from '@/lib/calendar-sales'
-import { chunks } from '@/lib/id-chunks'
+import { readCalendarDealNames } from '@/lib/calendar-deal-names'
 import { deriveCalendarAccess } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createRequestScopedClient, getRequestAccessToken } from '@/lib/supabase/request-client'
@@ -83,18 +83,9 @@ export async function GET(req: NextRequest) {
 
     // Deal NAMES for people on the company-wide calendar come from the service client (company-pinned, name only): a closer's own token
     // reads only their own deals since closer_own_records (migration 202612220237), which would blank labels the app lets them see.
-    // Same rule as POST /api/calendar/deal-names. Everyone else reads names with their own token, as before.
-    const serviceDb = orgDb(createServiceClient(), profile.org_id)
+    // Same reader as POST /api/calendar/deal-names, limited to what their calendar level covers. Everyone else reads with their own token.
     const dealNameReader: DealNameReader | undefined = canAccessTeamCalendar
-      ? async (ids) => {
-          const names: Record<string, string> = {}
-          for (const part of chunks(ids)) {
-            const { data, error } = await serviceDb.from('opportunities').select('id, name').in('id', part)
-            if (error) throw new Error(error.message)
-            for (const o of (data ?? []) as Array<{ id: string; name: string | null }>) names[o.id] = o.name || ''
-          }
-          return names
-        }
+      ? (ids) => readCalendarDealNames(createServiceClient(), profile, calendarAccess, ids)
       : undefined
 
     const { rows: calendarRows, error: calendarError } = await fetchSalesCalendarSlice(userClient, {
