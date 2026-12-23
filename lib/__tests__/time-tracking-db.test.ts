@@ -549,10 +549,30 @@ describe('backdated taps (security audit M1)', () => {
     expect(db.tables.time_tap_holds.map((h) => h.status)).toEqual(['waiting', 'waiting'])
     // Fixed, and Larry was already written by an earlier try that died part-way: Apply adds only Carla.
     db.tables.time_entries = db.tables.time_entries.filter((e) => e.id !== 'typed1')
-    db.tables.time_entries.push({ id: 'done-larry', org_id: 'org1', user_id: U1, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString(), removed_at: null, review_note: 'Late crew tap applied by the office — check this time', needs_review: true, work_order_id: WO1 })
+    // (…and the office has since touched it: end moved to 15:45, flag cleared. It is still Larry's entry for this pair, never an overlap.)
+    const inTapId = String((db.tables.time_tap_holds[0].tap as { tapId: string }).tapId)
+    db.tables.time_entries.push({ id: 'done-larry', org_id: 'org1', user_id: U1, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('15:45').toISOString(), removed_at: null, review_note: null, needs_review: false, client_tap_id: inTapId, work_order_id: WO1 })
     expect(await decideLateTap(db.client, 'org1', inId, 'apply', U1, received)).toEqual({ ok: true })
     const work = db.tables.time_entries.filter((e) => e.kind === 'work' && !e.removed_at)
     expect(work.map((e) => e.user_id).sort()).toEqual([U1, U2].sort())
+    expect(work.find((e) => e.user_id === U2)).toMatchObject({ client_tap_id: inTapId, started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString() })
+    expect(work.find((e) => e.user_id === U1)).toMatchObject({ id: 'done-larry', ended_at: T('15:45').toISOString() }) // never rewritten
+  })
+
+  it("a person whose pair entry the office removed is not re-created on Apply again, and is named back", async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    const inTapId = String((db.tables.time_tap_holds[0].tap as { tapId: string }).tapId)
+    // An earlier try added Carla, then the office removed her entry (soft delete keeps the row, and the tap-once index sees it).
+    db.tables.time_entries.push({ id: 'carla-removed', org_id: 'org1', user_id: U2, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString(), removed_at: T('10:00', '2026-06-12').toISOString(), client_tap_id: inTapId, work_order_id: WO1 })
+    const r = await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)
+    expect(r).toEqual({ ok: true, note: 'Not added again (removed on the Time page): Crew Carla' })
+    const carla = db.tables.time_entries.filter((e) => e.user_id === U2)
+    expect(carla.map((e) => e.id)).toEqual(['carla-removed']) // never a second row (the live index would refuse it with a 500)
+    expect(db.tables.time_entries.filter((e) => e.user_id === U1 && !e.removed_at)).toHaveLength(1)
   })
 
   it('a held tap from an approved week: marked on the list, left out of the Pay this week count, never applied', async () => {
@@ -568,6 +588,33 @@ describe('backdated taps (security audit M1)', () => {
     await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
     expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/Week already approved/) })
     expect(db.tables.time_entries).toHaveLength(0)
+  })
+
+  it.each([
+    ['an ordinary week', '2026-06-10'],
+    ['the March clock change week', '2026-03-11'],
+    ['the November clock change week', '2026-11-04'],
+  ])('"week already approved" is decided per hold from its corrected time around the company cutoff (%s)', async (_n, wedYmd) => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    // The company's cutoff (legacy: Wednesday 11:59 PM, company zone) falls inside one UTC day.
+    const cutoff = payWeekCutoffFor(T('12:00', wedYmd))
+    const before = new Date(cutoff.getTime() - 30 * 60_000)
+    const after = new Date(cutoff.getTime() + 30 * 60_000)
+    expect(before.toISOString().slice(0, 10)).toBe(after.toISOString().slice(0, 10))
+    db.tables.payroll_periods.push({ id: 'p1', org_id: 'org1', cutoff_at: cutoff.toISOString(), status: 'locked', locked_at: cutoff.toISOString() })
+    const received = new Date(cutoff.getTime() + 3 * 86_400_000)
+    const hold = (id: string, at: Date, deviceNow: Date) => ({ id, org_id: 'org1', sub_id: 's1', tap_id: id, status: 'waiting', stated_at: at.toISOString(), received_at: received.toISOString(), tap: { ...tap('clock_in', at, { workOrderId: WO1 }), tapId: id, deviceNow: deviceNow.toISOString() } })
+    db.tables.time_tap_holds.push(
+      hold('h-before', before, received),
+      hold('h-after', after, received),
+      // The phone said 30 min after the cutoff, but its clock was 2 h fast: really 90 min before it (approved week).
+      hold('h-skewed', after, new Date(received.getTime() + 2 * 3_600_000))
+    )
+    const list = await listLateTaps(db.client, 'org1')
+    const approved = Object.fromEntries(list.map((t) => [t.id, t.weekApproved]))
+    expect(approved).toEqual({ 'h-before': true, 'h-after': false, 'h-skewed': true })
+    expect(await countLateTaps(db.client, 'org1')).toBe(1)
   })
 
   it('people on only one tap of a held pair are named on the hold', async () => {
