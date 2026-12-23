@@ -168,7 +168,7 @@ export const ORG_FEATURE_DEFS = {
   },
   materialOrdering: {
     label: 'Materials ordering step',
-    description: 'The “Material Ordering” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',
+    description: 'The “Ordering materials” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',
   },
   softWash: {
     label: 'Soft wash sold at the door',

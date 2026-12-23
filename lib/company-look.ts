@@ -170,6 +170,11 @@ export type ThemeVars = {
   pageGlow: string
   /** 'light' = the sidebar is a light surface (the menu then uses the light-background logo). */
   navSurface: string
+  /** The accent as text / icon and as a wash, and their dark-mode twins (lib/theme-tokens.ts). */
+  accentInk: string
+  accentSoft: string
+  accentInkDark: string
+  accentSoftDark: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -213,6 +218,10 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   font: '--theme-font',
   pageGlow: '--theme-page-glow',
   navSurface: '--theme-nav-surface',
+  accentInk: '--theme-accent-ink',
+  accentSoft: '--theme-accent-soft',
+  accentInkDark: '--theme-accent-ink-dark',
+  accentSoftDark: '--theme-accent-soft-dark',
 }
 
 /**
@@ -260,6 +269,10 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   font: 'inherit',
   pageGlow: 'none',
   navSurface: 'dark',
+  accentInk: '#6a6119',
+  accentSoft: '#eae9df',
+  accentInkDark: '#e5bb78',
+  accentSoftDark: '#31332c',
 })
 
 /**
@@ -267,32 +280,45 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
  * 2026-12-19: color structure, not a flat cream wash): navy panels, gold buttons, cream cards with tan edges and a gold top edge.
  */
 type PresetColors = { page: string; card: string; accent: string; primary: string; /** Exact values a preset sets; each still passes `guardVars`. */ vars?: Partial<ThemeVars>; /** Exact header stops [from, mid, to]; kept only if the heading reads on all three. */ header?: [string, string, string]; /** Values set after the gradients are built (a preset with its own shapes). */ final?: Partial<ThemeVars>; /** Light palette variables (lib/theme-tokens.ts `--p-*`): ink, lines, status pill tints. */ palette?: Record<string, string>; /** Deeper sidebar/top-bar surfaces [sidebar top, sidebar bottom, top bar] and the soft inactive link text; kept only if every text color reads at 4.5:1 on all three. */ side?: { from: string; to: string; bar: string; text: string } }
-/** "Pearl & sage" (owner 2026-12-22, measured from Precision Maintenance's demo). Muted and active gold are a shade darker than the demo's (#65716b, #996428) so they read at 4.5:1 on every surface. */
-export const PEARL_SAGE = { page: '#edf1ef', card: '#f9fbfa', line: '#e1e7e4', ink: '#242c27', muted: '#5a655f', gold: '#875820' } as const
+/**
+ * "Pearl & sage" = Evan's light scheme as his demo renders it (owner 2026-12-23: "clone that"): later stylesheet wins, so
+ * experience.css over style.css. His muted (#65716b), gold (#996428) and green (#287a55) fall under 4.5:1 on the soft
+ * panel and the page glow; each is the nearest shade that passes. Dark twin: DARK_SOFT in lib/theme-tokens.ts.
+ */
+export const PEARL_SAGE = { page: '#edf1ef', card: '#f9fbfa', panel2: '#e6eeea', line: '#e1e7e4', ink: '#242c27', muted: '#59635e', gold: '#855723', green: '#246d4c', blue: '#35658a', red: '#9a403c' } as const
+
+/** His faint pill tints (12-27 alpha of each hue, flattened on the card): [50, 100]. */
+export const PEARL_TINTS = { green: ['#f0f7f4', '#ecf5f0'], blue: ['#f0f6f8', '#eaf2f7'], red: ['#f8f5f3', '#f8f2f0'], amber: ['#f8f7f0', '#f7f4eb'], brand: ['#f8f7f0', '#f7f4eb'] } as const
+
+/** One value on several light variables. */
+function paint(role: 't' | 'b' | 'l', family: string, shades: string[], color: string): Record<string, string> {
+  const channels = rgb(color).join(' ')
+  return Object.fromEntries(shades.map((shade) => [tokenName({ role, family, shade }), channels]))
+}
 
 const PEARL_PALETTE: Record<string, string> = {
-  [tokenName({ role: 't', family: 'ink', shade: 'DEFAULT' })]: '36 44 39',
-  [tokenName({ role: 't', family: 'ink', shade: 'muted' })]: '90 101 95',
-  [tokenName({ role: 't', family: 'gray', shade: '500' })]: '90 101 95',
-  [tokenName({ role: 't', family: 'gray', shade: '600' })]: '90 101 95',
-  [tokenName({ role: 't', family: 'gray', shade: '700' })]: '58 67 62',
-  [tokenName({ role: 't', family: 'gray', shade: '800' })]: '36 44 39',
-  [tokenName({ role: 't', family: 'gray', shade: '900' })]: '36 44 39',
-  [tokenName({ role: 'b', family: 'white', shade: 'DEFAULT' })]: '249 251 250',
-  [tokenName({ role: 'b', family: 'surface', shade: 'DEFAULT' })]: '249 251 250',
-  [tokenName({ role: 'b', family: 'surface', shade: 'subtle' })]: '237 241 239',
-  [tokenName({ role: 'b', family: 'surface', shade: 'line' })]: '225 231 228',
-  [tokenName({ role: 'b', family: 'gray', shade: '50' })]: '237 241 239',
-  [tokenName({ role: 'b', family: 'gray', shade: '100' })]: '232 237 235',
-  [tokenName({ role: 'l', family: 'surface', shade: 'line' })]: '225 231 228',
-  [tokenName({ role: 'l', family: 'gray', shade: '100' })]: '225 231 228',
-  [tokenName({ role: 'l', family: 'gray', shade: '200' })]: '225 231 228',
-  [tokenName({ role: 'b', family: 'green', shade: '100' })]: '226 238 230',
-  [tokenName({ role: 't', family: 'green', shade: '800' })]: '40 87 61',
-  [tokenName({ role: 'b', family: 'blue', shade: '100' })]: '233 242 248',
-  [tokenName({ role: 't', family: 'blue', shade: '800' })]: '53 101 138',
-  [tokenName({ role: 'b', family: 'amber', shade: '100' })]: '246 236 214',
-  [tokenName({ role: 't', family: 'amber', shade: '800' })]: '124 82 30',
+  ...paint('t', 'ink', ['DEFAULT'], PEARL_SAGE.ink),
+  ...paint('t', 'ink', ['muted'], PEARL_SAGE.muted),
+  ...paint('t', 'gray', ['500', '600'], PEARL_SAGE.muted),
+  ...paint('t', 'gray', ['700'], '#3a433e'),
+  ...paint('t', 'gray', ['800', '900'], PEARL_SAGE.ink),
+  ...paint('t', 'green', ['500', '600', '700', '800'], PEARL_SAGE.green),
+  ...paint('t', 'blue', ['500', '600', '700', '800'], PEARL_SAGE.blue),
+  ...paint('t', 'red', ['500', '600', '700', '800'], PEARL_SAGE.red),
+  ...paint('t', 'danger', ['DEFAULT'], PEARL_SAGE.red),
+  ...paint('t', 'amber', ['700', '800'], PEARL_SAGE.gold),
+  ...paint('t', 'brand', ['500', '600', '700', '800'], PEARL_SAGE.gold),
+  // Tab underline, field focus ring, panel links: the deep gold (3:1 or better), not the pale accent.
+  '--theme-accent-ink': PEARL_SAGE.gold,
+  ...paint('b', 'white', ['DEFAULT'], PEARL_SAGE.card),
+  ...paint('b', 'surface', ['DEFAULT'], PEARL_SAGE.card),
+  ...paint('b', 'surface', ['subtle'], PEARL_SAGE.page),
+  ...paint('b', 'surface', ['line'], PEARL_SAGE.line),
+  ...paint('b', 'gray', ['50'], PEARL_SAGE.page),
+  ...paint('b', 'gray', ['100'], PEARL_SAGE.panel2),
+  ...paint('l', 'surface', ['line'], PEARL_SAGE.line),
+  ...paint('l', 'gray', ['100', '200'], PEARL_SAGE.line),
+  ...Object.entries(PEARL_TINTS).reduce((all, [hue, [t50, t100]]) => ({ ...all, ...paint('b', hue, ['50'], t50), ...paint('b', hue, ['100'], t100) }), {}),
 }
 
 const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_gold' | 'pearl_sage', PresetColors> = {
@@ -325,22 +351,23 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       goldGradient: 'linear-gradient(125deg, #f1d5a1, #d4ad6d)',
       headerGradient: 'linear-gradient(105deg, #e5ece4 0%, #f5f3ed 100%)',
       sideGradient: 'linear-gradient(155deg, #ffffff, #edf1ef)',
-      topBar: '#f4f7f5',
+      topBar: PEARL_SAGE.page,
       topText: PEARL_SAGE.ink,
       navText: PEARL_SAGE.muted,
       navMuted: PEARL_SAGE.muted,
-      navHover: '#e8eeeb',
+      navHover: PEARL_SAGE.panel2,
       navActive: PEARL_SAGE.gold,
       navBar: '#996428',
       navActiveBg: 'linear-gradient(95deg, rgba(214,171,90,0.17), rgba(214,171,90,0.024))',
       frame: `linear-gradient(${PEARL_SAGE.line}, ${PEARL_SAGE.line})`,
       frameW: '1px',
       frameTop: '1px',
-      headerFrame: 'linear-gradient(#eee8d9, #eee8d9)',
+      headerFrame: 'linear-gradient(#f2efe4, #f2efe4)',
       // The device's Inter when it has one, else its system font: no font download, so no build or page depends on another host.
       font: 'Inter, ui-sans-serif, system-ui, sans-serif',
-      pageGlow: 'radial-gradient(60rem 40rem at 0% 0%, rgba(69,105,92,0.14), transparent 60%), radial-gradient(50rem 36rem at 100% 0%, rgba(173,138,65,0.10), transparent 60%)',
+      pageGlow: 'radial-gradient(ellipse 60% 65% at 28% 0, rgba(69,105,92,0.14), transparent 64%), radial-gradient(ellipse 48% 47% at 98% 8%, rgba(173,138,65,0.19), transparent 65%)',
       navSurface: 'light',
+      accentInk: PEARL_SAGE.gold,
     },
   },
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
@@ -460,9 +487,29 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     font: 'inherit',
     pageGlow: 'none',
     navSurface: 'dark',
+    accentInk: INK,
+    accentSoft: card,
+    accentInkDark: WHITE,
+    accentSoftDark: DARK_PANEL,
   }
   const built = withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
-  return { ...built, ...c.final }
+  const v = { ...built, ...c.final }
+  // A preset may name its own accent text (Pearl & Sage's gold); it is for text and icons, never a fill.
+  return { ...v, ...accentText(v), ...(c.final?.accentInk ? { accentInk: c.final.accentInk } : {}) }
+}
+
+/** Dark-mode surfaces the accent text sits on (lib/theme-tokens.ts DARK panel / inset / line). */
+const DARK_PANEL = '#151d20'
+const DARK_SURFACES = [DARK_PANEL, '#1b2528', '#263132']
+
+/** The accent as text for any company color: darkened (light mode) or lightened (dark mode) until it reads at 4.5:1. */
+function accentText(v: ThemeVars): Pick<ThemeVars, 'accentInk' | 'accentSoft' | 'accentInkDark' | 'accentSoftDark'> {
+  const accentSoft = mix(v.card, v.accent, 0.14)
+  const accentInk = readableInk(v.accent, [v.card, v.page, accentSoft], MIN_CHIP_CONTRAST)
+  let dark = v.accent
+  const reads = (c: string) => [...DARK_SURFACES, mix(DARK_PANEL, c, 0.14)].every((s) => contrast(c, s) >= MIN_CHIP_CONTRAST)
+  for (let i = 0; i < 40 && !reads(dark); i++) dark = mix(dark, WHITE, 0.06)
+  return { accentSoft, accentInk, accentInkDark: dark, accentSoftDark: mix(DARK_PANEL, dark, 0.14) }
 }
 
 /** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */

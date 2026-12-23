@@ -2,11 +2,13 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
+import { Button } from '@/components/ui/button'
+import { PanelActions, PanelCard, PanelFact, SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { createPanelGuard } from '@/lib/side-panel'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { formatPhone } from '@/lib/format'
 import PhoneLink from '@/components/PhoneLink'
+import { alertClass, statusClass } from '@/lib/color-code'
 
 type ActivityRow = {
   id: string
@@ -40,6 +42,11 @@ type Props = {
   canSelfAssign: boolean
   activities: ActivityRow[]
 }
+
+const NO_SECONDS: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }
+
+/** A tinted button in a lib/color-code.ts color (ghost, so the look's outline button rules do not repaint it). */
+const TINT = (c: { fill: string; ink: string; line: string }) => `border ${c.fill} ${c.ink} ${c.line} hover:brightness-95`
 
 type FollowUpAction = 'claim_self' | 'log_call' | 'log_text' | 'mark_rescheduled' | 'mark_unresponsive' | 'mark_lost'
 type ActionKind = Exclude<FollowUpAction, 'claim_self'> | null
@@ -320,89 +327,69 @@ export default function InsideSalesFollowUpDrawer({
         }}
         guard={guard}
         ignoreEscape={scheduleModalOpen}
-        breadcrumb={<span className="text-xs font-semibold uppercase tracking-wide">{drawerEyebrow}</span>}
+        breadcrumb={<span className="text-ui-sm">{drawerEyebrow}</span>}
         title={customerName}
         status={<PhoneLink value={customerPhone} empty="No phone on file" className="inline-flex min-h-tap items-center font-medium text-brand-800 underline" />}
       >
         <DirtyFlag dirty={Boolean(note.trim() || scheduleNote.trim() || result || spokeWith.trim() || nextFollowUpValue)} />
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-amber-800">Status</p>
-                    <p className="mt-1 font-medium text-gray-900 capitalize">{statusLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-amber-800">Assigned To</p>
-                    <p className="mt-1 font-medium text-gray-900">{assignedToName || 'Unassigned'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-amber-800">
-                      {!callableNow && eligibleAtIso ? 'Call opens' : 'Next follow-up'}
-                    </p>
-                    <p className="mt-1 font-medium text-gray-900">
-                      {!callableNow && eligibleAtIso
-                        ? new Date(eligibleAtIso).toLocaleString(undefined, {
-                            weekday: 'short',
-                            month: 'short',
-                            day: 'numeric',
-                            hour: 'numeric',
-                            minute: '2-digit',
-                          })
-                        : nextFollowUpAt
-                          ? new Date(nextFollowUpAt).toLocaleString()
-                          : adminHandoffDelayDays != null
-                            ? `${adminHandoffDelayDays}-day rule from inspection`
-                            : 'Not set'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-amber-800">Phone</p>
-                    <p className="mt-1 font-medium text-gray-900">{customerPhone ? formatPhone(customerPhone) : '—'}</p>
-                  </div>
-                </div>
-                {closerNotes && (
-                  <div className="mt-4 rounded-lg border border-amber-200 bg-white/80 p-3">
-                    <p className="text-xs font-medium uppercase tracking-wide text-amber-800">Closer Notes</p>
-                    <p className="mt-1 text-sm text-gray-800 whitespace-pre-wrap">{closerNotes}</p>
-                  </div>
-                )}
-                {!callableNow && eligibleAtIso && (
-                  <p className="mt-3 text-xs text-gray-600">
-                    Easiest flow: wait until the time above (company rule). Early call OK only if a manager said so.
-                  </p>
-                )}
+              <div className="panel-facts">
+                <PanelFact label="Status"><span className="capitalize">{statusLabel}</span></PanelFact>
+                <PanelFact label="Assigned to" empty={!assignedToName}>{assignedToName || 'Unassigned'}</PanelFact>
+                <PanelFact label={!callableNow && eligibleAtIso ? 'Call opens' : 'Next follow-up'} empty={!(!callableNow && eligibleAtIso) && !nextFollowUpAt && adminHandoffDelayDays == null}>
+                  {!callableNow && eligibleAtIso
+                    ? new Date(eligibleAtIso).toLocaleString(undefined, {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })
+                    : nextFollowUpAt
+                      ? new Date(nextFollowUpAt).toLocaleString(undefined, NO_SECONDS)
+                      : adminHandoffDelayDays != null
+                        ? `${adminHandoffDelayDays}-day rule from inspection`
+                        : 'Not set'}
+                </PanelFact>
+                <PanelFact label="Phone" empty={!customerPhone}>{customerPhone ? formatPhone(customerPhone) : 'No phone'}</PanelFact>
               </div>
+              {closerNotes && (
+                <div className="mt-3">
+                  <PanelCard title="Closer notes">
+                    <p className="whitespace-pre-wrap">{closerNotes}</p>
+                  </PanelCard>
+                </div>
+              )}
+              {!callableNow && eligibleAtIso && (
+                <p className="mt-3 text-ui-sm text-ink-muted">
+                  Easiest flow: wait until the time above (company rule). Early call OK only if a manager said so.
+                </p>
+              )}
 
               {canManage && (
-                <div className="mt-5 rounded-xl border bg-white p-4">
+                <div className="look-plain panel-card mt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-gray-900">Actions</h3>
+                    <h3 className="text-ui-lg font-semibold text-ink">Actions</h3>
                     {!assignedToName && canSelfAssign && (
-                      <button
-                        type="button"
-                        onClick={handleClaimSelf}
-                        disabled={isPending}
-                        className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                      >
+                      <Button type="button" variant="secondary" size="sm" onClick={handleClaimSelf} disabled={isPending}>
                         Assign to me
-                      </button>
+                      </Button>
                     )}
                   </div>
 
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => handleQuickAction('log_call')} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200">Log call</button>
-                    <button type="button" onClick={() => handleQuickAction('log_text')} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200">Log text</button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_call')}>Log call</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_text')}>Log text</Button>
                     {followUpKind !== 'knockback' && (
-                      <button type="button" onClick={handleOpenSchedule} className="rounded-lg bg-brand-100 px-3 py-2 text-sm font-medium text-brand-900 hover:bg-brand-200">Schedule back to closer</button>
+                      <Button type="button" variant="ghost" size="sm" className={TINT(statusClass('scheduled'))} onClick={handleOpenSchedule}>Schedule back to closer</Button>
                     )}
-                    <button type="button" onClick={() => handleQuickAction('mark_rescheduled')} className="rounded-lg bg-emerald-100 px-3 py-2 text-sm font-medium text-emerald-900 hover:bg-emerald-200">Rescheduled</button>
-                    <button type="button" onClick={() => handleQuickAction('mark_unresponsive')} className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-200">Unresponsive</button>
-                    <button type="button" onClick={() => handleQuickAction('mark_lost')} className="rounded-lg bg-red-100 px-3 py-2 text-sm font-medium text-red-900 hover:bg-red-200">Lost</button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('success'))} onClick={() => handleQuickAction('mark_rescheduled')}>Rescheduled</Button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('warning'))} onClick={() => handleQuickAction('mark_unresponsive')}>Unresponsive</Button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('problem'))} onClick={() => handleQuickAction('mark_lost')}>Lost</Button>
                   </div>
 
-                  <div className="mt-4 rounded-lg border border-gray-200 p-4">
-                    <p className="text-sm font-semibold text-gray-900">Closer briefing note</p>
-                    <p className="mt-1 text-xs text-gray-700">
+                  <div className="mt-5">
+                    <p className="text-ui-sm font-semibold text-ink">Closer briefing note</p>
+                    <p className="mt-1 text-ui-sm text-ink-muted">
                       This note goes onto the scheduled inspection and the closer&apos;s calendar event.
                     </p>
                     <textarea
@@ -410,15 +397,15 @@ export default function InsideSalesFollowUpDrawer({
                       onChange={(e) => setScheduleNote(e.target.value)}
                       rows={3}
                       placeholder={schedulePlaceholder}
-                      className="mt-3 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm resize-none"
+                      className="mt-3 w-full"
                     />
-                    {scheduleError && <p className="mt-3 text-sm text-red-600">{scheduleError}</p>}
+                    {scheduleError && <p className="mt-3 text-ui-sm text-danger">{scheduleError}</p>}
                   </div>
 
                   {action && (
-                    <div className="mt-4 rounded-lg border border-gray-200 p-4">
+                    <div className="mt-5">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-gray-900">
+                        <p className="text-ui-sm font-semibold text-ink">
                           {action === 'log_call'
                             ? 'Log call result'
                             : action === 'log_text'
@@ -429,18 +416,15 @@ export default function InsideSalesFollowUpDrawer({
                                   ? 'Mark unresponsive'
                                   : 'Mark lost'}
                         </p>
-                        <button type="button" onClick={resetForm} className="text-sm text-gray-700 hover:text-gray-900">
-                          Cancel
-                        </button>
                       </div>
 
                       {resultOptions.length > 0 && (
                         <div className="mt-3">
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Result</label>
+                          <label className="field-label mb-1.5 block text-ui-sm">Result</label>
                           <select
                             value={result}
                             onChange={(e) => setResult(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                            className="w-full"
                           >
                             <option value="">Select result</option>
                             {resultOptions.map((option) => (
@@ -454,57 +438,47 @@ export default function InsideSalesFollowUpDrawer({
 
                       {action === 'log_call' && (
                         <div className="mt-3">
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Spoke with (optional)</label>
+                          <label className="field-label mb-1.5 block text-ui-sm">Spoke with (optional)</label>
                           <input
                             type="text"
                             value={spokeWith}
                             onChange={(e) => setSpokeWith(e.target.value)}
                             placeholder="Name of person spoken to"
-                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                            className="w-full"
                           />
                         </div>
                       )}
 
                       <div className="mt-3">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Next follow-up</label>
+                        <label className="field-label mb-1.5 block text-ui-sm">Next follow-up</label>
                         <input
                           type="datetime-local"
                           value={nextFollowUpValue}
                           onChange={(e) => setNextFollowUpValue(e.target.value)}
-                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                          className="w-full"
                         />
                       </div>
 
                       <div className="mt-3">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Note</label>
+                        <label className="field-label mb-1.5 block text-ui-sm">Note</label>
                         <textarea
                           value={note}
                           onChange={(e) => setNote(e.target.value)}
                           rows={3}
                           placeholder="Add a short note..."
-                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm resize-none"
+                          className="w-full"
                         />
                       </div>
 
-                      {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+                      {error && <p className="mt-3 text-ui-sm text-danger">{error}</p>}
 
-                      <div className="mt-4 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => handleSave(action)}
-                          disabled={isPending}
-                          className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                        >
-                          {isPending ? 'Saving...' : 'Save'}
-                        </button>
-                      </div>
                     </div>
                   )}
                 </div>
               )}
 
               <div className="mt-5">
-                <h3 className="text-sm font-semibold text-gray-900">Recent Activity</h3>
+                <h3 className="text-ui-lg font-semibold text-ink">Recent activity</h3>
                 <div className="mt-3 space-y-3">
                   {recentActivities.length > 0 ? (
                     recentActivities.map((activity) => {
@@ -513,23 +487,32 @@ export default function InsideSalesFollowUpDrawer({
                         : activity.users?.full_name
 
                       return (
-                        <div key={activity.id} className="rounded-lg border border-gray-200 p-3">
+                        <div key={activity.id} className="look-plain panel-tile">
                           <div className="flex items-center justify-between gap-3">
-                            <p className="text-sm font-medium text-gray-900 capitalize">
+                            <p className="text-ui-sm font-medium text-ink capitalize">
                               {activity.type.replace(/_/g, ' ')}
                             </p>
-                            <p className="text-xs text-gray-700">{new Date(activity.created_at).toLocaleString()}</p>
+                            <p className="text-ui-sm text-ink-muted">{new Date(activity.created_at).toLocaleString(undefined, NO_SECONDS)}</p>
                           </div>
-                          <p className="mt-1 text-sm text-gray-700">{activity.body || '—'}</p>
-                          <p className="mt-1 text-xs text-gray-700">{author || 'Unknown user'}</p>
+                          <p className="mt-1 text-ui-sm text-ink-muted">{activity.body || '—'}</p>
+                          <p className="mt-1 text-ui-sm text-ink-muted">{author || 'Unknown user'}</p>
                         </div>
                       )
                     })
                   ) : (
-                    <p className="text-sm text-gray-700">No follow-up activity yet.</p>
+                    <p className="text-ui-sm text-ink-muted">No follow-up activity yet.</p>
                   )}
                 </div>
               </div>
+              {canManage && action && (
+                <div className="mt-3">
+                  <PanelActions cancel={resetForm}>
+                    <Button type="button" onClick={() => handleSave(action)} disabled={isPending}>
+                      {isPending ? 'Saving...' : 'Save'}
+                    </Button>
+                  </PanelActions>
+                </div>
+              )}
       </SidePanel>
 
       <CloseScheduleModal

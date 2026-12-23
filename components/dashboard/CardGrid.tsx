@@ -57,14 +57,14 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
             <>
               <span className="min-w-0 flex-1">
                 <span className="block text-ui-base font-medium text-ink">{t.label}</span>
-                {note ? <span className="block text-ui-sm text-ink-muted">{note}</span> : null}
+                {note ? <span className="block text-ui-sm text-ink">{note}</span> : null}
               </span>
               <span className="shrink-0 text-ui-lg font-semibold tabular-nums text-ink"><TileNumber t={t} /></span>
               {href ? <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-muted" strokeWidth={1.75} /> : null}
             </>
           )
           const cls = 'flex min-h-tap items-center gap-3 border-b border-surface-line py-3'
-          return <li key={t.key} data-card={t.key}>{href ? <Link href={href} className={`${cls} hover:bg-surface-subtle`}>{row}</Link> : <div className={cls}>{row}</div>}</li>
+          return <li key={t.key} data-card={t.key}>{href ? <Link href={href} className={`${cls} hover:bg-inset`}>{row}</Link> : <div className={cls}>{row}</div>}</li>
         })}
       </ul>
       {empty.length ? <p className="pt-3 text-ui-sm text-ink" data-empty-numbers>{nothingYet(empty)}</p> : null}

@@ -18,7 +18,7 @@ export function DashboardShortcuts({ items, className }: { items: HomeShortcut[]
             </div>
             <div className="min-w-0 flex-1">
               <p className="break-words text-ui-base font-bold text-ink">{s.label}</p>
-              <p className="text-ui-sm text-ink-muted">{s.line}</p>
+              <p className="text-ui-sm text-ink">{s.line}</p>
             </div>
             {/* ui-ok: a count bubble */ s.count !== null ? <span aria-hidden="true" className="home-count hidden h-7 min-w-[1.75rem] shrink-0 items-center justify-center px-2 text-ui-sm font-bold tabular-nums sm:inline-flex">{s.count}</span> : null}
           </div>

@@ -61,7 +61,7 @@ export const HUE_CLASS: Record<Hue, { pill: string; fill: string; ink: string; l
   slate: { pill: 'bg-cc-slate text-cc-slate border-cc-slate', fill: 'bg-cc-slate', ink: 'text-cc-slate', line: 'border-cc-slate', solid: 'bg-cc-slate-solid', stripe: 'border-cc-slate-solid' },
   plum: { pill: 'bg-cc-plum text-cc-plum border-cc-plum', fill: 'bg-cc-plum', ink: 'text-cc-plum', line: 'border-cc-plum', solid: 'bg-cc-plum-solid', stripe: 'border-cc-plum-solid' },
   forest: { pill: 'bg-cc-forest text-cc-forest border-cc-forest', fill: 'bg-cc-forest', ink: 'text-cc-forest', line: 'border-cc-forest', solid: 'bg-cc-forest-solid', stripe: 'border-cc-forest-solid' },
-  amber: { pill: 'bg-cc-amber text-cc-amber border-cc-amber', fill: 'bg-cc-amber', ink: 'text-cc-amber', line: 'border-cc-amber', solid: 'bg-cc-amber-solid', stripe: 'border-cc-amber-solid' },
+  amber: { pill: 'bg-cc-amber text-cc-amber border-cc-amber cc-warn', fill: 'bg-cc-amber', ink: 'text-cc-amber', line: 'border-cc-amber', solid: 'bg-cc-amber-solid', stripe: 'border-cc-amber-solid' },
   red: { pill: 'bg-cc-red text-cc-red border-cc-red', fill: 'bg-cc-red', ink: 'text-cc-red', line: 'border-cc-red', solid: 'bg-cc-red-solid', stripe: 'border-cc-red-solid' },
   gray: { pill: 'bg-cc-gray text-cc-gray border-cc-gray', fill: 'bg-cc-gray', ink: 'text-cc-gray', line: 'border-cc-gray', solid: 'bg-cc-gray-solid', stripe: 'border-cc-gray-solid' },
 }
@@ -73,12 +73,15 @@ export const STATUSES = {
   lead: { label: 'Lead', hue: 'lavender', mark: '○' },
   quote_sent: { label: 'Quote sent', hue: 'plum', mark: '➤' },
   sold: { label: 'Sold', hue: 'gold', mark: '◆' },
+  materials: { label: 'Ordering materials', hue: 'slate', mark: '▤' },
   scheduled: { label: 'Scheduled', hue: 'blue', mark: '▣' },
   in_progress: { label: 'In progress', hue: 'teal', mark: '▶' },
   done: { label: 'Done', hue: 'sage', mark: '✓' },
   paid: { label: 'Collected / Paid', hue: 'forest', mark: '$' },
   on_hold: { label: 'On hold', hue: 'clay', mark: '‖' },
   cancelled: { label: 'Cancelled', hue: 'gray', mark: '✕' },
+  /** Still time to act: needs a crew, a day or a bill. Red (`attention`) is only for overdue, stuck or a problem. */
+  waiting: { label: 'Needs booking', hue: 'amber', mark: '?' },
   attention: { label: 'Needs you', hue: 'red', mark: '!' },
 } as const satisfies Record<string, { label: string; hue: Hue; mark: string }>
 
@@ -185,7 +188,7 @@ export function parseColorPatch(data: unknown): { set: Record<string, Hue>; remo
 }
 
 /** The palette color a trade / category gets until someone picks one: by its place in the company's list. */
-export function defaultCategoryHue(slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>): Hue {
+export function defaultCategoryHue(slug: string | null | undefined, list: ReadonlyArray<{ slug: string }> = []): Hue {
   const i = slug ? list.findIndex((x) => x.slug === slug) : -1
   return i < 0 ? 'gray' : CATEGORY_HUES[i % CATEGORY_HUES.length]
 }
@@ -201,7 +204,7 @@ const categoryVar = (kind: CategoryKind, slug: string, part: Part) => `--cc-${ki
  * A trade's or category's colors for inline styles. The company's own pick arrives as CSS variables on <html>
  * ({@link categoryColorVars}, set by the root layout), so no screen has to load or pass the setting.
  */
-export function categoryColor(kind: CategoryKind, slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>): Swatch {
+export function categoryColor(kind: CategoryKind, slug: string | null | undefined, list: ReadonlyArray<{ slug: string }> = []): Swatch {
   const fallback = defaultCategoryHue(slug, list)
   const listed = !!slug && SLUG_RE.test(slug) && list.some((x) => x.slug === slug)
   const part = (p: Part) => (listed ? `rgb(var(${categoryVar(kind, slug, p)}, ${ref(fallback, p)}))` : `rgb(${ref('gray', p)})`)

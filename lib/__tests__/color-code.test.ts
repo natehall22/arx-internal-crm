@@ -24,7 +24,8 @@ describe('color coding', () => {
 
   it('every status and alert has its own classes and a token that flips in dark', () => {
     for (const h of [...STATUS_KEYS.map((k) => STATUSES[k].hue), ...Object.values(ALERTS)]) {
-      expect(HUE_CLASS[h].pill).toBe(`bg-cc-${h} text-cc-${h} border-cc-${h}`)
+      // Warning also carries a mark, so it never passes for Sold's gold.
+      expect(HUE_CLASS[h].pill).toBe(`bg-cc-${h} text-cc-${h} border-cc-${h}${h === 'amber' ? ' cc-warn' : ''}`)
       const t = TOKENS.find((x) => x.role === 'b' && x.family === 'cc' && x.shade === h)!
       expect([t.light, t.dark]).toEqual([HUES[h].light.fill, HUES[h].dark.fill])
     }

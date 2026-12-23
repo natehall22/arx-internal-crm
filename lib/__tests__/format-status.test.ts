@@ -38,7 +38,7 @@ describe('lib/status', () => {
       expect(m.label).toBeTruthy()
       expect(['neutral', 'info', 'success', 'warning', 'danger', 'accent']).toContain(m.tone)
     }
-    expect(statusMeta('job', 'materials').label).toBe('Material Ordering')
+    expect(statusMeta('job', 'materials').label).toBe('Ordering materials')
   })
   it('known and unknown statuses never throw or mislabel', () => {
     expect(statusMeta('proposal', 'accepted')).toEqual({ label: 'Accepted', tone: 'success', status: 'sold' })

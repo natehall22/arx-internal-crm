@@ -64,8 +64,8 @@ function Ring({ share, value, text }: { share: number | null; value: number | nu
         {shown > 0 ? <circle cx="75" cy="75" r={R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" style={{ stroke: RING_COLOR }} strokeDasharray={`${(C * shown).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 75 75)" /> : null}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-[2rem] font-semibold leading-none tracking-tight tabular-nums text-ink">{value === null ? '—' : <CountTo value={value} format="percent" />}</span>
-        <span className="mt-1 text-ui-sm text-ink-muted">{text}</span>
+        <span className="text-ui-value tabular-nums text-ink">{value === null ? '—' : <CountTo value={value} format="percent" />}</span>
+        <span className="mt-1 text-ui-sm text-ink">{text}</span>
       </div>
     </div>
   )
@@ -89,8 +89,8 @@ function Donut({ segments, total, text, selected, onPick }: { segments: ChartSeg
         ))}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-[2rem] font-semibold leading-none tracking-tight tabular-nums text-ink"><CountTo value={total} /></span>
-        <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink-muted">{text}</span>
+        <span className="text-ui-value tabular-nums text-ink"><CountTo value={total} /></span>
+        <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink">{text}</span>
       </div>
     </div>
   )
@@ -105,10 +105,10 @@ function StageBars({ chart, onPick }: { chart: ChartData; onPick: (id: string) =
       {chart.segments.map((s, i) => (
         <li key={s.id}>
           <button type="button" onClick={() => onPick(s.id)} disabled={s.count === 0} data-segment={s.id}
-            className="block min-h-tap w-full rounded-ui px-1 py-1.5 text-left text-ink hover:bg-surface-subtle disabled:cursor-default disabled:hover:bg-transparent">
+            className="block min-h-tap w-full rounded-ui px-1 py-1.5 text-left text-ink hover:bg-inset disabled:cursor-default disabled:hover:bg-transparent">
             <span className="mb-1.5 flex items-center justify-between gap-2 text-ui-sm">
               <span className="min-w-0 font-semibold">{s.label}</span>
-              <span className="whitespace-nowrap tabular-nums text-ink-muted"><CountTo value={s.count} /> {s.count === 1 ? 'job' : 'jobs'}</span>
+              <span className="whitespace-nowrap tabular-nums text-ink"><CountTo value={s.count} /> {s.count === 1 ? 'job' : 'jobs'}</span>
             </span>
             <span aria-hidden="true" className="chart-track block h-2 overflow-hidden">
               {s.count > 0 ? <span className="chart-fill block h-full" style={{ width: `${(s.count / max) * 100}%`, background: segmentColor(s, i) }} /> : null}
@@ -128,7 +128,7 @@ function Legend({ chart, onPick }: { chart: ChartData; onPick: (id: string) => v
         return (
           <li key={s.id} className="border-b border-surface-line last:border-b-0">
             <button type="button" onClick={() => onPick(s.id)} disabled={s.count === 0} aria-current={picked || undefined} data-segment={s.id}
-              className="grid min-h-tap w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 rounded-ui px-1 py-2 text-left text-ink hover:bg-surface-subtle disabled:cursor-default disabled:hover:bg-transparent">
+              className="grid min-h-tap w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 rounded-ui px-1 py-2 text-left text-ink hover:bg-inset disabled:cursor-default disabled:hover:bg-transparent">
               <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: segmentColor(s, i) }} />
               <span className={cn('min-w-0 text-ui-sm', picked ? 'font-bold' : 'font-medium')}>{s.label}{picked ? <span className="sr-only"> (the division picked above)</span> : null}</span>
               <span className="text-ui-sm font-semibold tabular-nums"><CountTo value={s.count} /></span>
@@ -149,17 +149,17 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
           {segment.rows.map((r) => (
             <li key={r.id}>
               {r.href ? (
-                <Link href={r.href} className="flex min-h-tap items-center justify-between gap-3 py-2.5 text-ink hover:bg-surface-subtle">
+                <Link href={r.href} className="flex min-h-tap items-center justify-between gap-3 py-2.5 text-ink hover:bg-inset">
                   <span className="min-w-0">
                     <span className="block truncate text-ui-base font-semibold">{r.title}</span>
-                    {r.detail ? <span className="block text-ui-sm text-ink-muted">{r.detail}</span> : null}
+                    {r.detail ? <span className="block text-ui-sm text-ink">{r.detail}</span> : null}
                   </span>
                   <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-muted" strokeWidth={1.75} />
                 </Link>
               ) : (
                 <div className="py-2.5 text-ink">
                   <span className="block truncate text-ui-base font-semibold">{r.title}</span>
-                  {r.detail ? <span className="block text-ui-sm text-ink-muted">{r.detail}</span> : null}
+                  {r.detail ? <span className="block text-ui-sm text-ink">{r.detail}</span> : null}
                 </div>
               )}
             </li>
@@ -194,13 +194,13 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
     <Card role="region" className="p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
       <div className="mb-3">
         <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
-        <p className="mt-0.5 text-ui-sm text-ink-muted">{chart.sub}</p>
+        <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>
         {chart.filterNote ? <p className="mt-1 text-ui-sm font-medium text-ink" data-filter-note>{chart.filterNote}</p> : null}
       </div>
       {chart.failed ? (
         <p className="text-ui-sm text-ink">Couldn’t load this card.</p>
       ) : chart.total === 0 ? (
-        <p className="rounded-ui bg-surface-subtle px-3 py-4 text-ui-base text-ink" data-chart-empty>{chart.empty}</p>
+        <p className="rounded-ui bg-inset px-3 py-4 text-ui-base text-ink" data-chart-empty>{chart.empty}</p>
       ) : chart.chart === 'progress' ? (
         <div className="grid items-center gap-4 min-[420px]:grid-cols-[minmax(120px,0.75fr)_minmax(0,1fr)] sm:gap-5">
           <Ring share={chart.center.share ?? null} value={chart.center.value} text={chart.center.text} />

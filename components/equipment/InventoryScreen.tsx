@@ -14,7 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { PageHeader } from '@/components/ui/page-header'
-import { PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
+import { PanelActions, PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import type { CountChange, InventoryRow } from '@/lib/inventory-db'
 
@@ -154,13 +154,15 @@ function CountTab({ row, onChanged }: { row: InventoryRow; onChanged: () => Prom
         }
       }}
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="panel-facts">
         <PanelFact label="On hand now">{fmt(row.onHand)} {row.unit}</PanelFact>
         <PanelFact label="Low at">{row.lowAt === null ? 'Not set' : `${fmt(row.lowAt)} ${row.unit}`}</PanelFact>
       </div>
       <Field label={`New count (${row.unit})`}>{(p) => <Input {...p} value={count} onChange={(e) => setCount(e.target.value)} inputMode="decimal" required />}</Field>
       <Field label="Note (optional)">{(p) => <Input {...p} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Shelf count" />}</Field>
-      <Button type="submit" loading={saving}>Save count</Button>
+      <PanelActions>
+        <Button type="submit" loading={saving}>Save count</Button>
+      </PanelActions>
     </form>
   )
 }
@@ -250,7 +252,9 @@ function RestockTab({ row, data }: { row: InventoryRow; data: InventoryData }) {
           )
         })}
       </fieldset>
-      <Button type="submit" loading={saving} disabled={chosen.length === 0}>Make restock list</Button>
+      <PanelActions>
+        <Button type="submit" loading={saving} disabled={chosen.length === 0}>Make restock list</Button>
+      </PanelActions>
     </form>
   )
 }
@@ -353,7 +357,9 @@ function ItemForm({ vendors, row, create, submitLabel, onSubmit }: { vendors: In
         )}
       </Field>
       <Field label="Notes (optional)">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />}</Field>
-      <Button type="submit" loading={saving} disabled={!name.trim()}>{submitLabel}</Button>
+      <PanelActions cancel={create}>
+        <Button type="submit" loading={saving} disabled={!name.trim()}>{submitLabel}</Button>
+      </PanelActions>
     </form>
   )
 }

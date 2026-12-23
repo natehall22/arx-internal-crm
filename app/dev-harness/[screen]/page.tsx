@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
@@ -599,6 +600,9 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
+/** The menu marks the page you are on: tell it this harness screen is /ops. */
+const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.Provider value="/ops">{children}</PathnameContext.Provider>
+
 export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
@@ -866,12 +870,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
+      return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} checklists />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} checklists />
     case 'ops-board-lots':
-      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
+      return <AtOps><OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'catch-up-board':
       return (
         <OpsClient
@@ -885,6 +889,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           timeZone={DEFAULT_TIMEZONE}
         />
       )
+    case 'ops-board-long':
+      // Very long names and addresses (phone check: wrap, never overflow).
+      return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => ({ ...j, address_text: '40219 Northwest Charlotte Harbor Boulevard Extension, Apartment 14B, Huntersville, North Carolina 28078', customer: { ...j.customer, name: i % 2 ? 'Bartholomew Maximilian Featherstonehaugh-Worthington III and Family Trust' : 'Wolfeschlegelsteinhausenbergerdorff Homeowners Association' }, sale_amount: 1234567.89 })) as never} orgId="org-1" canViewProfitability canViewCompanyTotals viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'catch-up-job':
     case 'catch-up-job-v2': {
       // Two names, one page since the job page v2 cutover: catch-up-job keeps the 26-0042 fixture.

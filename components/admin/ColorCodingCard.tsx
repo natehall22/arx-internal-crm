@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 
-import { CATEGORY_HUES, HUE_CLASS, HUES, defaultCategoryHue, type CategoryKind, type ColorOverrides, type Hue } from '@/lib/color-code'
+import { TradeChip } from '@/components/ui/trade-chip'
+import { CATEGORY_HUES, HUES, defaultCategoryHue, type CategoryKind, type ColorOverrides, type Hue } from '@/lib/color-code'
 
 type Item = { slug: string; label: string }
 
@@ -46,7 +47,7 @@ export default function ColorCodingCard({ trades, categories, initial }: { trade
             const hue = picked[kind][item.slug] ?? standard
             return (
               <li key={item.slug} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className={`inline-flex items-center rounded-full border px-3 py-1 text-ui-sm font-semibold ${HUE_CLASS[hue].pill}`}>{item.label}</span>
+                <TradeChip slug={item.slug} hue={hue}>{item.label}</TradeChip>
                 <select
                   aria-label={`Color for ${item.label}`}
                   value={picked[kind][item.slug] ?? ''}

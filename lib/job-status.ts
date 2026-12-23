@@ -83,7 +83,7 @@ export function projectStatusLabelForJobStatus(jobStatus: string): string {
 /** Which color-coding status each job status is (lib/color-code.ts owns the colors). */
 export const JOB_STATUS_KEY: Record<JobStatus, StatusKey> = {
   sold: 'sold',
-  materials: 'sold',
+  materials: 'materials',
   scheduled: 'scheduled',
   in_progress: 'in_progress',
   complete: 'done',
@@ -94,7 +94,7 @@ export const JOB_STATUS_KEY: Record<JobStatus, StatusKey> = {
 
 const JOB_LABELS: Record<JobStatus, string> = {
   sold: 'Sold',
-  materials: 'Material Ordering',
+  materials: 'Ordering materials',
   scheduled: 'Scheduled',
   in_progress: 'In Progress',
   complete: 'Completed',
@@ -118,10 +118,10 @@ export const JOB_STATUS_CONFIG = Object.fromEntries(
   JOB_STATUSES.map((s) => [s, styleFor(JOB_LABELS[s], JOB_STATUS_KEY[s])])
 ) as Record<JobStatus, JobStatusStyle>
 
-/** The board's stage columns, in order. `materials` is the "Material Ordering" stage (the company's `materialOrdering` switch). */
+/** The board's stage columns, in order. `materials` is the "Ordering materials" stage (the company's `materialOrdering` switch). */
 export const BOARD_COLUMN_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress', 'complete'] as const
 
-/** The board columns a company sees: without a materials-ordering step there is no "Material Ordering" column. */
+/** The board columns a company sees: without a materials-ordering step there is no "Ordering materials" column. */
 export function boardColumnStatuses(materialsOn: boolean): Array<(typeof BOARD_COLUMN_STATUSES)[number]> {
   return BOARD_COLUMN_STATUSES.filter((s) => materialsOn || s !== 'materials')
 }

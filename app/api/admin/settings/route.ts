@@ -18,6 +18,8 @@ import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parse
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
 import { saveSalesTaxSettings } from '@/lib/sales-tax-server'
 import { LOOK_SETTINGS_KEY, parseLookPatch } from '@/lib/company-look'
+import { loadOrgTrades } from '@/lib/org-trades'
+import { loadOrgCategories } from '@/lib/categories-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -186,6 +188,11 @@ export async function PATCH(request: NextRequest) {
       }
       const parsed = parseColorPatch(data)
       if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      for (const key of Object.keys(parsed.set)) {
+        const [kind, slug] = key.split(':')
+        const list: ReadonlyArray<{ slug: string }> = kind === 'trade' ? await loadOrgTrades(adminClient, profile.org_id) : await loadOrgCategories(adminClient, profile.org_id)
+        if (!list.some((x) => x.slug === slug)) return NextResponse.json({ error: 'Your company does not have that one' }, { status: 400 })
+      }
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [COLOR_SETTINGS_KEY], remove: parsed.remove })
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true })
