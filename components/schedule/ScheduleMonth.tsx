@@ -44,10 +44,9 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { barsFor, cardsByDay, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, type DropPreview } from '@/lib/dispatch-week'
+import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
-import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export type ScheduleMonthProps = {
@@ -155,8 +154,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
     monthDrop(cards, day, fromDay, {
       crews: shown?.crews ?? [],
       matches: (card, c) => {
-        const trade = trades.find((t) => t.slug === tradeOfCard(card, trades))
-        return (!trade || subServicesMatchTrade((c.services ?? []) as string[], trade)) && !busyRef.current.get(c.id)?.has(day)
+        return crewDoesTrade(card, c, trades) && !busyRef.current.get(c.id)?.has(day)
       },
       today,
       dayHours,
@@ -203,7 +201,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       const crewless = !card.start && card.kind === 'trade' && p.ok && itemsFor([card], d, null)[0]?.target.crew === null
       const trade = trades.find((t) => t.slug === tradeOfCard(card, trades))
       const reason = crewless
-        ? crewlessReason({ card, crews: shown?.crews ?? [], matches: (c) => !trade || subServicesMatchTrade((c.services ?? []) as string[], trade), busy: (id) => Boolean(busyRef.current.get(id)?.has(d)), day: d, cellCardsOn, dayHours, tradeName: trade?.label ?? card.what.split(' · ')[0] })
+        ? crewlessReason({ card, crews: shown?.crews ?? [], matches: (c) => crewDoesTrade(card, c, trades), busy: (id) => Boolean(busyRef.current.get(id)?.has(d)), day: d, cellCardsOn, dayHours, tradeName: trade?.label ?? card.what.split(' · ')[0] })
         : null
       const off = holidays[d] || isWeekend(d)
       const tone = !p.ok || p.over > 0 || p.warn || reason?.toLowerCase().endsWith('crews full') ? 'bad' : off || reason ? 'warn' : 'ok'
@@ -246,7 +244,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const pickedCards = picked ? byDay.get(picked) ?? [] : []
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink">
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink max-sm:pb-56">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-ui-xl font-bold text-ink">{ymdFmt(anchor, { month: 'long', year: 'numeric' })}</h2>
         <div className="flex items-center gap-1">
@@ -323,34 +321,44 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             onClick={() => setPicked(picked === d ? null : d)}
                             aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}`}
                             aria-pressed={picked === d}
-                            className="relative z-10 flex min-h-tap flex-col items-stretch gap-1 px-2 pt-1 text-left"
+                            data-day={d}
+                            className="relative z-10 flex min-h-tap scroll-mt-20 flex-col items-stretch px-2 pt-1 text-left"
                             style={{ gridColumn: i + 1, gridRow: 1 }}
                           >
                             <span className="flex items-center justify-between gap-1">
                               {/* The one today marker: the gold circle. */}
                               <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : dim ? 'text-ink-muted' : 'text-ink'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
                             </span>
-                            {hints?.best === d ? <span /* ui-ok: best-day tag while dragging */ className="hidden break-words rounded-ui bg-brand-700 px-1.5 text-ui-sm font-bold text-white lg:block">Best · {hints.bestCrew}</span> : null}
-                            {holiday ? <span className="hidden break-words text-ui-sm font-semibold text-ink lg:block">{holiday}</span> : null}
-                            {/* The drop hint sits here, above the cards, never on them. A good day's words hold their place unseen
-                                until it is hovered, so no card moves under the pointer. */}
-                            {(hint?.text || (isTarget && target.preview.text)) ? (
-                              <span
-                                role={isTarget ? 'status' : undefined}
-                                className={`sched-num hidden break-words rounded-ui text-ui-sm font-semibold lg:block ${
-                                  isTarget
-                                    ? `px-1 font-bold ${hint?.tone !== 'bad' && good(target.preview) ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`
-                                    : hint?.tone === 'bad' ? 'text-danger' : hint?.tone === 'warn' ? 'text-amber-900' : 'invisible'
-                                }`}
-                              >
-                                {hint?.text || target?.preview.text}
+                            {/* Phone: a holiday is not just another weekend. */}
+                            {holiday ? <span className="text-ui-sm font-bold text-amber-900 lg:hidden">Hol</span> : null}
+                            {/* One slot of a fixed height under the date (never on a card): the holiday's name, or while a card
+                                is held the hint / Best tag laid over it. Picking a card up moves nothing. */}
+                            <span className="relative hidden h-14 lg:block xl:h-10">
+                              <span className="absolute inset-x-0 top-0 block text-ui-sm font-semibold leading-tight">
+                                {isTarget && target.preview.text ? (
+                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${hint?.tone !== 'bad' && good(target.preview) ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>
+                                    {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
+                                  </span>
+                                ) : hints?.best === d ? (
+                                  <span /* ui-ok: best-day tag while dragging */ className="block break-words rounded-ui bg-brand-700 px-1.5 font-bold text-white">Best · {hints.bestCrew}</span>
+                                ) : hint && hint.tone !== 'ok' && hint.text ? (
+                                  <span className={`block break-words ${hint.tone === 'bad' ? 'text-danger' : 'text-amber-900'}`}>{hint.text}</span>
+                                ) : holiday ? (
+                                  <span className="block break-words text-ink">{holiday}</span>
+                                ) : null}
                               </span>
-                            ) : null}
+                            </span>
                           </button>
                           {cards.length ? (
                             // Phone: how many jobs, as a filled badge at the foot of the cell (never read as part of the date).
-                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num relative z-10 mb-1 mr-1 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-end rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num relative z-10 mb-3 mr-1 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-end rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
                               {cards.length}
+                            </span>
+                          ) : null}
+                          {tone.tone !== 'empty' ? (
+                            // Phone: the same bar, thin, under the count.
+                            <span aria-hidden="true" data-testid="phone-load" className="relative z-10 mx-1 mb-1 block h-1 self-end overflow-hidden rounded-full bg-surface-line lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                              <span className={`block h-1 rounded-full ${CAPACITY_FILL[tone.tone]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
                             </span>
                           ) : null}
                           {tone.tone !== 'empty' ? (

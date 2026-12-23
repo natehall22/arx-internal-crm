@@ -1,5 +1,5 @@
 import { capacityTone, dispatchDay, type DispatchCard } from '@/lib/dispatch'
-import { crewlessReason, monthWeeks, weekDays, weekStartOf } from '@/lib/dispatch-week'
+import { crewDoesTrade, crewlessReason, monthWeeks, weekDays, weekStartOf } from '@/lib/dispatch-week'
 import { ymdInZone } from '@/lib/service-plans'
 
 const card = (over: Partial<DispatchCard>): DispatchCard => ({ key: 'wo:1', id: '1', kind: 'trade', column: 'unassigned', start: null, installDays: 1, hours: 8, what: 'Roofing · 26-0001', ...over }) as DispatchCard
@@ -17,6 +17,15 @@ describe('why a Month drop lands with no crew', () => {
   it('room, but the calendars are busy', () => {
     expect(reason({ busy: () => true })).toBe('Calendars busy')
     expect(reason({ cellCardsOn: (_d, c) => (c === 'a' ? full(c) : []), busy: (c) => c === 'b' })).toBe('Calendars busy')
+  })
+})
+
+describe('one trade rule', () => {
+  const trades = [{ slug: 'roofing', label: 'Roofing' }]
+  it('a gutters crew does not do a roofing job; a crew with no Services does every trade', () => {
+    expect(crewDoesTrade(card({}), { id: 'g', name: 'G', services: ['gutters'] }, trades)).toBe(false)
+    expect(crewDoesTrade(card({}), { id: 'r', name: 'R', services: ['roofing'] }, trades)).toBe(true)
+    expect(crewDoesTrade(card({}), { id: 'n', name: 'N', services: [] }, trades)).toBe(true)
   })
 })
 

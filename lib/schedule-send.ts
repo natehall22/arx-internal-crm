@@ -10,7 +10,7 @@ import { hourInZone } from '@/lib/customer-messages'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isDemoOrg } from '@/lib/demo-org'
-import { pickValidEmail } from '@/lib/email-address'
+import { crewSendEmail } from '@/lib/email-address'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { labelOfWork } from '@/lib/schedule-crew-alerts'
 import { changeLine, currentViews, NOTICE_COLUMNS, recordSend, sameView, toldView, type CrewView, type NoticeRow } from '@/lib/schedule-notices'
@@ -76,7 +76,7 @@ async function plan(admin: SupabaseClient, orgId: string, now: Date): Promise<Pl
     for (const c of changed) items.push({ id: c.id, line: changeLine(await labelOfWork(admin, orgId, c.id), c.told, c.next) })
     const phone = normalizeUsPhone(sub.phone ?? '')
     const canText = textsOn && !!phone && (await checkSmsRecipient(admin, orgId, phone, now)).ok
-    const email = pickValidEmail(sub.scheduling_email) ?? pickValidEmail(sub.email)
+    const email = crewSendEmail(sub)
     out.push({ subId: sub.id, name: sub.company_name ?? 'Crew', channel: canText ? 'text' : email ? 'email' : null, to: canText ? phone : email, items, rows: mine })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))

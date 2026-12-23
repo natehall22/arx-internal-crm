@@ -38,12 +38,12 @@ export const toast = Object.assign((message: unknown) => sonnerToast(String(mess
       ...(opts.note || opts.extra
         ? {
             description: (
-              <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
+              <span data-undo-notes className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
                 {opts.note?.map((n) => (
                   <span key={n.text} className={`w-full min-w-0 break-words ${n.danger ? 'font-semibold text-red-800' : ''}`}>{n.text}</span>
                 ))}
                 {opts.extra ? (
-                  <button type="button" onClick={opts.extra.onClick} className="min-h-tap rounded-ui border border-gray-900 bg-white px-3 text-ui-sm font-semibold text-gray-900">
+                  <button type="button" data-undo-extra onClick={opts.extra.onClick} className="min-h-tap rounded-ui border border-gray-900 bg-white px-3 text-ui-sm font-semibold text-gray-900">
                     {opts.extra.label}
                   </button>
                 ) : null}

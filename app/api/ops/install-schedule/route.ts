@@ -1,4 +1,5 @@
 import { companyHolidays } from '@/lib/company-holidays'
+import { crewSendEmail } from '@/lib/email-address'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { NextResponse } from 'next/server'
 
@@ -149,7 +150,7 @@ export async function GET(request: Request) {
   const [subsRes, scheduledRes, openTradesRes] = await Promise.all([
     adminClient
       .from('sub_contractors')
-      .select('id, company_name, services, scheduling_email, phone')
+      .select('id, company_name, services, scheduling_email, email, phone')
       .eq('org_id', orgId)
       .eq('active', true)
       .order('company_name'),
@@ -266,5 +267,7 @@ export async function GET(request: Request) {
   // Company holidays in the window (shaded on the boards; a drop on one asks first). Settings unreadable = the federal defaults.
   const { holidays: holidaySettings } = await loadCrewDaySettings(adminClient, orgId)
   const holidays = companyHolidays(holidaySettings, start, end)
-  return NextResponse.json({ subs: subsRes.data ?? [], scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled, holidays })
+  // `can_email` = "Send schedule" has an address (its own rule, `crewSendEmail`); the general address itself is not sent.
+  const subs = ((subsRes.data ?? []) as Array<{ email?: string | null; scheduling_email?: string | null }>).map(({ email, ...s }) => ({ ...s, can_email: crewSendEmail({ ...s, email }) !== null }))
+  return NextResponse.json({ subs, scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled, holidays })
 }

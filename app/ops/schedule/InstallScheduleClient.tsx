@@ -330,7 +330,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   )
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink">
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink max-sm:pb-56">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-ui-xl font-bold text-ink">Schedule</h2>
@@ -410,7 +410,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   </p>
                 )
               return (
-                <section key={d} aria-label={dayLabel(d)} className={`sched-panel border border-surface-line bg-surface ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                <section key={d} data-day={d} aria-label={dayLabel(d)} className={`scroll-mt-20 sched-panel border border-surface-line bg-surface ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                   <h3 className="flex flex-wrap items-center gap-2 border-b border-surface-line px-3 py-2 text-ui-base font-bold text-ink">
                     {dayLabel(d)}
                     {d === today ? <span /* ui-ok: today marker */ className="rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">Today</span> : null}
@@ -464,7 +464,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   const weekCap = workdays * dayHours
                   // Quiet: a short amber label (the full words on hover), never red text in the grid.
                   const warnings = [
-                    crew && !crew.schedulingEmail ? { label: 'No invite email', title: 'No scheduling email: invites won’t reach this crew' } : null,
+                    // Calendar invites go to the scheduling address only; Send schedule can still use the crew's own (`canEmail`).
+                    crew && !crew.schedulingEmail ? (crew.canEmail ? { label: 'No calendar invite', title: 'No scheduling email: calendar invites won’t reach this crew. Send schedule still can.' } : { label: 'No email on file', title: 'No email: calendar invites and Send schedule emails can’t reach this crew' }) : null,
                     avail && avail.shareStatus !== 'ok' && avail.shareStatus !== 'not_configured' ? (avail.shareStatus === 'error' ? { label: 'Calendar unavailable', title: 'Calendar unavailable right now' } : { label: 'Calendar not shared', title: 'Calendar not shared: busy days aren’t shown' }) : null,
                   ].filter((x): x is { label: string; title: string } => !!x)
                   return (

@@ -162,13 +162,14 @@ export type DayTone = 'fits' | 'near' | 'over' | 'empty'
  * hold; near = 80% or more of all crews' hours; fits otherwise; empty = nothing on the day. Work with no crew counts toward
  * the day's total, not toward a crew.
  */
-export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number } {
+export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number; /** Of `planned`, the hours with a day and no crew. */ crewless: number } {
   const capacity = crewIds.length * dayHours
   const anyOver = crewIds.some((id) => cellLoad(cards.filter((c) => c.column === id), day, dayHours).over > 0)
   const planned = cards.reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const spare = Math.max(0, capacity - planned)
+  const crewless = cards.filter((c) => c.column === UNASSIGNED).reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const tone: DayTone = cards.length === 0 ? 'empty' : anyOver ? 'over' : capacityTone(planned, capacity)
-  return { tone, planned, capacity, spare }
+  return { tone, planned, capacity, spare, crewless }
 }
 
 export type DropTarget = {
@@ -491,6 +492,9 @@ export function resizedLength(current: number, columns: number): InstallDays {
   const now = installDaysOrDefault(current)
   return calendarDaySpan(now) === span ? now : span
 }
+
+/** The ONE trade-eligibility rule (drag, Move sheet, Best, Month drop): a crew with no Services listed does every trade. */
+export const crewDoesTrade = (card: DispatchCard, crew: FitCrew, trades: ReadonlyArray<{ slug: string; label: string }>): boolean => wrongTradeNote(card, crew, trades) === null
 
 /** The crew is not listed for this trade (its Services): the words to warn with, else null. Never blocks. */
 export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, trades: ReadonlyArray<{ slug: string; label: string }>): string | null {

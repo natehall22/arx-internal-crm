@@ -494,10 +494,13 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 /* Schedule Undo toast (components/ui/toast.tsx `undo`): bottom-center, wide enough for one line, above the phone tab bar. */
 /* !important: sonner writes its own --width inline, which otherwise wins and squeezes the words into a narrow column. */
 [data-sonner-toaster][data-y-position='bottom'][data-x-position='center'] { --width: min(680px, calc(100vw - 24px)) !important; }
-/* Phone: the words take the full width, the buttons sit under them. */
+/* Phone: the words take the full width; under them one row, "Let Pat know?" on the left, Change and Undo on the right. */
 @media (max-width: 639px) {
-  .sched-undo-toast { flex-wrap: wrap !important; justify-content: flex-end; }
-  .sched-undo-toast [data-content] { flex: 1 0 100% !important; }
+  .sched-undo-toast { flex-wrap: wrap !important; justify-content: flex-end; row-gap: 0.25rem !important; }
+  .sched-undo-toast [data-content], .sched-undo-toast [data-description], .sched-undo-toast [data-undo-notes] { display: contents !important; }
+  .sched-undo-toast [data-title], .sched-undo-toast [data-undo-notes] > span { flex: 1 0 100%; }
+  .sched-undo-toast [data-undo-extra] { margin-right: auto; }
+  .sched-undo-toast [data-button] { margin: 0 !important; }
 }
 @media (max-width: 767px) {
   [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important; }

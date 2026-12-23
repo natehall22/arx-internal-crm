@@ -65,6 +65,7 @@ export default function SendSchedule() {
   const stuck = crews.filter((c) => !c.channel)
   // Counted from the same lines the list shows (one per change), never the number of crews.
   const changes = sendable.reduce((a, c) => a + c.items.length, 0)
+  const stuckChanges = stuck.reduce((a, c) => a + c.items.length, 0)
   const lines = (c: Crew) => <ul className="my-1 text-ui-sm text-ink">{c.items.map((i) => <li key={i.id}>{i.line}</li>)}</ul>
   return (
     <section className="mb-3 rounded-ui border border-surface-line bg-surface p-3 text-ink">
@@ -72,9 +73,9 @@ export default function SendSchedule() {
         <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); void load() }} className="flex min-h-tap min-w-0 flex-1 flex-wrap items-center gap-2 text-left text-ui-base font-semibold text-ink">
           <span aria-hidden="true" className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
           Send schedule
-          {sendable.length ? <span /* ui-ok: count badge */ className="sched-num whitespace-nowrap rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes} change{changes === 1 ? '' : 's'}</span> : null}
+          {sendable.length ? <span /* ui-ok: count badge */ className="sched-num whitespace-nowrap rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes} to send</span> : null}
           {sendable.length ? <span className="hidden text-ui-sm font-normal text-ink sm:inline">for {sendable.length} crew{sendable.length === 1 ? '' : 's'} without the app</span> : null}
-          {stuck.length ? <span /* ui-ok: cannot-send count badge */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">{stuck.length} can’t send</span> : null}
+          {stuck.length ? <span /* ui-ok: cannot-send count badge */ className="whitespace-nowrap rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">{stuckChanges} can’t send</span> : null}
         </button>
         {/* One send button at a time: the open list has its own. */}
         {sendable.length && !open ? <Button onClick={() => void send(sendable)} disabled={busy}>Send</Button> : null}

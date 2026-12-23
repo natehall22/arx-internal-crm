@@ -41,7 +41,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, capacityTone, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { dropPreview, trayCards, type BestFit, type DropPreview } from '@/lib/dispatch-week'
+import { dayTone, dropPreview, trayCards, type BestFit, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
@@ -146,9 +146,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const openRecord = (c: DispatchCard) => panel.open(c.jobId ?? c.key)
   const openOrMove = (c: DispatchCard) => openInPanel(() => (canEdit && !c.locked && isPhone() ? (setTrayOpen(false), setSheet({ card: c, openRecord: true })) : openRecord(c)))
 
-  const work = cards.filter((c) => c.column !== UNASSIGNED)
-  const planned = columns.filter((c) => shown?.crews.some((x) => x.id === c.id)).reduce((a, c) => a + crewLoad(c.cards.map((x) => x.hours), dayHours).planned, 0)
-  const summary = shown ? `${work.length} on this day · ${tray.length} not assigned · ${planned} of ${shown.crews.length * dayHours} crew-hours planned` : ''
+  // The same day total as the Month's bar (`dayTone`): everything on the day, work with no crew included.
+  const total = dayTone(cards, day, (shown?.crews ?? []).map((c) => c.id), dayHours)
+  const summary = shown ? `${cards.length} on this day · ${tray.length} not assigned · ${total.planned} of ${total.capacity} crew-hours planned${total.crewless ? ` (${total.crewless}h needs crew)` : ''}` : ''
 
   const allCards = [...cards, ...tray.map((t) => t.card)]
   const openCard = panel.id ? allCards.find((c) => (c.kind === 'visit' ? c.key === panel.id : c.jobId === panel.id)) : undefined
@@ -247,7 +247,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     ) : null
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 text-ink">
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 text-ink max-sm:pb-56">
       <PageHeader
         className="pb-0"
         title="Schedule"

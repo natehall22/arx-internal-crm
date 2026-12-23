@@ -19,7 +19,7 @@ beforeEach(() => {
 
 it('counts and sends only what can send; a crew with no email is shown apart', async () => {
   render(<SendSchedule />)
-  await screen.findByText('3 changes')
+  await screen.findByText('3 to send')
   expect(screen.getByText('for 2 crews without the app')).toBeTruthy()
   expect(screen.getByText('1 can’t send')).toBeTruthy()
 
