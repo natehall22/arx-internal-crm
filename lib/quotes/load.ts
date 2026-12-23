@@ -18,6 +18,7 @@ import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { showsLinePrices } from '@/lib/proposal-content'
+import { quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { isRecurringLine, recurringFacts, recurringKey, templateOfferedOnQuote, type RecurringFacts, type RecurringTemplateFacts } from '@/lib/quotes/recurring'
@@ -290,6 +291,14 @@ export function fingerprintOf(ctx: QuoteContext): string {
  * The customer's page
  * ------------------------------------------------------------------------------------------------------------------ */
 
+/** What a selection costs, with no line or unit price in it: all a customer's browser gets when line prices are off. */
+export type CustomerPrice = { totalCents: number; discountCents: number; taxRows: Array<{ label: string; cents: number }>; autoLines: Array<{ id: string; name: string }> }
+
+export function customerPrice(ctx: QuoteContext, selected: Iterable<string>): CustomerPrice {
+  const p = priceForSelection(ctx, selected)
+  return { totalCents: p.totalCents, discountCents: p.discountCents, taxRows: quoteTaxRows(p, ctx.tax), autoLines: p.autoLines.map((l) => ({ id: l.id, name: l.name })) }
+}
+
 export type QuoteViewState = 'open' | 'approved' | 'expired' | 'unavailable'
 
 export type QuoteView = {
@@ -300,11 +309,16 @@ export type QuoteView = {
   title: string
   number: string
   scope: string
-  /** Line prices are off (the default): items show by name, quantity and description; only the total, tax and deposit are priced. */
+  /**
+   * Line prices are off (the default). This object is sent to the customer's browser, so it then holds NO line or unit price:
+   * no `cents` on items (a discount line keeps its amount), `lines` is empty, no small-order rules, and `price` carries the total
+   * of the starting selection (`POST /api/q/<token>/price` answers for any other).
+   */
   hideLinePrices?: true
+  price?: CustomerPrice
   /** Every required line, by name: a customer must see what they are approving. (`show_to_customer` is the roofing proposal PDF's own flag and is not read here; price-book add-ons default it to false.) */
-  required: Array<{ id: string; name: string; description: string; cents: number; quantity?: number | null; unit?: string; imageUrl?: string }>
-  options: Array<{ id: string; name: string; description: string; cents: number; defaultOn: boolean; quantity?: number | null; unit?: string; imageUrl?: string }>
+  required: Array<{ id: string; name: string; description: string; cents?: number; quantity?: number | null; unit?: string; imageUrl?: string }>
+  options: Array<{ id: string; name: string; description: string; cents?: number; defaultOn: boolean; quantity?: number | null; unit?: string; imageUrl?: string }>
   /** Recurring service lines (a service plan is made on approval); shown apart from the one-time lines and total. */
   recurring: Array<{ id: string; name: string; description: string; detail: string; optional: boolean; defaultOn: boolean; imageUrl?: string }>
   /** The short terms line(s) for the recurring part, one per billing basis in use. */
@@ -361,6 +375,7 @@ export function buildQuoteView(args: {
   const { ctx } = args
   const photoOf = (id: string) => (args.photos?.[id] ? { imageUrl: args.photos[id] } : {})
   const all = priceForSelection(ctx, ctx.lines.filter(isOptionalLine).map((l) => l.id))
+  const hide = !ctx.showLinePrices
   const required: QuoteView['required'] = []
   const options: QuoteView['options'] = []
   const recurring: QuoteView['recurring'] = []
@@ -376,8 +391,12 @@ export function buildQuoteView(args: {
       continue
     }
     const cents = all.lineCents[l.id] ?? 0
-    if (isOptionalLine(l)) options.push({ id: l.id, name: l.name, description: l.description ?? '', cents, defaultOn: l.optional_default_on === true, quantity: l.quantity ?? null, unit: l.unit ?? '', ...photoOf(l.id) })
-    else required.push({ id: l.id, name: l.name, description: l.description ?? '', cents, quantity: l.quantity ?? null, unit: l.unit ?? '', ...photoOf(l.id) })
+    // Line prices off: nothing priced leaves the server, and a percent line carries no rate either (it gives the amount away).
+    const money = !hide || cents < 0 ? { cents } : {}
+    const bought = hide && l.unit === 'percent' ? { quantity: null, unit: '' } : { quantity: l.quantity ?? null, unit: l.unit ?? '' }
+    const item = { id: l.id, name: l.name, description: l.description ?? '', ...money, ...bought, ...photoOf(l.id) }
+    if (isOptionalLine(l)) options.push({ ...item, defaultOn: l.optional_default_on === true })
+    else required.push(item)
   }
   const p = ctx.proposal
   const d = effectiveDeposit(p, ctx.settings)
@@ -391,7 +410,7 @@ export function buildQuoteView(args: {
     title: p.title ?? 'Quote',
     number: p.proposal_number ?? '',
     scope: p.scope_of_work ?? '',
-    ...(ctx.showLinePrices ? {} : { hideLinePrices: true as const }),
+    ...(hide ? { hideLinePrices: true as const, price: customerPrice(ctx, ctx.lines.filter((l) => isOptionalLine(l) && l.optional_default_on === true).map((l) => l.id)) } : {}),
     required,
     options,
     recurring,
@@ -400,11 +419,11 @@ export function buildQuoteView(args: {
     drawnSignature: ctx.softWash != null,
     ...(args.doorNotice !== undefined ? { doorNotice: args.doorNotice } : {}),
     ...(args.inPerson ? { inPerson: args.inPerson } : {}),
-    lines: ctx.lines.map((l) => ({ id: l.id, unit: l.unit, pricebook_item_id: l.pricebook_item_id ?? null, quantity: l.quantity, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
-    smallOrderRules: ctx.smallOrderRules,
+    lines: hide ? [] : ctx.lines.map((l) => ({ id: l.id, unit: l.unit, pricebook_item_id: l.pricebook_item_id ?? null, quantity: l.quantity, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
+    ...(hide ? {} : { smallOrderRules: ctx.smallOrderRules }),
     tax: ctx.tax,
-    discountPercent: Number(p.discount_percent) || 0,
-    discountAmount: Number(p.discount_amount) || 0,
+    discountPercent: hide ? 0 : Number(p.discount_percent) || 0,
+    discountAmount: hide ? 0 : Number(p.discount_amount) || 0,
     depositMode: d.mode,
     depositPercent: d.percent,
     depositFixedCents: d.fixedCents,

@@ -9,16 +9,13 @@ import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
-import type { QuoteView } from '@/lib/quotes/load'
+import type { CustomerPrice, QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
 import { shrinkImage } from '@/lib/photo-shrink'
 
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
-
-/** With line prices off a percent line shows no quantity either: the rate gives the amount away (same as the proposal PDF). */
-const lineQty = (l: { quantity?: number | null; unit?: string }, hide?: boolean) => (hide && l.unit === 'percent' ? '' : qtyLabel(l.quantity, l.unit))
 
 const money = usd
 
@@ -53,13 +50,35 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }, [view, token])
   const here = !!(rep && view?.inPerson)
 
-  const price = useMemo(
+  // Line prices off: the browser has no prices to add up, so the server says what each selection costs.
+  const pickedKey = Array.from(picked).sort().join(',')
+  const [served, setServed] = useState(() => ({ key: pickedKey, price: view?.price }))
+  const [priceTry, setPriceTry] = useState(0)
+  const updating = !!view?.hideLinePrices && !view.approval && served.key !== pickedKey
+  useEffect(() => {
+    if (!updating) return
+    const stop = new AbortController()
+    void (async () => {
+      const res = await fetch(`/api/q/${token}/price`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectedIds: pickedKey ? pickedKey.split(',') : [] }), signal: stop.signal }).catch(() => null)
+      const data = res?.ok ? ((await res.json().catch(() => null)) as { price?: CustomerPrice; fingerprint?: string } | null) : null
+      if (stop.signal.aborted) return
+      if (!data?.price) return setError('We could not update the total. Please try again.')
+      // The office changed the quote since this page opened: show the new one.
+      if (data.fingerprint !== view!.fingerprint) return window.location.reload()
+      setError(null)
+      setServed({ key: pickedKey, price: data.price })
+    })()
+    return () => stop.abort()
+  }, [updating, pickedKey, priceTry, token, view])
+
+  const local = useMemo(
     () =>
-      view
+      view && !view.hideLinePrices
         ? priceQuote({ lines: view.lines, selectedOptionalIds: picked, discountPercent: view.discountPercent, discountAmount: view.discountAmount, tax: view.tax, smallOrderRules: view.smallOrderRules })
         : null,
     [view, picked]
   )
+  const price = view?.hideLinePrices ? served.price : local ? { totalCents: local.totalCents, discountCents: local.discountCents, taxRows: quoteTaxRows(local, view!.tax), autoLines: local.autoLines } : null
   if (!view || !price) return <Shell><h1 className="text-xl font-bold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
 
   const contact = [view.company.phone, view.company.email].filter(Boolean).join(' · ')
@@ -77,6 +96,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
   async function approve() {
     setError(null)
+    if (updating) return
     if (view!.doorNotice === null) return setError('This agreement can’t be signed online yet. Please contact us.')
     if (name.trim().length < 2) return setError('Type your full name to approve')
     if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
@@ -163,7 +183,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
-  const taxRows = quoteTaxRows(price, view.tax)
+  const totalText = updating ? 'Updating…' : money(price.totalCents)
 
   return (
     <Shell company={view.company} bottomBar={!a}>
@@ -203,8 +223,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <ul className="mt-2 divide-y divide-[#e5e3dc] rounded-xl border border-[#d6d3c9]">
             {view.required.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 p-3">
-                <LineWithPhoto src={l.imageUrl} alt={l.name}><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{lineQty(l, view.hideLinePrices) ? <span data-testid="line-qty" className="block text-sm">Quantity: {lineQty(l, view.hideLinePrices)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span></LineWithPhoto>
-                {view.hideLinePrices && l.cents >= 0 ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>}
+                <LineWithPhoto src={l.imageUrl} alt={l.name}><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{qtyLabel(l.quantity, l.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(l.quantity, l.unit)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span></LineWithPhoto>
+                {l.cents === undefined ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>}
               </li>
             ))}
           </ul>
@@ -234,8 +254,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                         })
                       }
                     />
-                    <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{lineQty(o, view.hideLinePrices) ? <span data-testid="line-qty" className="block text-sm">Quantity: {lineQty(o, view.hideLinePrices)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
-                    {view.hideLinePrices && o.cents >= 0 ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>}
+                    <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{qtyLabel(o.quantity, o.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(o.quantity, o.unit)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
+                    {o.cents === undefined ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>}
                   </label>
                 </li>
               )
@@ -248,17 +268,17 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <section className="mt-6 rounded-xl bg-[#f1efe8] p-4" aria-label="Total" aria-live="polite">
         {a ? null : (
           <>
-            {price.autoLines.map((l) => <Row key={l.id} label={l.name} value={view.hideLinePrices ? 'Included' : money(l.cents)} />)}
-            {view.hideLinePrices ? null : <Row label="Subtotal" value={money(price.subtotalCents)} />}
+            {view.hideLinePrices ? price.autoLines.map((l) => <Row key={l.id} label={l.name} value="Included" />) : local!.autoLines.map((l) => <Row key={l.id} label={l.name} value={money(l.cents)} />)}
+            {local ? <Row label="Subtotal" value={money(local.subtotalCents)} /> : null}
             {price.discountCents > 0 ? <Row label="Discount" value={`-${money(price.discountCents)}`} /> : null}
-            {taxRows.map((r) => <Row key={r.label} label={r.label} value={money(r.cents)} />)}
+            {updating ? null : price.taxRows.map((r) => <Row key={r.label} label={r.label} value={money(r.cents)} />)}
           </>
         )}
         <div className="flex items-baseline justify-between pt-1">
           <span className="text-lg font-bold text-[#2c2c2a]">Total</span>
-          <span data-testid="quote-total" className="text-3xl font-bold tabular-nums text-[#2c2c2a]">{money(a ? a.totalCents : price.totalCents)}</span>
+          <span data-testid="quote-total" className="text-3xl font-bold tabular-nums text-[#2c2c2a]">{a ? money(a.totalCents) : totalText}</span>
         </div>
-        {!a && due && due.cents > 0 ? <Row label={due.label} value={money(due.cents)} bold /> : null}
+        {!a && !updating && due && due.cents > 0 ? <Row label={due.label} value={money(due.cents)} bold /> : null}
       </section>
       ) : null}
 
@@ -383,6 +403,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               <span>{quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
+            {updating && error ? <button type="button" onClick={() => setPriceTry((n) => n + 1)} className="mt-1 min-h-[44px] text-base font-semibold text-[#1d4ed8] underline">Update the total</button> : null}
           </section>
         </>
       ) : null}
@@ -392,8 +413,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       {!a ? (
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-xl items-center gap-3">
-            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{money(price.totalCents)}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
-            <button type="button" onClick={() => void approve()} disabled={busy !== null || done} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{totalText}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
+            <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
           </div>

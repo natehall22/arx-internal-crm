@@ -5,9 +5,15 @@
  */
 jest.mock('@react-pdf/renderer', () => ({ Document: 'document', Page: 'page', Text: 'text', View: 'view', StyleSheet: { create: (s: unknown) => s }, Image: 'image', renderToBuffer: jest.fn() }))
 
+const opened = jest.fn()
+jest.mock('@/lib/quotes/customer-quote', () => ({ openCustomerQuote: (...a: unknown[]) => opened(...a) }))
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
+jest.mock('@/lib/portal/server', () => ({ takePortalAttempt: async () => true }))
+
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import { POST } from '@/app/api/q/[token]/price/route'
 import QuoteClient from '@/components/quotes/QuoteClient'
 import { QuoteApprovalPDF } from '@/components/QuoteApprovalPDF'
 import { showsLinePrices } from '@/lib/proposal-content'
@@ -24,9 +30,8 @@ const lines = [
   line('d', 'Mulch refresh', 480, { is_optional: true, optional_default_on: true }),
 ]
 
-const view = (showLinePrices?: boolean) =>
-  buildQuoteView({
-    ctx: {
+const context = (showLinePrices?: boolean) =>
+  ({
       proposal: { id: 'p1', status: 'sent', title: 'Beds', proposal_number: 'P-1', customer_name: 'Pat', customer_address: '1 Oak', discount_amount: 0, discount_percent: 0, tax_rate: 0, scope_of_work: '', terms_conditions: '', deposit_mode: 'percent', deposit_value: 50 },
       lines,
       tax: { kind: 'legacy', percent: 0 },
@@ -35,11 +40,18 @@ const view = (showLinePrices?: boolean) =>
       today: '2026-12-23',
       recurring: {},
       ...(showLinePrices === undefined ? {} : { showLinePrices }),
-    } as unknown as QuoteContext,
-    state: 'open',
-    company: { name: 'Precision', phone: '', email: '', logoHref: null },
-    approval: null,
-  })
+  }) as unknown as QuoteContext
+const view = (showLinePrices?: boolean) =>
+  buildQuoteView({ ctx: context(showLinePrices), state: 'open', company: { name: 'Precision', phone: '', email: '', logoHref: null }, approval: null })
+
+/** Every price-bearing key anywhere in what is sent. */
+function keysIn(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => keysIn(x, out))
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.add(k); keysIn(x, out) }
+  return out
+}
+/** Line and unit amounts of this quote, as cents and as dollars. The discount line (-25) is meant to show. */
+const LINE_AMOUNTS = /(?<![\d.])(16750|30000|48000|3350|167\.5|33\.5|300|480)(?![\d.])/
 
 /** The text a react-pdf element tree prints. */
 function text(node: unknown): string {
@@ -64,6 +76,29 @@ const approval = (linePrices?: false) => ({
 const pdf = (linePrices?: false) => text(<QuoteApprovalPDF data={approvalPdfData(approval(linePrices), { name: 'Precision' }, { name: 'Pat', address: '1 Oak' })} />)
 
 describe('customer line prices', () => {
+  it('off: the page data holds no line or unit price at all', () => {
+    const v = view()
+    expect(v.lines).toEqual([])
+    expect(v.smallOrderRules).toBeUndefined()
+    expect([...v.required, ...v.options].filter((l) => 'cents' in l).map((l) => l.id)).toEqual(['c'])
+    for (const k of ['unit_price', 'line_total', 'lineCents', 'subtotalCents', 'priceCents']) expect(Array.from(keysIn(v))).not.toContain(k)
+    expect(JSON.stringify({ ...v, fingerprint: '' })).not.toMatch(LINE_AMOUNTS)
+    expect(v.price).toEqual({ totalCents: 92250, discountCents: 0, taxRows: expect.any(Array), autoLines: [] })
+  })
+
+  it('off: the price API answers totals only, and follows the ticked options', async () => {
+    const ask = async (selectedIds: string[]) => {
+      opened.mockResolvedValue({ link: {}, ctx: context() })
+      const res = await POST(new Request('http://x/api/q/t/price', { method: 'POST', body: JSON.stringify({ selectedIds }) }), { params: { token: 't' } })
+      return (await res.json()) as { price: { totalCents: number }; fingerprint: string }
+    }
+    const without = await ask([])
+    expect(without.price.totalCents).toBe(44250)
+    expect((await ask(['d'])).price.totalCents).toBe(92250)
+    for (const k of ['cents_each', 'unit_price', 'line_total', 'lineCents', 'subtotalCents', 'lines']) expect(Array.from(keysIn(without))).not.toContain(k)
+    expect(JSON.stringify({ ...without, fingerprint: '' })).not.toMatch(LINE_AMOUNTS)
+  })
+
   it('are off unless the owner turned them on', () => {
     expect(showsLinePrices(null)).toBe(false)
     expect(showsLinePrices({ profile: { id: 'lawn_landscape' } })).toBe(false)

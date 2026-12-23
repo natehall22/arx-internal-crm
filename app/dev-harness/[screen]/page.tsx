@@ -442,16 +442,13 @@ const HARNESS_QUOTE_VIEW: QuoteView = {
   number: 'P-00042',
   scope: 'Weekly mowing, edging and bed cleanup.',
   hideLinePrices: true,
-  required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', cents: 120000, quantity: 30, unit: 'visit' }],
+  price: { totalCents: 179760, discountCents: 0, taxRows: [{ label: 'Tax (7%)', cents: 11760 }], autoLines: [] },
+  required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', quantity: 30, unit: 'visit' }],
   options: [
-    { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', cents: 48000, defaultOn: true },
-    { id: 'o2', name: 'Driveway pressure wash', description: '', cents: 22000, defaultOn: false },
+    { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', defaultOn: true },
+    { id: 'o2', name: 'Driveway pressure wash', description: '', defaultOn: false },
   ],
-  lines: [
-    { id: 'r1', line_total: 1200, unit_price: 1200, unit: 'each', price_type: null, taxable: null },
-    { id: 'o1', line_total: 480, unit_price: 480, unit: 'each', price_type: null, taxable: null, is_optional: true, optional_default_on: true },
-    { id: 'o2', line_total: 220, unit_price: 220, unit: 'each', price_type: null, taxable: null, is_optional: true, optional_default_on: false },
-  ],
+  lines: [],
   tax: { kind: 'legacy', percent: 7 },
   discountPercent: 0,
   discountAmount: 0,
@@ -474,7 +471,7 @@ const HARNESS_QUOTE_RECURRING_VIEW: QuoteView = {
     { id: 'p2', name: 'Monthly shrub trimming', description: '', detail: '$60 per visit · Apr 1–Oct 31 · about 7 visits', optional: true, defaultOn: false },
   ],
   recurringTerms: ['Billed after each visit. Cancel anytime.'],
-  lines: [...HARNESS_QUOTE_VIEW.lines, { id: 'p1', line_total: 0, unit_price: 45, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-1' }, { id: 'p2', line_total: 0, unit_price: 60, unit: 'visit', price_type: null, taxable: null, is_optional: true, optional_default_on: false, service_plan_template_id: 'tpl-2' }],
+  lines: [{ id: 'p1', line_total: 0, unit_price: 45, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-1' }, { id: 'p2', line_total: 0, unit_price: 60, unit: 'visit', price_type: null, taxable: null, is_optional: true, optional_default_on: false, service_plan_template_id: 'tpl-2' }],
 }
 
 /** Door soft wash (16 CFR 429 notice, finger signature); `here` = signed on the rep's phone with the code setting on. */

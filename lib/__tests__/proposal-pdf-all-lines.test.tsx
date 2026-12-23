@@ -76,6 +76,13 @@ describe('proposal PDF per-line prices', () => {
     expect(out).not.toMatch(/>10</)
     expect(out).toContain('Tear off')
   })
+  it('prices off: no Subtotal on the investment page; the quote switch cannot bring it or line prices back', () => {
+    const d = priced({})
+    expect(html(d)).not.toContain('Subtotal')
+    expect(html({ ...d, proposal: { ...d.proposal, show_only_total_investment: false } })).not.toContain('Subtotal')
+    expect(html(priced({ proposalContent: { showLinePrices: true } }))).toContain('Subtotal')
+    expect(html({ ...priced({ proposalContent: { showLinePrices: true } }), proposal: { ...d.proposal, show_only_total_investment: true } })).not.toContain('Subtotal')
+  })
   it('a snapshot saved before this (no linePrices key) still prints the price, so a rebuilt old PDF is unchanged', () => {
     const d = priced({})
     const old = { ...d, content: { ...d.content!, linePrices: undefined } }
