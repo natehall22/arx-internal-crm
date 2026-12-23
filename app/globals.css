@@ -413,9 +413,20 @@ select.bg-slate-950:-webkit-autofill {
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-header:not(.look-header-flat) { border-radius: 21px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 18px rgba(214, 175, 111, 0.15); }
-  /* Solid brand fills (the app's olive) wear the look's gold, deep enough for the white text they carry (6:1). */
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .bg-brand-700:not(:disabled, .look-plain) { background-color: #855723; }
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-800, .hover\:bg-brand-800:hover):not(:disabled, .look-plain) { background-color: #6f4a1e; }
+  /* One primary fill: the solid brand (olive) fills wear the look's gold gradient with its dark on-accent text and icons. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white),
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .peer:checked ~ .peer-checked\:bg-brand-700 { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white):is(button, a):hover { filter: brightness(0.95); }
+  /* Olive outlines take the gold too. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.border-brand-700, .border-brand-800) { border-color: var(--theme-nav-bar); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .ring-brand-700 { --tw-ring-color: var(--theme-nav-bar); }
+  /* A finished job stage is a quiet green note, not a button. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-testid="job-progress"] li.bg-brand-700.border-brand-700 { border-color: transparent; background: rgb(var(--p-b-green-100)); color: rgb(var(--p-t-green-800)); }
+  /* Dark: a near-black button would vanish into the panel; give it the inset surface and a line. The margin bar's track and goal mark go dark. */
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(a, button).bg-gray-900 { background-color: #202b2e; box-shadow: inset 0 0 0 1px #5c716d; }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-track { background: var(--theme-track-from); }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-target { background: var(--theme-heading); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }

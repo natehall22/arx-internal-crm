@@ -92,7 +92,15 @@ describe('dark mode colors', () => {
     for (const s of light) for (const c of Object.values(inks)) expect([c, s, contrast(c, s) >= 4.5]).toEqual([c, s, true])
     // Each text color on every faint pill tint, and white / pale text on the gold that replaces the olive fills.
     for (const s of Object.values(PEARL_TINTS).flat()) for (const c of Object.values(inks)) expect([c, s, contrast(c, s) >= 4.5]).toEqual([c, s, true])
-    for (const s of ['#855723', '#6f4a1e']) for (const c of ['#ffffff', '#efebc9']) expect(contrast(c, s)).toBeGreaterThanOrEqual(4.5)
+    // Solid brand fills wear the look's gold: its on-accent text on every stop, never white.
+    for (const k of ['--theme-accent-fill', '--theme-accent-fill-mid', '--theme-accent-fill-to']) expect(contrast(v['--theme-on-accent'], v[k])).toBeGreaterThanOrEqual(4.5)
+    const css = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8')
+    const fill = css.split('\n').filter((l) => l.includes('data-look-shape="soft"') && l.includes('bg-brand-700'))
+    expect(fill.length).toBeGreaterThan(0)
+    expect(fill.join('\n')).toContain('color: var(--theme-on-accent)')
+    // The quiet "done" stage: green text on the green tint, light and dark.
+    expect(contrast(PEARL_SAGE.green, PEARL_TINTS.green[1])).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(DARK_SOFT.green, DARK_SOFT.tints.green[1])).toBeGreaterThanOrEqual(4.5)
     // The current page: gold text on the faint gold tint over the sidebar (17% of #d6ab5a over #ffffff and #edf1ef).
     for (const s of ['#f8f1e3', '#eee5d6']) expect(contrast(PEARL_SAGE.gold, s)).toBeGreaterThanOrEqual(4.5)
     for (const s of [v['--theme-accent-fill'], v['--theme-accent-fill-mid']]) expect(contrast(v['--theme-on-accent'], s)).toBeGreaterThanOrEqual(4.5)
