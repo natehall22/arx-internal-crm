@@ -11,8 +11,9 @@ import type { MenuGroup, MenuGroupId, MenuItem } from '@/lib/nav-config'
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 /**
- * Which sections are open. One per <Nav />, shared by the sidebar and the More sheet. The current page's section opens once per
- * page visited; after that the person's own taps stand. Height animates only after a tap, so a page load never moves the menu.
+ * Which sections are open. One per <Nav />, shared by the sidebar and the More sheet. Everything starts closed; the current
+ * page's section opens once per page visited (shown, never saved). Only the person's own taps are remembered. Height animates
+ * only after a tap, so a page load never moves the menu.
  */
 export function useMenuOpen(pathname: string | null, activeGroup: MenuGroupId | null) {
   const [open, setOpen] = useState<MenuOpen>({})
@@ -24,26 +25,19 @@ export function useMenuOpen(pathname: string | null, activeGroup: MenuGroupId | 
     setOpen((o) => ({ ...readMenuOpen(viewerId()), ...o }))
   }, [])
 
-  const change = useCallback((id: MenuGroupId, value: boolean) => {
-    setOpen((o) => {
-      if (o[id] === value) return o
-      const next = { ...o, [id]: value }
-      writeMenuOpen(viewerId(), next)
-      return next
-    })
-  }, [])
-
   useIsoLayoutEffect(() => {
     // The group is unknown until permissions arrive; wait for it.
     if (!activeGroup || openedFor.current === pathname) return
     openedFor.current = pathname
-    change(activeGroup, true)
-  }, [pathname, activeGroup, change])
+    setOpen((o) => ({ ...o, [activeGroup]: true }))
+  }, [pathname, activeGroup])
 
   const toggle = useCallback((id: MenuGroupId) => {
+    const value = !open[id]
     setAnimate(true)
-    change(id, !open[id])
-  }, [change, open])
+    setOpen((o) => ({ ...o, [id]: value }))
+    writeMenuOpen(viewerId(), { ...readMenuOpen(viewerId()), [id]: value })
+  }, [open])
 
   return { open, animate, toggle }
 }

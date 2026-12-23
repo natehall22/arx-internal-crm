@@ -66,6 +66,24 @@ it('remembers each person separately', () => {
   expect(window.localStorage.getItem(menuKey('u2'))).toBeNull()
 })
 
+it('a section opened by visiting a page is shown, not remembered: elsewhere it is closed again', () => {
+  const first = render(<Menu path="/sell/0" active="sell" />)
+  expect(expanded('Sell')).toBe('true')
+  fireEvent.click(header('Run'))
+  expect(JSON.parse(window.localStorage.getItem(menuKey('u1'))!)).toEqual({ run: true })
+  first.unmount()
+  render(<Menu path="/today" active={null} />)
+  expect(expanded('Sell')).toBe('false')
+  expect(expanded('Run')).toBe('true')
+})
+
+it('what the old key saved (visits, not choices) is ignored: everything starts closed', () => {
+  window.localStorage.setItem('capitol-menu:u1', JSON.stringify({ sell: true, run: true }))
+  render(<Menu path="/today" active={null} />)
+  expect(expanded('Sell')).toBe('false')
+  expect(expanded('Run')).toBe('false')
+})
+
 it('visiting a page opens its section, even one closed before; a closed current section stays closed until then', () => {
   window.localStorage.setItem(menuKey('u1'), JSON.stringify({ sell: false, run: true }))
   const view = render(<Menu path="/sell/0" active="sell" />)

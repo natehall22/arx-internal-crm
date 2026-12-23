@@ -802,8 +802,8 @@ const SCREENS: Screen[] = [
       // A page inside a closed menu section is one search away.
       await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [] }) }))
       await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('sisu'); await p.getByRole('option', { name: /Go to Sisu/ }).waitFor() } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')
-      // Sections are closed on a first visit; Sell drops down to its pages.
-      for (const name of [/^Sell · /, /^Money · /]) await p.locator('[role=dialog]').getByRole('button', { name }).click()
+      // Sections are closed on a first visit; Sales drops down to its pages.
+      for (const name of [/^Sales · /, /^Money · /]) await p.locator('[role=dialog]').getByRole('button', { name }).click()
       // Dashboard, Reports and Sisu live in More, never as a 6th bottom tab
       for (const l of ['Dashboard', 'Reports', 'Sisu']) await p.locator('[role=dialog]').getByRole('link', { name: l, exact: true }).waitFor()
       for (const l of ['Dashboard', 'Reports', 'Sisu']) if ((await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).count()) > 0 && (await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).first().isVisible())) throw new Error(`${l} must not be a bottom tab`) } }] },

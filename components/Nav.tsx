@@ -271,7 +271,7 @@ export default function Nav() {
             groups={groups}
             currentHref={activeHref}
             menu={menu}
-            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold uppercase tracking-wider text-gray-300' }}
+            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold text-gray-300' }}
             renderItem={(i) => {
               const Icon = icons[i.key] ?? LayoutGrid
               const active = i.href === activeHref
@@ -363,7 +363,7 @@ export default function Nav() {
               groups={moreGroups}
               currentHref={activeHref}
               menu={menu}
-              classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold uppercase tracking-wider text-ink [&:is(button)]:border-b' }}
+              classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}
               renderItem={(l) => (
                 <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base font-medium text-ink">
                   {l.label}

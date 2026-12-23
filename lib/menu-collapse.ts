@@ -1,12 +1,13 @@
 /**
  * The left menu's (and the phone More sheet's) collapsible sections: which groups may collapse and which are open, remembered on
- * the device per person (`capitol-menu:<user id>`). Pure apart from localStorage; any storage failure means the defaults.
+ * the device per person (`capitol-menu2:<user id>`; only the person's own taps are saved). Pure apart from localStorage; any storage failure means the defaults.
  */
 import type { MenuGroup, MenuGroupId } from '@/lib/nav-config'
 
 export type MenuOpen = Partial<Record<MenuGroupId, boolean>>
 
-export const menuKey = (userId: string) => `capitol-menu:${userId}`
+/** "2": the first key also saved every section a page visit had opened, so those values are not a person's choice. */
+export const menuKey = (userId: string) => `capitol-menu2:${userId}`
 
 /** A section collapses only when it holds more than two pages AND there is another named section: a short menu stays open. */
 export function collapsibleGroupIds(groups: readonly MenuGroup[]): Set<MenuGroupId> {

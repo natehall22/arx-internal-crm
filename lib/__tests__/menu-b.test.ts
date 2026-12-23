@@ -30,9 +30,9 @@ describe('menu B', () => {
     for (const href of r) expect([...every(c), pipeline]).toContain(href)
   })
 
-  it('groups the owner menu as Sell / Run / Money; unbuilt items are hidden', () => {
+  it('groups the owner menu as Sales / Operations / Money; unbuilt items are hidden', () => {
     const g = menuGroups(visibleNav(owner))
-    expect(g.map((x) => x.label)).toEqual([null, 'Sell', 'Run', 'Money'])
+    expect(g.map((x) => x.label)).toEqual([null, 'Sales', 'Operations', 'Money'])
     expect(g[1].items.map((i) => i.label).slice(0, 5)).toEqual(['Pipeline', 'Proposals', 'Builders', 'Customers', 'Canvass'])
     expect(g[2].items.map((i) => i.label).slice(0, 3)).toEqual(['Jobs', 'Lots', 'Schedule'])
     expect(g[2].items[3]).toMatchObject({ label: 'Dispatch', href: DISPATCH })
@@ -40,10 +40,11 @@ describe('menu B', () => {
     expect(UNBUILT_MENU_ITEMS).toEqual(['tasks'])
   })
 
-  it('Equipment / Inventory: under Operations only with their switch on, for owners / office; others get My equipment, never Inventory', () => {
+  it('Equipment / Inventory: at the end of Operations only with their switch on, for owners / office; others get My equipment, never Inventory', () => {
     const on = { projectTools: true, quoteApproval: true, equipment: true, inventory: true }
     const g = menuGroups(visibleNav({ ...owner, features: on }))
-    expect(g.find((x) => x.id === 'operations')?.items.map((i) => [i.label, i.href])).toEqual([['Fleet & equipment', '/equipment'], ['Inventory', '/inventory']])
+    expect(g.map((x) => x.label)).toEqual([null, 'Sales', 'Operations', 'Money'])
+    expect(g.find((x) => x.label === 'Operations')!.items.slice(-2).map((i) => [i.label, i.href])).toEqual([['Fleet & equipment', '/equipment'], ['Inventory', '/inventory']])
     expect(rows(owner)).not.toContain('/equipment')
     expect(rows(ctx({ role: 'operations', features: { equipment: true } }))).toContain('/equipment')
     // Everyone else gets "My equipment" (their own pieces), never Inventory; it is never a phone tab.
@@ -105,7 +106,7 @@ describe('menu B', () => {
     expect(bar(owner, ['today', 'customers', 'jobs'])).toEqual(['Today', 'Customers', 'Jobs', 'Pipeline'])
   })
 
-  it('Team (who’s where) shows under Run only when the server says this person may see it (owners / office, setting on)', () => {
+  it('Team (who’s where) shows under Operations only when the server says this person may see it (owners / office, setting on)', () => {
     expect(rows(owner)).not.toContain('/team')
     const withTeam = ctx({ ...owner, flags: { ...owner.flags, teamStatus: true } })
     const run = menuGroups(visibleNav(withTeam)).find((g) => g.id === 'run')!
