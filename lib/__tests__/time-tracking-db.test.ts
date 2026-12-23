@@ -535,6 +535,52 @@ describe('backdated taps (security audit M1)', () => {
     expect(open(db).every((e) => e.ended_at == null && e.started_at === T('07:00', '2026-06-15').toISOString())).toBe(true)
   })
 
+  it('a pair applies all or nothing: one person overlapping refuses before anyone is written; a part-done retry finishes the rest', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    // Carla already has time the office typed over 12:00–13:00: the whole pair is refused, Larry gets nothing either.
+    db.tables.time_entries.push({ id: 'typed1', org_id: 'org1', user_id: U2, kind: 'work', started_at: T('12:00').toISOString(), ended_at: T('13:00').toISOString(), removed_at: null, work_order_id: WO1 })
+    const inId = String(db.tables.time_tap_holds[0].id)
+    expect(await decideLateTap(db.client, 'org1', inId, 'apply', U1, received)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/^Crew Carla: That overlaps/) })
+    expect(db.tables.time_entries.filter((e) => e.id !== 'typed1')).toHaveLength(0)
+    expect(db.tables.time_tap_holds.map((h) => h.status)).toEqual(['waiting', 'waiting'])
+    // Fixed, and Larry was already written by an earlier try that died part-way: Apply adds only Carla.
+    db.tables.time_entries = db.tables.time_entries.filter((e) => e.id !== 'typed1')
+    db.tables.time_entries.push({ id: 'done-larry', org_id: 'org1', user_id: U1, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString(), removed_at: null, review_note: 'Late crew tap applied by the office — check this time', needs_review: true, work_order_id: WO1 })
+    expect(await decideLateTap(db.client, 'org1', inId, 'apply', U1, received)).toEqual({ ok: true })
+    const work = db.tables.time_entries.filter((e) => e.kind === 'work' && !e.removed_at)
+    expect(work.map((e) => e.user_id).sort()).toEqual([U1, U2].sort())
+  })
+
+  it('a held tap from an approved week: marked on the list, left out of the Pay this week count, never applied', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    expect(await countLateTaps(db.client, 'org1')).toBe(1)
+    const cutoff = payWeekCutoffFor(T('07:00'))
+    db.tables.payroll_periods.push({ id: 'p1', org_id: 'org1', cutoff_at: cutoff.toISOString(), status: 'locked', locked_at: cutoff.toISOString() })
+    expect(await countLateTaps(db.client, 'org1')).toBe(0)
+    expect((await listLateTaps(db.client, 'org1'))[0]).toMatchObject({ weekApproved: true })
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/Week already approved/) })
+    expect(db.tables.time_entries).toHaveLength(0)
+  })
+
+  it('people on only one tap of a held pair are named on the hold', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received) // Larry + Carla
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received, { userIds: [U1] }), received) // Larry only
+    const list = await listLateTaps(db.client, 'org1')
+    expect(list.find((t) => t.action === 'clock_in')).toMatchObject({ note: 'Not on the clock-out: Crew Carla' })
+    expect(list.find((t) => t.action === 'clock_out')).toMatchObject({ note: null })
+  })
+
   it.each([
     ['March (clocks go forward)', '2026-03-07', '2026-03-08', '2026-03-10T12:00:00Z', 7],
     ['November (clocks go back)', '2026-10-31', '2026-11-01', '2026-11-03T12:00:00Z', 9],

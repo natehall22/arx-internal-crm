@@ -66,8 +66,10 @@ export default function LateTapsCard() {
             <span className="text-base font-semibold">{WORDS[t.action] ?? t.action} · {when(t.statedAt, timeZone)}</span>
             <span className="text-base">{[t.crew, t.people.join(', ')].filter(Boolean).join(' · ')}</span>
             <span className="text-sm">Sent {when(t.receivedAt, timeZone)}{t.tappedBy ? ` by ${t.tappedBy}` : ''}</span>
+            {t.weekApproved ? <span className="text-base font-semibold text-red-800">Week already approved — dismiss it, or add the fix to an open week.</span> : null}
+            {t.note ? <span className="text-base font-semibold text-red-800">{t.note}</span> : null}
             <span className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void decide(t.id, 'apply')}>Apply</Button>
+              {t.weekApproved ? null : <Button size="sm" onClick={() => void decide(t.id, 'apply')}>Apply</Button>}
               <Button size="sm" variant="secondary" onClick={() => void decide(t.id, 'dismiss')}>Dismiss</Button>
             </span>
           </li>
