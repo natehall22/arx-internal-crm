@@ -6,7 +6,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { parseScheduleWindow } from '@/lib/schedule-window'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
-import { installDaysOrDefault } from '@/lib/job-trades'
+import { installDaysOrDefault, parseInstallDays } from '@/lib/job-trades'
 import { loadOrgTrades, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
 import { ensureJobTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
@@ -256,6 +256,7 @@ export async function GET(request: Request) {
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         sold_at: job.sale_date ?? job.created_at,
+        install_days: parseInstallDays(t.install_days),
       },
     ]
   })

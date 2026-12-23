@@ -351,6 +351,8 @@ export type SyncInstallToCalendarParams = {
   orgPhone?: string | null
   orgShortName?: string | null
   appUrl?: string | null
+  /** Schedule board moves (2026-12-22): the event changes, nobody is emailed. */
+  quiet?: boolean
 }
 
 export type InstallCalendarSyncOutcome = 'synced' | 'no_token' | 'failed'
@@ -452,7 +454,7 @@ export async function syncInstallToCalendar(
         // A PATCH that switches an all-day event to a timed one (1 day → ½ day)
         // is accepted by Google as long as start and end change together, which
         // `buildInstallEvent` always sends.
-        const updated = await client.updateEvent(eventId, event, calendarId, await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
+        const updated = await client.updateEvent(eventId, event, calendarId, params.quiet ? 'none' : await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
         if (updated?.skipped) {
           // Outlook cannot update a guest's event without mailing them, and this session must not notify anyone.
           const message = 'Outlook event not updated: it has guests and invites are turned off here. Update it with invites on.'
@@ -474,7 +476,7 @@ export async function syncInstallToCalendar(
       }
     }
     if (!eventId) {
-      const created = await client.createEvent(withoutClearedTimeFields(event), calendarId, await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
+      const created = await client.createEvent(withoutClearedTimeFields(event), calendarId, params.quiet ? 'none' : await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
       eventId = created?.id ?? null
       if (!eventId) {
         const message = 'The calendar accepted the event but returned no id.'
@@ -520,6 +522,7 @@ export async function removeInstallFromCalendar(
   params: {
     trade: Pick<InstallSyncTradeRow, 'id' | 'org_id' | 'install_google_event_id' | 'install_calendar_id'>
     schedulingUserId: string
+    quiet?: boolean
   }
 ): Promise<{ ok: boolean; warning?: string | null; /** The stored event ids were cleared (the event is gone). */ cleared: boolean }> {
   const { trade } = params
@@ -546,7 +549,7 @@ export async function removeInstallFromCalendar(
         trade.install_calendar_id || defaultCalendarId,
         // The sub is an attendee — cancelling without telling them means a crew
         // drives to a job that is no longer theirs.
-        await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES)
+        params.quiet ? 'none' : await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES)
       )
       if (result && 'skipped' in result) {
         warning = 'The Outlook event has guests and invites are turned off here, so it was not removed from the calendar.'

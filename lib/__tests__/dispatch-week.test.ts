@@ -18,7 +18,6 @@ import {
   townOf,
   trayCards,
   undoRequests,
-  unassignedCards,
   waitingTag,
   weekDays,
   weekRows,
@@ -74,14 +73,15 @@ describe('company week and month, across DST', () => {
 })
 
 describe('week rows and bars', () => {
-  it('a 2-day crew is ONE bar across both days; overlapping work gets a second lane; unassigned work is not a row', () => {
+  it('a 2-day crew is ONE bar across both days; overlapping work gets a second lane; work with no crew is only in the No crew yet row', () => {
     const b = byDayOf([trade({ install_days: 2 }), trade({ id: 't2', scheduled_date: '2027-03-16' })], [visit({ subId: null, subName: null, id: 'v9' })])
     const rows = weekRows(crews, week, b)
     expect(rows.map((r) => r.id)).toEqual(['c1', 'c2'])
     const one = rows[0]
     expect(one.bars.map((x) => [x.card.key, x.col, x.span, x.lane])).toEqual([['wo:t1', 0, 2, 0], ['wo:t2', 1, 1, 1]])
     expect(one.lanes).toBe(2)
-    expect(unassignedCards(b).map((c) => c.key)).toEqual(['visit:v9'])
+    const lane = weekRows(crews, week, b, true)[0]
+    expect([lane.id, lane.name, lane.droppable, lane.bars.map((x) => x.card.key)]).toEqual([UNASSIGNED, 'No crew yet', true, ['visit:v9']])
   })
   it('a bar that runs past the week is marked, and a crew no longer listed still gets its row', () => {
     const b = byDayOf([trade({ scheduled_date: '2027-03-21', install_days: 2 }), trade({ id: 't3', assigned_sub_id: 'gone' })])
@@ -125,18 +125,18 @@ describe('drop preview against the company crew day', () => {
 describe('one writer per thing, and Undo through the same writer', () => {
   it('a trade dropped on another day AND crew is ONE assign with both', () => {
     const t = card([trade()], 'wo:t1')
-    expect(moveRequests(t, { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' })).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', scheduledDate: '2027-03-17' } }])
+    expect(moveRequests(t, { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' })).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', scheduledDate: '2027-03-17', expect: { scheduledDate: '2027-03-15', subId: 'c1' } } }])
     expect(moveRequests(t, { fromDay: '2027-03-15', day: '2027-03-15', crew: 'c1' })).toEqual([])
   })
   it('a visit uses applyVisitAction: move for the day, assign for the crew; the month keeps the crew', () => {
     const v = card([], 'visit:v1', [visit()])
     expect(moveRequests(v, { fromDay: '2027-03-15', day: '2027-03-18', crew: 'c2' })).toEqual([
-      { url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-18' } },
-      { url: '/api/ops/visits/v1', body: { action: 'assign', subId: 'c2' } },
+      { url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-18', expect: { date: '2027-03-15', subId: 'c1' } } },
+      { url: '/api/ops/visits/v1', body: { action: 'assign', subId: 'c2', expect: { date: '2027-03-18', subId: 'c1' } } },
     ])
-    expect(moveRequests(v, { fromDay: '2027-03-15', day: '2027-03-18', crew: null })).toEqual([{ url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-18' } }])
+    expect(moveRequests(v, { fromDay: '2027-03-15', day: '2027-03-18', crew: null })).toEqual([{ url: '/api/ops/visits/v1', body: { action: 'move', date: '2027-03-18', expect: { date: '2027-03-15', subId: 'c1' } } }])
     const t = card([trade({ install_days: 2 })], 'wo:t1')
-    expect(moveRequests(t, { fromDay: '2027-03-16', day: '2027-03-19', crew: null })[0].body).toEqual({ workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-18' })
+    expect(moveRequests(t, { fromDay: '2027-03-16', day: '2027-03-19', crew: null })[0].body).toEqual({ workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-18', expect: { scheduledDate: '2027-03-15', subId: 'c1' } })
   })
   it('undo puts back exactly what landed, and only while it is still where the move left it (expect)', () => {
     const t = card([trade({ install_days: 1.5 })], 'wo:t1')

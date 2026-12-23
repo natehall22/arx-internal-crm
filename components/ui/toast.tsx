@@ -12,6 +12,8 @@ export const toast = Object.assign((message: unknown) => sonnerToast(String(mess
   /** A change that can be taken back: an Undo button for `ms` (default 10 s). Returns the toast id (dismiss it when undone another way). */
   undo: (message: unknown, onUndo: () => void, ms = 10_000, also?: { label: string; onClick: () => void }) =>
     sonnerToast(String(message ?? ''), { duration: ms, action: { label: 'Undo', onClick: onUndo }, ...(also ? { cancel: { label: also.label, onClick: also.onClick } } : {}) }),
+  /** A short message with one button. */
+  action: (message: unknown, label: string, onClick: () => void, ms = 10_000) => sonnerToast(String(message ?? ''), { duration: ms, action: { label, onClick } }),
   dismiss: (id?: string | number) => sonnerToast.dismiss(id),
 })
 

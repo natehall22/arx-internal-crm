@@ -2256,8 +2256,8 @@ export async function applyVisitAction(
   // The crew leads whose today / tomorrow this changed (a person's change only; a crew's own tap or the nightly run has no user).
   if ((a.action === 'move' || a.action === 'assign') && by.userId) {
     try {
-      const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-      await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date })
+      const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+      await notifyScheduleChange(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date })
     } catch (e) {
       console.error('[service-plans] crew alert failed', visitId, e)
     }
@@ -2267,8 +2267,8 @@ export async function applyVisitAction(
     // Emergency booked for TODAY on a crew: its lead hears now (the crew-lead alert writer, coalesced). Only when the flag turns on.
     if (a.emergency && !timeBefore.emergency && r.scheduled_date === timeToday && r.assigned_sub_id && by.userId) {
       try {
-        const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-        await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id, fromDay: r.scheduled_date, toCrew: r.assigned_sub_id, toDay: r.scheduled_date, emergency: true }, opts.now ?? new Date())
+        const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+        await notifyScheduleChange(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id, fromDay: r.scheduled_date, toCrew: r.assigned_sub_id, toDay: r.scheduled_date, emergency: true }, opts.now ?? new Date())
       } catch (e) {
         console.error('[service-plans] emergency alert failed', visitId, e)
       }

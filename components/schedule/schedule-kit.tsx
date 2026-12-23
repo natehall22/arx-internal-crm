@@ -32,26 +32,29 @@ import {
   hoursOnDay,
   moveRequests,
   newStartFor,
+  resizedLength,
   runBatch,
   sortTray,
   townOf,
   undoRequests,
   waitingTag,
+  wrongTradeNote,
   type BestFit,
   type CustomerNotice,
+  type DropPreview,
   type DropTarget,
   type MoveRequest,
   type PostResult,
   type TrayGroupBy,
   type TraySort,
 } from '@/lib/dispatch-week'
-import { INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
+import { INSTALL_DAY_OPTIONS, calendarDaySpan, formatInstallDays, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
-import { addDaysYmd } from '@/lib/service-plans'
+import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import type { RollReason } from '@/lib/work-order-rolls'
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -129,7 +132,8 @@ export const isWeekend = (ymd: string) => [0, 6].includes(at(ymd).getUTCDay())
 // Moves: every drop, Move… pick and Undo
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number }
+/** `auto` = the board picked the crew (a Month drop): the toast offers "Change". */
+export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number; auto?: boolean }
 
 async function post(req: MoveRequest): Promise<PostResult> {
   const res = await fetch(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(req.body) })
@@ -144,10 +148,11 @@ export const UNDO_MS = 10_000
  * Moves for one board. `move` sends each item through the existing writer (in order; one undo for the batch), shows the moved
  * card at its new place while the save runs (`pending`), and offers Undo for 10 s (toast button and Cmd/Ctrl-Z) that posts the
  * same writers back. A card already being saved is skipped (double drop / retry). Trade moves warn (never block) when the
- * crew's shared calendar shows busy, as the Board always did.
+ * crew's shared calendar shows busy. Nothing is blocked: weekend, over capacity, a crew not listed for the trade and busy are said in the toast. The
+ * crew is told later, not now (lib/schedule-notices.ts).
  */
-export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit: boolean; onChanged: () => Promise<unknown> | void; postFn?: (req: MoveRequest) => Promise<PostResult>; /** A drop changed homeowners' days: offer "Let <name> know?" (CustomerNoticeSheet). */ onNotice?: (n: CustomerNotice[]) => void }) {
-  const [pending, setPending] = React.useState<Record<string, { crew: string | null; start: string }>>({})
+export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit: boolean; onChanged: () => Promise<unknown> | void; postFn?: (req: MoveRequest) => Promise<PostResult>; /** A drop changed homeowners' days: offer "Let <name> know?" (CustomerNoticeSheet). */ onNotice?: (n: CustomerNotice[]) => void; /** Hours past what the crew (no crew: all crews) can hold after this move; 0 = fits. */ overOf?: (item: MoveItem) => number; trades?: ReadonlyArray<{ slug: string; label: string }>; /** The toast's "Change" for a crew the board picked. */ onChange?: (card: DispatchCard) => void }) {
+  const [pending, setPending] = React.useState<Record<string, { crew: string | null; start: string; installDays?: number }>>({})
   const busy = React.useRef(new Set<string>())
   const last = React.useRef<{ undo: () => Promise<void>; until: number; toastId: string | number | null } | null>(null)
   const latest = React.useRef(opts)
@@ -188,23 +193,28 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
       const release = () => {
         for (const w of work) busy.current.delete(w.card.key)
       }
-      // Busy on the crew's own calendar: warn once for the batch, never block.
-      const trades = work.filter((w) => w.card.kind === 'trade' && w.target.crew)
-      if (trades.length) {
-        const startOf = (w: (typeof trades)[number]) => String((w.reqs[0].body as { scheduledDate?: string }).scheduledDate ?? w.card.start ?? w.target.day)
+      // What the move should be warned about, read before the card moves. Nothing here blocks.
+      const startOf = (w: (typeof work)[number]) => newStartFor(w.card, w.target)
+      const lengthOf = (w: (typeof work)[number]) => w.lengthDays ?? w.card.installDays
+      const crewOfItem = (w: (typeof work)[number]) => w.target.crew ?? (w.card.column === UNASSIGNED ? null : w.card.column)
+      const warnings: string[] = []
+      if (work.some((w) => Array.from({ length: w.card.kind === 'trade' ? calendarDaySpan(lengthOf(w)) : 1 }, (_, i) => addDaysYmd(startOf(w), i)).some(isWeekend))) warnings.push('Weekend')
+      for (const w of work) {
+        const over = latest.current.overOf?.(w) ?? 0
+        if (over > 0) warnings.push(`${crewOfItem(w) ? crewName(crewOfItem(w)) : 'That day'} is over by ${Math.round(over * 100) / 100}h`)
+        const wrong = wrongTradeNote(w.card, latest.current.crews.find((c) => c.id === crewOfItem(w)), latest.current.trades ?? [])
+        if (wrong) warnings.push(wrong)
+      }
+      setPending((p) => ({ ...p, ...Object.fromEntries(work.map((w) => [w.card.key, { crew: w.target.crew, start: startOf(w), installDays: lengthOf(w) }])) }))
+      // Busy on the crew's own calendar (free/busy only), asked alongside the save.
+      const trades = work.filter((w) => w.card.kind === 'trade' && crewOfItem(w))
+      const busyNote = (async () => {
+        if (!trades.length) return null
         const starts = trades.map(startOf).sort()
         const availability = await getJson<{ subs?: Array<{ id: string; busyDates?: string[] }> }>(`/api/ops/install-schedule/availability?start=${starts[0]}&end=${addDaysYmd(starts[starts.length - 1], 1)}`).catch(() => null)
-        const hits = trades.flatMap((w) => {
-          const crew = (w.reqs[0].body as { subId: string }).subId
-          const start = startOf(w)
-          return busyDatesInRange(new Set(availability?.subs?.find((s) => s.id === crew)?.busyDates ?? []), start, w.card.start ? w.card.installDays : (w.lengthDays ?? 1)).map((d) => `${crewName(crew)} on ${dayLabel(d)}`)
-        })
-        if (hits.length && !(await confirmDialog({ title: 'Their calendar shows busy', description: `${Array.from(new Set(hits)).join(', ')}. Their calendar is free/busy only and doesn’t include other work.`, confirmLabel: 'Schedule anyway' }))) {
-          release()
-          return false
-        }
-      }
-      setPending((p) => ({ ...p, ...Object.fromEntries(work.map((w) => [w.card.key, { crew: w.target.crew, start: newStartFor(w.card, w.target) }])) }))
+        const hits = trades.flatMap((w) => busyDatesInRange(new Set(availability?.subs?.find((s) => s.id === crewOfItem(w))?.busyDates ?? []), startOf(w), lengthOf(w)).map((d) => `${crewName(crewOfItem(w))} on ${dayLabel(d)}`))
+        return hits.length ? `Their calendar shows busy: ${Array.from(new Set(hits)).join(', ')}` : null
+      })().catch(() => null)
       try {
         let lastBody: PostResult | null = null
         const r = await runBatch(
@@ -212,9 +222,23 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           async (req) => (lastBody = await send(req))
         )
         if (r.done.length) {
-          const t = work[0].target
-          const where = [dayLabel(t.day), t.crew ? crewName(t.crew) : null].filter(Boolean).join(' · ')
-          const message = r.done.length > 1 ? `Moved ${r.done.length} to ${where}` : `Moved to ${where}`
+          const first = work[0]
+          const t = first.target
+          const crew = t.crew ?? null
+          const scheduling = r.done.every((d) => !d.card.start)
+          const needsCrew = r.done.some((d) => d.card.kind === 'trade' && d.card.column === UNASSIGNED && !work.find((w) => w.card.key === d.card.key)?.target.crew)
+          const where = [dayLabel(startOf(first)), crew ? crewName(crew) : null].filter(Boolean).join(' · ')
+          const resized = work.length === 1 && first.card.start === startOf(first) && first.lengthDays !== undefined && first.lengthDays !== first.card.installDays && (crew ?? first.card.column) === first.card.column
+          const said = resized
+            ? `Now ${formatInstallDays(first.lengthDays)}`
+            : r.done.length > 1
+              ? `${scheduling ? 'Scheduled' : 'Moved'} ${r.done.length} to ${where}`
+              : scheduling
+                ? crew
+                  ? `Booked with ${crewName(crew)} · ${dayLabel(startOf(first))}`
+                  : `Scheduled for ${where}`
+                : `Moved to ${where}`
+          const message = [said, needsCrew ? 'Needs crew' : null, ...warnings].filter(Boolean).join(' · ')
           const done = r.done.map((d) => ({ ...d, target: work.find((w) => w.card.key === d.card.key)?.target ?? t }))
           const undo = async () => {
             if (last.current?.toastId != null) toast.dismiss(last.current.toastId)
@@ -223,15 +247,22 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           }
           const notices = latest.current.onNotice ? customerNotices(done) : []
           const also = notices.length ? { label: notices.length === 1 ? `Let ${notices[0].firstName} know?` : `Let ${notices.length} customers know?`, onClick: () => latest.current.onNotice?.(notices) } : undefined
-          const toastId = toast.undo(message, () => void undo(), UNDO_MS, also)
+          // The crew was picked for them: "Change" opens the sheet on the card where it now is.
+          const change = r.done.length === 1 && first.auto && crew && latest.current.onChange ? { label: 'Change', onClick: () => latest.current.onChange?.({ ...first.card, column: crew, start: startOf(first), installDays: lengthOf(first), status: 'Scheduled', tone: 'scheduled' }) } : undefined
+          // Shown first so the Undo toast lands on top of it.
+          if (change && also) toast.action(`Day set for ${notices[0].customerName}`, also.label, also.onClick)
+          const toastId = toast.undo(message, () => void undo(), UNDO_MS, change ?? also)
           last.current = { undo, until: Date.now() + UNDO_MS, toastId }
           const lb = lastBody as PostResult | null
-          if (work.some((w) => w.card.kind === 'trade') && lb?.body) {
+          void busyNote.then((note) => note && toast(note))
+          if (work.some((w) => w.card.kind === 'trade' && crewOfItem(w)) && lb?.body) {
             const outcome = assignOutcomeMessage(lb.body as { calendar?: string; subNotified?: boolean }, crewName(t.crew))
             if (outcome.tone === 'warning') toast(outcome.message)
           }
         }
-        if (r.error) toast.error(r.done.length ? `${r.done.length} moved, then: ${r.error}` : r.error)
+        const refused = lastBody as PostResult | null
+        const why = r.error === 'Already moved' && refused?.body?.code === 'changed_since' ? 'Someone just moved this' : r.error
+        if (why) toast.error(r.done.length ? `${r.done.length} moved, then: ${why}` : why)
         return !r.error
       } finally {
         await Promise.resolve(latest.current.onChanged()).catch(() => undefined)
@@ -279,15 +310,20 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
     await latest.current.onChanged()
   }, [send])
 
-  return { move, pending, isBusy: (key: string) => busy.current.has(key), unschedule, roll }
+  /** A drop that can't happen says why (a past day, done work). "Already here" is not a problem. */
+  const refuse = React.useCallback((p: { ok: boolean; text: string }) => {
+    if (!p.ok && p.text && p.text !== 'Already here') toast(p.text)
+  }, [])
+
+  return { move, refuse, pending, isBusy: (key: string) => busy.current.has(key), unschedule, roll }
 }
 
 /** The board's cards with each one being saved shown at its new place (crew / day). */
-export function withPending(cards: readonly DispatchCard[], pending: Record<string, { crew: string | null; start: string }>): DispatchCard[] {
+export function withPending(cards: readonly DispatchCard[], pending: Record<string, { crew: string | null; start: string; installDays?: number }>): DispatchCard[] {
   return cards.map((c) => {
     const p = pending[c.key]
     if (!p) return c
-    return { ...c, column: p.crew ?? c.column, start: p.start, status: c.tone === 'waiting' ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
+    return { ...c, column: p.crew ?? c.column, start: p.start, installDays: p.installDays ?? c.installDays, status: c.tone === 'waiting' ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
   })
 }
 
@@ -295,7 +331,41 @@ export function withPending(cards: readonly DispatchCard[], pending: Record<stri
 // Drag (native HTML5: no library). One picked set at a time per page.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type Held = { cards: DispatchCard[]; fromDay: string | null }
+/** `resize` = the bar's right edge is held: the drop sets its length, not its day. */
+export type Held = { cards: DispatchCard[]; fromDay: string | null; resize?: boolean }
+
+/** The right edge of a trade's bar (mouse only; the length is also set in "Change day, length or crew"). */
+export function ResizeHandle({ card, onDragStart, onDragEnd }: { card: DispatchCard; onDragStart: () => void; onDragEnd: () => void }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-resize={card.key}
+      draggable
+      title="Drag to add or remove a day"
+      onDragStart={(e) => {
+        e.stopPropagation()
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', card.key)
+        onDragStart()
+      }}
+      onDragEnd={onDragEnd}
+      className="absolute inset-y-1 right-0 z-20 flex w-3 cursor-ew-resize items-center justify-center rounded-ui hover:bg-surface-line"
+    >
+      <span className="h-4 w-0.5 rounded-full bg-gray-500" />
+    </span>
+  )
+}
+
+/** The words shown while a bar's right edge is held over a day, and the length the drop would set. */
+export function resizePreview(card: DispatchCard, day: string): DropPreview & { lengthDays: number } {
+  const columns = card.start ? daysBetweenYmd(card.start, day) + 1 : 1
+  if (columns < 1) return { ok: false, over: 0, text: 'Before it starts', lengthDays: card.installDays }
+  const lengthDays = resizedLength(card.installDays, columns)
+  return { ok: true, over: 0, text: formatInstallDays(lengthDays), lengthDays }
+}
+
+/** Phones have no drag: a tap on a movable card opens its "Move to…" sheet. */
+export const isPhone = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 1023px)').matches)
 
 export function useHeld() {
   const [held, setHeld] = React.useState<Held | null>(null)
@@ -308,8 +378,18 @@ export function useHeld() {
 }
 
 /** The ghost text for a held set over a crew-day: one card's own preview, or a batch's total hours vs that cell's spare. */
-export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCardsOn: (day: string, crew: string) => readonly DispatchCard[], crews: ReadonlyArray<{ id: string }>, today: string, dayHours = DEFAULT_CREW_DAY_HOURS) {
-  if (held.cards.length === 1) return dropPreview(held.cards[0], { ...t, fromDay: held.fromDay }, cellCardsOn, crews, today, dayHours)
+export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCardsOn: (day: string, crew: string) => readonly DispatchCard[], crews: ReadonlyArray<{ id: string; name?: string; services?: readonly string[] | null }>, today: string, dayHours = DEFAULT_CREW_DAY_HOURS, trades: ReadonlyArray<{ slug: string; label: string }> = []): DropPreview {
+  // The "No crew yet" row only takes work that has no crew.
+  if (t.crew === UNASSIGNED) {
+    if (held.cards.some((c) => c.column !== UNASSIGNED)) return { ok: false, over: 0, text: 'Drop it on a crew. To remove the crew, take it off the schedule.' }
+    t = { ...t, crew: null }
+  }
+  if (held.cards.length === 1) {
+    const p = dropPreview(held.cards[0], { ...t, fromDay: held.fromDay }, cellCardsOn, crews, today, dayHours)
+    const crew = crews.find((c) => c.id === (t.crew ?? held.cards[0].column))
+    const wrong = p.ok && crew?.name ? wrongTradeNote(held.cards[0], { id: crew.id, name: crew.name, services: crew.services }, trades) : null
+    return wrong ? { ...p, warn: true, text: `Not listed for this trade · ${p.text}` } : p
+  }
   const previews = held.cards.map((c) => dropPreview(c, { ...t, fromDay: c.start ? held.fromDay : null }, cellCardsOn, crews, today, dayHours))
   const firstBad = previews.find((p) => !p.ok)
   if (firstBad && previews.every((p) => !p.ok)) return firstBad
@@ -424,6 +504,8 @@ export function ScheduleCard({
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
   const when = time ?? (card.needsTime ? 'Set a time' : card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
   const lock = canEdit ? card.locked : null
+  const needsCrew = card.kind === 'trade' && card.column === UNASSIGNED && Boolean(card.start)
+  const needsCrewChip = needsCrew ? <Badge tone="warning" className="whitespace-nowrap px-2 py-0 font-semibold">Needs crew</Badge> : null
   return (
     <LockableArticle
       lock={lock}
@@ -452,6 +534,7 @@ export function ScheduleCard({
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
             <span className="block truncate text-ui-sm leading-5 text-ink">
+              {needsCrewChip ? <>{needsCrewChip} </> : null}
               {card.emergency ? <span className="font-bold text-red-900">Emergency · </span> : null}
               {time ? <span className="sched-num font-semibold">{time} </span> : null}
               <span className="font-semibold">{title}</span>
@@ -477,8 +560,14 @@ export function ScheduleCard({
                 ))}
               </span>
               <span className="mt-1 flex items-center gap-1.5 text-ui-sm leading-5 text-ink">
-                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
-                <span className="truncate">{saving ? 'Saving…' : card.status}</span>
+                {needsCrew && !saving ? (
+                  needsCrewChip
+                ) : (
+                  <>
+                    <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
+                    <span className="truncate">{saving ? 'Saving…' : card.status}</span>
+                  </>
+                )}
                 {icons}
               </span>
               {extra ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{extra}</span> : null}
@@ -533,30 +622,30 @@ export function MoveSheet({
   today,
   dayHours,
   cellCardsOn,
-  keepCrew = false,
   initialDay = null,
   rollEnabled = false,
   onMove,
   onUnschedule,
   onRoll,
+  onOpenRecord,
   onClose,
 }: {
   card: DispatchCard | null
   fromDay: string | null
   crews: readonly ScheduleCrew[]
-  /** The days offered (loaded, so their room is known). */
+  /** The days offered (loaded, so their room is known). One day (the Day view) adds a date box for any other. */
   days: readonly string[]
   today: string
   dayHours: number
   cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]
-  /** Month: move the day only. */
-  keepCrew?: boolean
-  /** The day to start on (a tray card dropped on a month day). */
+  /** The day to start on. */
   initialDay?: string | null
   rollEnabled?: boolean
   onMove: (item: MoveItem) => void
   onUnschedule?: (card: DispatchCard) => void
   onRoll?: (card: DispatchCard, reason: RollReason | null) => void
+  /** Phone: the tap opened this sheet, so the record is one more tap. */
+  onOpenRecord?: (card: DispatchCard) => void
   onClose: () => void
 }) {
   const open = Boolean(card)
@@ -567,15 +656,25 @@ export function MoveSheet({
   React.useEffect(() => {
     if (!card) return
     setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : choices[0] ?? null)
-    setLength(1)
+    setLength(installDaysOrDefault(card.installDays))
     setRolling(false)
   }, [card?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!card) return null
-  const tray = card.kind === 'trade' && !card.start
-  const preview = (crew: string | null) => (day ? dropPreview(tray ? { ...card, installDays: length } : card, { fromDay, day, crew }, cellCardsOn, crews, today, dayHours) : null)
+  const trade = card.kind === 'trade'
+  const resized = trade && Boolean(card.start) && length !== installDaysOrDefault(card.installDays)
+  /** The room a choice has, and whether there is anything to save: a new length alone is a change. */
+  const preview = (crew: string | null) => {
+    if (!day) return null
+    const p = dropPreview(trade ? { ...card, installDays: length } : card, { fromDay, day, crew }, cellCardsOn, crews, today, dayHours)
+    if (resized && p.text === 'Already here') return { ok: true, over: 0, text: formatInstallDays(length) }
+    // A day outside the ones read (the Day view's date box) has no known room.
+    return p.ok && !days.includes(day) ? { ...p, over: 0, text: '' } : p
+  }
+  const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined })
+  const noCrew = card.column === UNASSIGNED ? preview(null) : null
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={`Move ${card.where}`} description={card.what} showClose>
+      <DialogContent title={`${card.start ? 'Move' : 'Schedule'} ${card.where}`} description={card.what} showClose>
         <fieldset>
           <legend className="text-ui-sm font-semibold text-ink">Day</legend>
           <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1">
@@ -586,8 +685,14 @@ export function MoveSheet({
               </button>
             ))}
           </div>
+          {days.length === 1 ? (
+            <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
+              Another day
+              <input type="date" min={today} value={day ?? ''} onChange={(e) => setDay(e.target.value >= today ? e.target.value : null)} className="min-h-tap min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />
+            </label>
+          ) : null}
         </fieldset>
-        {tray ? (
+        {trade ? (
           <fieldset>
             <legend className="text-ui-sm font-semibold text-ink">How long</legend>
             <div className="mt-1 flex gap-1.5" role="group">
@@ -599,30 +704,27 @@ export function MoveSheet({
             </div>
           </fieldset>
         ) : null}
-        {keepCrew ? (
-          <Button disabled={!day || !preview(null)?.ok} onClick={() => day && onMove({ card, target: { fromDay, day, crew: null } })}>
-            {day ? `Move to ${dayLabel(day)}` : 'Pick a day'}
-            {day && preview(null) ? ` · ${preview(null)?.text}` : ''}
-          </Button>
-        ) : (
-          <fieldset>
-            <legend className="text-ui-sm font-semibold text-ink">Crew</legend>
-            <ul className="mt-1 flex flex-col gap-1.5">
-              {crews.map((c) => {
-                const p = preview(c.id)
-                return (
-                  <li key={c.id}>
-                    <button type="button" disabled={!p?.ok} onClick={() => day && onMove({ card, target: { fromDay, day, crew: c.id }, lengthDays: tray ? length : undefined })} className="flex min-h-tap w-full items-center gap-3 rounded-ui border border-surface-line bg-surface px-3 py-2 text-left text-ink hover:bg-surface-subtle disabled:bg-surface-subtle">
-                      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(c.name)}</span>
-                      <span className="min-w-0 flex-1 truncate text-ui-base font-semibold">{c.name}</span>
-                      <span className={`whitespace-nowrap text-ui-sm font-semibold ${p && p.over > 0 ? 'text-danger' : 'text-ink'}`}>{p?.text ?? ''}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </fieldset>
-        )}
+        <fieldset>
+          <legend className="text-ui-sm font-semibold text-ink">Crew</legend>
+          <ul className="mt-1 flex flex-col gap-1.5">
+            {crews.map((c) => {
+              const p = preview(c.id)
+              return (
+                <li key={c.id}>
+                  <button type="button" disabled={!p?.ok} onClick={() => day && onMove(item(c.id))} className="flex min-h-tap w-full items-center gap-3 rounded-ui border border-surface-line bg-surface px-3 py-2 text-left text-ink hover:bg-surface-subtle disabled:bg-surface-subtle">
+                    <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(c.name)}</span>
+                    <span className="min-w-0 flex-1 truncate text-ui-base font-semibold">{c.name}</span>
+                    <span className={`whitespace-nowrap text-ui-sm font-semibold ${p && p.over > 0 ? 'text-danger' : 'text-ink'}`}>{p?.text ?? ''}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {card.column === UNASSIGNED ? (
+            <Button variant="secondary" className="mt-1.5 w-full" disabled={!noCrew?.ok} onClick={() => day && onMove(item(null))}>No crew yet</Button>
+          ) : null}
+        </fieldset>
+        {onOpenRecord ? <Button variant="secondary" onClick={() => onOpenRecord(card)}>{card.kind === 'visit' ? 'Open visit' : 'Open job'}</Button> : null}
         {card.kind === 'trade' && card.start && (onUnschedule || (rollEnabled && onRoll)) ? (
           <div className="flex flex-col gap-2 border-t border-surface-line pt-3">
             {rollEnabled && onRoll && card.start <= today ? (
@@ -649,15 +751,14 @@ export function MoveSheet({
 
 export type TrayItem = { card: DispatchCard; soldAt: string | null; trade: string; builder: string | null; development: string | null }
 
-/** Tray items from the to-be-scheduled list (undated trades) and dated work with no crew. */
-export function trayItems(trayCardsList: readonly DispatchCard[], queue: readonly QueueRow[], unassigned: readonly DispatchCard[]): TrayItem[] {
+/** Tray items: the to-be-scheduled list (no day yet). Dated work with no crew is in the "No crew yet" row, not here. */
+export function trayItems(trayCardsList: readonly DispatchCard[], queue: readonly QueueRow[]): TrayItem[] {
   const byId = new Map(queue.map((q) => [q.id, q]))
-  const fromQueue = trayCardsList.map((card) => {
+  return trayCardsList.map((card) => {
     const q = byId.get(card.id)
     const lot = q?.lot_label ?? null
     return { card, soldAt: q?.sold_at ?? null, trade: q?.trade ?? '', builder: lot ? q?.customer_name ?? null : null, development: lot ? lot.split(' · ')[0] : null }
   })
-  return [...fromQueue, ...unassigned.map((card) => ({ card, soldAt: null, trade: '', builder: null, development: null }))]
 }
 
 export function NotAssignedTray({
@@ -698,6 +799,8 @@ export function NotAssignedTray({
   const [sort, setSort] = React.useState<TraySort>('oldest')
   const [group, setGroup] = React.useState<TrayGroupBy>('none')
   const [picked, setPicked] = React.useState<string[]>([])
+  // Picking several is a mode: no card ever needs a tick to be dragged.
+  const [selecting, setSelecting] = React.useState(false)
   const lastPicked = React.useRef<string | null>(null)
   const needle = q.trim().toLowerCase()
   const shown = sortTray(
@@ -727,7 +830,20 @@ export function NotAssignedTray({
     <aside aria-label="Not assigned" className={`sched-panel flex min-h-0 flex-col border border-surface-line bg-surface text-ink ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-surface-line px-3 py-3">
         <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
-        <span /* ui-ok: count badge */ className="sched-num inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
+        <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
+        {canEdit && items.length > 1 ? (
+          <button
+            type="button"
+            aria-pressed={selecting}
+            onClick={() => {
+              setSelecting(!selecting)
+              setPicked([])
+            }}
+            className="min-h-tap min-w-tap rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface-subtle"
+          >
+            {selecting ? 'Done' : 'Select'}
+          </button>
+        ) : null}
       </div>
       {items.length ? (
         <div className="flex flex-col gap-2 border-b border-surface-line px-3 py-2">
@@ -782,8 +898,13 @@ export function NotAssignedTray({
                         lifted={Boolean(held?.cards.some((c) => c.key === it.card.key))}
                         saving={Boolean(pending[it.card.key])}
                         selected={isPicked}
-                        onSelect={canEdit ? (e) => toggle(it.card.key, Boolean((e.nativeEvent as MouseEvent).shiftKey)) : undefined}
-                        onOpen={onOpen(it.card)}
+                        onSelect={canEdit && selecting ? (e) => toggle(it.card.key, Boolean((e.nativeEvent as MouseEvent).shiftKey)) : undefined}
+                        onOpen={(e) => {
+                          if (!canEdit || !e.shiftKey) return onOpen(it.card)(e)
+                          e.preventDefault()
+                          setSelecting(true)
+                          toggle(it.card.key, true)
+                        }}
                         onMove={canEdit && !it.card.locked ? () => onMoveOpen(it.card) : undefined}
                         onDragStart={(e) => {
                           const cards = isPicked && pickedCards.length > 1 ? pickedCards : [it.card]
@@ -794,7 +915,6 @@ export function NotAssignedTray({
                         onDragEnd={() => onPick(null)}
                         extra={
                           <>
-                            {it.card.start ? <span className="text-ui-sm font-semibold text-ink">{dayLabel(it.card.start)} · no crew</span> : null}
                             {tag ? <Badge tone="warning" className="px-2 py-0 text-ui-sm font-semibold">{tag}</Badge> : waited !== null && waited > 0 ? <span className="text-ui-sm text-ink">{waited}d waiting</span> : null}
                           </>
                         }
@@ -837,7 +957,22 @@ export function ScheduleJobPanel({ jobId, ...rest }: Omit<React.ComponentProps<t
   return <JobPanel jobId={jobId} job={job && job.id === jobId ? job : null} {...rest} />
 }
 
-export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recordKey }: { open: boolean; card: DispatchCard | undefined; crewName: string; onClose: () => void; guard: React.ComponentProps<typeof SidePanel>['guard']; recordKey?: string }) {
+/** "Change day, length or crew" in a side panel: one button per movable booking of the record that is open. */
+export function ScheduleEdit({ cards, onEdit }: { cards: readonly DispatchCard[]; onEdit: (card: DispatchCard) => void }) {
+  const movable = cards.filter((c) => !c.locked)
+  if (!movable.length) return null
+  return (
+    <div className="flex flex-col gap-2">
+      {movable.map((c) => (
+        <Button key={c.key} variant="secondary" className="h-auto w-full whitespace-normal py-2" onClick={() => onEdit(c)}>
+          Change day, length or crew{movable.length > 1 ? ` · ${c.what}` : ''}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recordKey, edit }: { open: boolean; card: DispatchCard | undefined; crewName: string; onClose: () => void; guard: React.ComponentProps<typeof SidePanel>['guard']; recordKey?: string; edit?: React.ReactNode }) {
   return (
     <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={card?.customerName || card?.where || 'Visit'} fullPageHref={`/ops/schedule${card?.start ? `?from=${card.start}` : ''}`}>
       {card ? (
@@ -848,6 +983,7 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
             <PanelFact label="Status">{card.status}</PanelFact>
             <PanelFact label="Visit">{card.workOrderNumber ?? 'Visit'}</PanelFact>
           </div>
+          {edit}
           {card.emergency ? <EmergencyBadge className="self-start" /> : null}
           <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>

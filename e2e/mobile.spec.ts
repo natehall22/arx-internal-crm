@@ -567,8 +567,11 @@ const SCREENS: Screen[] = [
       }
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
-  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned',
+  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned', mock: async (p) => {
+      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', lines: ['Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12'] }] })))
+    },
     states: [
+      { name: 'send-schedule', run: async (p) => { await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('text=Moved: Golden · Lot 18') } },
       // Phone: no drag. Not assigned opens as a sheet; "Move…" opens the day + crew sheet with each crew's room that day.
       { name: 'tray-sheet', run: async (p) => { await p.getByRole('button', { name: /^Not assigned/ }).click(); await p.waitForSelector('[role=dialog] >> text=26-0044') } },
       { name: 'move-sheet', run: async (p) => { await p.getByRole('button', { name: /^Move .*…$/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Crew') } },
@@ -950,7 +953,9 @@ const SCREENS: Screen[] = [
   },
     states: [
       { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: 'Move to crew…' }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
-      { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
+      // Phone: a tap on a card opens the "Move to…" sheet; the job itself is one more tap.
+      { name: 'move-sheet', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=Landscape Crew B') } },
+      { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.getByRole('button', { name: 'Open job' }).click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
     ] },
   { name: 'all-work', path: '/dev-harness/all-work', ready: 'button[aria-label^="Tue, Nov 10: 3 items"]', mock: async (p) => {
     await p.route('**/api/ops/all-work*', (route) => route.fulfill(json(HARNESS_ALL_WORK)))

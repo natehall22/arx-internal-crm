@@ -17,22 +17,25 @@ import {
   useFleetDown,
   MoveSheet,
   NotAssignedTray,
+  ScheduleEdit,
   ScheduleJobPanel,
   ScheduleVisitPanel,
   cardTimeText,
   heldPreview,
+  isPhone,
   loadSchedule,
   trayItems,
   useHeld,
   useScheduleMoves,
   withPending,
+  type MoveItem,
   type ScheduleData,
 } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard, type DispatchTone } from '@/lib/dispatch'
-import { trayCards, type DropPreview } from '@/lib/dispatch-week'
+import { dropPreview, trayCards, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
@@ -68,7 +71,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const [tick, setTick] = React.useState(0)
   const [picking, setPicking] = React.useState<string | null>(null)
   const [target, setTarget] = React.useState<{ crew: string; preview: DropPreview } | null>(null)
-  const [sheet, setSheet] = React.useState<DispatchCard | null>(null)
+  const [sheet, setSheet] = React.useState<{ card: DispatchCard; openRecord?: boolean } | null>(null)
   const fleetDown = useFleetDown(fleetOn, day)
   /** Only the newest read is shown: an older one that answers late never puts a moved card back. */
   const reads = React.useRef(0)
@@ -90,7 +93,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   }, [read, tick])
 
   const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices })
+  const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item) })
 
   const go = (next: string) => {
     setDay(next)
@@ -107,11 +111,16 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     // Undated work (the queue) lives in Not assigned, so it is not read into the crew columns.
     return withPending(dispatchCards({ day, today, scheduled: shown.scheduled, queue: [], visits: shown.visits, tradeLabel: label, dayHours }), moves.pending)
   }, [shown, day, today, label, dayHours, moves.pending])
-  const columns = React.useMemo(() => (shown ? dispatchColumns(shown.crews, cards).filter((c) => c.id !== UNASSIGNED) : []), [shown, cards])
+  // "No crew yet" comes first: work with a day and no crew.
+  const columns = React.useMemo(() => {
+    if (!shown) return []
+    const all = dispatchColumns(shown.crews, cards)
+    return [...all.filter((c) => c.id === UNASSIGNED && (canEdit || c.cards.length)), ...all.filter((c) => c.id !== UNASSIGNED)]
+  }, [shown, cards, canEdit])
   const cellCardsOn = React.useCallback((d: string, crew: string) => (d === day ? cards.filter((c) => c.column === crew) : []), [cards, day])
   const tray = React.useMemo(
-    () => (shown ? trayItems(trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key]), shown.queue, cards.filter((c) => c.column === UNASSIGNED)) : []),
-    [shown, today, label, moves.pending, cards]
+    () => (shown ? trayItems(trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key]), shown.queue) : []),
+    [shown, today, label, moves.pending]
   )
 
   /** Every move on the day, by drop or by "Move to crew…": the shared kit, onto the day on screen. */
@@ -120,6 +129,10 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     if (!shown) return
     void moves.move([{ card, target: { fromDay: day, day, crew: crewId } }])
   }
+
+  overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (t.day === day ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
+  const openRecord = (c: DispatchCard) => panel.open(c.jobId ?? c.key)
+  const openOrMove = (c: DispatchCard) => openInPanel(() => (canEdit && !c.locked && isPhone() ? setSheet({ card: c, openRecord: true }) : openRecord(c)))
 
   const work = cards.filter((c) => c.column !== UNASSIGNED)
   const planned = columns.filter((c) => shown?.crews.some((x) => x.id === c.id)).reduce((a, c) => a + crewLoad(c.cards.map((x) => x.hours), dayHours).planned, 0)
@@ -153,7 +166,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         aria-busy={moves.pending[c.key] ? true : undefined}
         className={`sched-card border border-surface-line bg-surface p-3 text-ink ${movable ? 'sm:cursor-grab' : ''}`}
       >
-        <Link href={href} draggable={false} onClick={openInPanel(() => panel.open(c.jobId ?? c.key))} className="block min-h-tap">
+        <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
           <span className="flex justify-between gap-2 text-ui-sm">
             <span className="font-semibold">{(c.timeEnd ? cardTimeText(c) : c.time) ?? (c.start ? 'No time' : 'Not scheduled')}</span>
             <span>{c.hours === null ? (c.start ? 'No hours' : '') : `${c.hours}h`}</span>
@@ -226,10 +239,11 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           <div className="min-w-0 flex-1 overflow-x-auto pb-2">
             <div className="grid items-start gap-3 sm:auto-cols-[minmax(240px,1fr)] sm:grid-flow-col">
               {columns.map((col) => {
-                const droppable = shown.crews.some((x) => x.id === col.id)
+                const lane = col.id === UNASSIGNED
+                const droppable = lane || shown.crews.some((x) => x.id === col.id)
                 const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
                 const isTarget = target?.crew === col.id
-                const glow = isTarget ? (target.preview.ok && target.preview.over === 0 ? 'sched-cell-target' : 'sched-cell-over') : ''
+                const glow = isTarget ? (target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'sched-cell-target' : 'sched-cell-over') : ''
                 return (
                   <section
                     key={col.id}
@@ -239,7 +253,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       const h = heldRef.current
                       if (!h || !droppable || !canEdit) return
                       e.preventDefault()
-                      if (target?.crew !== col.id) setTarget({ crew: col.id, preview: heldPreview(h, { day, crew: col.id }, cellCardsOn, shown.crews, today, dayHours) })
+                      if (target?.crew !== col.id) setTarget({ crew: col.id, preview: heldPreview(h, { day, crew: col.id }, cellCardsOn, shown.crews, today, dayHours, shown.trades) })
                     }}
                     onDragLeave={(e) => {
                       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTarget(null)
@@ -248,16 +262,17 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       e.preventDefault()
                       const h = heldRef.current
                       // The preview decides (computed here too: a drop can arrive without a dragover, e.g. keyboard-driven tools).
-                      const ok = Boolean(h && droppable && canEdit && heldPreview(h, { day, crew: col.id }, cellCardsOn, shown.crews, today, dayHours).ok)
+                      const preview = h && droppable && canEdit ? heldPreview(h, { day, crew: col.id }, cellCardsOn, shown.crews, today, dayHours, shown.trades) : null
+                      if (preview) moves.refuse(preview)
                       pick(null)
                       setTarget(null)
-                      if (h && ok && h.cards.every((c) => c.column === UNASSIGNED || canMoveTo(c, col.id, shown.crews))) void moves.move(h.cards.map((card) => ({ card, target: { fromDay: card.start ? day : null, day, crew: col.id } })))
+                      if (h && preview?.ok && h.cards.every((c) => c.column === UNASSIGNED || canMoveTo(c, col.id, shown.crews))) void moves.move(h.cards.map((card) => ({ card, target: { fromDay: card.start ? day : null, day, crew: lane ? null : col.id } })))
                     }}
                     className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 ${glow}`}
                   >
                     <h2 className="break-words text-ui-base font-bold text-ink">{col.name}</h2>
                     <FleetDownChip names={fleetDown[col.id]} />
-                    <div>
+                    <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>
                         <span className={load.over > 0 ? 'text-danger' : 'text-ink'}>{load.freeLabel}</span>
@@ -266,7 +281,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                         <div className={`h-2 rounded-full ${load.over > 0 ? 'bg-danger' : 'bg-brand-500'}`} style={{ width: `${load.pct}%` }} />
                       </div>
                     </div>
-                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${target.preview.ok && target.preview.over === 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</p> : null}
+                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</p> : null}
                     {col.cards.map(cardView)}
                     {col.cards.length === 0 ? <p className="rounded-ui border-2 border-dashed border-surface-line p-4 text-center text-ui-sm text-ink">Open</p> : null}
                   </section>
@@ -288,8 +303,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
               pick(h)
               if (!h) setTarget(null)
             }}
-            onOpen={(card) => openInPanel(() => panel.open(card.jobId ?? card.key))}
-            onMoveOpen={(card) => setSheet(card)}
+            onOpen={openOrMove}
+            onMoveOpen={(card) => setSheet({ card })}
             onPlace={(items) => void moves.move(items)}
             pending={moves.pending}
             className="max-h-[70vh] w-full lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-80 lg:shrink-0"
@@ -298,8 +313,16 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       ) : null}
 
       <MoveSheet
-        card={sheet}
-        fromDay={sheet?.start ?? null}
+        card={sheet?.card ?? null}
+        fromDay={sheet?.card.start ?? null}
+        onOpenRecord={
+          sheet?.openRecord
+            ? (card) => {
+                setSheet(null)
+                openRecord(card)
+              }
+            : undefined
+        }
         initialDay={day}
         crews={shown?.crews ?? []}
         days={[day]}
@@ -313,8 +336,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         onClose={() => setSheet(null)}
       />
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} />
-      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} />
+      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={allCards.filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card })} /> : null} />
+      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && openCard ? <ScheduleEdit cards={[openCard]} onEdit={(card) => setSheet({ card })} /> : null} />
     </div>
   )
 }

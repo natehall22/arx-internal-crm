@@ -3,8 +3,10 @@
 /**
  * Jobs → Schedule → Month (was "Calendar"): the company's month, a dot per day for how full it is across all crews (green fits,
  * amber near, red over), up to three cards a day ("+N more" opens the Day view), a job's crew that runs two days as ONE bar.
- * Drag a card to another day = the same move as the Week (crew unchanged; Undo 10 s); a Not assigned card dropped on a day
- * opens the Move… sheet on that day to pick the crew. Phone: tap a day, then "Move…". Shared kit: schedule-kit.tsx.
+ * Drag a card to another day = the same move as the Week (crew unchanged; Undo 10 s). A Not assigned card dropped on a day is
+ * scheduled right there, never a dialog: the trade's crew with the most free hours that day (the tray's own "Best" rule,
+ * `bestFit`), else no crew and a "Needs crew" chip. Drag a bar's right edge to add or remove a day. Phone: tap a day, then tap
+ * the card. Shared kit: schedule-kit.tsx.
  */
 import * as React from 'react'
 import Link from 'next/link'
@@ -13,20 +15,26 @@ import {
   CustomerNoticeSheet,
   MoveSheet,
   NotAssignedTray,
+  ResizeHandle,
   ScheduleCard,
+  ScheduleEdit,
   ScheduleJobPanel,
   ScheduleVisitPanel,
   colorOf,
   dayLabel,
-  heldPreview,
+  getJson,
+  isPhone,
   isWeekend,
   loadSchedule,
+  resizePreview,
+  tradeOfCard,
   trayItems,
   useHeld,
   useScheduleMoves,
   weekdayShort,
   withPending,
   ymdFmt,
+  type MoveItem,
   type ScheduleData,
 } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
@@ -34,9 +42,10 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { barsFor, cardsByDay, dayTone, monthWeeks, shiftMonth, trayCards, unassignedCards, type DayTone, type DropPreview } from '@/lib/dispatch-week'
+import { barsFor, cardsByDay, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type DayTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
+import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export type ScheduleMonthProps = {
@@ -63,7 +72,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const end = days[days.length - 1]
   const [data, setData] = React.useState<ScheduleData | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [sheet, setSheet] = React.useState<{ card: DispatchCard; fromDay: string | null; day?: string | null } | null>(null)
+  const [sheet, setSheet] = React.useState<{ card: DispatchCard; fromDay: string | null; openRecord?: boolean } | null>(null)
   const [trayOpen, setTrayOpen] = React.useState(false)
   const [picked, setPicked] = React.useState<string | null>(null)
   const [target, setTarget] = React.useState<{ day: string; preview: DropPreview } | null>(null)
@@ -83,7 +92,20 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
     read().catch((e: Error) => setError(e.message))
   }, [read])
   const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices })
+  const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), onChange: (card) => setSheet({ card, fromDay: card.start }) })
+  /** Busy days from the crews' shared calendars (best effort): the drop's crew pick skips a busy crew. */
+  const busyRef = React.useRef(new Map<string, Set<string>>())
+  React.useEffect(() => {
+    if (!canEdit) return
+    let alive = true
+    void getJson<{ subs?: Array<{ id: string; busyDates?: string[] }> }>(`/api/ops/install-schedule/availability?start=${start}&end=${end}`)
+      .then((a) => alive && (busyRef.current = new Map((a.subs ?? []).map((s) => [s.id, new Set(s.busyDates ?? [])]))))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [start, end, canEdit])
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -99,36 +121,69 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   }, [shown, days, today, label, dayHours, moves.pending])
   const cellCardsOn = React.useCallback((day: string, crew: string) => (byDay.get(day) ?? []).filter((c) => c.column === crew), [byDay])
   const crewIds = React.useMemo(() => (shown?.crews ?? []).map((c) => c.id), [shown])
-  const tray = React.useMemo(() => (shown ? trayItems(trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key]), shown.queue, unassignedCards(byDay)) : []), [shown, today, label, moves.pending, byDay])
+  const tray = React.useMemo(() => (shown ? trayItems(trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key]), shown.queue) : []), [shown, today, label, moves.pending])
   const allCards = React.useMemo(() => {
     const m = new Map<string, DispatchCard>()
     byDay.forEach((cards) => cards.forEach((c) => m.set(c.key, c)))
     tray.forEach((t) => m.set(t.card.key, t.card))
     return m
   }, [byDay, tray])
-  const openCard = (card: DispatchCard) => openInPanel(() => panel.open(card.jobId ?? card.key))
+  const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
+  const openCard = (card: DispatchCard) =>
+    openInPanel(() => (canEdit && !card.locked && isPhone() ? (setTrayOpen(false), setSheet({ card, fromDay: card.start, openRecord: true })) : openRecord(card)))
   const panelCard = panel.id ? allCards.get(panel.id) ?? Array.from(allCards.values()).find((c) => c.jobId === panel.id) : undefined
   const jobId = panel.id && !panel.id.startsWith('visit:') ? panel.id : null
   const month = anchor.slice(0, 7)
 
-  /** A month drop keeps the crew. A card with no crew yet (Not assigned) opens the Move… sheet on that day. */
+  overRef.current = ({ card, target: t, lengthDays }: MoveItem) => {
+    if (!days.includes(t.day)) return 0
+    const sized = lengthDays ? { ...card, installDays: lengthDays } : card
+    if ((t.crew ?? sized.column) !== UNASSIGNED) return dropPreview(sized, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over
+    // No crew: does the day still fit what all crews can hold?
+    const total = dayTone((byDay.get(t.day) ?? []).filter((c) => c.key !== card.key), t.day, crewIds, dayHours)
+    return total.capacity ? Math.max(0, total.planned + (hoursOnDay({ ...sized, start: t.day }, t.day, dayHours) ?? 0) - total.capacity) : 0
+  }
+
+  /**
+   * Where Month drops go. A card keeps its own crew. Waiting work: among crews listed for the trade, not busy and with room that
+   * day, the one with the most free hours (`bestFit`, the tray's own rule); nobody fits = no crew. Several dropped together each
+   * count what the ones before took.
+   */
+  const itemsFor = (cards: readonly DispatchCard[], day: string, fromDay: string | null): MoveItem[] =>
+    monthDrop(cards, day, fromDay, {
+      crews: shown?.crews ?? [],
+      matches: (card, c) => {
+        const trade = trades.find((t) => t.slug === tradeOfCard(card, trades))
+        return (!trade || subServicesMatchTrade((c.services ?? []) as string[], trade)) && !busyRef.current.get(c.id)?.has(day)
+      },
+      today,
+      dayHours,
+      cellCardsOn,
+    })
   const drop = async (day: string) => {
     const h = heldRef.current
     pick(null)
     setTarget(null)
     if (!h || !canEdit) return
-    const needCrew = h.cards.filter((c) => c.column === UNASSIGNED && c.kind === 'trade')
-    if (needCrew.length) return setSheet({ card: needCrew[0], fromDay: null, day })
-    await moves.move(h.cards.map((card) => ({ card, target: { fromDay: card.start ? h.fromDay : null, day, crew: null } })))
-  }
-  const previewFor = (day: string): DropPreview => {
-    const h = heldRef.current
-    if (!h) return { ok: false, over: 0, text: '' }
-    if (h.cards.some((c) => c.column === UNASSIGNED && c.kind === 'trade')) {
-      const t = dayTone(byDay.get(day) ?? [], day, crewIds, dayHours)
-      return day < today ? { ok: false, over: 0, text: 'That day has passed' } : { ok: true, over: 0, text: `Pick a crew · ${Math.round(t.spare * 10) / 10}h spare` }
+    const preview = previewFor(day, h)
+    if (!preview.ok) return moves.refuse(preview)
+    if (h.resize) {
+      const card = h.cards[0]
+      return void (await moves.move([{ card, target: { fromDay: null, day: card.start as string, crew: null }, lengthDays: resizePreview(card, day).lengthDays }]))
     }
-    return heldPreview(h, { day, crew: null }, cellCardsOn, shown?.crews ?? [], today, dayHours)
+    await moves.move(itemsFor(h.cards, day, h.fromDay))
+  }
+  const previewFor = (day: string, h = heldRef.current): DropPreview => {
+    if (!h) return { ok: false, over: 0, text: '' }
+    if (h.resize) return resizePreview(h.cards[0], day)
+    if (h.cards.length > 1) return day < today ? { ok: false, over: 0, text: 'That day has passed' } : { ok: true, over: 0, text: `${h.cards.length} jobs` }
+    const [item] = itemsFor(h.cards, day, h.fromDay)
+    const p = dropPreview(item.card, item.target, cellCardsOn, shown?.crews ?? [], today, dayHours)
+    if (!p.ok) return p
+    const crewless = (item.target.crew ?? item.card.column) === UNASSIGNED
+    const over = crewless ? overRef.current(item) : p.over
+    const name = item.auto ? shown?.crews.find((c) => c.id === item.target.crew)?.name : null
+    return { ...p, over, text: crewless && over > 0 ? `Needs crew · day over by ${Math.round(over * 10) / 10}h` : name ? `${name} · ${p.text}` : p.text }
   }
 
   const trayEl = (className: string) => (
@@ -215,11 +270,9 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                     }}
                     onDrop={(e) => {
                       e.preventDefault()
-                      if (target && target.preview.ok) void drop(target.day)
-                      else {
-                        pick(null)
-                        setTarget(null)
-                      }
+                      const rect = e.currentTarget.getBoundingClientRect()
+                      const day = week[Math.floor(((e.clientX - rect.left) / rect.width) * 7)] ?? target?.day
+                      if (day) void drop(day)
                     }}
                   >
                     {week.map((d, i) => {
@@ -268,7 +321,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const card = bar.card
                       const movable = canEdit && !card.locked && !moves.pending[card.key]
                       return (
-                        <div key={card.key} className="relative z-10 hidden min-w-0 px-1 py-0.5 lg:block" style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
+                        <div key={card.key} data-bar={card.key} className="relative z-10 hidden min-w-0 px-1 py-0.5 lg:block" style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
                           <ScheduleCard
                             card={card}
                             color={colorOf(card, trades)}
@@ -291,6 +344,16 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                               setTarget(null)
                             }}
                           />
+                          {movable && card.kind === 'trade' && !bar.clippedEnd && !bar.clippedStart ? (
+                            <ResizeHandle
+                              card={card}
+                              onDragStart={() => pick({ cards: [card], fromDay: week[bar.col], resize: true })}
+                              onDragEnd={() => {
+                                pick(null)
+                                setTarget(null)
+                              }}
+                            />
+                          ) : null}
                         </div>
                       )
                     })}
@@ -325,13 +388,19 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       <MoveSheet
         card={sheet?.card ?? null}
         fromDay={sheet?.fromDay ?? null}
-        initialDay={sheet?.day ?? null}
+        onOpenRecord={
+          sheet?.openRecord
+            ? (card) => {
+                setSheet(null)
+                openRecord(card)
+              }
+            : undefined
+        }
         crews={shown?.crews ?? []}
         days={days}
         today={today}
         dayHours={dayHours}
         cellCardsOn={cellCardsOn}
-        keepCrew={Boolean(sheet && sheet.card.column !== UNASSIGNED)}
         onMove={(item) => {
           setSheet(null)
           void moves.move([item])
@@ -339,8 +408,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
         onClose={() => setSheet(null)}
       />
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} />
-      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={panelCard} crewName={panelCard ? shown?.crews.find((c) => c.id === panelCard.column)?.name ?? (panelCard.columnName || 'Not assigned') : ''} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} />
+      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
+      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={panelCard} crewName={panelCard ? shown?.crews.find((c) => c.id === panelCard.column)?.name ?? (panelCard.columnName || 'Not assigned') : ''} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && panelCard ? <ScheduleEdit cards={[panelCard]} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
     </div>
   )
 }

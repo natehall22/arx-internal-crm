@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { MAX_CREW_LINK_GRACE_HOURS, parseCrewDayHours, parseCrewLinkGraceHours, parseWeekStartDay } from '@/lib/crew-day'
+import { MAX_CREW_LINK_GRACE_HOURS, MAX_NOTICE_DELAY_MINUTES, MAX_NOTICE_WINDOW_DAYS, parseCrewDayHours, parseDailyScheduleHour, parseNoticeWindowDays, parseCrewLinkGraceHours, parseNoticeDelayMinutes, parseWeekStartDay } from '@/lib/crew-day'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -24,7 +24,7 @@ export async function GET() {
   return NextResponse.json({ ...(await loadCrewDaySettings(createServiceClient(), profile.org_id)), canChange: isSuperAdmin(profile) })
 }
 
-/** PUT { hours?, weekStartDay?, linkGraceHours? } — owners. Each key is saved only when sent. */
+/** PUT { hours?, weekStartDay?, linkGraceHours?, noticeDelayMinutes?, noticeWindowDays?, dailyScheduleHour? } — owners. Each key is saved only when sent. */
 export async function PUT(request: NextRequest) {
   let profile
   try {
@@ -34,7 +34,7 @@ export async function PUT(request: NextRequest) {
   }
   if (!isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change this.' }, { status: 403 })
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown; linkGraceHours?: unknown }
+  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown; linkGraceHours?: unknown; noticeDelayMinutes?: unknown; noticeWindowDays?: unknown; dailyScheduleHour?: unknown }
   const patch: Record<string, number> = {}
   if (body.hours !== undefined) {
     const hours = parseCrewDayHours(body.hours)
@@ -51,8 +51,23 @@ export async function PUT(request: NextRequest) {
     if (grace === null) return NextResponse.json({ error: `Enter whole hours from 0 to ${MAX_CREW_LINK_GRACE_HOURS}` }, { status: 400 })
     patch.crewLinkGraceHours = grace
   }
+  if (body.noticeDelayMinutes !== undefined) {
+    const minutes = parseNoticeDelayMinutes(body.noticeDelayMinutes)
+    if (minutes === null) return NextResponse.json({ error: `Enter whole minutes from 1 to ${MAX_NOTICE_DELAY_MINUTES}` }, { status: 400 })
+    patch.noticeDelayMinutes = minutes
+  }
+  if (body.noticeWindowDays !== undefined) {
+    const days = parseNoticeWindowDays(body.noticeWindowDays)
+    if (days === null) return NextResponse.json({ error: `Enter whole days from 0 to ${MAX_NOTICE_WINDOW_DAYS}` }, { status: 400 })
+    patch.noticeWindowDays = days
+  }
+  if (body.dailyScheduleHour !== undefined) {
+    const hour = parseDailyScheduleHour(body.dailyScheduleHour)
+    if (hour === null) return NextResponse.json({ error: 'Pick a morning hour, or off' }, { status: 400 })
+    patch.dailyScheduleHour = hour
+  }
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
   const { error } = await mergeOrgSettings(createServiceClient(), profile.org_id, patch, { path: [SCHEDULING_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}), ...(patch.crewLinkGraceHours !== undefined ? { linkGraceHours: patch.crewLinkGraceHours } : {}) })
+  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}), ...(patch.crewLinkGraceHours !== undefined ? { linkGraceHours: patch.crewLinkGraceHours } : {}), ...(patch.noticeDelayMinutes !== undefined ? { noticeDelayMinutes: patch.noticeDelayMinutes } : {}), ...(patch.noticeWindowDays !== undefined ? { noticeWindowDays: patch.noticeWindowDays } : {}), ...(patch.dailyScheduleHour !== undefined ? { dailyScheduleHour: patch.dailyScheduleHour } : {}) })
 }

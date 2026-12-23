@@ -43,6 +43,10 @@
       "schedule": "0 1 * * *"
     },
     {
+      "path": "/api/cron/schedule-notices",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/quickbooks",
       "schedule": "*/10 * * * *"
     },

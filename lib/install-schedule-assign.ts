@@ -19,12 +19,15 @@ import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { markMaterialsOrdered } from '@/lib/job-status-events'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { refreshMaterialsOrderedFromSuppliers } from '@/lib/supplier-orders'
+import { heldCrewToken, notifyScheduleChange } from '@/lib/schedule-notices'
+import { orgDb } from '@/lib/supabase/org-db'
 import { recordWorkOrderMoves } from '@/lib/work-order-moves-db'
 import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 
 export type AssignInput = {
   workOrderId: string
-  subId: string
+  /** null = put it on the day with no crew yet (only a trade with none; taking a crew off a dated trade is the unassign writer). */
+  subId: string | null
   /** YYYY-MM-DD; absent = keep the trade's day (a reassignment). */
   scheduledDate?: string | null
   installDays?: number | null
@@ -36,7 +39,7 @@ export type AssignInput = {
    * Compare-and-set for one-tap rolls: the write only lands while the order is still scheduled on this day. A second tap, or an
    * office move a moment earlier, then gets 409 "Already moved" instead of rolling twice.
    */
-  expect?: { scheduledDate: string; /** Also the crew it must still be on (the Schedule's Undo). */ subId?: string }
+  expect?: { /** null = still not on a day. */ scheduledDate: string | null; /** Also the crew it must still be on (the Schedule); null = still no crew. */ subId?: string | null }
 }
 
 export type AssignCtx = {
@@ -80,6 +83,25 @@ export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, act
   return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null } }, input)
 }
 
+/** 409 for a board move that lost the race: who last changed the job's schedule, when that can be told. */
+async function movedSince(admin: SupabaseClient, orgId: string, jobId: string, actorId: string | null, named: boolean): Promise<AssignResult> {
+  let who: string | null = null
+  if (named) {
+    try {
+      const db = orgDb(admin, orgId)
+      const { data } = await db.from('production_job_changes').select('changed_by').eq('job_id', jobId).eq('source', 'schedule').order('changed_at', { ascending: false }).limit(1).maybeSingle()
+      const by = (data as { changed_by?: string | null } | null)?.changed_by
+      if (by && by !== actorId) {
+        const { data: u } = await db.from('users').select('full_name').eq('id', by).maybeSingle()
+        who = (u as { full_name?: string | null } | null)?.full_name?.trim().split(/\s+/)[0] ?? null
+      }
+    } catch {
+      // The name is a nicety; the refusal is not.
+    }
+  }
+  return { status: 409, body: { error: named ? `${who ?? 'Someone'} just moved this` : 'Already moved', code: 'changed_since' } }
+}
+
 export async function assignInstallTrade(adminClient: SupabaseClient, ctx: AssignCtx, input: AssignInput): Promise<AssignResult> {
   const { orgId } = ctx
   const { workOrderId, subId } = input
@@ -95,8 +117,9 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     return { status: 400, body: { error: `This trade is ${trade.status} — reopen it before scheduling` } }
   }
 
-  const { data: sub } = await adminClient.from('sub_contractors').select('id, company_name').eq('id', subId).eq('org_id', orgId).maybeSingle()
-  if (!sub) return { status: 404, body: { error: 'Subcontractor not found' } }
+  const { data: sub } = subId ? await adminClient.from('sub_contractors').select('id, company_name').eq('id', subId).eq('org_id', orgId).maybeSingle() : { data: null }
+  if (subId && !sub) return { status: 404, body: { error: 'Subcontractor not found' } }
+  if (!subId && trade.assigned_sub_id && trade.scheduled_date) return { status: 409, body: { error: 'A crew is on it now. Take it off the schedule to remove them.', code: 'changed_since' } }
 
   // A reassignment posts no date and keeps the one already on the trade.
   const effectiveDate = hasDate ? (input.scheduledDate as string) : trade.scheduled_date
@@ -110,7 +133,8 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     install_days: installDays ?? parseInstallDays(trade.install_days) ?? 1,
     assigned_sub_id: subId,
     assigned_user_id: null, // work_order_single_assignee
-    status: 'scheduled',
+    // No crew yet: it keeps its status (pending), so nothing treats it as booked.
+    ...(subId ? { status: 'scheduled' } : {}),
   }
   if (hasTime) {
     updatePayload.scheduled_time_start = input.scheduledTimeStart
@@ -118,17 +142,26 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     // A ½-day block is a timed event; store the start the invite will use.
     updatePayload.scheduled_time_start = '08:00'
   }
-  // A new crew gets a new photo link, so the previous crew's link stops working.
-  if (trade.assigned_sub_id !== subId || !trade.crew_link_token) {
-    updatePayload.crew_link_token = newCrewLinkToken()
+  // A new crew gets a new photo link, so the previous crew's link stops working. Putting a crew back before it was told keeps its own.
+  if (subId && (trade.assigned_sub_id !== subId || !trade.crew_link_token)) {
+    updatePayload.crew_link_token = (await heldCrewToken(adminClient, orgId, trade.id, subId)) ?? newCrewLinkToken()
   }
 
-  if (input.expect && (trade.scheduled_date !== input.expect.scheduledDate || trade.status !== 'scheduled' || (input.expect.subId !== undefined && trade.assigned_sub_id !== input.expect.subId))) {
-    return { status: 409, body: { error: 'Already moved', code: 'changed_since' } }
+  // Compare-and-set. A board move says where it saw the trade; a roll says only the day (and the trade must still be scheduled).
+  const expect = input.expect
+  const expectStatuses = !expect ? [] : expect.scheduledDate === null ? ['pending'] : expect.subId !== undefined ? ['pending', 'scheduled'] : ['scheduled']
+  if (expect && ((trade.scheduled_date ?? null) !== expect.scheduledDate || !expectStatuses.includes(trade.status) || (expect.subId !== undefined && (trade.assigned_sub_id ?? null) !== expect.subId))) {
+    return movedSince(adminClient, orgId, job.id, ctx.by?.userId ?? null, expect.subId !== undefined || expect.scheduledDate === null)
   }
   let q = adminClient.from('work_orders').update(updatePayload).eq('id', trade.id).eq('org_id', orgId)
-  if (input.expect) q = q.eq('scheduled_date', input.expect.scheduledDate).eq('status', 'scheduled')
-  if (input.expect?.subId !== undefined) q = q.eq('assigned_sub_id', input.expect.subId)
+  if (expect) {
+    q = expect.scheduledDate === null ? q.is('scheduled_date', null) : q.eq('scheduled_date', expect.scheduledDate)
+    q = q.in('status', expectStatuses)
+    if (expect.subId !== undefined) q = expect.subId === null ? q.is('assigned_sub_id', null) : q.eq('assigned_sub_id', expect.subId)
+  }
+  // A no-crew write never takes off a crew someone added a moment ago.
+  if (!subId && !trade.assigned_sub_id) q = q.is('assigned_sub_id', null)
+  if (!subId && trade.assigned_sub_id) updatePayload.assigned_sub_id = null
   const { data: updated, error: updateError } = await q.select(JOB_TRADE_COLUMNS).maybeSingle()
 
   if (updateError) {
@@ -137,7 +170,7 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
   }
   // Zero rows with a compare-and-set: someone else moved it between our read and write.
   if (!updated) {
-    return input.expect ? { status: 409, body: { error: 'Already moved', code: 'changed_since' } } : { status: 500, body: { error: 'Failed to assign install' } }
+    return expect || !subId ? movedSince(adminClient, orgId, job.id, ctx.by?.userId ?? null, expect?.subId !== undefined) : { status: 500, body: { error: 'Failed to assign install' } }
   }
 
   // An already-scheduled order that lands on another day is a move: log it (only now that the row really changed).
@@ -155,28 +188,18 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     if (trade.assigned_sub_id && trade.assigned_sub_id !== subId) {
       const { data: prev } = await adminClient.from('sub_contractors').select('company_name').eq('id', trade.assigned_sub_id).eq('org_id', orgId).maybeSingle()
       oldCrew = (prev as { company_name?: string | null } | null)?.company_name ?? 'Another crew'
-    } else if (trade.assigned_sub_id) {
+    } else if (trade.assigned_sub_id && sub) {
       oldCrew = (sub as { company_name?: string | null }).company_name ?? null
     }
     const name = tradeLabel(trade.trade, await loadOrgTrades(adminClient, orgId))
     const changes = tradeScheduleChanges(
       name,
       { scheduled_date: trade.scheduled_date, install_days: trade.install_days, crew: oldCrew },
-      { scheduled_date: effectiveDate, install_days: updatePayload.install_days as number, crew: (sub as { company_name?: string | null }).company_name ?? null }
+      { scheduled_date: effectiveDate, install_days: updatePayload.install_days as number, crew: (sub as { company_name?: string | null } | null)?.company_name ?? null }
     )
     await recordJobChanges(adminClient, orgId, job.id, ctx.by?.userId ?? null, 'schedule', changes, ctx.by?.subId && !ctx.by.userId ? 'Moved by the crew (phone link)' : null)
   } catch (e) {
     console.error('[install-schedule assign] history failed', e)
-  }
-
-  // The crew leads whose today / tomorrow this changed (a person's change only: not a crew's own roll or the nightly carry-over).
-  if (ctx.by?.userId && !ctx.by.subId && input.kind !== 'auto_roll') {
-    try {
-      const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-      await notifyCrewLeads(adminClient, orgId, ctx.by.userId, { workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate })
-    } catch (e) {
-      console.error('[install-schedule assign] crew alert failed', e)
-    }
   }
 
   // An installer-supplied trade counts as covered once its crew is scheduled; if that completes
@@ -189,11 +212,19 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     console.error('[install-schedule assign] materials roll-up failed', e)
   }
 
-  const sync = await syncTradeCalendar(adminClient, {
-    trade: updated as JobTradeRow,
-    job,
-    schedulingUserId: ctx.schedulingUserId,
-  })
+  // The calendar event moves now but emails nobody; with no crew there is nobody to invite, so only an existing event is moved.
+  const sync =
+    subId || trade.install_google_event_id
+      ? await syncTradeCalendar(adminClient, { trade: updated as JobTradeRow, job, schedulingUserId: ctx.schedulingUserId, quiet: true })
+      : { outcome: 'none' as const, eventId: null, calendarId: null, error: null, subNotified: false, subHasSchedulingEmail: false }
+  // A person's change only (not a crew's own phone roll or the nightly carry-over).
+  if (ctx.by?.userId && !ctx.by.subId && input.kind !== 'auto_roll') {
+    const next = updated as JobTradeRow
+    await notifyScheduleChange(adminClient, orgId, ctx.by.userId, {
+      workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate,
+      fromDays: parseInstallDays(trade.install_days), toDays: parseInstallDays(next.install_days), fromToken: trade.crew_link_token,
+    })
+  }
 
   // A crew's phone roll has no staff connection to fall back on. If the company has no nominated account the invite could not be
   // moved: say so on the job instead of leaving a silently wrong calendar.
@@ -212,6 +243,8 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
       calendar: sync.outcome,
       calendarError: sync.error ?? null,
       subNotified: sync.subNotified,
+      /** The invite was updated without emailing anyone. */
+      quiet: true,
       subHasSchedulingEmail: sync.subHasSchedulingEmail,
     },
   }

@@ -110,6 +110,8 @@ export type QueueTradeRow = {
   address_text: string | null
   lot_label?: string | null
   job_status: string
+  /** A length already on the trade (an estimate); absent = 1 day. */
+  install_days?: number | null
 }
 
 export type DayVisitRow = {
@@ -187,7 +189,7 @@ export function dispatchCards(input: {
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       status: sentence(t.job_status), tone: 'waiting',
       locked: day < today ? PAST_DAY : null,
-      note: null, start: null, installDays: 1, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+      note: null, start: null, installDays: installDaysOrDefault(t.install_days), customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
     })
   }
   for (const v of input.visits) {
@@ -220,7 +222,7 @@ export type DispatchColumn = { id: string; name: string; droppable: boolean; car
 export function dispatchColumns(crews: ReadonlyArray<{ id: string; name: string }>, cards: readonly DispatchCard[]): DispatchColumn[] {
   const cols: DispatchColumn[] = crews.map((c) => ({ id: c.id, name: c.name, droppable: true, cards: [] }))
   const byId = new Map(cols.map((c) => [c.id, c]))
-  const waiting: DispatchColumn = { id: UNASSIGNED, name: 'Not assigned', droppable: false, cards: [] }
+  const waiting: DispatchColumn = { id: UNASSIGNED, name: 'No crew yet', droppable: false, cards: [] }
   for (const card of cards) {
     let col = card.column === UNASSIGNED ? waiting : byId.get(card.column)
     if (!col) {
@@ -241,7 +243,8 @@ export function canMoveTo(card: DispatchCard, crewId: string, crews: ReadonlyArr
 }
 
 /** What happened to the crew's calendar invite, from the assign route's answer (the Board and Dispatch say it the same way). */
-export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
+export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean; quiet?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
+  if (body?.quiet && (body.calendar === 'synced' || body.calendar === 'none')) return { message: `Scheduled with ${crewName}.`, tone: 'success' }
   if (body?.calendar === 'synced') {
     // A synced event only reaches the sub if they are an attendee on it, which requires a scheduling email on file.
     return body.subNotified

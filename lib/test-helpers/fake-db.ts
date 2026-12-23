@@ -132,6 +132,8 @@ export function createFakeDb(
       return parent?.[col]
     }
     const run = () => {
+      // Read the table when the statement runs, not when it was built: a delete that ran in between is seen.
+      rows = tables[table] ??= []
       let data: Row[]
       if (op === 'insert') {
         // Postgres refuses an insert whose id already exists (duplicate key), it never overwrites.

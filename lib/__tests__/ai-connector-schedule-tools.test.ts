@@ -176,26 +176,26 @@ describe('book_one_off_visit → createOneOffVisit (the one-off visit sheet)', (
 })
 
 describe('schedule_job_crew → assignInstallTradeAsStaff (/ops/schedule)', () => {
-  it('the preview names the invite to the new crew, the old crew coming off, the new photo link, and no customer message', async () => {
+  it('the preview says nobody is emailed or texted now, names the old crew coming off, the new photo link, and no customer message', async () => {
     const p = await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' })
     const w = p.warnings!.join(' ')
-    expect(w).toMatch(/Green Crew WILL get a calendar invite email/)
+    expect(w).toMatch(/Nobody is emailed or texted now\. If Green Crew uses the app/)
     expect(w).toMatch(/Blue Crew is taken off/)
     expect(w).toMatch(/new crew photo link/)
     expect(w).toMatch(/No message is sent to the customer/)
     expect(p.lines.find((l) => l.label === 'Now')?.value).toBe('Sat, Mar 20, 2027 · 1 day · Blue Crew')
   })
-  it('a crew with no scheduling email: the preview says no invite is emailed', async () => {
+  it('a crew without the app is told only by Send schedule', async () => {
     ;(mockTrade!.trade as Record<string, unknown>).assigned_sub_id = CREW
     const p = await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW2 })
-    expect(p.warnings!.join(' ')).toMatch(/Blue Crew has no scheduling email on file, so no invite is emailed/)
+    expect(p.warnings!.join(' ')).toMatch(/If Blue Crew uses the app.*tap Send schedule/)
   })
   it('saves through the staff door with exactly what was asked (no date = keep the day)', async () => {
     const out = await scheduleJobCrew.write.apply(mkCtx(), { work_order_id: WO, crew_id: CREW }, 'chg')
     const [, actor, input] = mockAssign.mock.calls[0] as [unknown, { userId: string }, Record<string, unknown>]
     expect(actor.userId).toBe('u1')
     expect(input).toEqual({ workOrderId: WO, subId: CREW, scheduledDate: null, installDays: null, scheduledTimeStart: null })
-    expect(out.summary).toMatch(/calendar invite sent to the crew/)
+    expect(out.summary).toMatch(/nobody was emailed/)
   })
   it('a moved trade changes the preview, so an approval after someone else moved it is refused (changed_since_preview)', async () => {
     const before = previewHash(await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' }))

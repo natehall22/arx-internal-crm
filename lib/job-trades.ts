@@ -183,7 +183,7 @@ export type DerivedJobSchedule = {
  *   manual step: 'complete' starts payroll materialization.
  */
 export function deriveJobSchedule(
-  job: { status: string },
+  job: { status: string; scheduled_date?: string | null },
   trades: Pick<JobTradeRow, 'trade' | 'status' | 'assigned_sub_id' | 'scheduled_date' | 'install_days'>[],
   opts: { revertToMaterials?: boolean; /** Where "revert" goes for a job with no materials step: back to Sold. Left out = Material Ordering. */ revertTo?: 'materials' | 'sold' } = {}
 ): DerivedJobSchedule {
@@ -214,9 +214,12 @@ export function deriveJobSchedule(
     }
   }
 
+  // A job that already had a date and now only has dated work with no crew keeps following that work (never wiped).
+  const crewless = !earliest && job.scheduled_date ? (active.map((t) => t.scheduled_date).filter(Boolean).sort()[0] ?? null) : null
+
   return {
-    scheduled_date: earliest?.scheduled_date ?? null,
-    install_days: earliest ? calendarDaySpan(earliest.install_days) : null,
+    scheduled_date: earliest?.scheduled_date ?? crewless,
+    install_days: earliest ? calendarDaySpan(earliest.install_days) : crewless ? 1 : null,
     assigned_sub_id: (roofing ?? earliest)?.assigned_sub_id ?? null,
     status,
   }

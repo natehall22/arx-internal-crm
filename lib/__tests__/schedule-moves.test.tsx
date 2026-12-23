@@ -44,7 +44,7 @@ describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
     const onChanged = jest.fn()
     const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), ok()) }))
     await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
-    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', scheduledDate: '2027-03-17' } }])
+    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', scheduledDate: '2027-03-17', expect: { scheduledDate: '2027-03-15', subId: 'c1' } } }])
     expect(undoToasts[0].message).toBe('Moved to Wed, Mar 17 · Landscape Crew B')
     expect(onChanged).toHaveBeenCalled()
   })
@@ -67,7 +67,7 @@ describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
   it('Undo never overwrites a newer change: the writer answers changed_since and the person is told', async () => {
     const posts: MoveRequest[] = []
     const onChanged = jest.fn()
-    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), r.body.expect ? { ok: false, status: 409, body: { error: 'Already moved', code: 'changed_since' } } : ok()) }))
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), (r.body.expect as { scheduledDate?: string }).scheduledDate === '2027-03-17' ? { ok: false, status: 409, body: { error: 'Already moved', code: 'changed_since' } } : ok()) }))
     await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
     await act(async () => {
       undoToasts[0].onUndo()
@@ -120,7 +120,7 @@ describe('useScheduleMoves: the one move path for Day, Week and Month', () => {
     const posts: MoveRequest[] = []
     const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: async (r) => (posts.push(r), ok()) }))
     await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-22', crew: null } }])))
-    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-22' } }])
+    expect(posts).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c1', scheduledDate: '2027-03-22', expect: { scheduledDate: '2027-03-15', subId: 'c1' } } }])
     expect(undoToasts[0].message).toBe('Moved to Mon, Mar 22')
   })
   it('a homeowner whose day moved gets a "Let Bill know?" offer that only opens the draft (nothing is sent)', async () => {

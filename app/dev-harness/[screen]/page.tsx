@@ -8,6 +8,7 @@
  */
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import SendSchedule from '@/components/schedule/SendSchedule'
 import { lookStyle } from '@/lib/company-look'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -814,7 +815,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':
-      return <InstallScheduleClient />
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <InstallScheduleClient />
+        </>
+      )
     case 'ops-schedule-readonly':
       return <InstallScheduleClient canEdit={false} />
     case 'schedule-month': {
