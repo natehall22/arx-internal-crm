@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { loadCrewProjectStops, type CrewProjectStop } from '@/lib/crew-day-projects'
+import { CREW_WORK_FINISHED_MESSAGE } from '@/lib/crew-link'
 import { parseCrewProblem } from '@/lib/crew-flow'
 import { notifyOfficeCrewProblem } from '@/lib/crew-flow-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -59,6 +60,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
     const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => [])
     stop = stops.find((s) => s.id === id)
     if (!stop) return (await replay()) ?? ((await settled()) ? NextResponse.json({ error: 'Already moved', alreadyMoved: true }, { status: 409 }) : NextResponse.json({ error: 'Stop not found' }, { status: 404 }))
+    // Finished work is closed to the crew (lib/crew-link.ts crewAccessClosed): nothing to roll; settled, so the clock stop behind it still goes.
+    if (stop.finished) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, alreadyMoved: true }, { status: 409 })
   }
   const res = await rollWorkOrder(admin, crew.orgId, id, { reason, by: { userId: null, subId: crew.subId }, schedulingUserId: '', onlySubId: crew.subId, expectFrom: from })
   if (!res.ok) return (res.status === 409 ? await replay() : null) ?? NextResponse.json({ error: res.error, ...(res.status === 409 && (await settled()) ? { alreadyMoved: true } : {}) }, { status: res.status })

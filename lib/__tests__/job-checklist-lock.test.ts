@@ -31,7 +31,7 @@ function seed(checklist: unknown) {
       production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0141', status: 'scheduled', job_type: 'other', customer_id: 'c1', address_text: 'Lot 18', job_checklist: checklist, updated_at: '2026-12-22T10:00:00Z', scheduled_date: '2026-12-22', install_days: 1, assigned_sub_id: 's1' }],
       work_orders: [{ id: 'wo1', org_id: ORG, job_id: 'j1', trade: 'other', status: 'scheduled', assigned_sub_id: 's1', scheduled_date: '2026-12-22', install_days: 1, work_order_type: 'install', title: 'Grade', address: 'Lot 18' }],
       photos: ['final_front', 'final_back', 'final_left', 'final_right'].map(photo),
-      sub_contractors: [{ id: 's1', org_id: ORG, company_name: 'Green Team' }],
+      sub_contractors: [{ id: 's1', org_id: ORG, company_name: 'Green Team', user_id: 'u-ops' }],
       production_job_changes: [],
     },
     { rpc: { get_sub_id_for_user: () => 's1' } }

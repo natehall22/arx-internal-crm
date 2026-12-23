@@ -11,7 +11,7 @@ import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
 import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN, signOutEverywhere } from '@/lib/crm-login'
 import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, isAdminOrOwnerAccount } from '@/lib/money-permission-guard'
-import { assignableRoles, roleChangeRefusal } from '@/lib/role-presets'
+import { assignableRoles, roleChangeRefusal, SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE } from '@/lib/role-presets'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -210,6 +210,7 @@ export async function PUT(request: NextRequest) {
   const emailChanges = !!email && email !== targetUser.email
   const activeChanges = active !== undefined && active !== (targetUser.active !== false)
   if (roleChanges) {
+    if (role === SUB_LOGIN_ROLE) return NextResponse.json({ error: SUB_LOGIN_REFUSAL }, { status: 400 })
     if (!callerIsSuperuser) {
       return NextResponse.json({ error: 'Only an admin can change roles' }, { status: 403 })
     }

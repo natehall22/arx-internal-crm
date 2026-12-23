@@ -7,18 +7,25 @@
  * details, no other jobs, no read of existing photos beyond a count per angle.
  *
  * A link stops working when: the trade is removed or unassigned, it moves to a
- * different sub (the token is rotated), the job is cancelled, or
- * CREW_LINK_GRACE_DAYS after the crew's last scheduled day.
+ * different sub (the token is rotated), the job is cancelled, the work is
+ * finished (2026-12-22, Nathan: the trade is completed or the job is complete /
+ * collected, after the company's grace hours (default 2, 0 = at once) — `crewAccessClosed`), or
+ * CREW_LINK_GRACE_DAYS after the crew's last scheduled day (the second limit).
+ * Reopening the trade or the job opens the same link again (no new token).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-access-window'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { CREW_LINK_GRACE_DAYS, calendarDaySpan } from '@/lib/job-trades'
 import type { Trade } from '@/lib/org-trades'
 import { getOrgBrand } from '@/lib/org-brand'
+
+// THE crew / sub access rule lives in lib/crew-access-window.ts (no server imports: drawings.ts, used by a client component, needs it too).
+export { CREW_WORK_FINISHED_MESSAGE, FINISHED_JOB_STATUSES, crewAccessClosed, crewAccessClosedMany, crewAccessClosedNow, loadCrewLinkGraceHours, type CrewAccessRow } from '@/lib/crew-access-window'
 
 /** Enough for a thorough walk-around plus detail shots; stops a leaked link filling storage. */
 export const CREW_LINK_MAX_PHOTOS = 80
@@ -50,7 +57,7 @@ export type CrewLinkContext = {
 /** A dead link still carries its org when the trade row was found, so the page can name the company to call. */
 export type CrewLinkResult =
   | { ok: true; ctx: CrewLinkContext }
-  | { ok: false; reason: 'invalid' | 'expired'; orgId: string | null }
+  | { ok: false; reason: 'invalid' | 'expired' | 'finished'; orgId: string | null }
 
 /** Pure: is a link for a crew whose first day is `scheduledDate` still usable on `todayYmd`? */
 export function isCrewLinkExpired(scheduledDate: string, installDays: unknown, todayYmd: string): boolean {
@@ -63,7 +70,7 @@ export async function resolveCrewLink(admin: SupabaseClient, token: string): Pro
 
   const { data: trade } = await admin
     .from('work_orders')
-    .select('id, org_id, job_id, trade, status, scheduled_date, install_days, assigned_sub_id')
+    .select('id, org_id, job_id, trade, status, scheduled_date, install_days, assigned_sub_id, completed_at')
     .eq('crew_link_token', token)
     .not('trade', 'is', null)
     .maybeSingle()
@@ -73,11 +80,16 @@ export async function resolveCrewLink(admin: SupabaseClient, token: string): Pro
 
   const { data: job } = await admin
     .from('production_jobs')
-    .select('id, job_number, address_text, cancelled_at')
+    .select('id, job_number, address_text, cancelled_at, status, completed_at')
     .eq('id', trade.job_id)
     .eq('org_id', trade.org_id)
     .maybeSingle()
-  if (!job || job.cancelled_at) return { ok: false, reason: 'invalid', orgId: trade.org_id }
+  if (!job || job.cancelled_at || job.status === 'cancelled') return { ok: false, reason: 'invalid', orgId: trade.org_id }
+
+  // Finished work closes the link at once (or after the company's grace hours), before the date limit.
+  if (await crewAccessClosedNow(admin, trade.org_id, { status: trade.status, completedAt: trade.completed_at, jobStatus: job.status, jobCompletedAt: job.completed_at })) {
+    return { ok: false, reason: 'finished', orgId: trade.org_id }
+  }
 
   // "Today" on the link's own company clock (`orgs.timezone`), not a fixed zone.
   if (isCrewLinkExpired(trade.scheduled_date, trade.install_days, await orgTodayYmd(admin, trade.org_id))) {
@@ -97,6 +109,13 @@ export async function resolveCrewLink(admin: SupabaseClient, token: string): Pro
       status: trade.status,
     },
   }
+}
+
+/** The one answer an API route gives a dead crew photo link (was copied into three routes). */
+export async function crewLinkRefusal(admin: SupabaseClient, link: Extract<CrewLinkResult, { ok: false }>): Promise<{ body: { error: string; permanent: true }; status: number }> {
+  if (link.reason === 'finished') return { body: { error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, status: 410 }
+  if (link.reason === 'expired') return { body: { error: `This photo link has expired — call ${await crewCallName(admin, link.orgId)}.`, permanent: true }, status: 410 }
+  return { body: { error: 'This photo link is no longer active.', permanent: true }, status: 404 }
 }
 
 /** Who a crew should call in crew-facing messages ("call <short name>"): the company's short name. Company-level → never a rep. */

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getMailTransport } from '@/lib/setter-email'
 import { orgAppUrl } from '@/lib/company-links'
-import { createClient } from '@/lib/supabase/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
@@ -9,6 +8,9 @@ import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { checkAfterPhotoGate, jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
 import { jobChecklistLock } from '@/lib/job-checklist-db'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
+import { orgDb } from '@/lib/supabase/org-db'
+import { loadSubForUser } from '@/lib/sub-portal'
 
 export async function POST(
   request: NextRequest,
@@ -16,49 +18,26 @@ export async function POST(
 ) {
   try {
     const { profile } = await requireAuthApi()
-    const supabase = createClient()
     const serviceClient = createServiceClient()
 
-    // Get sub_id for this user
-    const { data: subId } = await supabase
-      .rpc('get_sub_id_for_user', { user_uuid: profile.id })
-
-    if (!subId) {
+    // Who and which work order: read on the server (lib/sub-portal.ts), never through the sub's own token.
+    const sub = await loadSubForUser(serviceClient, profile)
+    if (!sub) {
       return NextResponse.json({ error: 'Not a sub contractor' }, { status: 403 })
     }
-
-    // Get sub info
-    const { data: subInfo } = await supabase
-      .from('sub_contractors')
-      .select('company_name, org_id')
-      .eq('id', subId)
-      .single()
-
-    if (!subInfo) {
-      return NextResponse.json({ error: 'Sub contractor not found' }, { status: 404 })
-    }
+    const subId = sub.subId
+    const subInfo = { company_name: sub.companyName, org_id: sub.orgId }
 
     // Verify work order is assigned to this sub
-    const { data: workOrder, error: woError } = await supabase
+    const { data: woRow, error: woError } = await orgDb(serviceClient, sub.orgId)
       .from('work_orders')
-      .select(`
-        id, 
-        status, 
-        title, 
-        description,
-        address,
-        city,
-        state,
-        job_id,
-        work_order_type,
-        org_id,
-        assigned_user_id
-      `)
+      .select('id, status, title, description, address, city, state, job_id, work_order_type, org_id, assigned_user_id')
       .eq('id', params.id)
       .eq('assigned_sub_id', subId)
       // A service-plan visit is completed only through lib/service-plans-db (it starts the follow-on inspection).
       .neq('work_order_type', SERVICE_VISIT_TYPE)
-      .single()
+      .maybeSingle()
+    const workOrder = woRow as { id: string; status: string; title: string | null; description: string | null; address: string | null; city: string | null; state: string | null; job_id: string | null; work_order_type: string; org_id: string; assigned_user_id: string | null } | null
 
     if (woError || !workOrder) {
       return NextResponse.json({ error: 'Work order not found or not assigned to you' }, { status: 404 })
@@ -67,6 +46,16 @@ export async function POST(
     // Check if already completed
     if (workOrder.status === 'completed') {
       return NextResponse.json({ error: 'Work order is already completed' }, { status: 400 })
+    }
+
+    // The job itself is finished or cancelled: closed to the sub (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed).
+    if (workOrder.status === 'cancelled') return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+    if (workOrder.job_id) {
+      const { data: parent } = await orgDb(serviceClient, workOrder.org_id).from('production_jobs').select('status, completed_at, cancelled_at').eq('id', workOrder.job_id).maybeSingle()
+      const pj = parent as { status: string | null; completed_at: string | null; cancelled_at: string | null } | null
+      if (pj && (await crewAccessClosedNow(serviceClient, workOrder.org_id, { jobStatus: pj.status, jobCompletedAt: pj.completed_at, jobCancelledAt: pj.cancelled_at }))) {
+        return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+      }
     }
 
     // "Required after photos" on lot stops: a work order on a builder's lot is not complete until its four tagged photos
@@ -198,6 +187,7 @@ export async function POST(
         completed_at: new Date().toISOString(),
       })
       .eq('id', params.id)
+      .eq('org_id', workOrder.org_id)
 
     if (updateError) {
       console.error('Error updating work order:', updateError)

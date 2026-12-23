@@ -392,4 +392,15 @@ describe('review round 1', () => {
     expect((await listRoles(json('https://crm.example/api/admin/roles', 'GET', undefined, 'u-adm'))).status).toBe(503)
     expect((await getLeads(json('https://crm.example/api/leads', 'GET', undefined, 'u-adm'))).status).toBe(503)
   })
+
+  test('the sub-login block still holds alongside the role table, even for an owner', async () => {
+    authResult = as('u-own')
+    const edit = await put({ id: 'u-rep', role: 'sub' })
+    expect(edit.status).toBe(400)
+    expect((await edit.json()).error).toMatch(/Subcontractor logins/)
+    const made = await create({ email: 'sub@x.test', full_name: 'Sub', role: 'sub', password: 'owner-chosen' })
+    expect(made.status).toBe(400)
+    expect(user('u-rep').role).toBe('sales_rep')
+    expect(createUser).not.toHaveBeenCalled()
+  })
 })
