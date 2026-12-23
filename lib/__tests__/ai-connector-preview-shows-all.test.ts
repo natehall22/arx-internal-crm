@@ -5,6 +5,14 @@
  * the tool takes and looks for each value in the stored preview. A new change tool, or a new argument, fails here until its preview
  * shows it: add a sample below, and for a value shown in other words (an id as a name, true as "Yes") say which words in `shownAs`.
  */
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+import BatchClient from '@/app/ai-changes/BatchClient'
+import ReviewClient from '@/app/ai-changes/[id]/ReviewClient'
+import { CHAT_APPROVE_TOOLS } from '@/lib/ai-connector/change-risk'
+import { listPendingChanges } from '@/lib/ai-connector/changes-review'
+import { approveMessage } from '@/lib/ai-connector/chat-approve'
 import { ATTACKER_ID, BRAVO_ROW_ID, ORG_B, companyTables, createWorld, tablesInCode, type World } from '@/lib/test-helpers/breakin-harness'
 import { MCP_TOOLS } from '@/lib/ai-connector/tools'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -125,6 +133,12 @@ function argPaths(schema: Row, path = ''): string[] {
   return props ? Object.entries(props).flatMap(([k, s]) => argPaths(s, path ? `${path}.${k}` : k)) : [path]
 }
 
+/** The text a person reads on a screen (no tags, entities decoded). */
+function shown(component: unknown, props: Row): string {
+  const html = renderToStaticMarkup(createElement(component as never, props as never))
+  return html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+}
+
 const changeTools = MCP_TOOLS.filter((t) => (t as McpTool & { write?: WriteSpec<never> }).write) as Array<McpTool & { write: WriteSpec<never> }>
 
 describe('every change tool shows the person every value it will save', () => {
@@ -138,9 +152,21 @@ describe('every change tool shows the person every value it will save', () => {
       const out = await tool.run(ctx, tool.schema.parse(s.args) as never).catch((e) => e as Error)
       expect(out instanceof Error ? `${(out as ToolError).reason}: ${out.message}` : 'prepared').toBe('prepared')
       const preview = (t.ai_changes ?? []).find((r) => r.tool === name && r.status === 'pending')?.preview as ChangePreview
-      const text = [preview.title, ...preview.lines.map((l) => `${l.label}: ${l.value}`), ...(preview.warnings ?? [])].join('\n')
-      const missing = leaves(s.args).filter(([p, v]) => !text.includes(s.shownAs?.[p] ?? String(v)))
-      expect({ missing, text: missing.length ? text : '' }).toEqual({ missing: [], text: '' })
+      // Screens set the label and the value apart (no colon) where the stored text joins them.
+      const flat = (x: string) => x.replace(/: /g, ' ').replace(/\s+/g, ' ')
+      const check = (surface: string, text: string) => {
+        const missing = leaves(s.args).filter(([p, v]) => !flat(text).includes(flat(s.shownAs?.[p] ?? String(v))))
+        expect({ surface, missing, text: missing.length ? text : '' }).toEqual({ surface, missing: [], text: '' })
+      }
+      check('stored preview', [preview.title, ...preview.lines.map((l) => `${l.label}: ${l.value}`), ...(preview.warnings ?? [])].join('\n'))
+      // What the person really looks at: the change's own page, the approve list, and the chat form.
+      const { title, lines, links, warnings = [], summary = null } = preview
+      check('its own page', shown(ReviewClient, { id: 'x', appName: 'Claude', personName: null, ttlMinutes: 30, title, summary, lines, links, warnings, status: 'pending', result: null, writesOn: true }))
+      const [item] = await listPendingChanges(ctx as never)
+      check('the approve list', shown(BatchClient, { items: [{ ...item, expiresLabel: '3:00 PM' }], writesOn: true }))
+      const chat = approveMessage(preview)
+      if (chat !== null) check('the chat form', chat)
+      if ((CHAT_APPROVE_TOOLS as readonly string[]).includes(name)) expect(chat).not.toBeNull()
     }
   })
 })

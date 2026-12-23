@@ -9,6 +9,7 @@
  * Arguments are hashed and re-checked at approval so a changed row never applies.
  */
 import { writeAudit } from '@/lib/ai-connector/audit'
+import { isChatApproveTool } from '@/lib/ai-connector/change-risk'
 import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
@@ -43,7 +44,8 @@ const COLS = 'id, user_id, grant_id, client_id, tool, args, args_hash, preview, 
 
 /** Same text, same hash: the preview is hashed so approval can tell whether the world changed under it. */
 export function previewHash(p: ChangePreview): string {
-  return hashArgs({ t: p.title, l: p.lines, k: p.links, r: p.recordIds, w: p.warnings ?? [] })
+  // `s` only when a summary exists, so previews without one keep the hash they always had.
+  return hashArgs({ t: p.title, l: p.lines, k: p.links, r: p.recordIds, w: p.warnings ?? [], ...(p.summary ? { s: p.summary } : {}) })
 }
 
 const nowOf = (ctx: ToolContext) => ctx.now ?? Date.now()
@@ -59,6 +61,7 @@ export function assertWritesAllowed(ctx: ToolContext): void {
 function previewForAi(p: ChangePreview) {
   return {
     title: p.title,
+    ...(p.summary ? { summary: wrapUntrusted(p.summary, 300) } : {}),
     changes: p.lines.map((l) => ({ label: l.label, value: wrapUntrusted(l.value, 600) })),
     ...(p.warnings && p.warnings.length ? { warnings: p.warnings.map((w) => wrapUntrusted(w, 300)) } : {}),
   }
@@ -118,7 +121,7 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
       review_link: `${ctx.origin ?? ''}${REVIEW_PATH(id)}`,
       preview: previewForAi(preview),
       expires_in_seconds: CHANGE_TTL_SECONDS,
-      next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
+      next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. If you prepared several changes, they can also approve them together at ${ctx.origin ?? ''}/ai-changes. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
     },
     // The change id leads, so the proposal's audit row links to its outcome rows (`change.<tool>` / `change.declined` /
     // `change.refused`, detail = this id). None of those later = it expired unapproved (groundwork for The Gopher).
@@ -164,7 +167,11 @@ export async function checkChange(ctx: ToolContext, changeId: string): Promise<T
 
 export type ChangeLookup = (name: string) => (McpTool & { write?: WriteSpec<never> }) | undefined
 
-type Approver = { ctx: ToolContext; lookup: ChangeLookup }
+/** Where the person said yes: the review page (signed-in browser) or their AI chat (elicitation form, CHAT_APPROVE_TOOLS only). */
+export type ApproveVia = 'page' | 'chat'
+/** `inBatch`: the caller already counted this tap once with `countApproval` (a whole batch is one approval action). */
+export type ApproveOpts = { via?: ApproveVia; inBatch?: boolean }
+type Approver = { ctx: ToolContext; lookup: ChangeLookup; via: ApproveVia; inBatch: boolean }
 
 async function grantLive(ctx: ToolContext, grantId: string | null): Promise<boolean> {
   if (!grantId) return false
@@ -172,7 +179,7 @@ async function grantLive(ctx: ToolContext, grantId: string | null): Promise<bool
   return !!data && !(data as { revoked_at: string | null }).revoked_at
 }
 
-async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<string> {
+export async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<string> {
   if (!clientId) return 'an AI app'
   const { data } = await ctx.admin.from('ai_oauth_clients').select('client_name, redirect_uris').eq('client_id', clientId).maybeSingle()
   // Named by where it sends the person back (never by what it calls itself): an app cannot call itself "Claude" on the approval page.
@@ -182,10 +189,18 @@ async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<
   return name ? `an app that calls itself "${name}"` : 'an AI app'
 }
 
+const TOO_MANY = 'Too many AI changes saved lately. Try again later.'
+
+/** One approval action (one tap) against the per-minute limit: a single change, or a whole batch. */
+export async function countApproval(ctx: ToolContext): Promise<void> {
+  const r = await (ctx.rate ?? dbRateGate(ctx.admin, ctx.now))(`mcp:write-confirm:user:${ctx.userId}`, RATE_LIMITS.writeConfirmPerMinute, 60)
+  if (!r.ok) throw new ToolError('unavailable', TOO_MANY, 'rate_limited')
+}
+
 /** The person's own decision. `ctx` is built from THEIR session (never from an AI connection). */
-export async function approveChange(ctx: ToolContext, changeId: string, lookup: ChangeLookup): Promise<ToolResult> {
+export async function approveChange(ctx: ToolContext, changeId: string, lookup: ChangeLookup, opts: ApproveOpts = {}): Promise<ToolResult> {
   try {
-    return await approveInner({ ctx, lookup }, changeId)
+    return await approveInner({ ctx, lookup, via: opts.via ?? 'page', inBatch: opts.inBatch === true }, changeId)
   } catch (e) {
     if (e instanceof ToolError) {
       await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: null, tool: 'change.refused', result: e.code === 'denied' || e.code === 'not_found' ? 'denied' : 'error', detail: `${changeId}:${e.reason ?? e.code}` }).catch(() => undefined)
@@ -203,12 +218,15 @@ async function loadMine(ctx: ToolContext, changeId: string): Promise<ChangeRow> 
   return row
 }
 
-async function approveInner({ ctx, lookup }: Approver, changeId: string): Promise<ToolResult> {
+async function approveInner({ ctx, lookup, via, inBatch }: Approver, changeId: string): Promise<ToolResult> {
   assertWritesAllowed(ctx)
   const row = await loadMine(ctx, changeId)
 
   // Shown again after a save: the first result, nothing written twice.
   if (row.status === 'applied') return { data: { status: 'saved', already_saved: true, ...(row.result ? { summary: row.result.summary, records: row.result.links } : {}) }, recordIds: row.result?.recordIds ?? [] }
+
+  // The engine holds the chat list itself: no caller can save a page-only change as "approved in chat".
+  if (via === 'chat' && !isChatApproveTool(row.tool)) throw new ToolError('denied', 'This change is approved on its CRM page, not in the chat.', 'page_only')
 
   const tool = lookup(row.tool)
   if (!tool || !tool.write) throw new ToolError('denied', GONE, 'tool_unknown')
@@ -242,14 +260,15 @@ async function approveInner({ ctx, lookup }: Approver, changeId: string): Promis
     throw new ToolError('bad_input', 'This change is no longer valid.', 'args_invalid')
   }
 
+  if (!inBatch) await countApproval(ctx)
   const rate = ctx.rate ?? dbRateGate(ctx.admin, ctx.now)
+  // The daily caps count every saved change, alone or in a batch.
   for (const [key, limit, secs] of [
-    [`mcp:write-confirm:user:${ctx.userId}`, RATE_LIMITS.writeConfirmPerMinute, 60],
     [`mcp:write-confirm-day:user:${ctx.userId}`, RATE_LIMITS.writeConfirmPerDay, 86_400],
     [`mcp:write-confirm-day:org:${ctx.orgId}`, RATE_LIMITS.orgWriteConfirmPerDay, 86_400],
   ] as const) {
     const r = await rate(key, limit, secs)
-    if (!r.ok) throw new ToolError('unavailable', 'Too many AI changes saved lately. Try again later.', 'rate_limited')
+    if (!r.ok) throw new ToolError('unavailable', TOO_MANY, 'rate_limited')
   }
 
   const applyCtx: ToolContext = { ...ctx, clientName: await clientNameOf(ctx, row.client_id), grantId: row.grant_id ?? undefined, clientId: row.client_id ?? undefined }
@@ -286,10 +305,11 @@ async function approveInner({ ctx, lookup }: Approver, changeId: string): Promis
     console.error('[ai-connector] change failed', row.tool, e)
     throw new ToolError('unavailable', 'Not saved. Something went wrong; check the record and ask again if needed.', 'apply_failed')
   }
-  const done = await setStatus(ctx, row.id, 'applying', { status: 'applied', result: outcome, record_ids: outcome.recordIds.slice(0, 50), finished_at: new Date(nowOf(ctx)).toISOString() })
+  // `approved_via` records where the person said yes ('chat' = in their AI app's form; 'page' = the review page).
+  const done = await setStatus(ctx, row.id, 'applying', { status: 'applied', result: { ...outcome, approved_via: via }, record_ids: outcome.recordIds.slice(0, 50), finished_at: new Date(nowOf(ctx)).toISOString() })
   if (!done) console.error('[ai-connector] change saved but its row could not be closed', row.id)
   // A permanent line in the audit log that names the change and the person who approved it.
-  await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: row.client_id, tool: `change.${row.tool}`, recordIds: outcome.recordIds, result: 'ok', detail: row.id })
+  await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: row.client_id, tool: `change.${row.tool}`, recordIds: outcome.recordIds, result: 'ok', detail: via === 'chat' ? `${row.id}:chat` : row.id })
   return { data: { status: 'saved', summary: outcome.summary, records: outcome.links }, recordIds: outcome.recordIds }
 }
 

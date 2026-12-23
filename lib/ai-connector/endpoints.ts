@@ -4,6 +4,8 @@ import { waitUntil } from '@vercel/functions'
 
 import { writeAudit } from '@/lib/ai-connector/audit'
 import { authorizeRedirect, checkAuthorizeRequest } from '@/lib/ai-connector/authorize'
+import { chatConsentScopes } from '@/lib/ai-connector/change-risk'
+import { loadChatApproveOn } from '@/lib/ai-connector/chat-approve'
 import { loadClient, loadExtraRedirectUris, registerClient, validateRegistration, type MetadataFetcher } from '@/lib/ai-connector/clients'
 import { AI_CONNECTOR_FEATURE, AI_WRITES_FEATURE, RATE_LIMITS, UNUSED_CLIENT_DAYS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { sendAiAppConnectedEmail } from '@/lib/ai-connector/connected-email'
@@ -21,6 +23,8 @@ export type EndpointDeps = {
   featureOn?: (orgId: string) => Promise<boolean>
   /** The company's "AI can make changes" switch. */
   writesOn?: (orgId: string) => Promise<boolean>
+  /** The company's "Approve in the AI chat" switch. */
+  chatOn?: (admin: SupabaseClient, orgId: string) => Promise<boolean>
   fetcher?: MetadataFetcher
   now?: number
   /** Counters (default: the database, so limits hold across instances). */
@@ -218,7 +222,7 @@ export async function handleConsent(
   d: EndpointDeps,
   who: { userId: string; orgId: string }
 ): Promise<Response> {
-  const body = (await readJson(request)) as { ticket?: unknown; decision?: unknown; allowWrites?: unknown } | null
+  const body = (await readJson(request)) as { ticket?: unknown; decision?: unknown; allowWrites?: unknown; allowChat?: unknown } | null
   const params = verifyConsentTicket(body?.ticket, who.userId, d.now)
   if (!params) return Response.json({ error: 'This approval expired. Start again from your AI app.' }, { status: 400 })
   if (!(await principalUsable(d, who.orgId, who.userId))) return Response.json({ error: 'The AI connector is not turned on for you.' }, { status: 403 })
@@ -239,7 +243,9 @@ export async function handleConsent(
   // `crm:write` is granted only when the app asked for it, the company's switch is on right now, AND the person ticked it.
   const wantsWrites = check.scopes.includes(WRITE_SCOPE)
   const writesOk = wantsWrites && body?.allowWrites === true && (await (d.writesOn ?? ((o: string) => isOrgFeatureOn(o, AI_WRITES_FEATURE)))(who.orgId))
-  const scopes = writesOk ? check.scopes : check.scopes.filter((s) => s !== WRITE_SCOPE)
+  // Approving in the chat is a second, separate yes: its own tick, only with changes allowed and the company's switch on right now.
+  const chatOk = writesOk && body?.allowChat === true && (await (d.chatOn ?? loadChatApproveOn)(d.admin, who.orgId))
+  const scopes = [...(writesOk ? check.scopes : check.scopes.filter((s) => s !== WRITE_SCOPE)), ...(chatOk ? chatConsentScopes() : [])]
   const code = await createAuthCode(d.admin, { clientId: check.client.client_id, orgId: who.orgId, userId: who.userId, redirectUri: check.params.redirect_uri, codeChallenge: check.params.code_challenge, resource: check.resource, scopes }, d.now)
   await writeAudit(d.admin, { orgId: who.orgId, userId: who.userId, clientId: check.client.client_id, tool: 'oauth.allow', result: 'ok', detail: scopes.join(' ') })
   return Response.json({ redirect: authorizeRedirect(check.params.redirect_uri, origin, { code, state: check.params.state }) })

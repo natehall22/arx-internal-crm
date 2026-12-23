@@ -473,6 +473,18 @@ describe('consent', () => {
         expect(await scopesOf(await handleConsent(postW(tick), { ...w.deps, writesOn: async () => on }, { userId: USER, orgId: ORG }), w)).toEqual(['crm:read'])
       }
     })
+    it('chat approval is a separate yes: its own tick, changes allowed, company switch on; an app asking for it by name gets nothing', async () => {
+      const chat = ['chat_approve:add_note', 'chat_approve:log_contact', 'chat_approve:create_lead']
+      const go = async (body: object, chatOn: boolean, scope = rawW.scope) => {
+        const w = world()
+        const res = await handleConsent(new Request(`${ORIGIN}/api/oauth/consent`, { method: 'POST', headers: { host: 'acme.crm.test', 'content-type': 'application/json' }, body: JSON.stringify({ ticket: makeConsentTicket({ ...raw, scope }, USER, T0), decision: 'allow', ...body }) }), { ...w.deps, writesOn: async () => true, chatOn: async () => chatOn }, { userId: USER, orgId: ORG })
+        return scopesOf(res, w)
+      }
+      expect(await go({ allowWrites: true, allowChat: true }, true)).toEqual(['crm:read', 'crm:write', ...chat])
+      for (const [body, on] of [[{ allowWrites: true }, true], [{ allowWrites: true, allowChat: 'true' }, true], [{ allowWrites: true, allowChat: true }, false]] as const) expect(await go(body, on)).toEqual(['crm:read', 'crm:write'])
+      expect(await go({ allowChat: true }, true)).toEqual(['crm:read'])
+      expect(await go({ allowWrites: true }, true, `crm:read crm:write ${chat.join(' ')}`)).toEqual(['crm:read', 'crm:write'])
+    })
     it('an app that never asked for write cannot get it by ticking', async () => {
       const w = world()
       const res = await handleConsent(new Request(`${ORIGIN}/api/oauth/consent`, { method: 'POST', headers: { host: 'acme.crm.test', 'content-type': 'application/json' }, body: JSON.stringify({ ticket: makeConsentTicket(raw, USER, T0), decision: 'allow', allowWrites: true }) }), { ...w.deps, writesOn: async () => true }, { userId: USER, orgId: ORG })

@@ -7,14 +7,17 @@
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 let db: ReturnType<typeof createFakeDb>
-const auth = { user: null as null | { id: string } }
-jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => Object.assign(db.client as object, { auth: { getUser: async () => ({ data: { user: auth.user }, error: auth.user ? null : { message: 'bad' } }) } }) }))
+const auth = { user: null as null | { id: string }, byToken: {} as Record<string, string>, signOutFails: false }
+const signOut = jest.fn(async (_t: string, _s: string) => ({ data: null, error: auth.signOutFails ? { message: 'down' } : null }))
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://proj.supabase.test'
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => Object.assign(db.client as object, { auth: { admin: { signOut: (...a: [string, string]) => signOut(...a) }, getUser: async (t: string) => { const user = auth.byToken[t] ? { id: auth.byToken[t] } : t === 'x'.repeat(40) ? auth.user : null; return { data: { user }, error: user ? null : { message: 'bad' } } } } }) }))
 const push = jest.fn()
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: (...a: unknown[]) => push(...a) }))
 const sendMail = jest.fn(async (_m: Record<string, unknown>) => undefined)
 jest.mock('@/lib/setter-email', () => ({ getCrmEmailFrom: async () => 'crm@company.test', getMailTransport: () => ({ sendMail }) }))
 jest.mock('@/lib/company-links', () => ({ ...jest.requireActual('@/lib/company-links'), tryOrgAppUrl: async () => 'https://crm.company.test' }))
 
+import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { listAudit, writeAudit } from '@/lib/ai-connector/audit'
@@ -68,6 +71,9 @@ beforeEach(() => {
   push.mockClear()
   sendMail.mockClear()
   auth.user = null
+  auth.byToken = {}
+  auth.signOutFails = false
+  signOut.mockClear()
 })
 
 describe('M3: every string is fenced at the one output', () => {
@@ -226,7 +232,8 @@ describe('M6 + L1: connections end with the password and with the person', () =>
     expect(t.ai_oauth_codes.map((c) => !!c.used_at)).toEqual([true, false])
     expect(t.ai_audit_log).toEqual([expect.objectContaining({ tool: 'oauth.revoke', detail: 'user_inactive', user_id: USER })])
   })
-  const call = (token?: string) => passwordChanged(new Request('https://crm.company.test/api/auth/password-changed', { method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {} }))
+  const RESET = 'x'.repeat(40)
+  const call = (token?: string, session?: Record<string, unknown>) => passwordChanged(new NextRequest('https://crm.company.test/api/auth/password-changed', { method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { cookie: `sb-proj-auth-token=${encodeURIComponent(JSON.stringify(session))}` } : {}) } }))
   it('the reset page: no token or a bad token ends nothing; a good one ends that person\'s own', async () => {
     const { t } = world()
     expect((await call()).status).toBe(401)
@@ -234,6 +241,42 @@ describe('M6 + L1: connections end with the password and with the person', () =>
     expect(t.ai_oauth_grants.every((g) => !g.revoked_at)).toBe(true)
     auth.user = { id: USER }
     expect((await call('x'.repeat(40))).status).toBe(200)
+    expect(t.ai_oauth_grants.filter((g) => !g.revoked_at).map((g) => g.id)).toEqual(['g3'])
+  })
+  it('the reset also signs out every other device, before the AI apps are ended; a session this browser had is the one kept', async () => {
+    const { t } = world()
+    auth.user = { id: USER }
+    let liveAtSignOut = 0
+    signOut.mockImplementationOnce(async () => { liveAtSignOut = t.ai_oauth_grants.filter((g) => !g.revoked_at).length; return { data: null, error: null } })
+    expect(await (await call(RESET)).json()).toEqual({ ok: true, signedInHere: false })
+    expect(signOut).toHaveBeenLastCalledWith(RESET, 'others')
+    expect(liveAtSignOut).toBe(3)
+    auth.byToken = { mine: USER, someone: OWNER }
+    const soon = Math.floor(Date.now() / 1000) + 900
+    expect(await (await call(RESET, { access_token: 'mine', refresh_token: 'r', expires_at: soon })).json()).toEqual({ ok: true, signedInHere: true })
+    expect(signOut).toHaveBeenLastCalledWith('mine', 'others')
+    // Another person's session in this browser is not the resetting person's: never used, never kept as theirs.
+    expect(await (await call(RESET, { access_token: 'someone', refresh_token: 'r', expires_at: soon })).json()).toEqual({ ok: true, signedInHere: false })
+    expect(signOut).toHaveBeenLastCalledWith(RESET, 'others')
+  })
+  it('a session here that ran out is refreshed, kept and written back', async () => {
+    world()
+    auth.user = { id: USER }
+    auth.byToken = { fresh: USER }
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon'
+    const real = global.fetch
+    global.fetch = jest.fn(async () => new Response(JSON.stringify({ access_token: 'fresh', refresh_token: 'r2', expires_in: 3600 }), { status: 200 })) as never
+    const res = await call(RESET, { access_token: 'old', refresh_token: 'r', expires_at: 1000 })
+    global.fetch = real
+    expect(await res.json()).toEqual({ ok: true, signedInHere: true })
+    expect(signOut).toHaveBeenLastCalledWith('fresh', 'others')
+    expect(decodeURIComponent(res.headers.get('set-cookie') ?? '')).toContain('fresh')
+  })
+  it('when the other devices cannot be signed out the page is told to try again, and the AI apps still end', async () => {
+    const { t } = world()
+    auth.user = { id: USER }
+    auth.signOutFails = true
+    expect((await call(RESET)).status).toBe(503)
     expect(t.ai_oauth_grants.filter((g) => !g.revoked_at).map((g) => g.id)).toEqual(['g3'])
   })
   it('the new-connection email goes to the person, names the app by where it signs in, and is not sent without mail settings', async () => {

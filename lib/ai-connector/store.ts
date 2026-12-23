@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { ACCESS_PREFIX, ACCESS_TTL_SECONDS, CODE_PREFIX, CODE_TTL_SECONDS, GRANT_MAX_LIFETIME_SECONDS, REFRESH_PREFIX, REFRESH_TTL_SECONDS } from '@/lib/ai-connector/config'
+import { isChatConsentScope } from '@/lib/ai-connector/change-risk'
 import { appLabelForRedirect } from '@/lib/ai-connector/clients'
 import { randomToken, sha256Hex, verifyPkce } from '@/lib/ai-connector/crypto'
 import { writeAudit } from '@/lib/ai-connector/audit'
@@ -75,7 +76,7 @@ function mintTokens(scopes: string[], now: number, endsAt = Infinity) {
       refresh_hash: sha256Hex(refresh),
       refresh_expires_at: iso(Math.min(now + REFRESH_TTL_SECONDS * 1000, endsAt)),
     },
-    set: { access_token: access, refresh_token: refresh, expires_in: Math.max(1, Math.floor((Math.min(now + ACCESS_TTL_SECONDS * 1000, endsAt) - now) / 1000)), scope: scopes.join(' '), token_type: 'Bearer' as const },
+    set: { access_token: access, refresh_token: refresh, expires_in: Math.max(1, Math.floor((Math.min(now + ACCESS_TTL_SECONDS * 1000, endsAt) - now) / 1000)), /* the chat consent is ours, not a scope the app asked for */ scope: scopes.filter((s) => !isChatConsentScope(s)).join(' '), token_type: 'Bearer' as const },
   }
 }
 

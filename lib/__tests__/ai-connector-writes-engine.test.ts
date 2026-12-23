@@ -8,7 +8,7 @@ import { randomUUID } from 'crypto'
 
 import { z } from 'zod'
 
-import { CHANGE_TTL_SECONDS } from '@/lib/ai-connector/config'
+import { CHANGE_TTL_SECONDS, MAX_PENDING_CHANGES } from '@/lib/ai-connector/config'
 import { approveChange, checkChange, declineChange, loadChangeForReview, previewHash, writeTool } from '@/lib/ai-connector/changes'
 import { confirmChangeTool } from '@/lib/ai-connector/tools/confirm'
 import { MCP_TOOLS } from '@/lib/ai-connector/tools'
@@ -108,11 +108,11 @@ describe('proposing (the AI side)', () => {
     expect(await code(tool.run(ai, { n: 1 } as never))).toBe('no_permission')
     expect(db.tables.ai_changes ?? []).toHaveLength(0)
   })
-  it('is rate limited, and holds at most 20 waiting proposals', async () => {
+  it('is rate limited, and holds at most MAX_PENDING_CHANGES waiting proposals', async () => {
     const limited = setup({ rate: async () => ({ ok: false, retryAfterSec: 5 }) })
     expect(await code(tool.run(limited.ai, { n: 1 } as never))).toBe('rate_limited')
     const { ai } = setup()
-    for (let i = 0; i < 20; i++) await propose(ai, i)
+    for (let i = 0; i < MAX_PENDING_CHANGES; i++) await propose(ai, i)
     expect(await code(tool.run(ai, { n: 99 } as never))).toBe('too_many_pending')
   })
 })
@@ -274,6 +274,16 @@ describe('the person approves (CRM session)', () => {
     const { change_id } = await propose(ai)
     expect(await code(approveChange({ ...me, rate: async () => ({ ok: false, retryAfterSec: 9 }) }, change_id, lookup))).toBe('rate_limited')
     expect(applied).toEqual([])
+  })
+})
+
+describe('chat approval at the engine', () => {
+  it('a tool not on the chat list is refused even when a caller says the person approved in chat', async () => {
+    const { db, ai, me } = setup()
+    const p = await propose(ai)
+    expect(await code(approveChange(me, p.change_id, lookup, { via: 'chat' }))).toBe('page_only')
+    expect(applied).toEqual([])
+    expect(db.tables.ai_changes[0].status).toBe('pending')
   })
 })
 

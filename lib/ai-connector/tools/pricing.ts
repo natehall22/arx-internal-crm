@@ -82,6 +82,12 @@ async function loadItem(ctx: ToolContext, id: string): Promise<ItemRow> {
   return data as ItemRow
 }
 
+/** The list's plain name for a one-line summary ("Default Pricebook"). */
+async function listPlainName(ctx: ToolContext, id: unknown): Promise<string> {
+  const lists = await loadPriceLists(ctx.admin, ctx.orgId, { includeRetired: true })
+  return lists.find((x) => x.id === id)?.name ?? 'the price list'
+}
+
 async function listName(ctx: ToolContext, id: unknown): Promise<string> {
   const lists = await loadPriceLists(ctx.admin, ctx.orgId, { includeRetired: true })
   const l = lists.find((x) => x.id === id)
@@ -238,6 +244,7 @@ export const addPriceBookItem = writeTool({
       const { data: same } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('id').eq('pricebook_id', r.pricebook_id).eq('active', true).ilike('name', likeEscape(String(r.name))).limit(1)
       return {
         title: 'Add a price book item',
+        summary: `Add "${String(r.name)}" — ${money(r.unit_price)} per ${r.unit} to ${await listPlainName(ctx, r.pricebook_id)}`,
         lines: [
           { label: 'Price list', value: await listName(ctx, r.pricebook_id) },
           { label: 'Name', value: String(r.name) },
@@ -329,6 +336,7 @@ export const changePriceBookItem = writeTool({
       const pt = g.item.price_type
       return {
         title: 'Change a price book item',
+        summary: `Change "${g.item.name ?? 'Item'}" on ${await listPlainName(ctx, g.item.pricebook_id)}`,
         lines: [
           { label: 'Item', value: g.item.name ?? 'Item' },
           { label: 'Price list', value: await listName(ctx, g.item.pricebook_id) },
@@ -377,6 +385,7 @@ export const retirePriceBookItem = writeTool({
       const g = await retireInput(ctx, a)
       return {
         title: g.restore ? 'Restore a price book item' : 'Retire a price book item',
+        summary: `${g.restore ? 'Restore' : 'Retire'} "${g.item.name ?? 'Item'}" on ${await listPlainName(ctx, g.item.pricebook_id)}`,
         lines: [
           { label: 'Item', value: g.item.name ?? 'Item' },
           { label: 'Price list', value: await listName(ctx, g.item.pricebook_id) },

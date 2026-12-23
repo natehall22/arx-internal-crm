@@ -28,6 +28,6 @@ export async function DELETE() {
 
 export async function OPTIONS(request: Request) {
   if (!originAllowed(request)) return new Response(null, { status: 403 })
-  const res = new Response(null, { status: 204, headers: { 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'access-control-max-age': '600' } })
+  const res = new Response(null, { status: 204, headers: { 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name', 'access-control-max-age': '600' } })
   return withCors(request, res)
 }

@@ -568,15 +568,33 @@ export async function refInScope(
   return !scope.own && categoryAllowed(scope, null)
 }
 
-/** One work order (visit or a job's trade crew): a job's follows the job, a visit follows its customer. Missing = not in scope. */
+/** The columns {@link workOrderInScope} and the Work orders list need. */
+type WorkOrderScopeRow = VisitScopeRow & { job_id: string | null; project_id?: string | null; created_by?: string | null }
+
+/**
+ * Keep only work orders in scope: a job's follows the job, a visit its customer. For a closer, only their own (`filterWorkOrdersToOwn`).
+ * Everyone else: the same array, no query. Throws on a read error.
+ */
+export async function filterWorkOrdersToScope<T extends WorkOrderScopeRow>(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: readonly T[]): Promise<T[]> {
+  const { own, ...category } = scope
+  let kept = rows as T[]
+  if (category.limited) {
+    // Read through the job itself: a trade crew's row does not always name its customer.
+    const ok = await Promise.all(rows.map((r) => refInScope(admin, orgId, category as CategoryScope, { jobId: r.job_id, customerId: r.customer_id })))
+    kept = rows.filter((_r, i) => ok[i])
+  }
+  if (!own) return kept
+  const { filterWorkOrdersToOwn } = await import('@/lib/closer-scope')
+  return filterWorkOrdersToOwn(admin, { scoped: true, userId: own.userId, orgId }, kept)
+}
+
+/** One work order (visit or a job's trade crew), by the list's own rule. Missing = not in scope. */
 export async function workOrderInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, workOrderId: string): Promise<boolean> {
   if (seesEveryRecord(scope)) return true
-  const { data, error } = await orgDb(admin, orgId).from('work_orders').select(`job_id, ${VISIT_SCOPE_COLS}`).eq('id', workOrderId).maybeSingle()
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select(`job_id, project_id, created_by, ${VISIT_SCOPE_COLS}`).eq('id', workOrderId).maybeSingle()
   if (error) throw new Error(`category-scope: work order read: ${error.message}`)
   if (!data) return false
-  const w = data as unknown as VisitScopeRow & { job_id: string | null }
-  if (w.job_id) return jobInScope(admin, orgId, scope, w.job_id)
-  return (await filterVisitsToScope(admin, orgId, scope, [w])).length > 0
+  return (await filterWorkOrdersToScope(admin, orgId, scope, [data as unknown as WorkOrderScopeRow])).length > 0
 }
 
 /** An invoice: a job invoice follows its job, any other its customer. Missing = not in scope. */

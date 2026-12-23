@@ -5,6 +5,7 @@ import { getAuthContext } from '@/lib/auth'
 import { checkAuthorizeRequest } from '@/lib/ai-connector/authorize'
 import { appLabelForRedirect } from '@/lib/ai-connector/clients'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
+import { loadChatApproveOn } from '@/lib/ai-connector/chat-approve'
 import { AI_CONNECTOR_FEATURE, AI_WRITES_FEATURE, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { signConsentTicket } from '@/lib/ai-connector/crypto'
 import { makeConsentTicket } from '@/lib/ai-connector/endpoints'
@@ -79,6 +80,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Re
       returnHost={host}
       asksForWrites={check.scopes.includes(WRITE_SCOPE)}
       writesAvailable={await isOrgFeatureOn(auth.profile.org_id, AI_WRITES_FEATURE)}
+      chatAvailable={await loadChatApproveOn(admin, auth.profile.org_id)}
     />
   )
 }

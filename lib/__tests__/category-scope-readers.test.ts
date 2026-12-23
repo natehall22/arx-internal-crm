@@ -259,7 +259,8 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
     ['lib/install-schedule-assign.ts', /workOrderInScope/], // the assign route's gate lives in its staff door (assignInstallTradeAsStaff)
     ['app/api/ops/install-schedule/assign/route.ts', /assignInstallTradeAsStaff/],
     ['app/api/ops/install-schedule/unassign/route.ts', /workOrderInScope/],
-    ['app/api/ops/checkups/[id]/route.ts', /categoryScopeOf|inScopeJobIds|jobHiddenFrom/],
+    ['app/api/ops/checkups/[id]/route.ts', /checkupHiddenFrom/],
+    ['app/api/ops/checkups/[id]/booking-link/route.ts', /checkupHiddenFrom/],
     ['app/api/leads/[id]/category/route.ts', /leadInScope/],
     ['app/api/leads/[id]/route.ts', /leadInScope|categoryAllowed/],
     ['app/api/opportunities/[id]/route.ts', /dealHiddenFrom/],

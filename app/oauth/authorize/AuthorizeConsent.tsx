@@ -2,10 +2,15 @@
 
 import * as React from 'react'
 
-type Props = { ticket: string; companyName: string; appLabel: string | null; claimedName: string | null; returnHost: string; asksForWrites?: boolean; writesAvailable?: boolean }
+import { CHAT_APPROVE_TOOLS, CHAT_APPROVE_WORDS } from '@/lib/ai-connector/change-risk'
 
-export default function AuthorizeConsent({ ticket, companyName, appLabel, claimedName, returnHost, asksForWrites = false, writesAvailable = false }: Props) {
+type Props = { ticket: string; companyName: string; appLabel: string | null; claimedName: string | null; returnHost: string; asksForWrites?: boolean; writesAvailable?: boolean; chatAvailable?: boolean }
+
+export default function AuthorizeConsent({ ticket, companyName, appLabel, claimedName, returnHost, asksForWrites = false, writesAvailable = false, chatAvailable = false }: Props) {
   const [allowWrites, setAllowWrites] = React.useState(false)
+  const [chatTick, setChatTick] = React.useState(false)
+  // The chat yes only counts together with the changes yes.
+  const allowChat = chatTick && allowWrites && asksForWrites && writesAvailable && chatAvailable
   const [busy, setBusy] = React.useState<'allow' | 'deny' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const known = appLabel !== null
@@ -15,7 +20,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
     setBusy(decision)
     setError(null)
     try {
-      const res = await fetch('/api/oauth/consent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket, decision, allowWrites: allowWrites && asksForWrites && writesAvailable }) })
+      const res = await fetch('/api/oauth/consent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket, decision, allowWrites: allowWrites && asksForWrites && writesAvailable, allowChat }) })
       const j = (await res.json().catch(() => ({}))) as { redirect?: string; error?: string }
       if (res.ok && j.redirect) {
         window.location.href = j.redirect
@@ -59,6 +64,20 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
               <strong>Also let it propose changes.</strong> It can add a note, log a call, add a lead or customer, move a service visit, add a job cost, or start a draft invoice or purchase order. Nothing is saved by the AI: each change waits in the CRM, and only you can approve it there after seeing exactly what will change. Leave this unticked to let it look things up only.
             </span>
           </label>
+          {chatAvailable && allowWrites ? (
+            <label className="mt-4 flex min-h-[44px] items-start gap-3 border-t border-black pt-4 text-base">
+              <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={chatTick} onChange={(e) => setChatTick(e.target.checked)} />
+              <span>
+                <strong>Also let {known ? appName : 'this app'} save these when it says I approved them in the chat:</strong>
+                <span className="mt-1 block">
+                  {CHAT_APPROVE_TOOLS.map((t) => (
+                    <span key={t} className="block">• {CHAT_APPROVE_WORDS[t]}</span>
+                  ))}
+                </span>
+                <span className="mt-1 block">The app should ask you each time, but {companyName} cannot check that it did. Tick this only if you trust the app. Everything else still waits for you in the CRM.</span>
+              </span>
+            </label>
+          ) : null}
         </section>
       ) : asksForWrites ? (
         <p className="mt-5 text-base">This app also asked to make changes, but {companyName} has not turned that on, so it will only be able to look things up.</p>
@@ -68,7 +87,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
         <ul className="mt-2 list-disc space-y-1 pl-5 text-base">
           <li>Delete anything, or send an email, text, invoice or order</li>
           <li>Take a payment, approve payroll, or change anyone&apos;s access or settings</li>
-          <li>{allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
+          <li>{allowChat ? 'Save anything except the three changes ticked above, unless you approve it yourself in the CRM' : allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
           <li>See anything you cannot see yourself</li>
         </ul>
       </section>

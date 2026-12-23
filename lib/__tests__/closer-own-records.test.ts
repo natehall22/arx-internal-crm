@@ -10,6 +10,8 @@ jest.mock('@/lib/global-search-server', () => ({
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { closerCustomerIds, filterJobsForPerson, jobHiddenFromOwnScope, otherWorkLinesOn, ownJobIds, ownScopeOfProfile, ownScopeOfViewer, ownsJob } from '@/lib/closer-scope'
 import { collectionInScope, customerHiddenFrom, filterVisitsToScope, invoiceInScope, jobHiddenFrom, recordHiddenFrom, recordScopeOf, servicePlanInScope, visitInScope, workOrderInScope } from '@/lib/category-scope'
+import { checkupHiddenFrom, loadCheckups } from '@/lib/checkups'
+import { createWorkOrder, changeWorkOrderStatus, addWorkOrderComment } from '@/lib/work-orders-db'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
@@ -319,6 +321,35 @@ describe('id doors and lists on the screens: a grant never opens another rep’s
     const down = { from: () => { throw new Error('down') } } as never
     expect(await recordHiddenFrom(down, closerProfile, 'v-own', visitInScope)).toBe(true)
     expect(await recordHiddenFrom(await records(), closerProfile, 'v-own', visitInScope)).toBe(false)
+  })
+  it('Checkups: only on jobs they sold, plus the ones they are to do; the list and the id door agree', async () => {
+    const db = (await records()) as unknown as { from: (t: string) => { insert: (r: unknown) => Promise<unknown> } }
+    const row = (id: string, job: string, cust: string, over = {}) => ({ id, org_id: ORG, production_job_id: job, customer_id: cust, status: 'due', due_on: '2026-12-30', kind: 'inspection', month_offset: 12, assigned_user_id: 'boss', booked_user_id: null, ...over })
+    await db.from('job_checkups').insert([row('k-own', 'j1', 'c1'), row('k-other-same-customer', 'j2', 'c1'), row('k-other', 'j3', 'c2'), row('k-to-do', 'j3', 'c2', { assigned_user_id: A })])
+    const list = async (who: typeof closerProfile) => (await loadCheckups(db as never, ORG, { open: true, scope: recordScopeOf(who) })).map((c) => c.id).sort()
+    expect(await list(closerProfile)).toEqual(['k-own', 'k-to-do'])
+    expect(await list(officeProfile)).toHaveLength(4)
+    const hidden = (who: typeof closerProfile) => Promise.all(['k-own', 'k-other-same-customer', 'k-other', 'k-to-do'].map((id) => checkupHiddenFrom(db as never, who, id)))
+    expect(await hidden(closerProfile)).toEqual([false, true, true, false])
+    expect(await hidden(officeProfile)).toEqual([false, false, false, false])
+  })
+  it('Work orders: read, status, comment and create only on their own work; the office is unchanged', async () => {
+    const db = (await records()) as unknown as { from: (t: string) => { insert: (r: unknown) => Promise<unknown> } }
+    const wo = (id: string, over: Record<string, unknown>) => ({ id, org_id: ORG, status: 'pending', trade: null, service_plan_id: null, job_id: null, project_id: null, customer_id: null, assigned_user_id: null, created_by: 'boss', ...over })
+    await db.from('work_orders').insert([wo('o-proj', { project_id: 'p1', customer_id: 'c1' }), wo('o-their-proj', { project_id: 'p2', customer_id: 'c1' }), wo('o-cust', { customer_id: 'c1' }), wo('o-their-cust', { customer_id: 'c2' }), wo('o-made', { created_by: A }), wo('o-loose', {})])
+    const ids = ['o-proj', 'o-their-proj', 'o-cust', 'o-their-cust', 'o-made', 'o-loose']
+    const hidden = (who: typeof closerProfile) => Promise.all(ids.map((id) => recordHiddenFrom(db as never, who, id, workOrderInScope)))
+    expect(await hidden(closerProfile)).toEqual([false, true, false, true, false, true])
+    expect(await hidden(officeProfile)).toEqual(ids.map(() => false))
+    const actor = (who: typeof closerProfile) => ({ userId: who.id, orgId: ORG, scope: recordScopeOf(who) })
+    expect(await changeWorkOrderStatus(db as never, actor(closerProfile), 'o-their-proj', 'completed', 'pending')).toMatchObject({ ok: false, status: 404 })
+    expect(await addWorkOrderComment(db as never, actor(closerProfile), 'o-their-cust', 'hi', false)).toMatchObject({ ok: false, status: 404 })
+    expect(await changeWorkOrderStatus(db as never, actor(closerProfile), 'o-proj', 'completed', 'pending')).toMatchObject({ ok: true })
+    const make = (who: typeof closerProfile, over: Record<string, unknown>) => createWorkOrder(db as never, actor(who), { title: 'Go back', ...over })
+    expect(await make(closerProfile, { customer_id: 'c2' })).toMatchObject({ ok: false, status: 400 })
+    expect(await make(closerProfile, { project_id: 'p2', customer_id: 'c1' })).toMatchObject({ ok: false, status: 400 })
+    expect(await make(closerProfile, { project_id: 'p1', customer_id: 'c1' })).toMatchObject({ ok: true })
+    expect(await make(officeProfile, { customer_id: 'c2' })).toMatchObject({ ok: true })
   })
   it('Developments: a closer gets their own builder’s lots, without a lot that carries another rep’s job; the office gets all', async () => {
     const db = createFakeDb({
