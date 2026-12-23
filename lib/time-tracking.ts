@@ -757,6 +757,8 @@ export type EntryEdit = {
   workOrderId?: string | null
   jobId?: string | null
   needsReview?: boolean
+  /** Server-only (never parsed from a request): the "check this time" note shown with the flag. */
+  reviewNote?: string
 }
 
 export const ENTRY_FIELD_LABELS: Record<string, string> = {

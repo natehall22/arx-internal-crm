@@ -20,6 +20,7 @@
 --   drop function if exists public.auth_login_throttle_clear(text[]);
 --   drop table if exists public.auth_login_throttle;
 --   drop table if exists public.time_tap_holds;
+--   drop function if exists arx_private.time_tap_holds_same_org();
 
 begin;
 
@@ -142,5 +143,23 @@ create table if not exists public.time_tap_holds (
 create index if not exists time_tap_holds_waiting on public.time_tap_holds (org_id, received_at) where status = 'waiting';
 alter table public.time_tap_holds enable row level security;
 revoke all on public.time_tap_holds from anon, authenticated;
+
+-- The crew and the deciding person must be in the row's company (the service client skips RLS).
+create or replace function arx_private.time_tap_holds_same_org() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.sub_id is not null and not exists (select 1 from public.sub_contractors s where s.id = new.sub_id and s.org_id = new.org_id) then
+    raise exception 'time_tap_holds: crew is not in this company' using errcode = '42501';
+  end if;
+  if new.decided_by is not null and not exists (select 1 from public.users u where u.id = new.decided_by and u.org_id = new.org_id) then
+    raise exception 'time_tap_holds: person is not in this company' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function arx_private.time_tap_holds_same_org() from public;
+drop trigger if exists time_tap_holds_same_org on public.time_tap_holds;
+create trigger time_tap_holds_same_org before insert or update of org_id, sub_id, decided_by on public.time_tap_holds
+  for each row execute function arx_private.time_tap_holds_same_org();
 
 commit;
