@@ -95,13 +95,13 @@ describe('the owner’s Today settings', () => {
 
 describe('one loaded card → one Today tile', () => {
   it('a month card carries the change against the same days last month (computed by code, from the same report)', () => {
-    const c: CardData = { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21' }
+    const c: CardData = { kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21' }
     const t = todayTile(c, { marginTarget: null, href: '/x' })!
     expect(t).toMatchObject({ money: true, value: '$124,580', compare: { current: 124580, previous: 111232, vs: 'vs Nov 1–21' }, href: '/x' })
   })
 
   it('a failed number is a dash with no trend (never a false 0)', () => {
-    const t = todayTile({ kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: null, goal: null, previous: 10, vs: 'vs Nov 1–2' }, { marginTarget: null })!
+    const t = todayTile({ kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: null, goal: null, previous: 10, vs: 'vs Nov 1–2' }, { marginTarget: null })!
     expect(t.value).toBeNull()
     expect(t.compare).toBeUndefined()
   })

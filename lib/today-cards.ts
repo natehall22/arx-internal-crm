@@ -252,7 +252,7 @@ const TILE_ICON: Readonly<Record<string, string>> = {
 }
 /** Phone names, short enough for half a small phone without wrapping. */
 export const SHORT_LABELS: Readonly<Record<string, string>> = {
-  'revenue-month': 'Revenue', 'profit-month': 'Margin', 'open-pipeline': 'Quotes out', 'projects-active': 'In progress', 'sits-week': 'Sits · wk', 'sales-week': 'Sales · wk',
+  'revenue-month': 'Billed · mo', 'profit-month': 'Margin', 'open-pipeline': 'Quotes out', 'projects-active': 'In progress', 'sits-week': 'Sits · wk', 'sales-week': 'Sales · wk',
   'inspections-set-week': 'Sets · wk', 'appointments-week': 'Appts · wk', 'jobs-today': 'Today', 'visits-left-today': 'Visits left', 'unpaid-count': 'Unpaid',
   'unpaid-overdue': 'Overdue', 'office-not-assigned': 'No crew', 'dollars-sold-month': 'Sold · mo', 'collected-month': 'Collected', 'billed-7d': 'Billed · 7d', 'deals-by-stage': 'Pipeline', 'win-rate': 'Win rate',
   'jobs-done-week': 'Done · wk', 'quotes-sent-week': 'Sent · wk', 'visits-done-week': 'Visits done', 'job-hours': 'Job hours',
