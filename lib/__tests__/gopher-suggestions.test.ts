@@ -11,7 +11,7 @@ jest.mock('@/lib/org-features-server', () => ({
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: (...a: unknown[]) => mockPush(...a) }))
 
 import { gopherFindings } from '@/lib/ai-connector/tools/insights'
-import { loadCompanyWork, loadMySuggestion, answerSuggestion, lookFor, runGopherForOrg, unreadWithSuggestions, weeklyId, withVisibleSuggestions } from '@/lib/gopher/suggestions'
+import { clearGopherCache, loadCompanyWork, loadMySuggestion, answerSuggestion, lookFor, runGopherForOrg, unreadWithSuggestions, weeklyId, withVisibleSuggestions } from '@/lib/gopher/suggestions'
 import { addDaysYmd } from '@/lib/service-plans'
 
 const NOW = new Date('2026-12-23T15:00:00Z')
@@ -54,6 +54,7 @@ const told = (db: ReturnType<typeof world>) => db.tables.notifications as Row[]
 beforeEach(() => {
   mockFeatures = { 'org-a': { ...ON }, 'org-b': { ...ON } }
   mockPush.mockClear()
+  clearGopherCache()
 })
 
 describe('who is told', () => {
@@ -152,11 +153,16 @@ describe('work categories', () => {
 
 describe('already knocked, work areas', () => {
   const pins = Array.from({ length: 35 }, (_, i) => ({ id: `l${i}`, org_id: 'org-a', lat: 30.176, lng: -84.375 }))
-  const knocks = (source: string) => pins.map((p, i) => ({ id: `k${i}`, org_id: 'org-a', lead_id: p.id, source, disposition: 'not_home', created_at: '2026-12-20T18:00:00Z' }))
+  const knocks = (source: string, oneDay = false) => pins.map((p, i) => ({ id: `k${i}`, org_id: 'org-a', lead_id: p.id, user_id: 'rep1', source, disposition: 'not_home', created_at: i % 2 ? '2026-12-20T18:00:00Z' : `2026-12-${oneDay ? 20 : 19}T18:00:00Z` }))
   it('knocked heavily lately: the sales manager hears nothing, the owner still gets marketing', async () => {
     const db = world([user('owner', 'owner'), user('sm', 'sales_manager')], { leads: pins, canvass_knocks: knocks('door_to_door') })
     await run(db)
     expect(told(db).map((n) => [n.recipient_user_id, n.data.actions])).toEqual([['owner', ['marketing']]])
+  })
+  it('one rep logging 35 doors in one day does not silence the area; the sales manager sees the count', async () => {
+    const db = world([user('owner', 'owner'), user('sm', 'sales_manager')], { leads: pins, canvass_knocks: knocks('door_to_door', true) })
+    await run(db)
+    expect(told(db).find((n) => n.recipient_user_id === 'sm')!.body).toMatch(/35 doors logged there in the last 60 days, last on 12\/20\./)
   })
   it('a bulk import is not knocking; an assigned work area is named', async () => {
     const boundary_geojson = { type: 'Polygon', coordinates: [[[-84.4, 30.1], [-84.3, 30.1], [-84.3, 30.2], [-84.4, 30.2], [-84.4, 30.1]]] }
@@ -244,6 +250,28 @@ describe('gopher_findings (the person’s own AI)', () => {
     mockFeatures['org-a'].aiInsights = false
     await expect(ask(db, user('o', 'owner'))).rejects.toThrow(/not turned on/)
     expect(db.writes).toEqual([])
+  })
+  it('asks within 5 minutes share one read; the role, add-on and category checks do not', async () => {
+    const db = world([])
+    const from = jest.spyOn(db.client as unknown as { from: (t: string) => unknown }, 'from')
+    const reads = () => from.mock.calls.filter(([t]) => t === 'work_orders').length
+    await Promise.all([ask(db, user('o', 'owner')), ask(db, user('o2', 'owner'))])
+    expect(reads()).toBe(1)
+    await expect(ask(db, user('n', 'setter'))).rejects.toThrow(/owners and sales managers/)
+    expect(((await ask(db, user('s', 'sales_manager'))).data as { areas: Row[] }).areas[0]).not.toHaveProperty('marketing')
+    expect(reads()).toBe(1)
+    // Another category limit, and another company, are their own answers.
+    expect(((await ask(db, user('s2', 'sales_manager', { category_limit: ['commercial'] }))).data as { areas: Row[] }).areas).toEqual([])
+    expect(JSON.stringify((await ask(db, { ...user('b', 'owner'), org_id: 'org-b' })).data)).toMatch(/OTHER_COMPANY_PLACE/)
+    expect(JSON.stringify((await ask(db, user('o', 'owner'))).data)).not.toMatch(/OTHER_COMPANY_PLACE/)
+    mockFeatures['org-a'].aiInsights = false
+    await expect(ask(db, user('o', 'owner'))).rejects.toThrow(/not turned on/)
+  })
+  it('a failed read is not kept', async () => {
+    const db = world([])
+    const failing = { from: () => { throw new Error('down') } }
+    await expect(gopherFindings.run({ admin: failing as never, profile: user('o', 'owner') as never, userId: 'o', orgId: 'org-a', now: NOW.getTime() }, {} as never)).rejects.toThrow('down')
+    expect(((await ask(db, user('o', 'owner'))).data as { areas: Row[] }).areas).toHaveLength(1)
   })
   it('too few map locations: no area, and the reason', async () => {
     const db = world([])

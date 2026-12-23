@@ -110,11 +110,15 @@ const area: AreaFinding = { kind: 'surge', name: 'Shadeville Rd, Crawfordville',
 
 describe('door knocking there', () => {
   it('knocked heavily lately = not worth it', () => {
-    expect(doorsWorthIt({ doors: 30, lastDay: '2026-12-01', workArea: null }, S)).toBe(false)
-    expect(doorsWorthIt({ doors: 29, lastDay: '2026-12-01', workArea: null }, S)).toBe(true)
+    expect(doorsWorthIt({ doors: 30, days: 2, people: 1 }, S)).toBe(false)
+    expect(doorsWorthIt({ doors: 30, days: 1, people: 2 }, S)).toBe(false)
+    expect(doorsWorthIt({ doors: 29, days: 9, people: 9 }, S)).toBe(true)
+  })
+  it("one rep's single day never silences an area", () => {
+    expect(doorsWorthIt({ doors: 500, days: 1, people: 1 }, S)).toBe(true)
   })
   it('the words: evidence, when last knocked, whose work area; no money', () => {
-    const m = areaMessage(area, ['doors'], { doors: 6, lastDay: '2026-11-04', workArea: { name: 'North', people: ['Sam Lee'] } }, S)
+    const m = areaMessage(area, ['doors'], { doors: 6, days: 1, people: 1, lastDay: '2026-11-04', workArea: { name: 'North', people: ['Sam Lee'] } }, S)
     expect(m.body).toBe('Crews worked at 9 homes around Shadeville Rd, Crawfordville from 12/10 to 12/23 (14 visits). That is 41% of your recent homes. In the 10 weeks before, it was 12%. Consider sending door-to-door reps here. 6 doors logged there in the last 60 days, last on 11/4. It is in the North work area, assigned to Sam Lee.')
     const owner = areaMessage(area, ['marketing'], null, S)
     expect(owner.body).toMatch(/Consider sending marketing to this area\.$/)

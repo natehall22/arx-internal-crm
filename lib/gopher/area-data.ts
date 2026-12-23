@@ -129,18 +129,22 @@ export async function loadAreaDoors(admin: SupabaseClient, orgId: string, area: 
   })
   const since = new Date(o.now.getTime() - o.settings.knockDays * 86_400_000).toISOString()
   const doors = new Set<string>()
+  const days = new Set<string>()
+  const people = new Set<string>()
   let last: string | null = null
   const ids = uniq(inside.map((p) => p.id))
   for (let i = 0; i < ids.length; i += 100) {
     const part = ids.slice(i, i + 100)
-    const knocks = await fetchSupabaseAllPages<Row>((a, b) => db.from('canvass_knocks').select('id, lead_id, source, disposition, created_at').in('lead_id', part).gte('created_at', since).order('id').range(a, b))
+    const knocks = await fetchSupabaseAllPages<Row>((a, b) => db.from('canvass_knocks').select('id, lead_id, user_id, source, disposition, created_at').in('lead_id', part).gte('created_at', since).order('id').range(a, b))
     for (const k of knocks) {
       if (!knockIsDoor({ source: k.source, disposition: k.disposition }, 'pay')) continue
       doors.add(k.lead_id)
+      days.add(ymdInZone(new Date(k.created_at), o.timeZone))
+      if (k.user_id) people.add(k.user_id)
       if (!last || Date.parse(k.created_at) > Date.parse(last)) last = k.created_at
     }
   }
-  return { doors: doors.size, lastDay: last ? ymdInZone(new Date(last), o.timeZone) : null, workArea: await assignedWorkArea(admin, orgId, area.center) }
+  return { doors: doors.size, days: days.size, people: people.size, lastDay: last ? ymdInZone(new Date(last), o.timeZone) : null, workArea: await assignedWorkArea(admin, orgId, area.center) }
 }
 
 /** The work area (canvass territory) that holds this point and who it is assigned to; null when none is assigned. */

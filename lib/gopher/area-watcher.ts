@@ -217,10 +217,11 @@ export const watchAreas: Watcher<AreaInput, AreaFinding> = ({ stops, today }, se
 // Door knocking there
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type AreaDoors = { doors: number; lastDay: string | null; workArea: { name: string; people: string[] } | null }
+/** `days` / `people` = how many different company days and reps the doors were logged on / by. */
+export type AreaDoors = { doors: number; days: number; people: number; lastDay: string | null; workArea: { name: string; people: string[] } | null }
 
-/** Already knocked in the last weeks = no door suggestion. */
-export const doorsWorthIt = (d: AreaDoors, s: Pick<GopherSettings, 'knockedDoors'>): boolean => d.doors < s.knockedDoors
+/** Already knocked in the last weeks = no door suggestion. One rep's single day never silences an area, whatever was logged. */
+export const doorsWorthIt = (d: Pick<AreaDoors, 'doors' | 'days' | 'people'>, s: Pick<GopherSettings, 'knockedDoors'>): boolean => d.doors < s.knockedDoors || (d.days < 2 && d.people < 2)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Words, and when to say them again

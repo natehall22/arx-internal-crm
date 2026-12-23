@@ -9,6 +9,7 @@ import { capResult } from '@/lib/ai-connector/mcp'
 import { approveAiChange, declineAiChange } from '@/lib/ai-connector/changes-review'
 import { MCP_TOOLS, READ_TOOLS } from '@/lib/ai-connector/tools'
 import { ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
+import { clearGopherCache } from '@/lib/gopher/suggestions'
 import { ORG_FEATURE_KEYS } from '@/lib/org-features'
 
 let world: World
@@ -28,6 +29,7 @@ const searchRpc = (args: Record<string, unknown>, t: Record<string, Array<Record
 }
 
 function build(role: string) {
+  clearGopherCache() // every case reads for itself
   world = createWorld(tables, orgTables, role)
   // createWorld wires no rpc handlers: add the search function (kept scoped to its p_org argument).
   const w = world

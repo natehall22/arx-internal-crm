@@ -67,6 +67,35 @@ export function lookFor(w: CompanyWork, scope: CategoryScope): Look {
 
 export const doorsAt = (admin: SupabaseClient, w: CompanyWork, f: AreaFinding): Promise<AreaDoors> => loadAreaDoors(admin, w.orgId, f, w)
 
+export type AreasNow = Look & { doors: Map<AreaFinding, AreaDoors>; settings: GopherSettings }
+
+const LOOK_CACHE_MS = 5 * 60_000
+const LOOK_CACHE_MAX = 200
+const lookCache = new Map<string, { at: number; value: Promise<AreasNow> }>()
+/** Test hook. */
+export const clearGopherCache = (): void => lookCache.clear()
+
+/**
+ * What the watcher sees now, for a person asking through their own AI. Kept 5 minutes per company AND work-category limit (so nobody is
+ * answered from someone else's scope); simultaneous asks share one read, a failed one is not kept. It holds findings only: the CALLER
+ * checks the add-on and the person's role on every ask, before this.
+ */
+export function areasNow(admin: SupabaseClient, orgId: string, scope: CategoryScope, features: Pick<OrgFeatures, 'canvassing' | 'projectTools'>, now: Date): Promise<AreasNow> {
+  const key = [orgId, scopeKeyOf(scope), features.canvassing, features.projectTools].join('|')
+  const hit = lookCache.get(key)
+  if (hit && Date.now() - hit.at < LOOK_CACHE_MS) return hit.value
+  const value = (async () => {
+    const work = await loadCompanyWork(admin, orgId, now, features)
+    const look = lookFor(work, scope)
+    const doors = new Map(features.canvassing ? await Promise.all(look.findings.map(async (f) => [f, await doorsAt(admin, work, f)] as const)) : [])
+    return { ...look, doors, settings: work.settings }
+  })()
+  if (lookCache.size >= LOOK_CACHE_MAX) lookCache.clear()
+  lookCache.set(key, { at: Date.now(), value })
+  value.catch(() => lookCache.get(key)?.value === value && lookCache.delete(key))
+  return value
+}
+
 const at5 = (n: number) => n.toFixed(5)
 /** The Canvass map on the middle of the area. */
 export const areaMapPath = (c: { lat: number; lng: number }): string => `/canvass?at=${at5(c.lat)},${at5(c.lng)}`
