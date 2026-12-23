@@ -259,6 +259,7 @@ const HARNESS_MESSAGES_VIEW = {
 }
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
+import PrintTasksView from '@/app/reminders/print/PrintTasksView'
 import { HARNESS_CATCH_UP_JOBS, HARNESS_CATCH_UP_STUCK, HARNESS_VIEWER_ID } from '@/e2e/fixtures'
 
 /**
@@ -590,10 +591,22 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
-export default function Harness({ params }: { params: { screen: string } }) {
+export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } }) {
   const [open, setOpen] = useState(true)
 
   switch (params.screen) {
+    case 'print-tasks': {
+      const people = [{ id: 'p-sam', full_name: 'Sam Rivera' }, { id: 'p-lee', full_name: 'Lee Park' }]
+      const who = searchParams?.who ?? 'all'
+      const task = (id: string, assigneeId: string, assigneeName: string, body: string, about: string | null) =>
+        ({ id, assigneeId, assigneeName, body, about, dueOn: '2026-11-10', dueTime: null, durationMinutes: null, isPrivate: false })
+      const rows = [
+        task('t1', 'p-sam', 'Sam Rivera', 'Call about the gutter estimate before the crew leaves', 'Job 26-0040 · Pat Lee · 12 Oak Street, Concord'),
+        task('t2', 'p-lee', 'Lee Park', 'Order drip edge', null),
+      ].filter((r) => who === 'all' || r.assigneeId === who)
+      const name = people.find((p) => p.id === who)?.full_name
+      return <PrintTasksView whoValue={who} whoLabel={name ?? (who === 'mine' ? 'Mine' : 'Everyone')} allLabel="Everyone" when="open" people={people} today="2026-11-10" rows={rows as never} capped={false} />
+    }
     case 'force-paid':
       return open ? (
         <CompleteJobModal variant="collect" jobId="job-1" remainingCents={123456} canForce onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />

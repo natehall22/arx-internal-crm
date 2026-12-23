@@ -302,6 +302,11 @@ const SCREENS: Screen[] = [
         if (await box.inputValue() !== '' || await org.getAttribute('aria-pressed') !== 'true') throw new Error('Org clears the search and opens Org')
       } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No users match'); await p.getByRole('button', { name: 'Clear search & filters' }).click(); await p.getByText('2 users', { exact: true }).waitFor() } },
+      ] },
+  // Print tasks: a dropdown change applies at once (no Show button), and the address, title and rows follow it.
+  { name: 'print-tasks', path: '/dev-harness/print-tasks?who=all', ready: 'text=Tasks — Everyone',
+    states: [
+      { name: 'one-person', run: async (p) => { await p.getByRole('button', { name: 'Show' }).waitFor({ state: 'detached' }); await p.getByLabel('Whose').selectOption('p-sam'); await p.waitForSelector('text=Tasks — Sam Rivera · All open'); if (!p.url().includes('who=p-sam')) throw new Error('the filter must be in the address'); if (await p.getByText('Order drip edge').count()) throw new Error("another person's task is still listed") } },
     ] },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },
   // Directory: compact rows with one Call button, one row of chips, and the profile panel (whole screen on a phone).
