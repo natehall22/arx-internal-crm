@@ -131,8 +131,8 @@ UNION ALL
 -- signed delta on the day the customer signed it, credited like the deal's agreement (closer / setter = the deal's sale credit,
 -- lib/deal-sale-credit.ts). Sold-only filters on top: only on a deal that still has a live signed installation / repair
 -- agreement (a change order never makes a sale on its own, and close rate / contests are unchanged); never on a cancelled job;
--- a project CO with no job yet not when that project's jobs are all cancelled; never when the agreement it amends was voided
--- (even if the deal has another live agreement).
+-- a project CO with no job yet not when that project's jobs are all cancelled. A CO whose own agreement was voided by a
+-- re-sign still counts while the deal has a live agreement (nothing re-points the CO; sale amount, Billed and commission count it).
 SELECT sco.org_id,
        sco.id                     AS contract_id,
        'change_order'::text       AS agreement_type,
@@ -168,10 +168,6 @@ WHERE (pj.id IS NULL OR pj.status::text <> 'cancelled')
     sco.job_id IS NOT NULL
     OR NOT EXISTS (SELECT 1 FROM public.production_jobs cj WHERE cj.project_id = pr.id AND cj.org_id = sco.org_id AND cj.status::text = 'cancelled')
     OR EXISTS (SELECT 1 FROM public.production_jobs lj WHERE lj.project_id = pr.id AND lj.org_id = sco.org_id AND lj.status::text <> 'cancelled')
-  )
-  AND (
-    sco.original_contract_id IS NULL
-    OR EXISTS (SELECT 1 FROM public.order_form_contracts oc WHERE oc.id = sco.original_contract_id AND oc.org_id = sco.org_id AND oc.status = 'completed')
   );
 
 COMMENT ON VIEW public.rpt_sales IS 'Sales: signed installation / repair agreements plus door soft wash sales (agreement_type soft_wash, one per approval), plus signed change orders as dollar adjustments (agreement_type change_order, is_change_order: the signed delta on the day signed; never a sale in counts). Credited to the deal''s closer (and setter for agreements and change orders).';
