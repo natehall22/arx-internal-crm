@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 import { useState } from 'react'
@@ -76,13 +77,6 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
   const [completionNotes, setCompletionNotes] = useState('')
   const [showCompleteModal, setShowCompleteModal] = useState(false)
 
-  
-  const statusColors: Record<string, { bg: string; text: string }> = {
-    scheduled: { bg: 'bg-purple-100', text: 'text-purple-700' },
-    in_progress: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
-    complete: { bg: 'bg-green-100', text: 'text-green-700' },
-  }
-  const statusStyle = statusColors[job.status] || statusColors.scheduled
 
   const handleStartJob = async () => {
     setUpdating(true)
@@ -159,7 +153,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
             </div>
             <div className="flex items-center gap-3">
               <LanguageToggle />
-              <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusStyle.bg} ${statusStyle.text}`}>
+              <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusPillClass('job', job.status)}`}>
                 {getStatusLabel(job.status)}
               </span>
             </div>
@@ -245,9 +239,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
                 <p className="text-gray-900">
                   {job.permit_number || t('required')} 
                   <span className={`ml-2 text-xs px-2 py-0.5 rounded-full ${
-                    job.permit_status === 'approved' ? 'bg-green-100 text-green-700' :
-                    job.permit_status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
-                    'bg-gray-100 text-gray-600'
+                    statusPillClass('permit', job.permit_status)
                   }`}>
                     {job.permit_status}
                   </span>

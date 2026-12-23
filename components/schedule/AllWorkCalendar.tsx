@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { formatDateWeekday } from '@/lib/format'
 import type { WorkItem } from '@/lib/all-work-db'
 import { addDaysYmd, weekdayOfYmd } from '@/lib/service-plans'
-import { EMPTY_FILTERS, NO_TRADE_COLOR, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
+import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
 import { chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
@@ -67,6 +67,8 @@ export default function AllWorkCalendar() {
 
   const trades = React.useMemo(() => (data?.trades ?? []).filter((t) => t.active), [data])
   const color = React.useCallback((slug: string | null) => tradeColor(slug, data?.trades ?? []), [data])
+  /** A lettered trade badge: neutral with the trade's colored edge (filled tints mean a status). */
+  const badge = (slug: string | null): React.CSSProperties => ({ borderColor: color(slug) })
   const shown = React.useMemo(() => filterWork(data?.items ?? [], filters), [data, filters])
   const options = React.useMemo(() => filterOptions(data?.items ?? []), [data])
   const tradeLabelOf = (slug: string) => data?.trades.find((t) => t.slug === slug)?.label ?? slug
@@ -175,7 +177,7 @@ export default function AllWorkCalendar() {
                     {/* Phone: a count per section (tap the day for the list). */}
                     <span className="flex flex-wrap gap-1 lg:hidden">
                       {Array.from(bySection, ([slug, n]) => (
-                        <span key={slug || 'none'} className="inline-flex min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-ui-sm font-bold text-white" style={{ backgroundColor: slug ? color(slug) : NO_TRADE_COLOR }}>
+                        <span key={slug || 'none'} className="inline-flex min-w-[1.5rem] items-center justify-center rounded-full border-2 bg-white px-1.5 text-ui-sm font-bold text-ink" style={badge(slug || null)}>
                           {n}
                         </span>
                       ))}
@@ -184,7 +186,7 @@ export default function AllWorkCalendar() {
                   <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
                     {chips.map((i) => (
                       <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-ui bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
-                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-ui px-0.5 text-ui-sm font-bold text-white" style={{ backgroundColor: color(i.trade) }}>
+                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-ui border-2 bg-white px-0.5 text-ui-sm font-bold text-ink" style={badge(i.trade)}>
                           {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.kind === 'task' ? 'Task' : i.title)}
                         </span>
                         <span className="truncate">{chipTitle(i)}</span>

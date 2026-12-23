@@ -1,5 +1,6 @@
 'use client'
 
+import { statusClass } from '@/lib/color-code'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
@@ -13,7 +14,7 @@ import { PULSE_LABEL, PULSE_ORDER, type CrewPill, type CrewRangeRow } from '@/li
 import { TODAY_RANGES, TODAY_RANGE_LABEL, isTodayRange, type TodayRange } from '@/lib/today-ranges'
 
 // Colors are text tokens drawn through currentColor, so the dark theme (lib/theme-tokens.ts) recolors them like any text.
-const RING: Record<CrewPill, string> = { on_site: 'text-green-600', scheduled: 'text-blue-600', needs_crew: 'text-amber-600', done: 'text-stone-600' }
+const RING: Record<CrewPill, string> = { on_site: statusClass('in_progress').ink, scheduled: statusClass('scheduled').ink, needs_crew: statusClass('attention').ink, done: statusClass('done').ink }
 const R = 40
 const C = 2 * Math.PI * R
 /** This device remembers the range the person last picked (a view choice, never a number). */

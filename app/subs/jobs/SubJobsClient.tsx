@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLanguageContext'
@@ -35,12 +36,6 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
   const upcomingJobs = jobs.filter(j => j.status === 'scheduled')
   const inProgressJobs = jobs.filter(j => j.status === 'in_progress')
   const completedJobs = jobs.filter(j => j.status === 'complete')
-
-  const statusColors: Record<string, { bg: string; text: string }> = {
-    scheduled: { bg: 'bg-purple-100', text: 'text-purple-700' },
-    in_progress: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
-    complete: { bg: 'bg-green-100', text: 'text-green-700' },
-  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -128,7 +123,6 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
             </div>
           ) : (
             filteredJobs.map(job => {
-              const statusStyle = statusColors[job.status] || statusColors.scheduled
               return (
                 <Link
                   key={job.id}
@@ -139,7 +133,7 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-sm text-gray-600">{job.job_number}</span>
-                        <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusStyle.bg} ${statusStyle.text}`}>
+                        <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusPillClass('job', job.status)}`}>
                           {getStatusLabel(job.status)}
                         </span>
                       </div>
