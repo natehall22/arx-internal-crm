@@ -32,7 +32,7 @@ export function PageShell({
   return (
     <div className="min-h-screen bg-surface-subtle">
       {nav ? <Nav /> : null}
-      <main className={cn('mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6', WIDTH[width], bottomBar && (inlineAt === 'lg' ? 'pb-28 lg:pb-4' : 'pb-28 sm:pb-4'), className)}>
+      <main className={cn('mx-auto flex flex-col gap-4 px-4 pb-8 pt-4 sm:px-6 sm:pb-12 sm:pt-6 lg:px-8', WIDTH[width], bottomBar && (inlineAt === 'lg' ? 'pb-28 lg:pb-12' : 'pb-28 sm:pb-12'), className)}>
         {children}
         {bottomBar ? <BottomBar nav={nav} inlineAt={inlineAt}>{bottomBar}</BottomBar> : null}
       </main>

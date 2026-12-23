@@ -859,6 +859,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
       return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
+    case 'ops-board-long':
+      // Very long names and addresses (phone check: wrap, never overflow).
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => ({ ...j, address_text: '40219 Northwest Charlotte Harbor Boulevard Extension, Apartment 14B, Huntersville, North Carolina 28078', customer: { ...j.customer, name: i % 2 ? 'Bartholomew Maximilian Featherstonehaugh-Worthington III and Family Trust' : 'Wolfeschlegelsteinhausenbergerdorff Homeowners Association' }, sale_amount: 1234567.89 })) as never} orgId="org-1" canViewProfitability canViewCompanyTotals viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
       return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} checklists />

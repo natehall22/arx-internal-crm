@@ -80,7 +80,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
     ? 'grid grid-cols-3 gap-2 sm:gap-3'
     : home
     ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
-    : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4'
+    : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-4 sm:gap-4'
   return (
     <div className={cn(grid, className)}>
       {tiles.map((t, i) => {
@@ -125,9 +125,9 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
             )}
           </div>
         ) : (
-          <div className={cn('look-stat', compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
-            <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+          <div className={cn('look-stat', compact ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} title={t.value === null ? 'Couldn’t load' : undefined}>
+            <p className="look-stat-label text-ui-sm font-medium text-ink-muted">{t.label}</p>
+            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 break-words text-ui-value tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
             {changeLine}
             {extras}
           </div>

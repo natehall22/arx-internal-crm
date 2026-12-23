@@ -316,20 +316,13 @@ select.bg-slate-950:-webkit-autofill {
    own data-look (themed or plain) and variables; the plain scope resets what the page scope would draw. Rules sit at specificity 0,2,0 or more so they beat the components' own single utility classes (Tailwind utilities are not layered); a caller that sets its own colors adds `look-plain`. Text stays dark ink on light surfaces; gold
    buttons use --theme-on-accent (checked against every gold stop). */
 /* Cards and stat tiles: a full gold-gradient perimeter (padding-box fill over a border-box gradient), a slightly thicker gold top edge. */
-[data-look="themed"] .look-stat:not(.look-plain) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; color-scheme: light; }
-[data-look="themed"] a:hover > .look-stat:not(.look-plain) { filter: brightness(0.96); box-shadow: 0 2px 8px rgba(187, 142, 65, 0.35); }
-[data-look="themed"] .look-card:not(.look-plain) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; }
-[data-look="themed"] .look-stat-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: 0.75rem; color: var(--theme-heading); }
+[data-look="themed"] .look-stat:not(.look-plain) { border: 1px solid var(--theme-edge); background: var(--theme-card); color-scheme: light; }
+[data-look="themed"] a:hover > .look-stat:not(.look-plain) { box-shadow: var(--ui-shadow-hover); }
+[data-look="themed"] .look-card:not(.look-plain) { border: 1px solid var(--theme-edge); background: var(--theme-card); }
 [data-look="themed"] .look-stat-value { color: var(--theme-heading); }
-[data-look="themed"] .look-card-title { color: var(--theme-heading); padding-bottom: 0.15rem; background-image: var(--theme-gold-gradient); background-repeat: no-repeat; background-size: 2.5rem 2px; background-position: left bottom; }
-/* Page header: warm gold-cream gradient band inside the same rounded 2px gold-gradient perimeter as the cards. */
-[data-look="themed"] .look-header { border: var(--theme-frame-w, 2px) solid transparent; background: var(--theme-header-gradient) padding-box, var(--theme-header-frame, var(--theme-gold-gradient)) border-box; padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1rem; }
+[data-look="themed"] .look-card-title { color: var(--theme-heading); }
+/* The page title sits on the page: no box, gradient or frame (UI spec 5). */
 [data-look="themed"] .look-h1 { color: var(--theme-heading); }
-/* Header actions: Evan-style tiles. Secondary = navy gradient + cream text + gold border; the primary (look-btn-primary) is the gold gradient above. */
-[data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border: 1px solid var(--theme-accent); }
-[data-look="themed"] .look-header .look-btn-secondary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(1.15); }
-[data-look="themed"] .look-header { color: var(--theme-heading); }
-[data-look="themed"] .look-header p:not([class*="text-red"]):not([class*="text-amber"]), [data-look="themed"] .look-header .text-ink-muted { color: var(--theme-heading); }
 /* Filter chips / toggles: inactive = cream with a gold border, active = gold gradient with navy text. */
 [data-look="themed"] .look-chip { background-color: var(--theme-card); background-image: none; border: 1px solid var(--theme-accent); color: var(--theme-heading); }
 [data-look="themed"] .look-chip:not(.look-chip-on):hover { background-color: var(--theme-card-deep); }
@@ -368,7 +361,7 @@ select.bg-slate-950:-webkit-autofill {
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(0.93); }
-[data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { border-color: var(--theme-accent); color: var(--theme-heading); }
+[data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { color: var(--theme-heading); }
 [data-look="themed"] .bg-theme-panel .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border-color: var(--theme-accent); }
 /* A card inside a card drops the perimeter (one gold frame per group). */
 [data-look="themed"] .look-card:not(.look-plain) .look-card:not(.look-plain) { border: 1px solid var(--theme-edge); background: var(--theme-card); }
@@ -389,7 +382,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] .look-ring-progress { stroke: var(--theme-accent-fill-mid); }
 [data-look="themed"] .look-bar-fill:not([class*="bg-amber"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); }
 /* Hand-built cards that predate the shared Card / StatTiles (white or surface fill + rounded + 1px border, in div / section / ul / article / details) take the same look by SHAPE, so every page of a themed company gets it with no per-page marker or tone prop; Plain matches none of it. Inputs, buttons, skeletons (animate-pulse), dashed empty boxes and look-plain elements are left alone. */
-[data-look="themed"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-card, .look-stat, .animate-pulse, .border-dashed, .fixed, .sticky, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { border: var(--theme-frame-w, 2px) solid transparent; border-top-width: var(--theme-frame-top, 3px); background: linear-gradient(180deg, var(--theme-card-top), var(--theme-card-deep)) padding-box, var(--theme-frame, var(--theme-gold-gradient)) border-box; color-scheme: light; }
+[data-look="themed"] :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-card, .look-stat, .animate-pulse, .border-dashed, .fixed, .sticky, .absolute, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { border-color: var(--theme-edge); background: var(--theme-card); color-scheme: light; }
 /* Staff page background: the full-screen page wrappers (bg-surface-subtle / bg-gray-50 / bg-gray-100) take the company page color. Customer and signing routes (every layout that re-exports components/look/PlainLookLayout; a new customer route must too) sit in data-look="plain" and crew pages use their own wrapper, so both stay as they are. The canvass app takes the page color. */
 [data-look="themed"] :is(.bg-surface-subtle, .bg-gray-50, .bg-gray-100).min-h-screen:not(.look-plain, [data-look="plain"] *) { background-color: var(--theme-page); background-image: var(--theme-page-glow); }
 /* A card inside such a card drops the perimeter (one gold frame per group). */
@@ -521,3 +514,38 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-color: rgba(176, 141, 46, 0.08); }
 .sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.7); background-color: rgba(180, 35, 24, 0.07); }
 .sched-cell-warn { box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0.75); background-color: rgba(217, 119, 6, 0.08); }
+
+/* UI kit tokens (2026-12-23). Staff screens only: the same scope dark mode uses, so customer, signing, canvass, crew and print
+   pages set none of these and keep their own shapes (tailwind.config.ts carries the fallbacks). */
+@media screen {
+  :root:not(:has([data-light-only], .crew-skin)) {
+    --ui-r-control: 10px;
+    --ui-r-box: 12px;
+    --ui-r-card: 16px;
+    --ui-inset: var(--theme-page, #f6f5f2);
+    --ui-line-strong: color-mix(in srgb, var(--theme-edge, #e3e1db), #2c2c2a 12%);
+    --ui-shadow-card: 0 1px 2px rgba(20, 28, 24, 0.04), 0 10px 28px rgba(20, 28, 24, 0.05);
+    --ui-shadow-hover: 0 2px 4px rgba(20, 28, 24, 0.05), 0 14px 34px rgba(20, 28, 24, 0.09);
+  }
+  :root[data-theme="dark"]:not(:has([data-light-only], .crew-skin)) {
+    --ui-inset: #1b2528;
+    --ui-line-strong: #34423f;
+    --ui-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --ui-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  :root:not(:has([data-light-only], .crew-skin)) body { font-family: var(--font-inter, ui-sans-serif), ui-sans-serif, system-ui, sans-serif; }
+  /* One dropdown arrow, with room around it, instead of each browser's own hard against the edge. */
+  :root:not(:has([data-light-only], .crew-skin)) select:not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2364706a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 2.5rem;
+  }
+}
+@media screen and (min-width: 640px) {
+  :root:not(:has([data-light-only], .crew-skin)) { --ui-r-card: 19px; --ui-title-size: 1.875rem; --ui-title-line: 2.25rem; }
+}
+/* An empty state inside a card is the card's content, not a second card. */
+.look-card .ui-empty { border: 0 !important; background: transparent !important; box-shadow: none !important; }

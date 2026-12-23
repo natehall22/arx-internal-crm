@@ -46,7 +46,7 @@ export function PageHeader({
           </div>
         ) : eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
-        <h1 className="look-h1 break-words text-ui-xl font-bold text-ink">{title}</h1>
+        <h1 className="look-h1 text-balance break-words text-ui-title text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
         {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>

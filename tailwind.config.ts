@@ -30,6 +30,10 @@ const config: Config = {
         // uses 100 (5.21:1 on 700) or white, never 200 (4.34:1). scripts/contrast-sweep.mjs --check enforces this.
         brand: BRAND,
         danger: { DEFAULT: '#b42318' },
+        // The one accent, as text / icon and as a wash (lib/company-look.ts keeps both readable for any company color).
+        accent: { DEFAULT: 'var(--theme-accent-ink, #6a6119)', soft: 'var(--theme-accent-soft, #eae9df)' },
+        /** Fact tiles, table heads, row hover. */
+        inset: 'var(--ui-inset, #f6f5f2)',
         // The company's look (lib/company-look.ts maps each company's look to these CSS variables; Plain values as fallbacks).
         theme: THEME_TOKENS.colors,
       },
@@ -46,8 +50,22 @@ const config: Config = {
         'ui-base': ['1rem', { lineHeight: '1.5rem' }],
         'ui-lg': ['1.125rem', { lineHeight: '1.75rem' }],
         'ui-xl': ['1.5rem', { lineHeight: '2rem' }],
+        /** The one page title and a number tile's value: 26px on a phone, 30px from 640px (app/globals.css). */
+        'ui-title': ['var(--ui-title-size, 1.625rem)', { lineHeight: 'var(--ui-title-line, 2rem)', letterSpacing: '-0.02em', fontWeight: '650' }],
+        'ui-value': ['var(--ui-title-size, 1.625rem)', { lineHeight: 'var(--ui-title-line, 2rem)', letterSpacing: '-0.02em', fontWeight: '600' }],
       },
-      borderRadius: { ui: '0.625rem' },
+      // Staff screens set --ui-r-* (app/globals.css), so hand-written corners fall into two sizes: controls and cards. Customer,
+      // signing, canvass and print pages set nothing and keep the fallbacks (today's sizes).
+      borderRadius: {
+        ui: 'var(--ui-r-control, 0.625rem)',
+        md: 'var(--ui-r-control, 0.375rem)',
+        lg: 'var(--ui-r-control, 0.5rem)',
+        xl: 'var(--ui-r-card, 0.75rem)',
+        '2xl': 'var(--ui-r-card, 1rem)',
+        card: 'var(--ui-r-card, 1rem)',
+        box: 'var(--ui-r-box, 0.75rem)',
+      },
+      boxShadow: { card: 'var(--ui-shadow-card, 0 1px 2px rgba(20,28,24,.04), 0 10px 28px rgba(20,28,24,.05))' },
       minHeight: { tap: '2.75rem' },
       minWidth: { tap: '2.75rem' },
     },

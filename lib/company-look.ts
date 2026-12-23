@@ -170,6 +170,11 @@ export type ThemeVars = {
   pageGlow: string
   /** 'light' = the sidebar is a light surface (the menu then uses the light-background logo). */
   navSurface: string
+  /** The accent as text / icon and as a wash, and their dark-mode twins (lib/theme-tokens.ts). */
+  accentInk: string
+  accentSoft: string
+  accentInkDark: string
+  accentSoftDark: string
 }
 
 const VAR_NAMES: Record<keyof ThemeVars, string> = {
@@ -213,6 +218,10 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   font: '--theme-font',
   pageGlow: '--theme-page-glow',
   navSurface: '--theme-nav-surface',
+  accentInk: '--theme-accent-ink',
+  accentSoft: '--theme-accent-soft',
+  accentInkDark: '--theme-accent-ink-dark',
+  accentSoftDark: '--theme-accent-soft-dark',
 }
 
 /**
@@ -260,6 +269,10 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   font: 'inherit',
   pageGlow: 'none',
   navSurface: 'dark',
+  accentInk: '#6a6119',
+  accentSoft: '#eae9df',
+  accentInkDark: '#e5bb78',
+  accentSoftDark: '#31332c',
 })
 
 /**
@@ -460,9 +473,28 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     font: 'inherit',
     pageGlow: 'none',
     navSurface: 'dark',
+    accentInk: INK,
+    accentSoft: card,
+    accentInkDark: WHITE,
+    accentSoftDark: DARK_PANEL,
   }
   const built = withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
-  return { ...built, ...c.final }
+  const v = { ...built, ...c.final }
+  return { ...v, ...accentText(v) }
+}
+
+/** Dark-mode surfaces the accent text sits on (lib/theme-tokens.ts DARK panel / inset / line). */
+const DARK_PANEL = '#151d20'
+const DARK_SURFACES = [DARK_PANEL, '#1b2528', '#263132']
+
+/** The accent as text for any company color: darkened (light mode) or lightened (dark mode) until it reads at 4.5:1. */
+function accentText(v: ThemeVars): Pick<ThemeVars, 'accentInk' | 'accentSoft' | 'accentInkDark' | 'accentSoftDark'> {
+  const accentSoft = mix(v.card, v.accent, 0.14)
+  const accentInk = readableInk(v.accent, [v.card, v.page, accentSoft], MIN_CHIP_CONTRAST)
+  let dark = v.accent
+  const reads = (c: string) => [...DARK_SURFACES, mix(DARK_PANEL, c, 0.14)].every((s) => contrast(c, s) >= MIN_CHIP_CONTRAST)
+  for (let i = 0; i < 40 && !reads(dark); i++) dark = mix(dark, WHITE, 0.06)
+  return { accentSoft, accentInk, accentInkDark: dark, accentSoftDark: mix(DARK_PANEL, dark, 0.14) }
 }
 
 /** The gradients are built LAST from the guarded stops, so they always carry the contrast-checked colors (text on gold = `onAccent`). */

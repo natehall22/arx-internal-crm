@@ -97,7 +97,8 @@ describe('roofing profile = the app as it was (the original company is unchanged
   it('board heading default and the client fallback are today’s words', () => {
     expect(t(null, 'productionBoard')).toBe('Production Board')
     expect(profileFromEffectivePermissions(null)).toEqual(clientOrgProfile(roof))
-    expect(read('app/ops/OpsClient.tsx')).toContain('{terms.productionBoard}')
+    // The board's title is the menu's word for the page (UI spec 5, 2026-12-23): Jobs / Projects.
+    expect(read('app/ops/OpsClient.tsx')).toContain('title={terms.jobs}')
   })
 })
 
@@ -419,7 +420,7 @@ describe('review fixes', () => {
   })
 
   it('board, job page and subs page use the profile words (roofing keeps today’s text)', () => {
-    expect(read('app/ops/OpsClient.tsx')).toContain('Track each {terms.job.toLowerCase()} from sold through payment')
+    expect(read('app/ops/OpsClient.tsx')).toContain('subtitle="From sold to paid."')
     // server pages hand the resolved profile down, so the words are right on first paint
     expect(read('app/ops/page.tsx')).toContain('const orgProfilePromise = loadOrgProfile(admin, profile.org_id)')
     expect(read('app/ops/page.tsx')).toContain('orgProfile={clientOrgProfile(await orgProfilePromise)}')

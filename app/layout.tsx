@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { cache } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
+import localFont from 'next/font/local'
 import './globals.css'
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
 import InAppHistoryTracker from '@/components/InAppHistoryTracker'
@@ -20,6 +21,9 @@ import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
 import { loadRequestLookStyle, loadRequestViewerId } from '@/lib/company-look-server'
 import { themeScript } from '@/lib/theme-mode'
+
+/** Inter, served from this app (no other host), so Windows and Android draw the same design as a Mac. */
+const inter = localFont({ src: './fonts/inter-latin-wght-normal.woff2', variable: '--font-inter', weight: '100 900', display: 'swap' })
 
 /** The original company's metadata — served ONLY on the unfenced legacy address (see generateMetadata). */
 const LEGACY_METADATA: Metadata = {
@@ -113,7 +117,7 @@ export default async function RootLayout({
   const softShape = lookVars['--theme-nav-surface'] === 'light'
   return (
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
-    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
+    <html lang="en" className={inter.variable} data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
       // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
       data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
       <head>

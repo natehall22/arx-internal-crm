@@ -209,3 +209,12 @@ test('customer and signing routes are always Plain', () => {
     expect(read(`app/${d}/layout.tsx`)).toContain('@/components/look/PlainLookLayout')
   }
 })
+
+describe('accent text reads for any company color (UI kit)', () => {
+  const colors = ['#9fbfa3', '#d6a346', '#4a4a4a', '#2f6fed', '#d92d20', '#a3e635', '#152238']
+  it.each(colors)('%s: 4.5:1 on light and dark surfaces', (accent) => {
+    const v = themeVars({ preset: 'custom', accent })!
+    for (const s of [v.card, v.page, v.accentSoft]) expect(contrast(v.accentInk, s)).toBeGreaterThanOrEqual(4.5)
+    for (const s of ['#151d20', '#1b2528', '#263132', v.accentSoftDark]) expect(contrast(v.accentInkDark, s)).toBeGreaterThanOrEqual(4.5)
+  })
+})

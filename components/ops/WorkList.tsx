@@ -2,7 +2,11 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { ListCard, ListRow } from '@/components/ui/list'
 import { useState } from 'react'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
@@ -14,10 +18,13 @@ import { jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-status'
 import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
+import { cn } from '@/lib/cn'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
 
-const BUTTON = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-[#2c2c2a] hover:bg-gray-50 sm:w-auto'
+const BUTTON = buttonVariants({ variant: 'secondary' })
+/** A second action on a row: quieter than the first. */
+const QUIET = buttonVariants({ variant: 'ghost' })
 
 export type WorkOwners = {
   /** Active office / production people, for the owner picker and the initials. */
@@ -57,6 +64,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   const name = [...owners.people, ...(owners.others ?? [])].find((p) => p.id === id)?.name ?? null
   // An owner we cannot name is a person who left: say so, never a bare mark.
   const label = id ? (name ? ownerInitials(name) : 'Former user') : 'No owner'
+  const long = Boolean(id && !name)
   const full = id ? `Owner: ${name ?? 'Former user'}` : 'No owner'
   if (editing && owners.canEdit) {
     return (
@@ -69,7 +77,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
           owners.onChange(job.id, e.target.value || null)
           setEditing(false)
         }}
-        className="min-h-[44px] max-w-[11rem] rounded-ui border border-gray-400 bg-white px-2 text-base text-[#2c2c2a]"
+        className="min-h-tap w-36 rounded-ui border border-surface-line bg-surface pl-2 text-ui-base text-ink"
       >
         <option value="">{owners.defaultOwnerId ? 'Company default' : 'No owner'}</option>
         {owners.people.map((p) => (
@@ -78,14 +86,14 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
       </select>
     )
   }
-  const cls = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-ui border px-3 text-base font-semibold ${id ? 'border-gray-400 bg-gray-100 text-[#2c2c2a]' : 'border-red-400 bg-red-50 text-red-900'}`
+  const cls = cn('inline-flex h-11 min-w-[44px] items-center justify-center rounded-box px-1 text-center text-ui-sm font-semibold', long && 'h-auto min-h-11 w-full leading-4', id ? 'bg-accent-soft text-accent' : 'bg-red-50 text-red-900')
   // No owner shows a dash under the "Owner" title (the title already says what is missing; aria-label says it in words).
   const shown = id ? label : '—'
   return (
-    <div className="flex flex-col items-center gap-0.5">
-      <span className="text-sm font-semibold leading-none text-[#2c2c2a]" aria-hidden="true">Owner</span>
+    <div className="flex w-12 flex-col items-center gap-1">
+      <span className="text-ui-sm leading-none text-ink-muted" aria-hidden="true">Owner</span>
       {owners.canEdit ? (
-        <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cls}>{shown}</button>
+        <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cn(cls, 'hover:ring-1 hover:ring-accent')}>{shown}</button>
       ) : (
         <span title={full} aria-label={full} data-testid="owner-chip" className={cls}>{shown}</span>
       )}
@@ -120,84 +128,92 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
     else router.push(`/ops/jobs/${job.id}`)
   }
   const inPanel = ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined
+  const action =
+    job.status === 'on_hold' ? (
+      <button type="button" onClick={() => ctx.onResume(job)} className={BUTTON}>Resume → {JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}</button>
+    ) : needsSchedule(job, group) ? (
+      <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
+    ) : group === 'to_collect' && !paid ? (
+      <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
+    ) : paid ? (
+      <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>Close out</Link>
+    ) : null
+  const certificate = group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status)
+  const flags = job.status === 'on_hold' || paid || aging.label || gap
   return (
-    <li data-job-id={job.id} data-stuck={stuck ? 'true' : undefined} onClick={openJob} className="flex cursor-pointer flex-col gap-2 px-3 py-3 hover:bg-gray-50 sm:flex-row sm:items-center sm:gap-4">
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-[#2c2c2a]">
-          <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="font-mono text-base font-semibold hover:underline">{job.priority === 'urgent' ? 'Urgent · ' : ''}{job.job_number}</Link>
-          <span className="text-base">{job.customer?.name || '—'}</span>
+    <ListRow
+      data-job-id={job.id}
+      data-stuck={stuck ? 'true' : undefined}
+      onClick={openJob}
+      chevron
+      leading={<OwnerChip job={job} owners={ctx.owners} />}
+      title={
+        <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="line-clamp-2 hover:underline">
+          {job.priority === 'urgent' ? 'Urgent · ' : ''}{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted">{job.job_number}</span>
+        </Link>
+      }
+      value={job.sale_amount ? formatMoney(job.sale_amount) : null}
+      actions={
+        action || certificate ? (
+          <>
+            {action}
+            {certificate ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={QUIET}>Email certificate</Link> : null}
+          </>
+        ) : null
+      }
+    >
+      <p className="line-clamp-2 break-words">{job.address_text}</p>
+      {job.scheduled_date ? (
+        <p className="flex flex-wrap items-center gap-x-3 text-ink">
+          <span className={overdue ? 'font-medium text-red-800' : ''}>{formatDate(job.scheduled_date)}</span>
+          <Link href={ctx.scheduleHref} className="-my-2 inline-flex min-h-tap items-center font-semibold text-accent hover:underline">Open schedule<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>
         </p>
-        <p className="truncate text-sm text-[#2c2c2a]">{job.address_text}</p>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#2c2c2a]">
-          {job.scheduled_date ? (
-            <>
-              <span className={overdue ? 'font-semibold text-red-800' : ''}>{formatDate(job.scheduled_date)}</span>
-              <Link href={ctx.scheduleHref} className="font-semibold text-brand-800 underline">Open schedule →</Link>
-            </>
-          ) : group === 'scheduled' || group === 'to_schedule' ? (
-            <span>Not scheduled</span>
-          ) : null}
-          {job.status === 'on_hold' ? <Badge tone="warning" className="font-semibold">On hold</Badge> : null}
-          {paid ? <Badge tone="success" className="font-semibold">Paid — close out</Badge> : null}
+      ) : group === 'scheduled' || group === 'to_schedule' ? (
+        <p>Not scheduled</p>
+      ) : null}
+      {flags ? (
+        <p className="flex flex-wrap items-center gap-2 pt-1">
+          {job.status === 'on_hold' ? <Badge tone="warning">On hold</Badge> : null}
+          {paid ? <Badge tone="success">Paid — close out</Badge> : null}
           {aging.label ? (
             aging.level === 'none' ? (
-              <span data-aging="none" className="font-semibold">{aging.label}</span>
+              <span data-aging="none" className="font-medium text-ink">{aging.label}</span>
             ) : (
-              <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'} className="font-semibold">{aging.label}</Badge>
+              <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'}>{aging.label}</Badge>
             )
           ) : null}
-          {gap ? <span className="font-semibold text-red-800">{gap}</span> : null}
+          {gap ? <span className="font-medium text-red-800">{gap}</span> : null}
         </p>
-        {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1" /> : null}
-      </div>
-      <div className="flex items-center justify-between gap-3 sm:justify-end">
-        <OwnerChip job={job} owners={ctx.owners} />
-        {job.sale_amount ? <p className="text-base font-semibold tabular-nums text-[#2c2c2a] sm:w-24 sm:text-right">{formatMoney(job.sale_amount)}</p> : <span className="hidden sm:block sm:w-24" />}
-      </div>
-      <div className="flex shrink-0 flex-col gap-2 sm:w-40">
-        {job.status === 'on_hold' ? (
-          <button type="button" onClick={() => ctx.onResume(job)} className={BUTTON}>Resume → {JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}</button>
-        ) : needsSchedule(job, group) ? (
-          <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
-        ) : group === 'to_collect' && !paid ? (
-          <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
-        ) : (
-          <Link href={`/ops/jobs/${job.id}`} onClick={paid ? undefined : inPanel} className={BUTTON}>{paid ? 'Close out' : 'Open'}</Link>
-        )}
-        {group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status) ? (
-          <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link>
-        ) : null}
-      </div>
-    </li>
+      ) : null}
+      {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1" /> : null}
+    </ListRow>
   )
 }
 
+/** Jobs in a row share one card; a builder's development keeps its own card between them. */
 function Rows({ jobs, group, ctx }: { jobs: OpsBoardJob[]; group: WorkGroupKey; ctx: WorkListContext }) {
+  const blocks: Array<{ key: string; jobs: OpsBoardJob[] } | Extract<ReturnType<typeof groupColumnByDevelopment<OpsBoardJob>>[number], { kind: 'development' }>> = []
+  for (const entry of groupColumnByDevelopment(jobs)) {
+    if (entry.kind !== 'job') { blocks.push(entry); continue }
+    const last = blocks[blocks.length - 1]
+    if (last && !('kind' in last)) last.jobs.push(entry.job)
+    else blocks.push({ key: entry.job.id, jobs: [entry.job] })
+  }
+  const card = (list: OpsBoardJob[], key: string) => (
+    <ListCard key={key}>
+      {list.map((job) => <WorkRow key={job.id} job={job} group={group} ctx={ctx} />)}
+    </ListCard>
+  )
   return (
-    <ul className="space-y-3">
-      {groupColumnByDevelopment(jobs).map((entry) =>
-        entry.kind === 'job' ? (
-          <li key={entry.job.id} className="rounded-ui border bg-white">
-            <ul><WorkRow job={entry.job} group={group} ctx={ctx} /></ul>
-          </li>
+    <div className="space-y-3">
+      {blocks.map((b) =>
+        'kind' in b ? (
+          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} renderJob={(job) => card([job], job.id)} />
         ) : (
-          <li key={entry.key}>
-            <DevelopmentGroupCard
-              name={entry.name}
-              builder={entry.builder}
-              customerId={entry.customerId}
-              jobs={entry.jobs}
-              forceOpen={ctx.filtering}
-              renderJob={(job) => (
-                <div key={job.id} className="rounded-ui border bg-white">
-                  <ul><WorkRow job={job} group={group} ctx={ctx} /></ul>
-                </div>
-              )}
-            />
-          </li>
+          card(b.jobs, b.key)
         )
       )}
-    </ul>
+    </div>
   )
 }
 
@@ -225,47 +241,57 @@ export function WorkList({
   const done = groups.find((g) => g.key === 'done')?.jobs ?? []
   return (
     <div className="space-y-6">
-      {showEmpty && open.length === 0 && done.length === 0 ? <div className="rounded-ui border bg-white p-6 text-center text-base text-[#2c2c2a]">No jobs match.</div> : null}
+      {showEmpty && open.length === 0 && done.length === 0 ? <EmptyState title="No jobs match." /> : null}
       {open.map((g) => (
         <section key={g.key} id={`work-group-${g.key}`} aria-labelledby={`work-group-h-${g.key}`} data-group={g.key} className="scroll-mt-20">
-          <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-baseline gap-2 text-lg font-semibold text-[#2c2c2a]">
+          <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-baseline gap-2 text-ui-lg font-semibold text-ink">
             {g.label}
-            <span data-testid="group-count" className="text-base font-medium tabular-nums">{g.jobs.length}</span>
+            <span data-testid="group-count" className="text-ui-sm font-normal tabular-nums text-ink-muted">{g.jobs.length}</span>
           </h2>
           <Rows jobs={g.jobs} group={g.key} ctx={ctx} />
         </section>
       ))}
+      {/* Nothing closed = nothing drawn, until someone taps the Done stage to ask. */}
+      {done.length > 0 || doneOlder > 0 || doneOpen ? (
       <details
         id="work-group-done"
         data-group="done"
         open={doneOpen}
         onToggle={(e) => onDoneToggle((e.currentTarget as HTMLDetailsElement).open)}
-        className="scroll-mt-20 rounded-ui border bg-white p-4"
+        className="group scroll-mt-20"
       >
-        <summary className="min-h-[44px] cursor-pointer select-none text-lg font-semibold text-[#2c2c2a]">
-          Done <span data-testid="group-count" className="text-base font-medium tabular-nums">{done.length}</span>
-          <span className="ml-2 text-sm font-normal">closed in the last 30 days{doneOlder > 0 ? ` · ${doneOlder} older, search to find them` : ''}</span>
+        <summary className="flex min-h-tap cursor-pointer select-none list-none flex-wrap items-center gap-x-2 text-ui-lg font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <ChevronDown aria-hidden="true" className="h-5 w-5 -rotate-90 text-ink-muted group-open:rotate-0" strokeWidth={1.75} />
+          Done <span data-testid="group-count" className="text-ui-sm font-normal tabular-nums text-ink-muted">{done.length}</span>
+          <span className="text-ui-sm font-normal text-ink-muted">closed in the last 30 days{doneOlder > 0 ? ` · ${doneOlder} older, search to find them` : ''}</span>
         </summary>
         {done.length === 0 ? (
-          <p className="mt-3 text-base text-[#2c2c2a]">No completed jobs found.</p>
+          <p className="mt-2 text-ui-base text-ink">No completed jobs found.</p>
         ) : (
-          <ul className="mt-3 divide-y">
-            {done.map((job) => (
-              <li key={job.id} data-job-id={job.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[#2c2c2a]"><Link href={`/ops/jobs/${job.id}`} onClick={ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined} className="font-mono text-base font-semibold hover:underline">{job.job_number}</Link> <span className="text-base">{job.customer?.name || '—'}</span></p>
-                  <p className="truncate text-sm text-[#2c2c2a]">{job.address_text}</p>
-                </div>
-                {job.sale_amount ? <p className="text-base font-semibold tabular-nums text-[#2c2c2a] sm:w-24 sm:text-right">{formatMoney(job.sale_amount)}</p> : null}
-                <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-                  {job.status === 'collected' ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link> : null}
-                  <Link href={`/ops/jobs/${job.id}`} onClick={ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined} className={BUTTON}>Open</Link>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <ListCard className="mt-2">
+            {done.map((job) => {
+              const open = ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined
+              return (
+                <ListRow
+                  key={job.id}
+                  data-job-id={job.id}
+                  title={<Link href={`/ops/jobs/${job.id}`} onClick={open} className="line-clamp-2 hover:underline">{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted">{job.job_number}</span></Link>}
+                  value={job.sale_amount ? formatMoney(job.sale_amount) : null}
+                  actions={
+                    <>
+                      <Button asChild variant="secondary"><Link href={`/ops/jobs/${job.id}`} onClick={open}>Open</Link></Button>
+                      {job.status === 'collected' ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={QUIET}>Email certificate</Link> : null}
+                    </>
+                  }
+                >
+                  <p className="line-clamp-2 break-words">{job.address_text}</p>
+                </ListRow>
+              )
+            })}
+          </ListCard>
         )}
       </details>
+      ) : null}
     </div>
   )
 }

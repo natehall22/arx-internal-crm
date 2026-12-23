@@ -171,6 +171,8 @@ export const DARK_LOOK: Readonly<Record<string, string>> = {
   '--theme-nav-bar': DARK.gold,
   '--theme-nav-active-bg': 'linear-gradient(95deg, rgba(214,171,90,0.17), rgba(214,171,90,0.024))',
   '--theme-nav-surface': 'dark',
+  '--theme-accent-ink': 'var(--theme-accent-ink-dark, #e5bb78)',
+  '--theme-accent-soft': 'var(--theme-accent-soft-dark, #31332c)',
 }
 
 export const LIGHT_ONLY_BOXES = ':is([data-light-only], .crew-skin)'
