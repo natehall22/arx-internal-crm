@@ -776,7 +776,7 @@ describe('structure: the wall stays intact except through this one door', () => 
   })
 
   test('hand-rolled-cookie / raw auth.getUser routes and pages (Known Redundancy 3b) never touch a support session, and are ALL on the refused list', () => {
-    const hand = sources(['app']).filter((f) => /\/(route\.ts|page\.tsx)$/.test(f) && /function (getSessionFromRequest|getAuthClient)\(|auth\.getUser\(|supabase-api-request-auth/.test(read(f)))
+    const hand = sources(['app']).filter((f) => /\/(route\.ts|page\.tsx)$/.test(f) && /function (getSessionFromRequest|getAuthClient)\(|auth\.getUser\(|getUserMfaChecked\(|supabase-api-request-auth/.test(read(f)))
     expect(hand.length).toBeGreaterThan(10)
     for (const f of hand) expect(read(f)).not.toMatch(/lib\/support|SUPPORT_COOKIE|arx_support/)
     const asRoute = (f: string) => '/' + f.replace(/^app\//, '').replace(/\/(route\.ts|page\.tsx)$/, '').split('/').filter((s) => !/^\(.*\)$/.test(s)).join('/')
