@@ -37,7 +37,7 @@ export default function PrintTasksView({ whoValue, whoLabel, allLabel, when, peo
         actions={<span className="print:hidden"><PrintReportButton /></span>}
         className="pb-2"
       />
-      <PrintFilterForm who={whoValue} when={when} allLabel={allLabel} people={people} />
+      <PrintFilterForm key={`${whoValue}:${when}`} who={whoValue} when={when} allLabel={allLabel} people={people} />
       <p className="mb-3 text-base text-[#111]">{formatDateWeekday(today)} · {rows.length} task{rows.length === 1 ? '' : 's'}{capped ? ' (first 500 — narrow the filter)' : ''}</p>
 
       {rows.length === 0 ? (
