@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { orgDb } from '@/lib/supabase/org-db'
-import { crewAccessClosedMany, crewAccessClosedNow } from '@/lib/crew-link'
+import { crewAccessClosedMany, crewAccessClosedNow } from '@/lib/crew-access-window'
 
 /**
  * Drawings (2026-12-22, Nathan): a builder's drawings, permit set and as-builts live in the EXISTING job Files
