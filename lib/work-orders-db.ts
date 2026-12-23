@@ -7,7 +7,7 @@ import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 /**
  * Service work orders (go-backs, repairs, warranty, punch list, inspections, service calls): the ONE place they are created,
  * have their status changed, get a comment, and are listed for a job. Job crews (trades) and service-plan visits are NOT
- * written here (`trade IS NULL` on every write, like the old row-level rules), they have their own tools.
+ * written here (`trade IS NULL` and `service_plan_id IS NULL` on every status change), they have their own tools.
  *
  * Moved off the browser 2026-12-23: the screens wrote these tables with the browser Supabase client, which never holds the
  * (httpOnly) session, so every call went as anon and failed. Every function takes the service client and the company id;
@@ -131,7 +131,7 @@ export async function createWorkOrder(admin: SupabaseClient, actor: WorkOrderAct
 
 /** Load one service work order (never a crew trade or a visit) of this company, or null. */
 async function loadServiceWorkOrder(admin: SupabaseClient, orgId: string, id: string) {
-  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id, status').eq('id', id).is('trade', null).maybeSingle()
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id, status').eq('id', id).is('trade', null).is('service_plan_id', null).maybeSingle()
   if (error) throw error
   return (data as { id: string; status: string } | null) ?? null
 }
@@ -171,6 +171,7 @@ export async function changeWorkOrderStatus(
     .update(updates)
     .eq('id', id)
     .is('trade', null)
+    .is('service_plan_id', null)
     .eq('status', from)
     .select('id')
   if (error) {

@@ -1,7 +1,8 @@
 import { categoryScopeOf, customerInScope, leadInScope } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
-import { requireAuthApi } from '@/lib/auth'
+import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -14,7 +15,8 @@ export async function GET() {
   let profile
   try {
     ;({ profile } = await requireAuthApi())
-  } catch {
+  } catch (e) {
+    if (e instanceof CompanyLookupUnavailableError) return companyLookupUnavailableResponse()
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const { data } = await createServiceClient().from('orgs').select('referral_bonus:settings->referral_bonus').eq('id', profile.org_id).maybeSingle()
@@ -31,7 +33,8 @@ export async function POST(request: NextRequest) {
   let profile
   try {
     ;({ profile } = await requireAuthApi())
-  } catch {
+  } catch (e) {
+    if (e instanceof CompanyLookupUnavailableError) return companyLookupUnavailableResponse()
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const body = (await request.json().catch(() => null)) as { referrer_type?: string; referrer_id?: string; referred_lead_id?: string; bonus_amount?: number } | null

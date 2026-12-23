@@ -154,7 +154,7 @@ export async function GET(request: NextRequest) {
         volume_bonuses: plan.volume_bonuses || [],
         is_manager_plan: plan.is_manager_plan || false,
         // Blank reads as OFF here (unchanged reading; pinned by comp-plan-personal-sales.test.ts). lib/comp-plan-version.ts reads blank
-        // as ON: the mismatch is KR-134 and waits for the owner's decision (it can change pay).
+        // as ON: the mismatch is KR-136 and waits for the owner's decision (it can change pay).
         personal_sales_enabled: plan.personal_sales_enabled || false,
         tiers: plan.tiers ?? null,
         // Legacy plan-tier overrides are not payroll-backed. Keep the response shape

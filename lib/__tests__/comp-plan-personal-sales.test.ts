@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
  * GET /api/user/comp-plan reads a BLANK comp_plans.personal_sales_enabled as OFF (false), as it always has. Pinned on purpose:
- * lib/comp-plan-version.ts reads blank as ON, and the mismatch (KR-134) waits for the owner's decision because it can change
+ * lib/comp-plan-version.ts reads blank as ON, and the mismatch (KR-136) waits for the owner's decision because it can change
  * what the dashboard and estimator show for pay. Do not change this reading without that decision.
  */
 import { NextRequest } from 'next/server'

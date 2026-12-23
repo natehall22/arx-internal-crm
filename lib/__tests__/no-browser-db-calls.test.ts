@@ -4,9 +4,12 @@
  * any database call from page code runs as anonymous and fails. A dozen screens were silently broken that way. This guard
  * fails on any new one:
  *   - lib/supabase/client.ts exports only `uploadToSignedUrl` (storage upload with a server-issued token, needs no session);
- *   - nothing else builds a browser Supabase client (`createBrowserClient`, or supabase-js `createClient` in a client file);
+ *   - a Supabase client (supabase-js `createClient`, anything from `@supabase/ssr`) is built only in server code: app/api/**,
+ *     a route handler, a server component, a 'use server' / `import 'server-only'` file, or the short SERVER_CLIENT_FILES
+ *     allowlist. So a plain helper file imported by a client screen cannot build one either, whatever its query looks like;
+ *   - client code never imports the server Supabase helpers;
  *   - no client code (a 'use client' file, or a hook under hooks/) calls `.rpc(` or a table query
- *     (`.from('table').select/insert/update/upsert/delete`).
+ *     (`.from(anything).select/insert/update/upsert/delete`, chains split over lines included).
  * Read and write through a server route instead (requireAuthApi + permission gate + orgDb / service client).
  */
 import { readFileSync, readdirSync, statSync } from 'fs'
@@ -33,8 +36,46 @@ const isClient = (f: { file: string; text: string }) => /^\s*(['"])use client\1/
 /** Client files that may build a supabase-js client for AUTH only (never a table): the reset-password page sets the session from the email link. */
 const AUTH_ONLY_CLIENTS = new Set(['app/reset-password/ResetPasswordForm.tsx'])
 
-const TABLE_QUERY = /\.from\(\s*['"`][A-Za-z0-9_]+['"`]\s*\)\s*\.(select|insert|update|upsert|delete)\s*\(/
-const RPC = /\.rpc\(\s*['"`]/
+// Any argument (a literal or a variable), any whitespace or line breaks between the calls.
+const TABLE_QUERY = /\.from\(\s*[^()]*?\s*\)\s*\.(select|insert|update|upsert|delete)\s*\(/
+const TABLE_QUERY_G = new RegExp(TABLE_QUERY.source, 'g')
+const RPC = /\.rpc\(/
+const RPC_G = /\.rpc\(/g
+const lineOf = (text: string, index: number) => text.slice(0, index).split('\n').length
+
+/**
+ * Non-API server files that build a Supabase client, each for a stated reason. Adding a file here needs a reason that holds:
+ * it must never be imported by client code (the import test below also checks the helpers).
+ */
+const SERVER_CLIENT_FILES = new Map<string, string>([
+  ['lib/auth.ts', 'session check (requireAuth / requireAuthApi), server only'],
+  ['lib/supabase-api-request-auth.ts', 'bearer-token check for API callers, server only'],
+  ['lib/supabase/active-session.ts', 'session lookup, server only'],
+  ['lib/supabase/server.ts', 'server client'],
+  ['lib/supabase/request-client.ts', 'per-request server client'],
+  ['lib/supabase/service.ts', 'service client'],
+  ['lib/supabase/client.ts', 'signed storage upload only (pinned by the first test)'],
+  ['app/reset-password/ResetPasswordForm.tsx', 'auth only: sets the session from the email link (pinned by the auth-only test)'],
+])
+const SERVER_HELPERS = /from\s*['"]@\/lib\/(?:auth|supabase-api-request-auth|supabase\/(?:server|service|request-client|active-session))['"]/
+
+/** Server code: API routes, route handlers, server components under app/, and files marked 'use server' or 'server-only'. */
+const isServerOnly = (f: { file: string; text: string }) =>
+  f.file.startsWith('app/api/') ||
+  /(^|\/)route\.tsx?$/.test(f.file) ||
+  /^\s*import\s+['"]server-only['"]/m.test(f.text) ||
+  /^\s*(['"])use server\1/m.test(f.text.slice(0, 400)) ||
+  (f.file.startsWith('app/') && /(^|\/)(page|layout|template|not-found|default|loading)\.tsx?$/.test(f.file) && !isClient(f))
+
+/** Builds a Supabase client: a value import of createClient from supabase-js (aliased too), a namespace / require / dynamic import of it, or anything from @supabase/ssr. */
+const BUILDS_CLIENT = [
+  /import\s*\{[^}]*\bcreateClient\b[^}]*\}\s*from\s*['"]@supabase\/supabase-js['"]/,
+  /import\s+\*\s+as\s+\w+\s+from\s*['"]@supabase\/supabase-js['"]/,
+  /(?:require|import)\(\s*['"]@supabase\/supabase-js['"]\s*\)/,
+  /from\s*['"]@supabase\/ssr['"]|(?:require|import)\(\s*['"]@supabase\/ssr['"]\s*\)/,
+  /\bcreateBrowserClient\b/,
+]
+const buildsClient = (text: string) => BUILDS_CLIENT.some((re) => re.test(text.replace(/import\s+type\s*\{[^}]*\}\s*from\s*['"][^'"]+['"]/g, '')))
 
 test('lib/supabase/client.ts exposes only the signed storage upload', () => {
   const src = readFileSync(path.join(ROOT, 'lib/supabase/client.ts'), 'utf8')
@@ -51,23 +92,29 @@ test('nothing imports the removed browser client', () => {
   expect(badImports).toEqual([])
 })
 
-test('no other file builds a browser Supabase client', () => {
-  const ssr = FILES.filter((f) => /createBrowserClient/.test(f.text)).map((f) => f.file)
-  expect(ssr).toEqual([])
-  const jsInClient = FILES.filter((f) => isClient(f) && /from\s*['"]@supabase\/supabase-js['"]/.test(f.text) && /\bcreateClient\b/.test(f.text) && !AUTH_ONLY_CLIENTS.has(f.file)).map((f) => f.file)
-  expect(jsInClient).toEqual([])
+test('a Supabase client is built only in server code or an allowlisted file', () => {
+  const bad = FILES.filter((f) => buildsClient(f.text) && !isServerOnly(f) && !SERVER_CLIENT_FILES.has(f.file)).map((f) => f.file)
+  expect(bad).toEqual([])
+  // createBrowserClient (@supabase/ssr) is never allowed, server or not.
+  expect(FILES.filter((f) => /\bcreateBrowserClient\b/.test(f.text)).map((f) => f.file)).toEqual([])
+  // Every allowlisted file still exists and still needs its entry.
+  for (const file of Array.from(SERVER_CLIENT_FILES.keys())) {
+    const f = FILES.find((x) => x.file === file)
+    expect([file, Boolean(f && buildsClient(f.text))]).toEqual([file, true])
+  }
+})
+
+test('client code never imports the server Supabase helpers', () => {
+  const bad = FILES.filter((f) => isClient(f) && SERVER_HELPERS.test(f.text)).map((f) => f.file)
+  expect(bad).toEqual([])
 })
 
 test('client code makes no table query or rpc call', () => {
   const bad: string[] = []
   for (const f of FILES) {
     if (!isClient(f)) continue
-    const lines = f.text.split('\n')
-    lines.forEach((line, i) => {
-      // Join a chained call split over two lines (`.from('x')\n  .select(`).
-      const joined = line + ' ' + (lines[i + 1] ?? '').trim()
-      if (TABLE_QUERY.test(joined) || RPC.test(line)) bad.push(`${f.file}:${i + 1}`)
-    })
+    for (const m of Array.from(f.text.matchAll(TABLE_QUERY_G))) bad.push(`${f.file}:${lineOf(f.text, m.index ?? 0)}`)
+    for (const m of Array.from(f.text.matchAll(RPC_G))) bad.push(`${f.file}:${lineOf(f.text, m.index ?? 0)}`)
   }
   expect(bad).toEqual([])
 })
@@ -87,4 +134,19 @@ test('the guard catches the patterns it bans (self-test)', () => {
   expect(RPC.test(`supabase.rpc('get_user_org_id')`)).toBe(true)
   expect(TABLE_QUERY.test(`Array.from(new Set(ids))`)).toBe(false)
   expect(TABLE_QUERY.test(`storage.from(bucket).uploadToSignedUrl(p, t, f)`)).toBe(false)
+  // A variable table name and a chain split over lines.
+  expect(TABLE_QUERY.test(`supabase.from(table).update({ a: 1 })`)).toBe(true)
+  expect(TABLE_QUERY.test(`supabase\n    .from('leads')\n    .select('id')`)).toBe(true)
+  // Client building: aliased, namespace, require, ssr; a type-only import is not.
+  expect(buildsClient(`import { createClient as mk } from '@supabase/supabase-js'`)).toBe(true)
+  expect(buildsClient(`import * as sb from '@supabase/supabase-js'`)).toBe(true)
+  expect(buildsClient(`const { createClient } = require('@supabase/supabase-js')`)).toBe(true)
+  expect(buildsClient(`import { createServerClient } from '@supabase/ssr'`)).toBe(true)
+  expect(buildsClient(`import type { SupabaseClient } from '@supabase/supabase-js'`)).toBe(false)
+  // Server zones.
+  expect(isServerOnly({ file: 'app/api/x/route.ts', text: '' })).toBe(true)
+  expect(isServerOnly({ file: 'app/x/page.tsx', text: '' })).toBe(true)
+  expect(isServerOnly({ file: 'app/x/page.tsx', text: "'use client'\n" })).toBe(false)
+  expect(isServerOnly({ file: 'lib/helper.ts', text: '' })).toBe(false)
+  expect(isServerOnly({ file: 'lib/helper.ts', text: "import 'server-only'\n" })).toBe(true)
 })
