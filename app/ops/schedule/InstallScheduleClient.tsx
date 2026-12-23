@@ -617,7 +617,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       />
 
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
       <ScheduleVisitPanel
         open={Boolean(panel.id?.startsWith('visit:'))}
         card={panelCard}

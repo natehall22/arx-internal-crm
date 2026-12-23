@@ -476,7 +476,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
         onClose={() => setSheet(null)}
       />
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
       <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={panelCard} crewName={panelCard ? shown?.crews.find((c) => c.id === panelCard.column)?.name ?? (panelCard.columnName || 'Not assigned') : ''} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && panelCard ? <ScheduleEdit cards={[panelCard]} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
     </div>
   )

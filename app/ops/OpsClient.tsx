@@ -48,6 +48,8 @@ interface OpsClientProps {
   jobOwners?: { people: Array<{ id: string; name: string }>; /** Named owners who are not in the picker (no longer active). */ others?: Array<{ id: string; name: string }>; defaultOwnerId: string | null }
   /** May change a job's owner (jobs:edit). */
   canEditJobs?: boolean
+  /** May edit customers (the PATCH /api/customers/[id] permission): the job panel offers "Add phone". */
+  canEditCustomer?: boolean
   /** "Stuck after N days" per stage (orgs.settings.workBoardTargets); left out = the defaults. */
   workBoardTargets?: WorkBoardTargets
   /** The company's time zone (orgs.timezone): "days in stage" and "today" are its calendar days. */
@@ -80,6 +82,7 @@ export default function OpsClient({
   viewerId = null,
   jobOwners = { people: [], others: [], defaultOwnerId: null },
   canEditJobs = false,
+  canEditCustomer = false,
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
   checklists = false,
@@ -341,6 +344,8 @@ export default function OpsClient({
     <div className="min-h-screen bg-gray-100">
       <Nav />
       <JobPanel
+        canEditJobs={canEditJobs}
+        canEditCustomer={canEditCustomer}
         jobId={panel.id}
         job={panelJob}
         tab={panel.tab}
