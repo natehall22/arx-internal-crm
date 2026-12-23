@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { fenceAllowsOrg } from '@/lib/company-host'
+import { getRequestHostFence } from '@/lib/company-host-server'
 
 const normalizeName = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase()
 
@@ -12,8 +14,9 @@ export async function POST(request: NextRequest, { params }: { params: { token: 
   if (!signedName || !consent) { redirectUrl.searchParams.set('error', 'Full name and electronic-signature consent are required.'); return NextResponse.redirect(redirectUrl, { status: 303 }) }
   const admin = createServiceClient()
   const tokenHash = createHash('sha256').update(params.token).digest('hex')
-  const { data: agreement } = await admin.from('employee_comp_agreements').select('id, status, token_expires_at, agreement_snapshot').eq('signing_token_hash', tokenHash).maybeSingle()
-  if (!agreement || agreement.status !== 'sent' || !agreement.token_expires_at || new Date(agreement.token_expires_at).getTime() < Date.now()) { redirectUrl.searchParams.set('error', 'This signing link is invalid, expired, or already used.'); return NextResponse.redirect(redirectUrl, { status: 303 }) }
+  const { data: agreement } = await admin.from('employee_comp_agreements').select('id, org_id, status, token_expires_at, agreement_snapshot').eq('signing_token_hash', tokenHash).maybeSingle()
+  // Opened on another company's web address: treated as not valid (host fence, like /pay; security audit L1).
+  if (!agreement || !fenceAllowsOrg(await getRequestHostFence(), agreement.org_id) || agreement.status !== 'sent' || !agreement.token_expires_at || new Date(agreement.token_expires_at).getTime() < Date.now()) { redirectUrl.searchParams.set('error', 'This signing link is invalid, expired, or already used.'); return NextResponse.redirect(redirectUrl, { status: 303 }) }
   const snapshot = agreement.agreement_snapshot as { employeeName?: string }
   if (!snapshot.employeeName || normalizeName(signedName) !== normalizeName(snapshot.employeeName)) { redirectUrl.searchParams.set('error', 'Typed signature must match the employee name shown on the agreement.'); return NextResponse.redirect(redirectUrl, { status: 303 }) }
   const signedIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null

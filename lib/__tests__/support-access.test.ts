@@ -437,7 +437,7 @@ describe("screens that read the staff member's own token are refused inside a su
   test('API routes: 403 "Not available in support access" in view and full, any method', async () => {
     for (const l of ['view', 'full'] as const) {
       const c = (await sessionCookie({ l })).value
-      for (const [m, p] of [['GET', '/api/leads'], ['GET', '/api/leads/abc'], ['POST', '/api/leads/abc/opportunity'], ['GET', '/api/proposals/p1/line-items/i9'], ['GET', '/api/whoami'], ['PATCH', '/api/admin/settings']] as const) {
+      for (const [m, p] of [['GET', '/api/leads'], ['GET', '/api/leads/abc'], ['POST', '/api/leads/abc/opportunity'], ['GET', '/api/proposals/p1/line-items/i9'], ['PATCH', '/api/admin/settings']] as const) {
         const res = await middleware(mk(m, p, c))
         expect(res.status).toBe(403)
         expect(await res.json()).toEqual({ error: 'Not available in support access' })

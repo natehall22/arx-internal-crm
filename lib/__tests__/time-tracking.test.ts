@@ -182,9 +182,17 @@ describe('taps', () => {
   })
 
   it('uses phone time; corrects and flags a phone clock that is off', () => {
-    const ok = resolveTapTime({ at: '2026-06-10T14:00:00.000Z', deviceNow: now.toISOString() }, now)
-    expect('at' in ok && ok.at.toISOString()).toBe('2026-06-10T14:00:00.000Z')
+    const ok = resolveTapTime({ at: '2026-06-10T14:50:00.000Z', deviceNow: now.toISOString() }, now)
+    expect('at' in ok && ok.at.toISOString()).toBe('2026-06-10T14:50:00.000Z')
     expect('flag' in ok && ok.flag).toBeNull()
+    // Sent an hour after its time (offline queue, or a matching deviceNow hiding a backdate): kept, flagged.
+    const late = resolveTapTime({ at: '2026-06-10T14:00:00.000Z', deviceNow: now.toISOString() }, now)
+    expect('flag' in late && late.flag).toMatch(/Came in 1 h after its time/)
+    // The crew link's cap refuses past it; signed in (no cap) only the 7-day limit applies.
+    expect(resolveTapTime({ at: '2026-06-08T14:00:00.000Z', deviceNow: now.toISOString() }, now, { maxBackdateHours: 36 })).toMatchObject({ code: 'over_cap', error: 'That tap is more than 36 hours old — ask the office to add the time.' })
+    // The office applying a held tap: no age limit at all.
+    expect(resolveTapTime({ at: '2026-05-01T14:00:00.000Z', deviceNow: now.toISOString() }, now, { maxBackdateHours: 36, officeApplied: true })).toHaveProperty('at')
+    expect(resolveTapTime({ at: '2026-06-08T14:00:00.000Z', deviceNow: now.toISOString() }, now, { maxBackdateHours: null })).toHaveProperty('at')
     // Phone 10 minutes fast: the tap moves back 10 minutes and is flagged.
     const fast = resolveTapTime({ at: '2026-06-10T14:10:00.000Z', deviceNow: '2026-06-10T15:10:00.000Z' }, now)
     expect('at' in fast && fast.at.toISOString()).toBe('2026-06-10T14:00:00.000Z')

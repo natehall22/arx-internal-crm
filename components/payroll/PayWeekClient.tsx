@@ -156,6 +156,7 @@ export default function PayWeekClient() {
   const waitingNeeds = openNeeds.filter((n) => n.kind !== 'minimum')
   const missingHours = week.needs.filter((n): n is Extract<PayWeekNeed, { kind: 'hours' }> => n.kind === 'hours')
   const noRateWarnings = week.warnings.filter((w) => w.code === 'clock_no_rate')
+  const clockLookWarnings = week.warnings.filter((w) => w.code === 'clock_needs_look')
   const csvHref = `${API}/csv?period=${week.period.id}`
 
   return (
@@ -215,7 +216,7 @@ export default function PayWeekClient() {
               <li key={i} className="px-4 py-3"><Need n={n} onHours={async (userId, hrs) => { try { await post('hours', { periodId: week.period.id, userId, regularHours: hrs }); toast.success('Hours added'); await load() } catch (e) { toast.error((e as Error).message) } }} onBonus={async (id) => { if (bonusBusy) return; setBonusBusy(true); try { await post('bonus', { id, periodId: week.period.id, action: 'approve' }); await load() } catch (e) { toast.error((e as Error).message) } finally { setBonusBusy(false) } }} onLater={(id) => setLater((l) => ({ ...l, [id]: true }))} onReply={async (id, reply) => { try { await post('dispute', { id, action: 'reply', reply }); toast.success('Sent'); await load() } catch (e) { toast.error((e as Error).message) } }} onDisputeFix={(d) => { setFixDispute(d.id); setFixUser(d.userId); setFixAmount(''); setFixDir(null); setFixReason(''); setFixing(true) }} onMinimum={async (userId, met) => { try { await post('minimum', { periodId: week.period.id, userId, met }); await load() } catch (e) { toast.error((e as Error).message) } }} /></li>
             ))}
             {week.warnings.map((w, i) => (
-              <li key={`w${i}`} className="px-4 py-3 text-ui-base text-ink">{w.text}{w.href ? <> <Link href={w.href} className="font-semibold text-brand-700 underline">Set the pay rate</Link></> : null}</li>
+              <li key={`w${i}`} className="px-4 py-3 text-ui-base text-ink">{w.text}{w.href ? <> <Link href={w.href} className="font-semibold text-brand-700 underline">{w.linkText ?? 'Set the pay rate'}</Link></> : null}</li>
             ))}
           </ul>
           {Object.keys(later).length ? <p className="px-4 pb-3 text-ui-sm text-ink-muted">Skipped bonuses wait for next week.</p> : null}
@@ -337,6 +338,12 @@ export default function PayWeekClient() {
             <div className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink">
               <ul className="space-y-1">{noRateWarnings.map((w, i) => <li key={i}>{w.text}</li>)}</ul>
               <Link href="/admin/comp-plans" className="font-semibold text-brand-700 underline">Set the pay rate</Link>
+            </div>
+          ) : null}
+          {clockLookWarnings.length ? (
+            <div className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink">
+              <ul className="space-y-1">{clockLookWarnings.map((w, i) => <li key={i}>{w.text}</li>)}</ul>
+              <Link href="/admin/time" className="font-semibold text-brand-700 underline">Check them</Link>
             </div>
           ) : null}
           <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">

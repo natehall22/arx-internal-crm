@@ -4,6 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
+import { checkStoredUpload } from '@/lib/storage-head'
 import { newDocumentInsert } from '@/lib/files/documents'
 
 export const runtime = 'nodejs'
@@ -90,6 +91,14 @@ export async function POST(
       )
     }
 
+    // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
+    const content = await checkStoredUpload(supabase, FILES_BUCKET, found.storagePath, 'document', mimeType || found.mimeType)
+    if (!content.ok) {
+      if (content.reason === 'unreadable') return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
+      return NextResponse.json({ error: 'That kind of file can’t be uploaded here.' }, { status: 400 })
+    }
+
     const documentPayload = newDocumentInsert({
       orgId: profile.org_id,
       jobId,
@@ -100,7 +109,7 @@ export async function POST(
       storagePath: found.storagePath,
       filename: found.displayFilename,
       fileSize: found.size ?? fileSize,
-      mimeType: mimeType || found.mimeType,
+      mimeType: content.mime,
       category: 'cost_attachment',
       title: null,
       description: null,

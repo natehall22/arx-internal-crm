@@ -5,6 +5,19 @@ import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { waitForFailureTarget } from '@/lib/login-refusal-timing'
 import {
+  KNOWN_DEVICE_COOKIE_PATH,
+  KNOWN_DEVICE_MAX_AGE_SECONDS,
+  clearLoginFailures,
+  issueKnownDevice,
+  knownDeviceCookieName,
+  loginLockedFor,
+  loginLockedMessage,
+  loginThrottleKeys,
+  readKnownDevice,
+  recordLoginFailure,
+} from '@/lib/login-throttle'
+import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
+import {
   COMPANY_CODE_HEADER,
   RESOLVED_LOOKUPS_HEADER,
   fenceAllowsOrg,
@@ -67,6 +80,15 @@ export async function POST(req: NextRequest) {
     return await loginError(fence.reason === 'lookup_error' ? UNAVAILABLE_LOGIN_ERROR : GENERIC_LOGIN_ERROR)
   }
 
+  // Database-backed throttle per account + address, account and address (lib/login-throttle.ts; fails open before its
+  // migration). A locked key is refused before the password is checked, with the same words for every account. From a
+  // known device (signed cookie from an earlier sign-in) only that device's own key can refuse.
+  const throttleDb = createServiceClient()
+  const deviceId = readKnownDevice(req.cookies.get(knownDeviceCookieName(email))?.value, email)
+  const throttleKeys = loginThrottleKeys(email, clientIpFromRequest(req), deviceId)
+  const lockedFor = await loginLockedFor(throttleDb, throttleKeys)
+  if (lockedFor > 0) return await loginError(loginLockedMessage(lockedFor))
+
   // Use regular supabase-js client for auth (not SSR)
   const supabase = createClient(supabaseUrl, supabaseKey, {
     auth: {
@@ -83,6 +105,8 @@ export async function POST(req: NextRequest) {
 
   if (error || !data.session) {
     console.log('LOGIN error:', error?.message || 'No session')
+    // A wrong password counts; an outage or Supabase's own rate limit does not (it says nothing about the password).
+    if (error && error.status !== 429 && !(typeof error.status === 'number' && error.status >= 500)) await recordLoginFailure(throttleDb, throttleKeys)
     return await loginError(error?.status === 429 ? RATE_LIMITED_LOGIN_ERROR : GENERIC_LOGIN_ERROR)
   }
 
@@ -108,12 +132,16 @@ export async function POST(req: NextRequest) {
     console.log('LOGIN refused:', why, data.session!.user.id)
     // Revoke only the session just created (scope 'local'), never the user's other devices.
     await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+    // Counted like a wrong password, so the throttle can't tell an attacker which refusals had the right password.
+    await recordLoginFailure(throttleDb, throttleKeys)
     return await loginError(GENERIC_LOGIN_ERROR)
   }
   if (fence.kind === 'org' && (profileReadFailed || !fenceAllowsOrg(fence, profile?.org_id))) {
     return await refuse('account is not in this company')
   }
   if (profile?.active === false) return await refuse('account disabled')
+
+  await clearLoginFailures(throttleDb, throttleKeys)
 
   // Build redirect URL
   const redirectUrl = new URL(req.url)
@@ -123,6 +151,12 @@ export async function POST(req: NextRequest) {
 
   // CREATE RESPONSE
   const res = NextResponse.redirect(redirectUrl, { status: 303 })
+
+  // This browser is now a known device for this account (renewed each sign-in; sent only to this route).
+  const device = issueKnownDevice(email, deviceId)
+  if (device) {
+    res.cookies.set(device.name, device.value, { path: KNOWN_DEVICE_COOKIE_PATH, httpOnly: true, secure: req.url.startsWith('https'), sameSite: 'lax', maxAge: KNOWN_DEVICE_MAX_AGE_SECONDS })
+  }
 
   // Get project ref from URL for cookie name
   const projectRef = new URL(supabaseUrl).hostname.split('.')[0]

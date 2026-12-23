@@ -85,6 +85,8 @@ function seed() {
   }
 }
 
+// The stored file's bytes are a PDF (lib/storage-head.ts reads them over the network).
+jest.mock('@/lib/storage-head', () => ({ checkStoredUpload: async () => ({ ok: true, mime: 'application/pdf' }) }))
 jest.mock('@/lib/threads/api', () => {
   const actual = jest.requireActual('@/lib/threads/api')
   return {

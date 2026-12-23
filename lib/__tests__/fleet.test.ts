@@ -6,6 +6,8 @@
  * anywhere, "Before you roll" machine matching, add several, swap, and the Today lines.
  */
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
+// The stored picture's bytes (lib/storage-head.ts reads them over the network): FAKE_HEADS per path.
+jest.mock('@/lib/storage-head', () => jest.requireActual('@/lib/test-helpers/storage-head-fake').fakeStorageHead)
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => false }))
 jest.mock('@/lib/today-crews', () => ({
   loadCrewWork: async () => ({
@@ -25,6 +27,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { beforeYouRoll, crewDueSoon, dueItems, fleetStatus, guessKind, KIND_FIELDS, parseEquipmentInput, parseLogInput, parseSeveral, swapCandidate, type CrewGear, type FleetFacts } from '@/lib/equipment'
 import { assignManyEquipment, createSeveralEquipment, ensureEquipmentServiceTasks, fleetTaskId, fleetTaskItems, listEquipment, serviceTaskId, updateEquipment, type StockActor } from '@/lib/equipment-db'
+import { FAKE_HEADS } from '@/lib/test-helpers/storage-head-fake'
 import { addEquipmentLog, attachProblemPhoto, crewAllGood, crewReportProblem, ensureProblemTasks, listEquipmentLogs, loadCrewChecks, loadCrewFleet, loadFleetNeedsYou, registerProblemPhoto } from '@/lib/equipment-logs-db'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
@@ -280,6 +283,7 @@ describe('crew phone', () => {
     // Before the report arrives: the upload may start; recording waits for the report.
     expect(await registerProblemPhoto(a, ORG, TRAILER, tap, { crewSubId: CREW_A, userId: null })).toMatchObject({ photoId: tap, storagePath: `${ORG}/equipment/${TRAILER}/${tap}.jpg` })
     files[`${ORG}/equipment/${TRAILER}/${tap}.jpg`] = { size: 900_000, mimetype: 'image/jpeg' }
+    FAKE_HEADS[`${ORG}/equipment/${TRAILER}/${tap}.jpg`] = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
     expect(await attachProblemPhoto(a, ORG, TRAILER, tap)).toBe('no_row')
     await crewReportProblem(a, crewA, { tapId: tap, equipmentId: TRAILER, canUse: true, note: 'flat tire', photo: true }, TODAY, NOW)
     expect(db.tables.equipment_logs[0].photo_path).toBeUndefined()
@@ -293,6 +297,13 @@ describe('crew phone', () => {
     files[`${ORG}/equipment/${TRAILER}/${big}.jpg`] = { size: 40_000_000, mimetype: 'image/jpeg' }
     expect(await attachProblemPhoto(a, ORG, TRAILER, big)).toBe('bad')
     expect(files[`${ORG}/equipment/${TRAILER}/${big}.jpg`]).toBeUndefined()
+    // An SVG named .jpg and claimed as image/jpeg is refused by its bytes and removed.
+    const svg = id(823)
+    await crewReportProblem(a, crewA, { tapId: svg, equipmentId: TRAILER, canUse: true }, TODAY, NOW)
+    files[`${ORG}/equipment/${TRAILER}/${svg}.jpg`] = { size: 900, mimetype: 'image/jpeg' }
+    FAKE_HEADS[`${ORG}/equipment/${TRAILER}/${svg}.jpg`] = new Uint8Array(Array.from('<svg onload="x()"/>').map((c) => c.charCodeAt(0)))
+    expect(await attachProblemPhoto(a, ORG, TRAILER, svg)).toBe('bad')
+    expect(files[`${ORG}/equipment/${TRAILER}/${svg}.jpg`]).toBeUndefined()
   })
 
   test('a resend still makes the Task if the first try lost it; the morning sweep catches any left', async () => {

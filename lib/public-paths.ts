@@ -45,11 +45,30 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     pathname.startsWith('/_next/') ||
     pathname === '/favicon.ico' ||
     pathname === '/manifest.webmanifest' || // the company's home-screen app (name + icon only; browsers fetch it without the session)
-    pathname.endsWith('.json') ||
-    pathname.endsWith('.js') ||
-    pathname.endsWith('.png') ||
-    pathname.endsWith('.ico') ||
-    pathname.endsWith('.svg') ||
-    pathname.endsWith('.css')
+    isPublicStaticFile(pathname)
   )
+}
+
+/**
+ * The static files in `public/` (security audit L8): an explicit list, never "anything ending in .json / .js / .png",
+ * which would make a future page at `/<anything>.json` skip the session check. A new file in public/ goes here (top-level
+ * name) or under one of the folders below; `lib/__tests__/public-paths.test.ts` fails if one is missing.
+ */
+export const PUBLIC_STATIC_FILES: readonly string[] = [
+  '/manifest.json',
+  '/canvass-manifest.json',
+  '/crew-sw.js',
+  '/canvass-sw.js',
+  '/icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-icon.png',
+]
+export const PUBLIC_STATIC_FOLDERS: readonly string[] = ['/brand/', '/canvass-icons/', '/whats-new/']
+const STATIC_SUFFIX = /\.(json|js|mjs|png|jpe?g|webp|ico|svg|css)$/i
+
+function isPublicStaticFile(pathname: string): boolean {
+  if (PUBLIC_STATIC_FILES.includes(pathname)) return true
+  // A folder of plain static files: one more path segment, a static suffix, no dot-dot.
+  return PUBLIC_STATIC_FOLDERS.some((f) => pathname.startsWith(f) && STATIC_SUFFIX.test(pathname) && !pathname.includes('..'))
 }

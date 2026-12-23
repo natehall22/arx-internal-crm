@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { customerDocumentFolder, isCustomerDocumentCategory } from '@/lib/customer-documents'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
+import { checkStoredUpload } from '@/lib/storage-head'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { loadProperty } from '@/lib/properties-db'
@@ -39,6 +40,13 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
   const found = await findStorageObjectByRecordPrefix(ctx.admin, FILES_BUCKET, customerDocumentFolder(ctx.viewer.orgId, params.id), documentId)
   if (!found) return NextResponse.json({ error: 'Upload not found in storage. Try uploading again.' }, { status: 400 })
+  // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
+  const content = await checkStoredUpload(ctx.admin, FILES_BUCKET, found.storagePath, 'document', found.mimeType ?? (typeof body?.mime_type === 'string' ? body.mime_type : null))
+  if (!content.ok) {
+    if (content.reason === 'unreadable') return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+    await ctx.admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    return NextResponse.json({ error: 'That kind of file can’t be uploaded here.' }, { status: 400 })
+  }
 
   const insert = newDocumentInsert({
     orgId: ctx.viewer.orgId,
@@ -47,7 +55,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     storagePath: found.storagePath,
     filename: found.displayFilename,
     fileSize: found.size ?? (typeof body?.file_size === 'number' ? body.file_size : null),
-    mimeType: found.mimeType ?? (typeof body?.mime_type === 'string' ? body.mime_type : null),
+    mimeType: content.mime,
     category,
     title,
     uploadedBy: ctx.profile.id,

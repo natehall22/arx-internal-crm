@@ -65,6 +65,12 @@ export function isCrewLinkExpired(scheduledDate: string, installDays: unknown, t
   return todayYmd > addDaysToDateOnly(lastDay, CREW_LINK_GRACE_DAYS)
 }
 
+/** The request's host fence allows this company (lazy: keeps next/headers out of every importer's tests). */
+async function crewLinkOnThisHost(orgId: string): Promise<boolean> {
+  const [{ fenceAllowsOrg }, { getRequestHostFence }] = await Promise.all([import('@/lib/company-host'), import('@/lib/company-host-server')])
+  return fenceAllowsOrg(await getRequestHostFence(), orgId)
+}
+
 export async function resolveCrewLink(admin: SupabaseClient, token: string): Promise<CrewLinkResult> {
   if (!TOKEN_RE.test(token)) return { ok: false, reason: 'invalid', orgId: null }
 
@@ -77,6 +83,8 @@ export async function resolveCrewLink(admin: SupabaseClient, token: string): Pro
   if (!trade || !trade.job_id || !trade.scheduled_date || !trade.assigned_sub_id || trade.status === 'cancelled') {
     return { ok: false, reason: 'invalid', orgId: trade?.org_id ?? null }
   }
+  // Opened on another company's web address: not a link here (host fence, like /pay and /m; security audit L1). Says nothing about the company.
+  if (!(await crewLinkOnThisHost(trade.org_id))) return { ok: false, reason: 'invalid', orgId: null }
 
   const { data: job } = await admin
     .from('production_jobs')

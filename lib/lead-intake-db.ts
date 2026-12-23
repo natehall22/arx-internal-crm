@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { DEFAULT_FORM_DAILY_CAP, LEAD_FORM_RATE_LIMIT, LEAD_FORM_RATE_WINDOW_MS, normalizeService, readLeadIntakeSettings, readRouting, readServiceOptions, routeLeadCandidates, type LeadRouting } from '@/lib/lead-intake'
 import { resolveCompanyRecipient, type CompanyRecipient } from '@/lib/company-recipient'
-import { consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
+import { takeSharedAttempt } from '@/lib/db-rate-limit'
 
 /**
  * Whose turn is it? One SQL call (`lead_routing_next`, migration 202611230020) locks the pointer row, picks the next ACTIVE
@@ -113,14 +113,8 @@ export async function takeLeadFormAttempt(
     { key: `leadform-day:${input.sourceId}`, limit: cap, seconds: 86_400 },
   ]
   for (const t of tries) {
-    const { data, error } = await admin.rpc('portal_take_attempt', { p_key: t.key, p_limit: t.limit, p_window_seconds: t.seconds })
-    if (error) {
-      console.error('lead form rate limit: database counter unavailable, using the in-memory one', error.message)
-      const mem = consumePublicEstimateRateLimit({ key: t.key, limit: t.limit, windowMs: t.seconds * 1000, now: input.now })
-      if (!mem.ok) return { ok: false, retryAfterSec: mem.retryAfterSec }
-      continue
-    }
-    if (data === false) return { ok: false, retryAfterSec: t.seconds }
+    const r = await takeSharedAttempt(admin, t, { now: input.now, label: 'lead form rate limit' })
+    if (!r.ok) return r
   }
   return { ok: true }
 }
