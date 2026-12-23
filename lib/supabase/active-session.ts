@@ -5,12 +5,12 @@
  * SUPPORT_OWN_TOKEN_ROUTES) call `getActiveSessionUser` in place of `auth.getUser(token)`, so a deactivated person, or a person
  * of another company on this address, gets 401 there too (security audit 2026-12-22, M3).
  *
- * Kept out of lib/auth.ts on purpose: those routes are tested in node jest, which cannot load lib/auth.ts (next/navigation).
+ * Kept out of lib/auth.ts on purpose: those routes are tested in node jest, which cannot load lib/auth.ts (next/navigation). No
+ * next/server import here either: cron and db libs load this module (through lib/auth.ts importers) in node-env jest.
  */
 import { createClient, type User as AuthUser } from '@supabase/supabase-js'
-import { NextResponse } from 'next/server'
 
-import { COMPANY_LOOKUP_UNAVAILABLE, fenceAllowsOrg, type CompanyFence } from '@/lib/company-host'
+import { fenceAllowsOrg, type CompanyFence } from '@/lib/company-host'
 import { getRequestCompanyFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -42,13 +42,8 @@ export async function sessionUserRefusal(userId: string): Promise<ProfileGateRef
   }
 }
 
-/** `unavailable` = the company lookup failed: answer 503 (`companyLookupUnavailableResponse`), never 401, like requireAuthApi. */
+/** `unavailable` = the company lookup failed: answer 503 (`companyLookupUnavailableResponse`, lib/supabase/company-unavailable-response.ts), never 401, like requireAuthApi. */
 export type ActiveSessionUserResult = { data: { user: AuthUser | null }; error: { message: string } | null; unavailable?: boolean }
-
-/** The same 503 middleware and requireAuthApi callers give when the company lookup is down (clients keep the session and retry). */
-export function companyLookupUnavailableResponse(): NextResponse {
-  return NextResponse.json({ error: 'Temporarily unavailable', code: COMPANY_LOOKUP_UNAVAILABLE }, { status: 503 })
-}
 
 /**
  * Same answer shape as `supabase.auth.getUser(token)`, plus the active check and the company fence: `user` is null (with an

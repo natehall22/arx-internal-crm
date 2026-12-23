@@ -1,5 +1,6 @@
 import { insertOpportunityRow } from '@/lib/new-deal'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { NextRequest, NextResponse } from 'next/server'

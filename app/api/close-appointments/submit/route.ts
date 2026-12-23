@@ -1,5 +1,6 @@
 import { dealHiddenFrom, limitCol } from '@/lib/category-scope'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'

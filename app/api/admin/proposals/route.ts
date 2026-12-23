@@ -1,5 +1,6 @@
 import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-list-access'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'

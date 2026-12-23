@@ -1,5 +1,6 @@
 import { calendarSendUpdates } from '@/lib/demo-org'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { dealHiddenFrom, limitCol } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'

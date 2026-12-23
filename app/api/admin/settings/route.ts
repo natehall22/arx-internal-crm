@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { settingsForBrowser } from '@/lib/org-settings-browser'
 import { demoLockedFeatureIn, demoRefusalText, isDemoOrg } from '@/lib/demo-org'
 import { createClient } from '@supabase/supabase-js'

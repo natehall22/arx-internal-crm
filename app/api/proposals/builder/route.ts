@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { dealHiddenFrom, proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { createClient } from '@supabase/supabase-js'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'

@@ -1,5 +1,6 @@
 import { limitCol } from '@/lib/category-scope'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { APPT_LIST_CAP } from '@/lib/appointment-tiles'
 import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'

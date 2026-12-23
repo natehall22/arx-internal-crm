@@ -1,5 +1,6 @@
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { insertOpportunityRow } from '@/lib/new-deal'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { PRODUCT_NAME } from '@/lib/product'

@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 import { NextRequest, NextResponse } from 'next/server'
-import { companyLookupUnavailableResponse, getActiveSessionUser } from '@/lib/supabase/active-session'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { saveGoogleConnection } from '@/lib/google-calendar'
 import { connectFailureCode } from '@/lib/calendar/switch-guard'

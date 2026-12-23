@@ -1,5 +1,6 @@
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
-import { companyLookupUnavailableResponse, sessionUserRefusal } from '@/lib/supabase/active-session'
+import { sessionUserRefusal } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { NextRequest, NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServerClient } from '@/lib/supabase/server'
