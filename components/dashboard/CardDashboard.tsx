@@ -1,11 +1,13 @@
 import Link from 'next/link'
 
-import CardGrid, { EmptyNumbersLine, TileNumber } from '@/components/dashboard/CardGrid'
+import CardGrid, { MoreNumbers, TileNumber } from '@/components/dashboard/CardGrid'
 import CompanyCockpit, { type CompanyEditor } from '@/components/dashboard/CompanyCockpit'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { emptyFor } from '@/lib/home-actions'
-import { SHORT_LABELS } from '@/lib/today-cards'
-import { foldEmptyCards, formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
+import type { HomeShortcut } from '@/lib/home-shortcuts'
+import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
+import { SHORT_LABELS, TODAY_CARD_HREF } from '@/lib/today-cards'
+import { foldEmptyCards, formatCardValue, splitPlainNumbers, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import type { UiTone } from '@/lib/company-look'
 import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
 
@@ -37,6 +39,7 @@ export function tickerTile(t: TileData): StatTile {
   return {
     key: t.key,
     label: t.label,
+    ...(TODAY_CARD_HREF[t.key] ? { href: TODAY_CARD_HREF[t.key] } : {}),
     value: t.value === null ? null : formatCardValue(t.display, t.value),
     // The number counts up from 0 on every open (the text above is what it ends on).
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
@@ -52,7 +55,7 @@ export function tickerTile(t: TileData): StatTile {
   }
 }
 
-export default function CardDashboard({ cards, canEdit, emptyStart = false, tone = 'plain', filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, editor = null }: {
+export default function CardDashboard({ cards, canEdit, emptyStart = false, tone = 'plain', filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, editor = null, shortcuts = [] }: {
   firstName: string
   cards: CardData[]
   canEdit: boolean
@@ -66,9 +69,12 @@ export default function CardDashboard({ cards, canEdit, emptyStart = false, tone
   showFilters?: boolean
   /** Customize dashboard on the page: the company's whole card list (owners and admins; null = no button). */
   editor?: CompanyEditor | null
+  /** The person's daily places (moved from Today). */
+  shortcuts?: HomeShortcut[]
 }) {
   const { shown, empty } = foldEmptyCards(cards)
-  const { tickers, rest } = splitTickers(shown)
+  const { tickers, rest: afterTop } = splitTickers(shown)
+  const { numbers, rest } = splitPlainNumbers(afterTop)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8" data-focus={filters.focus || undefined}>
       <CompanyCockpit
@@ -88,11 +94,12 @@ export default function CardDashboard({ cards, canEdit, emptyStart = false, tone
         </div>
       ) : (
         <>
-          <EmptyNumbersLine items={empty} />
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
-          {rest.length > 0 ? <CardGrid cards={rest} tone={tone} /> : null}
+          {rest.length > 0 ? <div className="mb-4 sm:mb-6"><CardGrid cards={rest} tone={tone} /></div> : null}
+          <MoreNumbers numbers={numbers} empty={empty} />
         </>
       )}
+      {filters.focus ? null : <DashboardShortcuts items={shortcuts} />}
     </div>
   )
 }

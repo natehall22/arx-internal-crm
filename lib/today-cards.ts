@@ -15,6 +15,7 @@
 import type { StatTile } from '@/components/ui/stat-tiles'
 import {
   DASHBOARD_CARDS,
+  cardsOfferedTo,
   dashboardCardByKey,
   formatCardValue,
   isClassicCard,
@@ -23,6 +24,8 @@ import {
   type CardData,
   type DashboardAudience,
   type DashboardCard,
+  savedSinceMove,
+  type ResolvedDashboard,
 } from '@/lib/dashboard-cards'
 import { emptyFor } from '@/lib/home-actions'
 import { DASHBOARD_ROLES, type DashboardRole } from '@/lib/dashboard-roles'
@@ -82,6 +85,41 @@ export function earlierTodayCards(role: TodayRole, ownerTiles: readonly string[]
     ? ownerTiles.flatMap((k) => (PROFILE_TILE_CARD[k] && !(k === 'unpaid-invoices' && role === 'sales') ? [PROFILE_TILE_CARD[k]] : []))
     : role === 'ops' ? ['sales-week'] : ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week']
   return Array.from(new Set([...old, ...EARLIER_NEW_CARDS[role]]))
+}
+
+/** The cockpit's charts, for the roles that see the job board. */
+const COCKPIT_CHARTS: Record<TodayRole, readonly string[]> = { owner: ['production-progress', 'work-distribution'], ops: ['production-progress', 'work-distribution'], sales: [] }
+/** A card whose number another card already says (never drawn twice): the total line of the quotes list, the count under what is owed. */
+const SAID_BY: Readonly<Record<string, string>> = { 'open-pipeline': 'my-quotes-out', 'unpaid-count': 'unpaid-overdue' }
+
+/** Every number Today showed this role before it moved to the Dashboard (Nathan 2026-12-23), the owner's own Today list included. */
+export function movedToDashboard(role: TodayRole, orgSettings: unknown, ownerTiles: readonly string[] | null | undefined): string[] {
+  const moved = [...todayCardKeys(role, readTodaySettings(orgSettings), ownerTiles), ...earlierTodayCards(role, ownerTiles)]
+  return Array.from(new Set(moved)).filter((k) => k !== 'operations-pulse')
+}
+
+/**
+ * The cards a Dashboard still lacks: the charts and what moved off Today, cut to what this viewer may see (`allowed`) and without a
+ * number another card on the page already says. Added when the page is drawn, never written over a saved layout. Pure.
+ */
+export function dashboardExtras(role: TodayRole, orgSettings: unknown, ownerTiles: readonly string[] | null | undefined, base: readonly string[], allowed: ReadonlySet<string>): string[] {
+  const moved = movedToDashboard(role, orgSettings, ownerTiles)
+  const panel = moved.filter((k) => k === 'financial-performance')
+  const wanted = [...COCKPIT_CHARTS[role], ...panel, ...moved.filter((k) => k !== 'financial-performance')].filter((k) => allowed.has(k) && !base.includes(k))
+  const page = new Set([...base, ...wanted])
+  return wanted.filter((k) => !(SAID_BY[k] && page.has(SAID_BY[k]) && allowed.has(SAID_BY[k])))
+}
+
+/** The company's card list with what it lacks, for every role (each person still sees only their role's cards). A list saved since the move is drawn as saved. */
+export function withDashboardExtras(resolved: ResolvedDashboard, orgSettings: unknown, ownerTiles: readonly string[] | null | undefined, features: Pick<OrgFeatures, OrgFeature> | null | undefined): ResolvedDashboard {
+  if (resolved.mode !== 'cards' || (resolved.custom && savedSinceMove(orgSettings))) return resolved
+  const offered = new Set(cardsOfferedTo(features, 'cards').map((c) => c.key))
+  let keys = resolved.cards.map((c) => c.key)
+  for (const role of DASHBOARD_ROLES) keys = [...keys, ...dashboardExtras(role, orgSettings, ownerTiles, keys, offered)]
+  const extra = keys.slice(resolved.cards.length).map((key) => ({ key, goal: null }))
+  // The standard list leads with the charts and the panel; a list the company arranged keeps its order and gets them after it.
+  const first = (k: string) => k === 'production-progress' || k === 'work-distribution' || k === 'financial-performance'
+  return { ...resolved, cards: resolved.custom ? [...resolved.cards, ...extra] : [...extra.filter((c) => first(c.key)), ...resolved.cards, ...extra.filter((c) => !first(c.key))] }
 }
 
 const ROLE_AUDIENCES: Record<TodayRole, readonly DashboardAudience[]> = { owner: ['owner'], ops: ['office', 'billing'], sales: ['sales'] }

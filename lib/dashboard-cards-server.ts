@@ -14,6 +14,7 @@ import { zonedInstant } from '@/lib/timezone'
 import {
   DASHBOARD_CARDS,
   DASHBOARD_CARDS_SETTINGS_KEY,
+  MOVED_IN_KEY,
   resolveDashboard,
   type ClassicSection,
   isDashboardCard,
@@ -53,7 +54,7 @@ import {
   type DashboardRole,
   type DashboardRoleSettings,
 } from '@/lib/dashboard-roles'
-import { readTodaySettings } from '@/lib/today-cards'
+import { dashboardExtras, readTodaySettings } from '@/lib/today-cards'
 import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { setUserPref } from '@/lib/user-prefs'
 import { categoryScopeOf } from '@/lib/category-scope'
@@ -187,7 +188,7 @@ export async function saveDashboardCards(
     if (!ctx.owner) return { ok: false, error: 'Only the owner can switch the dashboard type', status: 403 }
     if (target === 'cards' && ctx.profileId === 'roofing') return { ok: false, error: 'This company keeps the classic dashboard', status: 403 }
   }
-  const { error } = await mergeOrgSettings(admin, orgId, { cards: parsed.cards }, { path: [DASHBOARD_CARDS_SETTINGS_KEY] })
+  const { error } = await mergeOrgSettings(admin, orgId, { cards: parsed.cards, [MOVED_IN_KEY]: true }, { path: [DASHBOARD_CARDS_SETTINGS_KEY] })
   return error ? { ok: false, error: 'Could not save', status: 500 } : { ok: true, cards: parsed.cards }
 }
 
@@ -638,6 +639,8 @@ export type RoleDashboardLoad = {
   /** They saved their own layout (vs the role's standard preset). */
   custom: boolean
   settings: DashboardRoleSettings
+  /** Role dashboards are off: the company's own dashboard with what moved off Today on top. No personal layout. */
+  standing?: { opsView: boolean }
 }
 
 type RoleWho = { viewer: DashboardViewerInfo; role: DashboardRole; allowed: Set<string>; keep: Set<string>; presetOpts: { opsView: boolean } }
@@ -667,6 +670,30 @@ async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettin
   return { viewer, role, allowed, keep, presetOpts: { opsView: (profile as { dashboard_view?: string | null }).dashboard_view === 'ops' } }
 }
 
+/** The person's layout: saved or preset, with what moved off Today after it until they save again (a saved layout is never rewritten; an emptied one stays empty). */
+function personLayout(who: RoleWho, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, allowed: ReadonlySet<string>): { cards: string[]; custom: boolean } {
+  const saved = readUserLayout(profile.ui_prefs, who.role)
+  const r = resolveLayout(who.role, saved, allowed, features, who.presetOpts)
+  if (saved && (saved.movedIn || saved.cards.length === 0)) return r
+  return { ...r, cards: [...r.cards, ...dashboardExtras(who.role, orgSettings, resolveOrgProfile(orgSettings).today.ownerTiles, r.cards, allowed)] }
+}
+
+const FIELD_WEEK = ['sits-week', 'sales-week', 'inspections-set-week']
+/**
+ * Role dashboards off: what moved off Today (and the charts) above the dashboard this person already has — every classic section, or
+ * the operations view. A number the classic quick stats already say for the same people is not added again. null = a card company,
+ * whose own card list carries them (lib/today-cards.ts withDashboardExtras).
+ */
+function standingLayout(who: RoleWho, profile: RoleProfile, orgSettings: unknown): { cards: string[]; sections: ClassicSection[]; opsView: boolean; ownNumbers: boolean } | null {
+  const opsView = who.presetOpts.opsView || (String(profile.role) === 'operations' && !isSuperAdmin(profile))
+  const org = resolveOrgProfile(orgSettings)
+  const resolved = resolveDashboard(orgSettings, org.dashboard.cards)
+  if (!opsView && resolved.mode !== 'classic') return null
+  const sections = opsView ? [] : resolved.cards.flatMap((c) => { const s = dashboardCardByKey(c.key)?.source; return s?.kind === 'classic' ? [s.section] : [] })
+  const sameNumbers = sections.includes('quick-stats') && (who.role === 'owner' || !(profile.team_id || profile.region_id))
+  return { cards: dashboardExtras(who.role, orgSettings, org.today.ownerTiles, sameNumbers ? FIELD_WEEK : [], who.allowed), sections, opsView, ownNumbers: sections.includes('quick-stats') && !sameNumbers }
+}
+
 /**
  * The card keys on this person's role dashboard; empty when they have none (switch off, or no preset for them). Today uses it to
  * keep any number the dashboard does not show. `viewer` = the one the caller already resolved.
@@ -674,7 +701,7 @@ async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettin
 export async function roleDashboardKeys(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, viewer?: DashboardViewerInfo): Promise<string[]> {
   if (!readDashboardRoleSettings(orgSettings).roleDashboards) return []
   const who = await roleViewer(admin, profile, orgSettings, features, viewer)
-  return who ? resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), who.allowed, features, who.presetOpts).cards : []
+  return who ? personLayout(who, profile, orgSettings, features, who.allowed).cards : []
 }
 
 /**
@@ -682,13 +709,15 @@ export async function roleDashboardKeys(admin: SupabaseClient, profile: RoleProf
  * preset: they keep the dashboard they have today. `classicSections` = the classic sections they keep (drawn by the classic
  * dashboard itself, `embedded`, which the page renders only when this list is not empty).
  */
-export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date, opts: { filters?: ActiveDashboardFilters | null; timeZone?: string } = {}): Promise<(RoleDashboardLoad & { classicSections: ClassicSection[] }) | null> {
+export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date, opts: { filters?: ActiveDashboardFilters | null; timeZone?: string; /** The switch is off: also answer the company's own dashboard with what moved off Today (`standingLayout`). */ standing?: boolean } = {}): Promise<(RoleDashboardLoad & { classicSections: ClassicSection[] }) | null> {
   const settings = readDashboardRoleSettings(orgSettings)
-  if (!settings.roleDashboards) return null
+  if (!settings.roleDashboards && !opts.standing) return null
   const who = await roleViewer(admin, profile, orgSettings, features)
   if (!who) return null
   const { allowed } = who
-  const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features, who.presetOpts)
+  const standing = settings.roleDashboards ? null : standingLayout(who, profile, orgSettings)
+  if (!settings.roleDashboards && !standing) return null
+  const { cards: layout, custom } = standing ? { cards: standing.cards, custom: false } : personLayout(who, profile, orgSettings, features, allowed)
   const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))
   const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true, charts: true, filters: opts.filters ?? null, ...(opts.timeZone ? { timeZone: opts.timeZone } : {}) })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
@@ -702,9 +731,16 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
     else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section })
     else { const c = byKey.get(k); if (c) cards.push(c.kind === 'tile' && c.history ? { ...c, target: readTodaySettings(orgSettings).marginTarget } : c) }
   }
-  const classicSections = cards.flatMap((c) => (c.kind === 'classic' ? [c.section] : []))
+  if (standing) {
+    // A rep on a team: the classic numbers below are the team's, so their own are named as theirs.
+    if (standing.ownNumbers) for (const c of cards) if (c.kind === 'tile' && / this week$|^Appointments$|^Inspections set$/.test(c.label)) c.label = `Your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`
+    // The classic dashboard draws all of its kept sections itself, in their own order (the scoreboard too).
+    if (standing.sections.length) cards.push({ kind: 'classic', key: `classic-${standing.sections[0]}`, label: 'Field numbers', section: standing.sections[0] })
+    if (standing.opsView) cards.push({ kind: 'widget', key: 'ops-overview', label: 'Operations overview', widget: 'ops-dashboard' })
+  }
+  const classicSections = standing ? standing.sections : cards.flatMap((c) => (c.kind === 'classic' ? [c.section] : []))
   const offered = DASHBOARD_CARDS.filter((c) => allowed.has(c.key)).map((c) => ({ key: c.key, label: c.label, description: c.description }))
-  return { role: who.role, cards, layout, offered, custom, settings, classicSections }
+  return { role: who.role, cards, layout: standing?.opsView ? [...layout, 'ops-overview'] : layout, offered, custom, settings, classicSections, ...(standing ? { standing: { opsView: standing.opsView } } : {}) }
 }
 
 /**
@@ -730,8 +766,8 @@ export async function saveUserDashboardLayout(
   }
   const parsed = parseLayoutInput(input, who.allowed)
   if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 }
-  const before = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), who.keep, features, who.presetOpts).cards
-  const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, { role: who.role, cards: keepHidden(before, parsed.cards, who.allowed) })
+  const before = personLayout(who, profile, orgSettings, features, who.keep).cards
+  const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, { role: who.role, cards: keepHidden(before, parsed.cards, who.allowed), movedIn: true })
   return r.ok ? { ok: true } : { ok: false, error: 'Could not save', status: 500 }
 }
 
@@ -761,7 +797,7 @@ export async function saveDashboardRoleSettings(
  */
 export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown, perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<boolean> {
   try {
-    if (!readDashboardRoleSettings(orgSettings).roleDashboards) return false
+    // Role dashboards off too (2026-12-23): Today's office numbers live on their Dashboard, so it needs its menu row.
     if (String(profile.role) !== 'operations' || isSuperAdmin(profile)) return false
     const viewer = await resolveDashboardViewer(admin, profile, { perms })
     if (roleForAudiences(viewer.audiences) !== 'ops') return false

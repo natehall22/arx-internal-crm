@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
 import ChartCard from '@/components/dashboard/ChartCard'
@@ -16,6 +17,7 @@ import { HEADED_GROUPS, formatCardValue, type CardData, type CardGroup, type Lea
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 import { emptyFor } from '@/lib/home-actions'
+import { TODAY_CARD_HREF } from '@/lib/today-cards'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): one tile per number card, one table per leaderboard, in the owner's order.
@@ -34,14 +36,39 @@ export function FilterNote({ note, className = '' }: { note?: string; className?
   return note ? <p className={`text-sm font-medium text-gray-900 ${className}`} data-filter-note>{note}</p> : null
 }
 
-/** The numbers with nothing in them yet, said once in one calm line (lib/dashboard-cards.ts foldEmptyCards). */
-export function EmptyNumbersLine({ items }: { items: Array<{ key: string; label: string }> }) {
-  if (items.length === 0) return null
+const nothingYet = (items: Array<{ key: string; label: string }>) => (
+  <><span className="font-semibold">Nothing yet: </span>{items.map((i) => i.label).join(', ')}.</>
+)
+
+/**
+ * The numbers after the four on top: rows of ONE quiet card (label left, number right), each opening the list behind it. The ones
+ * with nothing in them yet are said once, in one line, never a dash and a sentence each (Nathan 2026-12-23).
+ */
+export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Array<{ key: string; label: string }> }) {
+  if (numbers.length === 0) return empty.length ? <p className="mb-4 text-ui-base text-ink sm:mb-6" data-empty-numbers>{nothingYet(empty)}</p> : null
   return (
-    <p className="mb-4 rounded-ui border border-surface-line bg-surface px-4 py-3 text-ui-sm text-ink sm:mb-6" data-empty-numbers>
-      <span className="font-semibold">Nothing yet: </span>
-      {items.map((i) => i.label).join(' · ')}. They fill in as the work comes in.
-    </p>
+    <Card role="region" className="mb-4 p-4 sm:mb-6 sm:p-5" aria-label="More numbers" data-more-numbers>
+      <h2 className="text-ui-lg font-semibold text-ink">More numbers</h2>
+      <ul className="mt-1 grid sm:grid-cols-2 sm:gap-x-8">
+        {numbers.map((t) => {
+          const note = [t.filterNote, t.value === null && t.unavailable ? t.unavailable : t.sub].filter(Boolean).join(' · ')
+          const href = TODAY_CARD_HREF[t.key]
+          const row = (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block text-ui-base font-medium text-ink">{t.label}</span>
+                {note ? <span className="block text-ui-sm text-ink-muted">{note}</span> : null}
+              </span>
+              <span className="shrink-0 text-ui-lg font-semibold tabular-nums text-ink"><TileNumber t={t} /></span>
+              {href ? <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-muted" strokeWidth={1.75} /> : null}
+            </>
+          )
+          const cls = 'flex min-h-tap items-center gap-3 border-b border-surface-line py-3'
+          return <li key={t.key} data-card={t.key}>{href ? <Link href={href} className={`${cls} hover:bg-surface-subtle`}>{row}</Link> : <div className={cls}>{row}</div>}</li>
+        })}
+      </ul>
+      {empty.length ? <p className="pt-3 text-ui-sm text-ink" data-empty-numbers>{nothingYet(empty)}</p> : null}
+    </Card>
   )
 }
 
@@ -293,7 +320,7 @@ export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards:
             {heading ? <h2 className={`col-span-full text-lg font-bold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'} mt-2`} data-group-heading>{heading}</h2> : null}
             {c.kind === 'leaderboard' ? <Leaderboard lb={c} tone={tone} />
               : c.kind === 'list' ? <ListCard list={c} tone={tone} />
-              : c.kind === 'chart' ? <ChartCard chart={c} tone={tone} />
+              : c.kind === 'chart' ? <ChartCard chart={c} />
               : c.kind === 'goal' ? <GoalCard g={c} className={tone === 'themed' ? LOOK_CLASS.card : undefined} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Financial performance (moved from Today, 2026-12-23): the same panel, whole width, loading its other periods itself.

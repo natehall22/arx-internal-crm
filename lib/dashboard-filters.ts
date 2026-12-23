@@ -2,8 +2,8 @@
  * The dashboard's page-wide filters (Nathan, 2026-12-23, from Evan's "Live analytics cockpit"): a Division and a date range,
  * kept in the URL so a link, a refresh and the Back button all land on the same view. Pure and client-safe.
  *
- * Division = the company's own trades list (`org_trades`, lib/org-trades.ts: ARX roofing / gutters / siding, Precision lawn care /
- * landscaping / clean-up …), the same list the job board, the schedule and Profit by division read. Never a second list.
+ * Division = the company's own trades list (`org_trades`, lib/org-trades.ts: roofing / gutters / siding for one company, lawn care /
+ * landscaping / clean-up for another), the same list the job board, the schedule and Profit by division read. Never a second list.
  *
  * Which card honors which filter is said HERE (`cardFilterSupport`), from the card's own source, so a card can never claim a filter
  * its numbers ignore. A card that cannot honor an active filter keeps its own numbers and says so in small text (`filterNote`):

@@ -250,6 +250,10 @@ export function cardsOfferedTo(features: Pick<OrgFeatures, OrgFeature> | null | 
   return DASHBOARD_CARDS.filter((c) => isCompanyListCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
 }
 
+/** `orgs.settings.dashboardCards.movedIn`: this card list was saved after Today's numbers moved here (2026-12-23), so it is drawn exactly as saved. */
+export const MOVED_IN_KEY = 'movedIn'
+export const savedSinceMove = (settings: unknown): boolean => asObject(asObject(settings)[DASHBOARD_CARDS_SETTINGS_KEY])[MOVED_IN_KEY] === true
+
 export type SavedCard = { key: string; goal: number | null }
 export type DashboardMode = 'classic' | 'cards'
 export type ResolvedDashboard = { mode: DashboardMode; cards: SavedCard[]; custom: boolean }
@@ -474,7 +478,7 @@ export type PulseData = { kind: 'pulse'; key: string; label: string; rows: Today
 /** One record behind a chart's status or slice (a job or a visit), linking to where it is worked on. */
 export type DrillRow = { id: string; title: string; detail: string; href: string | null }
 /** One status (progress) or division (distribution): its count, and the first records behind it (`more` = how many are not listed). */
-export type ChartSegment = { id: string; label: string; count: number; rows: DrillRow[]; more: number; /** Where every one of them is listed. */ allHref?: string }
+export type ChartSegment = { id: string; label: string; count: number; rows: DrillRow[]; more: number; /** Its color (lib/color-code.ts): the stage's status color or the trade's own. */ color?: string; /** Where every one of them is listed. */ allHref?: string }
 /**
  * A chart card (2026-12-23): 'progress' = the job board's columns as soft bars with the share finished in a ring; 'distribution' = a
  * donut of work by division with a legend. Every count is a count of rows the loader read; the ring's share is finished ÷ all.
@@ -561,6 +565,17 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
     if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
+}
+
+/** The plain numbers after the four on top: drawn as rows of one quiet card, not as more tiles. A number with bars, a dial or a goal keeps its own card. Pure. */
+export function splitPlainNumbers(cards: readonly CardData[]): { numbers: TileData[]; rest: CardData[] } {
+  const numbers: TileData[] = []
+  const rest: CardData[] = []
+  for (const c of cards) {
+    if (c.kind === 'tile' && !c.parts && c.goal === null && c.dialShare === undefined) numbers.push(c)
+    else rest.push(c)
+  }
+  return { numbers, rest }
 }
 
 /**

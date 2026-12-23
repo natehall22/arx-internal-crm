@@ -507,6 +507,11 @@ function SoftWashHere() {
 
 /** Today (2026-12-22) as the server hands it over, per role: cards drawn by the real todayTile, the strip by buildNeedsYouStrip, team by teamStatusFor. */
 /** The home screens' top, cut by the real menu rules (an owner; `lawn` = a service company with visits and its own Quotes row). */
+const HARNESS_SHORTCUTS = [
+  { key: 'schedule', href: '#', label: 'Schedule', line: 'jobs today', count: 5 }, { key: 'jobs', href: '#', label: 'Projects', line: 'Every job by stage', count: null },
+  { key: 'quotes', href: '#', label: 'Quotes', line: 'Sent and waiting', count: null }, { key: 'invoices', href: '#', label: 'Invoices', line: 'unpaid', count: 4 },
+  { key: 'customers', href: '#', label: 'Customers', line: 'Look anyone up', count: null }, { key: 'reports', href: '#', label: 'Reports', line: 'Your numbers in detail', count: null },
+]
 const HARNESS_EMPTY_ROLE: TodayCardData[] = [
   { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: null, goal: null, unavailable: 'No deals closed yet this month' },
   { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 0, goal: null },
@@ -1134,11 +1139,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const base = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
       // Financial performance, moved from Today (2026-12-23): after the charts for the owner.
       const perf = { kind: 'performance' as const, key: 'financial-performance', label: 'Financial performance', setTargetHref: '/admin/goals', initial: buildPerfView({ period: 'month', metric: 'sold', today: '2026-12-23', span: { start: '2026-12-01', end: '2026-12-31' }, daily: new Map([['2026-12-02', 18400], ['2026-12-08', 26100], ['2026-12-15', 31900], ['2026-12-21', 36160]]), goals: new Map([['2026-12', 190000]]) }) }
-      const f = role === 'owner' ? { ...base, cards: [...base.cards.slice(0, 6), perf, ...base.cards.slice(6)], layout: [...base.layout.slice(0, 6), 'financial-performance', ...base.layout.slice(6)] } : base
+      const more = ([['revenue-month', 'Billed this month', 'money', 98250], ['projects-active', 'Jobs in progress', 'count', 4], ['appointments-week', 'Appointments', 'count', 11], ['sits-week', 'Sits this week', 'count', 0], ['inspections-set-week', 'Inspections set', 'count', 0]] as const).map(([key, label, display, value]) => ({ kind: 'tile' as const, key, label, display, value, goal: null }))
+      const f = role === 'owner' ? { ...base, cards: [...base.cards.slice(0, 6), perf, ...more, ...base.cards.slice(6)], layout: [...base.layout.slice(0, 6), 'financial-performance', ...base.layout.slice(6)] } : base
       // The cockpit's filters come from the URL like the real page (?division=, ?dates=, ?focus=1); the numbers are the fixture's.
       const hf = parseDashboardFilters(searchParams ?? {}, HARNESS_DIVISIONS.map((d) => d.slug))
       return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }}
-        filters={hf} divisions={HARNESS_DIVISIONS} spanLabel={filterSpan(hf, '2026-12-23')?.label ?? null} showFilters={role !== 'sales'} /></div>
+        filters={hf} divisions={HARNESS_DIVISIONS} spanLabel={filterSpan(hf, '2026-12-23')?.label ?? null} showFilters={role !== 'sales'} shortcuts={HARNESS_SHORTCUTS} /></div>
     }
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>

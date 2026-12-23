@@ -11,7 +11,7 @@ import {
 } from '@/lib/dashboard-cards'
 import { dashboardWindow, saveDashboardCards, saveDashboardRoleSettings } from '@/lib/dashboard-cards-server'
 import { DASHBOARD_ROLES } from '@/lib/dashboard-roles'
-import { readTodaySettings, todayCardKeys, todayCardsOffered } from '@/lib/today-cards'
+import { readTodaySettings, todayCardKeys, todayCardsOffered, withDashboardExtras } from '@/lib/today-cards'
 import { saveTodaySettings } from '@/lib/today-cards-server'
 import { loadGoalCheck } from '@/lib/dashboard-role-loaders'
 import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
@@ -44,7 +44,7 @@ async function saveContext(admin: ReturnType<typeof createServiceClient>, p: Aut
     loadOrgProfile(admin, p.org_id),
   ])
   const settings = (org as { settings?: unknown } | null)?.settings
-  const resolved = resolveDashboard(settings, orgProfile.dashboard.cards)
+  const resolved = withDashboardExtras(resolveDashboard(settings, orgProfile.dashboard.cards), settings, orgProfile.today?.ownerTiles, orgProfile.features)
   return { orgProfile, resolved, settings, ctx: { owner: isSuperAdmin(p), profileId: orgProfile.id, currentMode: resolved.mode, startMode: (orgProfile.dashboard.cards === null ? 'classic' : 'cards') as DashboardMode } }
 }
 

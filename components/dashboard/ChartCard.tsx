@@ -1,13 +1,15 @@
 'use client'
 
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useRef } from 'react'
 
+import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { CountTo, countPre, useCountMotion } from '@/components/ui/count-to'
 import { cn } from '@/lib/cn'
-import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
+import { seriesColor } from '@/lib/color-code'
 import type { ChartData, ChartSegment } from '@/lib/dashboard-cards'
 
 /**
@@ -15,10 +17,12 @@ import type { ChartData, ChartSegment } from '@/lib/dashboard-cards'
  * finished, and one soft bar per stage of the job board) and Work distribution (a donut by division with a legend). Every count
  * comes from the server; this file only draws. Tap a stage, a slice or a legend row: the jobs (and visits) behind it open in a
  * sheet, each linking to its record. The open sheet is in the URL (`open=<card>.<segment>`), so Back from a job lands here with
- * it still open. Colors are the chart palette (app/globals.css `--chart-*`); every word and number stays ink.
+ * it still open. Color follows meaning (lib/color-code.ts, set on the server): a stage wears its status color, a division its trade's
+ * color, the ring the company's accent. Every word and number stays ink.
  */
-export const CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'] as const
-export const chartColor = (i: number) => CHART_COLORS[i % CHART_COLORS.length]
+const segmentColor = (s: ChartSegment, i: number) => s.color ?? seriesColor(i)
+const RING_COLOR = 'var(--theme-accent-ink, #6a6119)'
+const TRACK_COLOR = 'var(--ui-inset, #f6f5f2)'
 
 /** The donut's arcs in order, starting at 12 o'clock: one per segment with a count. Pure (tested). */
 export function donutArcs(counts: readonly number[], circumference: number): Array<{ index: number; dash: number; offset: number }> {
@@ -55,9 +59,9 @@ function Ring({ share, value, text }: { share: number | null; value: number | nu
   const shown = moving ?? target
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[150px] shrink-0">
-      <svg ref={elRef} viewBox="0 0 150 150" className={cn('chart-glow h-full w-full', countPre(ready))} aria-hidden="true">
-        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={RING_STROKE} className="chart-ring-track" />
-        {shown > 0 ? <circle cx="75" cy="75" r={R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" className="chart-ring-fill" strokeDasharray={`${(C * shown).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 75 75)" /> : null}
+      <svg ref={elRef} viewBox="0 0 150 150" className={cn('h-full w-full', countPre(ready))} aria-hidden="true">
+        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={RING_STROKE} style={{ stroke: TRACK_COLOR }} />
+        {shown > 0 ? <circle cx="75" cy="75" r={R} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round" style={{ stroke: RING_COLOR }} strokeDasharray={`${(C * shown).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 75 75)" /> : null}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[2rem] font-semibold leading-none tracking-tight tabular-nums text-ink">{value === null ? '—' : <CountTo value={value} format="percent" />}</span>
@@ -72,12 +76,12 @@ function Donut({ segments, total, text, selected, onPick }: { segments: ChartSeg
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
       <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total} ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
-        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} className="chart-ring-track" />
+        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
         {arcs.map((a) => (
           <circle
             key={segments[a.index].id}
             cx="75" cy="75" r={R} fill="none" strokeWidth={selected === segments[a.index].id ? DONUT_STROKE + 5 : DONUT_STROKE}
-            style={{ stroke: chartColor(a.index), cursor: 'pointer' }}
+            style={{ stroke: segmentColor(segments[a.index], a.index), cursor: 'pointer' }}
             strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset}
             onClick={() => onPick(segments[a.index].id)}
             data-slice={segments[a.index].id}
@@ -107,7 +111,7 @@ function StageBars({ chart, onPick }: { chart: ChartData; onPick: (id: string) =
               <span className="whitespace-nowrap tabular-nums text-ink-muted"><CountTo value={s.count} /> {s.count === 1 ? 'job' : 'jobs'}</span>
             </span>
             <span aria-hidden="true" className="chart-track block h-2 overflow-hidden">
-              {s.count > 0 ? <span className="chart-fill block h-full" style={{ width: `${(s.count / max) * 100}%`, background: chartColor(i) }} /> : null}
+              {s.count > 0 ? <span className="chart-fill block h-full" style={{ width: `${(s.count / max) * 100}%`, background: segmentColor(s, i) }} /> : null}
             </span>
           </button>
         </li>
@@ -125,7 +129,7 @@ function Legend({ chart, onPick }: { chart: ChartData; onPick: (id: string) => v
           <li key={s.id} className="border-b border-surface-line last:border-b-0">
             <button type="button" onClick={() => onPick(s.id)} disabled={s.count === 0} aria-current={picked || undefined} data-segment={s.id}
               className="grid min-h-tap w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 rounded-ui px-1 py-2 text-left text-ink hover:bg-surface-subtle disabled:cursor-default disabled:hover:bg-transparent">
-              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: chartColor(i) }} />
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: segmentColor(s, i) }} />
               <span className={cn('min-w-0 text-ui-sm', picked ? 'font-bold' : 'font-medium')}>{s.label}{picked ? <span className="sr-only"> (the division picked above)</span> : null}</span>
               <span className="text-ui-sm font-semibold tabular-nums"><CountTo value={s.count} /></span>
             </button>
@@ -150,7 +154,7 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
                     <span className="block truncate text-ui-base font-semibold">{r.title}</span>
                     {r.detail ? <span className="block text-ui-sm text-ink-muted">{r.detail}</span> : null}
                   </span>
-                  <span aria-hidden="true" className="shrink-0 text-ui-lg text-ink-muted">›</span>
+                  <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-muted" strokeWidth={1.75} />
                 </Link>
               ) : (
                 <div className="py-2.5 text-ink">
@@ -164,7 +168,7 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
         {segment.more > 0 ? (
           <p className="text-ui-sm text-ink">
             {plural(segment.more, 'more is', 'more are')} not listed here.{' '}
-            {segment.allHref ? <Link href={segment.allHref} className="inline-flex min-h-tap items-center font-semibold text-brand-800 underline">See them all on the job board</Link> : null}
+            {segment.allHref ? <Link href={segment.allHref} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">See them all on the job board</Link> : null}
           </p>
         ) : null}
       </DialogContent>
@@ -172,7 +176,7 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
   )
 }
 
-export default function ChartCard({ chart, tone = 'plain' }: { chart: ChartData; tone?: UiTone }) {
+export default function ChartCard({ chart }: { chart: ChartData }) {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
@@ -187,9 +191,9 @@ export default function ChartCard({ chart, tone = 'plain' }: { chart: ChartData;
   }
 
   return (
-    <section className={cn('chart-card border p-4 sm:col-span-2 sm:p-5', tone === 'themed' ? LOOK_CLASS.card : 'border-surface-line bg-surface')} data-card={chart.key} aria-label={chart.label}>
+    <Card role="region" className="p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
       <div className="mb-3">
-        <h2 className={cn('text-ui-base font-semibold tracking-tight sm:text-ui-lg', tone === 'themed' ? LOOK_CLASS.heading : 'text-ink')}>{chart.label}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
         <p className="mt-0.5 text-ui-sm text-ink-muted">{chart.sub}</p>
         {chart.filterNote ? <p className="mt-1 text-ui-sm font-medium text-ink" data-filter-note>{chart.filterNote}</p> : null}
       </div>
@@ -209,6 +213,6 @@ export default function ChartCard({ chart, tone = 'plain' }: { chart: ChartData;
         </div>
       )}
       {open ? <DrillSheet chart={chart} segment={open} onClose={() => setOpen(null)} /> : null}
-    </section>
+    </Card>
   )
 }

@@ -30,6 +30,9 @@ import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
 import { anyCardTakesFilters } from '@/lib/dashboard-filters'
+import { withDashboardExtras } from '@/lib/today-cards'
+import { loadDashboardShortcuts } from '@/lib/home-server'
+import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { toneClass, uiToneOf } from '@/lib/company-look'
@@ -50,22 +53,30 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
   // (crew, setters, bookkeepers, operations without the job board) falls through to the dashboard they have today.
   // A company on the classic dashboard keeps every classic section as a card: the classic data below is then loaded as always and
   // the classic dashboard is drawn INSIDE the role dashboard (`embedded`), so nobody loses a widget.
+  // Role dashboards off (2026-12-23, Nathan): the numbers that moved off Today sit on top of the dashboard each person already has
+  // (every classic section, or the Ops view), drawn by the same component. A card company's own list carries them instead (below).
+  const roleDashboardsOn = readDashboardRoleSettings(orgSettings).roleDashboards
+  const opsOnly = profile.role === 'operations' && !isSuperAdmin(profile)
+  const classicCompany = resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards).mode === 'classic'
+  const shortcutsPromise = loadDashboardShortcuts(createServiceClient(), authUser.id, profile)
   let roleView: { render: (classicNode: ReactNode) => JSX.Element; sections: ClassicSection[] } | null = null
-  if (readDashboardRoleSettings(orgSettings).roleDashboards) {
+  if (roleDashboardsOn || classicCompany || profile.dashboard_view === 'ops' || opsOnly) {
     const admin = createServiceClient()
     // The page filters (Division, dates; lib/dashboard-filters.ts) from the URL, checked against the company's own trades.
     const [roleFeatures, page] = await Promise.all([getOrgFeatures(profile.org_id), resolvePageFilters(admin, profile.org_id, searchParams)])
-    const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures, undefined, { filters: page.active, timeZone: page.timeZone })
+    const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures, undefined, { filters: page.active, timeZone: page.timeZone, standing: !roleDashboardsOn })
     if (role) {
       const words = resolveOrgProfile(orgSettings).terms
       const ops = role.layout.includes('ops-overview') ? { profile, canJobBoard: (await resolveOpsAccess(admin, authUser.id, profile)).canJobBoard } : undefined
       const scoreboardProfile = clientOrgProfile(await loadOrgProfile(admin, profile.org_id))
       // What the classic dashboard draws OUTSIDE its sections, for every role-dashboard viewer (outcome prompts, Unpaid referrals,
       // My Partners, the commission widget, badges): only the prompts and the badge count are read here, the rest load themselves.
-      const [rolePrompts, { count: roleBadges }] = await Promise.all([
+      const [rolePrompts, { count: roleBadges }, shortcutsOf] = await Promise.all([
         loadPendingPrompts(supabase, profile),
         supabase.from('user_badges').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).eq('user_id', profile.id),
+        shortcutsPromise,
       ])
+      const roleCards = applyDashboardWords(role.cards, words)
       // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
       const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
@@ -75,7 +86,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
             <RoleDashboard
               firstName={profile.full_name?.split(' ')[0] || ''}
               role={role.role}
-              cards={applyDashboardWords(role.cards, words)}
+              cards={roleCards}
               layout={role.layout}
               offered={role.offered.map((o) => ({ key: o.key, label: sayDashboardWords(o.label, words), description: sayDashboardWords(o.description, words) }))}
               custom={role.custom}
@@ -83,17 +94,20 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
               scoreboard={{ role: profile.role, orgProfile: scoreboardProfile, canvassing: roleFeatures.canvassing }}
               classicNode={classicNode}
               ops={ops}
-              frame={frame}
+              // The Ops view never drew the outcome prompts, referrals or commission around it.
+              frame={role.standing?.opsView ? undefined : frame}
               tone={uiTone}
               filters={page.filters}
               divisions={page.divisions}
               spanLabel={page.spanLabel}
               showFilters={anyCardTakesFilters(role.layout.map((k) => dashboardCardByKey(k)))}
+              shortcuts={shortcutsOf(roleCards)}
+              settingsHref={role.standing ? (profile.role === 'admin' || profile.role === 'regional_manager' ? '/admin/dashboard-settings' : null) : undefined}
             />
         </div>
       )
       // A card company has no classic dashboard to keep, and a person who keeps no classic section needs none of its data: draw now.
-      if (role.classicSections.length === 0 || resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards).mode !== 'classic') return render(null)
+      if (role.classicSections.length === 0 || !classicCompany) return render(null)
       roleView = { render, sections: role.classicSections }
     }
   }
@@ -125,7 +139,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
   // Which dashboard this company has (lib/dashboard-cards.ts): the classic field-sales one — rendered exactly as it always was
   // when nothing is saved and the profile has no card list (roofing) — or an ordered list of cards.
   const orgProfile = resolveOrgProfile(orgSettings)
-  const dashboard = resolveDashboard(orgSettings, orgProfile.dashboard.cards)
+  // …plus the charts and what moved off Today, when the saved list is from before that (drawn, never written over it).
+  const dashboard = withDashboardExtras(resolveDashboard(orgSettings, orgProfile.dashboard.cards), orgSettings, orgProfile.today.ownerTiles, orgProfile.features)
   if (dashboard.mode === 'cards' && !roleView) {
     const admin = createServiceClient()
     const resolved = await resolveDashboardViewer(admin, profile)
@@ -152,7 +167,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
         {page.filters.focus ? null : <Nav />}
           <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={canEdit} tone={uiTone}
-            filters={page.filters} divisions={page.divisions} spanLabel={page.spanLabel} showFilters={anyCardTakesFilters(visible.map((v) => v.card))} editor={editor} />
+            filters={page.filters} divisions={page.divisions} spanLabel={page.spanLabel} showFilters={anyCardTakesFilters(visible.map((v) => v.card))} editor={editor} shortcuts={(await shortcutsPromise)(cards)} />
       </div>
     )
   }
@@ -526,6 +541,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
           sections={classicSections}
           tickers={tickers}
         />
+        <div className="mx-auto max-w-7xl px-3 pb-6 sm:px-6 lg:px-8"><DashboardShortcuts items={(await shortcutsPromise)([])} /></div>
     </div>
   )
 }

@@ -74,7 +74,7 @@ describe('saveDashboardCards: the one writer', () => {
   it('saves a valid list at path [dashboardCards]', async () => {
     const r = await saveDashboardCards(admin, 'o1', { cards: [{ key: 'win-rate' }, { key: 'billed-week', goal: 5000 }] }, lawn.features, OWNER)
     expect(r.ok).toBe(true)
-    expect(mergeOrgSettings).toHaveBeenCalledWith(admin, 'o1', { cards: [{ key: 'win-rate', goal: null }, { key: 'billed-week', goal: 5000 }] }, { path: ['dashboardCards'] })
+    expect(mergeOrgSettings).toHaveBeenCalledWith(admin, 'o1', { cards: [{ key: 'win-rate', goal: null }, { key: 'billed-week', goal: 5000 }], movedIn: true }, { path: ['dashboardCards'] })
   })
   it('writes nothing for a key outside the catalog, a card with no source or a feature that is off', async () => {
     for (const cards of [[{ key: 'doors-knocked' }], [{ key: 'visit-hours-vs-plan' }], [{ key: 'classic-quick-stats' }, { key: 'win-rate' }]]) {

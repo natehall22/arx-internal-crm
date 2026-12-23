@@ -10,7 +10,8 @@ import { categoryScopeOf } from '@/lib/category-scope'
 import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSettings, type IncentiveGoalRow } from '@/lib/dashboard-roles'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
 import { getOrgMonthlyGoal } from '@/lib/goals-scorecard'
-import { boardColumnForStatus, boardColumnStatuses, jobStatusConfig } from '@/lib/job-status'
+import { boardColumnForStatus, boardColumnStatuses, jobStatusConfig, JOB_STATUS_KEY } from '@/lib/job-status'
+import { categoryColor, hueColor, statusColor } from '@/lib/color-code'
 import { crewLastDay } from '@/lib/job-trades'
 import { REP_LIKE_CUSTOMER_RECORD_ROLES, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { dealIsOpen } from '@/lib/pipeline-stage'
@@ -886,8 +887,8 @@ export function jobDrillRow(j: JobLite, timeZone: string): DrillRow {
   return { id: `job:${j.id}`, title: j.address_text?.trim() || (j.job_number ? `#${j.job_number}` : 'No address'), detail, href: `/ops/jobs/${j.id}` }
 }
 
-function segment(id: string, label: string, rows: DrillRow[], allHref?: string): ChartSegment {
-  return { id, label, count: rows.length, rows: rows.slice(0, DRILL_CAP), more: Math.max(0, rows.length - DRILL_CAP), ...(allHref ? { allHref } : {}) }
+function segment(id: string, label: string, color: string, rows: DrillRow[], allHref?: string): ChartSegment {
+  return { id, label, color, count: rows.length, rows: rows.slice(0, DRILL_CAP), more: Math.max(0, rows.length - DRILL_CAP), ...(allHref ? { allHref } : {}) }
 }
 
 const finishedWhen = (inPlay: JobsInPlay, span: FilterSpan | null | undefined) => (inPlay.ownDates || !span ? 'this month' : `in ${span.label}`)
@@ -907,7 +908,7 @@ function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], 
   const sortDone = (a: JobLite, b: JobLite) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')
   const segments = columns.map((c) => {
     const jobs = c === 'complete' ? [...done].sort(sortDone) : (byCol.get(c) ?? []).sort(sortOpen)
-    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), '/ops')
+    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, statusColor(JOB_STATUS_KEY[c]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), '/ops')
   })
   const total = segments.reduce((t, s) => t + s.count, 0)
   const share = total > 0 ? done.length / total : null
@@ -943,7 +944,7 @@ async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsI
   for (const k of Array.from(rows.keys())) if (!order.includes(k) && k !== MIXED_JOB_TYPE && k !== NO_DIVISION) order.push(k)
   if (rows.has(MIXED_JOB_TYPE)) order.push(MIXED_JOB_TYPE)
   if (rows.has(NO_DIVISION)) order.push(NO_DIVISION)
-  const segments = order.map((k) => segment(k, label(k === NO_DIVISION ? null : k), rows.get(k) ?? []))
+  const segments = order.map((k) => segment(k, label(k === NO_DIVISION ? null : k), k === NO_DIVISION ? hueColor('gray') : k === MIXED_JOB_TYPE ? hueColor('slate') : categoryColor('trade', k, trades).solid, rows.get(k) ?? []))
   const total = segments.reduce((t, s) => t + s.count, 0)
   const visitWords = ctx.features?.servicePlans === true ? ' and service visits' : ''
   return {

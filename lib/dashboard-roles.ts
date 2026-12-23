@@ -142,7 +142,7 @@ export function presetCardKeys(role: DashboardRole, features: Pick<OrgFeatures, 
   return opts.opsView ? ['ops-overview', ...keys.filter((k) => k !== 'ops-overview')] : keys
 }
 
-export type UserLayout = { role: DashboardRole; cards: string[] }
+export type UserLayout = { role: DashboardRole; cards: string[]; /** Saved after Today's numbers moved here (2026-12-23): drawn exactly as saved. */ movedIn?: true }
 
 /** Tolerant read of `users.ui_prefs.dashboardLayout`; null = nothing saved (or not for this role). */
 export function readUserLayout(uiPrefs: unknown, role: DashboardRole): UserLayout | null {
@@ -151,7 +151,7 @@ export function readUserLayout(uiPrefs: unknown, role: DashboardRole): UserLayou
   const seen = new Set<string>()
   const cards: string[] = []
   for (const k of o.cards.slice(0, MAX_LAYOUT_CARDS)) if (typeof k === 'string' && !seen.has(k)) { seen.add(k); cards.push(k) }
-  return { role, cards }
+  return { role, cards, ...(o.movedIn === true ? { movedIn: true as const } : {}) }
 }
 
 /**
