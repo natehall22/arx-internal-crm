@@ -6,6 +6,7 @@ import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
+import RemindButton from '@/components/reminders/RemindButton'
 import ReferralsSection from '@/components/ReferralsSection'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import LinkProjectToCustomerButton from '@/components/customers/LinkProjectToCustomerButton'
@@ -203,6 +204,7 @@ export default async function CustomerDetailPage({
               <h1 className="text-2xl font-bold text-gray-900">Customer File</h1>
               <p className="text-sm text-gray-700">Use the tabs to review this account.</p>
             </div>
+            <RemindButton target={{ customerId: params.id }} />
           </div>
         </div>
 

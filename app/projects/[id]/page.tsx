@@ -36,6 +36,7 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import PayrollAttributionEditor, {
   type PayrollAttributionData,
 } from '@/components/payroll/PayrollAttributionEditor'
+import RemindButton from '@/components/reminders/RemindButton'
 import ReviewRequestCard from '@/components/reviews/ReviewRequestCard'
 import { isReviewEligibleStatus } from '@/lib/review-requests'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -336,6 +337,9 @@ export default async function ProjectDetailPage({
           <div className="flex justify-between items-start mb-4">
             <h1 className="text-2xl font-bold text-gray-900">Project Details</h1>
             <div className="flex items-center gap-3 flex-wrap justify-end">
+              {(project.customer_id || (showOpsJobLinks && productionJob?.id)) && (
+                <RemindButton target={{ ...(project.customer_id ? { customerId: project.customer_id } : {}), ...(showOpsJobLinks && productionJob?.id ? { jobId: productionJob.id } : {}) }} />
+              )}
               {(isOrgSuperuserRoleSlug(profile.role) ||
                 ['regional_manager', 'operations', 'manager', 'sales_manager'].includes(profile.role)) && (
                 <SendToOpsButton 

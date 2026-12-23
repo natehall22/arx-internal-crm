@@ -4,6 +4,7 @@ import CategoryField from '@/components/categories/CategoryField'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import AccountCard, { type AccountActivity, type AccountLead, type AccountProject } from '@/components/customer-file/AccountCard'
 import ContactActions from '@/components/customer/ContactActions'
+import RemindButton from '@/components/reminders/RemindButton'
 import CustomerMessagesCard from '@/components/customer/CustomerMessagesCard'
 import PriceListCard from '@/components/customer/PriceListCard'
 import TaxExemptionCard from '@/components/customer/TaxExemptionCard'
@@ -127,7 +128,12 @@ export default async function CustomerCards({
         // With a deal the file header carries Edit (every tab); with none there is no header, so the card does.
         canEdit={access.edit && canEditRecords && !dealId}
         addProperty={dealId ? null : addProperty}
-        actions={dealId ? null : <ContactActions dealId={null} phone={customer.phone} email={customer.email} surface="overview" />}
+        actions={dealId ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            <ContactActions dealId={null} phone={customer.phone} email={customer.email} surface="overview" />
+            <RemindButton target={{ customerId: customer.id }} />
+          </div>
+        )}
       />
 
       {category && (category.list.some((c) => c.active) || category.value) ? (
