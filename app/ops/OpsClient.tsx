@@ -1,20 +1,25 @@
 'use client'
 
-import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import Nav from '@/components/Nav'
 import JobPanel from '@/components/ops/JobPanel'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
-import { manageSubsLabel, scheduleTitle } from '@/lib/industry-profiles'
+import { manageSubsLabel } from '@/lib/industry-profiles'
 import Link from 'next/link'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
 import { CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
 import { toast } from '@/components/ui/toast'
-import { StatTiles } from '@/components/ui/stat-tiles'
+import { PageShell } from '@/components/ui/page-shell'
+import { PageHeader } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
+import { MoreMenu } from '@/components/ui/more-menu'
+import { Chip, FilterBar } from '@/components/ui/filter-bar'
+import { Select } from '@/components/ui/field'
+import { ListCard, ListRow } from '@/components/ui/list'
 import { StageStrip } from '@/components/ops/StageStrip'
 import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
@@ -48,6 +53,8 @@ interface OpsClientProps {
   jobOwners?: { people: Array<{ id: string; name: string }>; /** Named owners who are not in the picker (no longer active). */ others?: Array<{ id: string; name: string }>; defaultOwnerId: string | null }
   /** May change a job's owner (jobs:edit). */
   canEditJobs?: boolean
+  /** May edit customers (the PATCH /api/customers/[id] permission): the job panel offers "Add phone". */
+  canEditCustomer?: boolean
   /** "Stuck after N days" per stage (orgs.settings.workBoardTargets); left out = the defaults. */
   workBoardTargets?: WorkBoardTargets
   /** The company's time zone (orgs.timezone): "days in stage" and "today" are its calendar days. */
@@ -80,6 +87,7 @@ export default function OpsClient({
   viewerId = null,
   jobOwners = { people: [], others: [], defaultOwnerId: null },
   canEditJobs = false,
+  canEditCustomer = false,
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
   checklists = false,
@@ -96,7 +104,9 @@ export default function OpsClient({
   // A company that is not roofing has the step per job (`needs_materials`, from what was sold): when no job on the board needs
   // one, there is no column either. Roofing / any job needing one: unchanged.
   const materialsOn = orgFeatures.materialOrdering && !(jobs.length > 0 && jobs.every((j) => j.needs_materials === false))
-  const [filterType, setFilterType] = useState<string>('all')
+  // A link can open the board on one trade (/ops?trade=roofing, from the Dashboard's division filter); a trade no job has = all.
+  const startTrade = searchParams?.get('trade') ?? null
+  const [filterType, setFilterType] = useState<string>(() => (startTrade && initialJobs.some((j) => j.trades?.some((t) => t.slug === startTrade)) ? startTrade : 'all'))
   const [filterCategory, setFilterCategory] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
   // Chips (a link from Today can open the board with one on: /ops?filter=stuck).
@@ -246,16 +256,24 @@ export default function OpsClient({
     [groups, clock, workBoardTargets]
   )
 
-  const stats = useMemo(
-    () => ({ totalValue: canViewCompanyTotals ? searched.filter((j) => j.status !== 'collected').reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0 }),
+  const openSales = useMemo(
+    () => (canViewCompanyTotals ? searched.filter((j) => j.status !== 'collected').reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0),
     [searched, canViewCompanyTotals]
   )
-  const knownGrossProfit = useMemo(() => {
-    if (!canViewProfitability) return null
-    return searched
-      .filter((j) => j.status !== 'collected' && Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor))
-      .reduce((sum, j) => sum + ((j.sale_amount || 0) - jobDirectCost(j.job_costs, j.dealer_fee_amount)), 0)
-  }, [searched, canViewProfitability])
+  const costedJobs = useMemo(
+    () => (canViewProfitability ? searched.filter((j) => j.status !== 'collected' && Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor)) : null),
+    [searched, canViewProfitability]
+  )
+  // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.
+  const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`
+  const money: Array<{ label: string; value: string }> = []
+  if (canViewCompanyTotals && openSales) {
+    money.push({ label: 'Pipeline value', value: dollars(openSales) })
+  }
+  if (costedJobs?.length) {
+    const profit = costedJobs.reduce((sum, j) => sum + ((j.sale_amount || 0) - jobDirectCost(j.job_costs, j.dealer_fee_amount)), 0)
+    money.push({ label: 'Gross profit (known)', value: dollars(profit) })
+  }
 
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
@@ -324,10 +342,26 @@ export default function OpsClient({
     onOpen: panel.open,
   }
 
-  const jump = useCallback((key: WorkGroupKey) => {
-    if (key === 'done') setDoneOpen(true)
-    setTimeout(() => document.getElementById(`work-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+  // The stage tab that is picked; null = All.
+  const [stage, setStage] = useState<WorkGroupKey | null>(null)
+  const jump = useCallback((key: WorkGroupKey | null) => {
+    setStage(key)
+    setDoneOpen(key === 'done')
   }, [])
+  const stageGroups = stage ? groups.filter((g) => g.key === stage) : groups
+  const filterCount = [mineOnly, stuckOnly, holdOnly, filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
+  // The filter row has no box of its own; it takes the page's color only once it is stuck over the list.
+  const filtersRef = useRef<HTMLDivElement>(null)
+  const [stuckTop, setStuckTop] = useState(false)
+  useEffect(() => {
+    const el = filtersRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const watch = new IntersectionObserver(([e]) => setStuckTop(e.intersectionRatio < 1 && e.boundingClientRect.top < 1), { threshold: [1] })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [jobs.length])
+  const clearFilters = () => { setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
+  const shownCount = stageGroups.reduce((n, g) => n + (g.key === 'done' && !stage ? 0 : g.jobs.length), 0)
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
   useEffect(() => {
@@ -335,12 +369,11 @@ export default function OpsClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const chip = (on: boolean) => `look-chip ${on ? 'look-chip-on ' : ''}min-h-[44px] rounded-lg border px-4 py-2 text-base font-medium ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`
-
   return (
-    <div className="min-h-screen bg-gray-100">
-      <Nav />
+    <PageShell width="list" className="sm:gap-5">
       <JobPanel
+        canEditJobs={canEditJobs}
+        canEditCustomer={canEditCustomer}
         jobId={panel.id}
         job={panelJob}
         tab={panel.tab}
@@ -353,107 +386,63 @@ export default function OpsClient({
         checklists={checklists}
       />
 
-      <div className="max-w-[1800px] mx-auto px-4 py-6">
-        <div className="look-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-          <div>
-            <h1 className="look-h1 text-2xl font-bold text-gray-900">{terms.productionBoard}</h1>
-            <p className="text-gray-800 text-base">Track each {terms.job.toLowerCase()} from sold through payment</p>
-            {catchUpFailed && (
-              <p role="status" className="mt-1 text-sm text-amber-950">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p>
-            )}
+        <PageHeader
+          title={terms.jobs}
+          className="pb-0"
+          meta={catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
+          // Schedule, its Visits and Calendar views are one tap away in the menu; crews & subs is not in the menu.
+          // Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors.
+          more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
+        />
+
+        {/* Stage tabs with the money as one quiet line: at the right end of the row on a wide screen, under it on a phone. */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1 sm:border-b sm:border-surface-line">
+          <div className="min-w-0 max-w-full">
+            <StageStrip tiles={strip} onJump={jump} selected={stage} />
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href={scheduleHref}
-              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
-            >
-              🔨 {scheduleTitle(terms)}
-            </Link>
-            {orgFeatures.servicePlans && (
-              <Link
-                href="/ops/schedule?view=visits"
-                className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
-              >
-                Visits →
-              </Link>
-            )}
-            <Link
-              href="/ops/schedule?view=calendar"
-              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
-            >
-              📅 Calendar View
-            </Link>
-            {/* Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors. */}
-            <Link
-              href="/admin/subs"
-              className="look-btn-secondary inline-flex min-h-[44px] items-center px-4 py-2 border border-gray-400 bg-white rounded-lg hover:bg-gray-50 text-base font-medium text-gray-800"
-            >
-              👷 {manageSubsLabel(terms)}
-            </Link>
-          </div>
+          {money.length > 0 ? (
+            <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-sm text-ink sm:ml-auto sm:py-2">
+              {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
+            </p>
+          ) : null}
         </div>
 
-        <StageStrip tiles={strip} onJump={jump} />
-
-        {(canViewCompanyTotals || (canViewProfitability && knownGrossProfit !== null)) && (
-          <StatTiles
-            className="mb-4"
-            tiles={[
-              ...(canViewCompanyTotals ? [{ label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` }] : []),
-              ...(canViewProfitability && knownGrossProfit !== null ? [{ label: 'Gross profit (known)', value: `$${knownGrossProfit.toLocaleString()}` }] : []),
-            ]}
-          />
-        )}
-
         {forecastKey ? (
-          <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-800" data-testid="forecast-chip">
-            <span className="inline-flex min-h-[44px] items-center rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">{forecastReady && forecastIds ? forecastIds.label : forecastRowLabel(forecastKey)}</span>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-ink" data-testid="forecast-chip">
+            <span className="inline-flex min-h-[44px] items-center rounded-full border border-surface-line bg-surface px-3 py-1 font-medium">{forecastReady && forecastIds ? forecastIds.label : forecastRowLabel(forecastKey)}</span>
             <Link href="/ops" className="inline-flex min-h-[44px] items-center font-medium underline">Show all jobs</Link>
             <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
             {forecastFailed ? <span>Could not load this list. Showing every job instead.</span> : null}
             {!forecastReady ? <span role="status">Loading the jobs in this row…</span> : null}
           </p>
         ) : null}
-        {/* Sticky: on a phone the filters stay in reach while the list scrolls. */}
-        <div data-testid="work-filters" className="sticky top-0 z-20 -mx-4 mb-4 border-b bg-gray-100 px-4 py-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <input
-              id="ops-job-search"
-              name="ops-job-search"
-              type="text"
-              placeholder="Search by job number, address, or customer..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full min-h-[44px] flex-1 px-4 py-2 border border-gray-400 rounded-lg text-base"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setMineOnly((v) => !v)} aria-pressed={mineOnly} className={chip(mineOnly)}>Mine</button>
-              <button type="button" onClick={() => setStuckOnly((v) => !v)} aria-pressed={stuckOnly} className={chip(stuckOnly)}>Stuck</button>
-              <button type="button" onClick={() => setHoldOnly((v) => !v)} aria-pressed={holdOnly} className={chip(holdOnly)}>On hold</button>
-              <select
-                id="ops-job-type-filter"
-                name="ops-job-type-filter"
-                aria-label="Type"
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base"
-              >
-                <option value="all">All Types</option>
+        {/* The search box stays in reach while the list scrolls; on a phone the other filters sit behind "Filters" beside it. */}
+        {jobs.length > 0 ? (
+        <div ref={filtersRef} data-testid="work-filters" className={`sticky -top-px z-20 -mx-4 -my-2 px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&:has([data-sheet-open])]:z-50 ${stuckTop ? 'bg-[var(--theme-page,#f6f5f2)]' : ''}`}>
+          <FilterBar
+            search={searchQuery}
+            onSearch={setSearchQuery}
+            searchId="ops-job-search"
+            searchPlaceholder="Name or address"
+            searchClassName="sm:max-w-sm"
+            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters }}
+          >
+            <div className="grid grid-cols-3 gap-2 sm:flex">
+              <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>
+              <Chip on={stuckOnly} onClick={() => setStuckOnly((v) => !v)}>Stuck</Chip>
+              <Chip on={holdOnly} onClick={() => setHoldOnly((v) => !v)}>On hold</Chip>
+            </div>
+            <div className="flex gap-2 sm:ml-auto">
+              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-44">
+                <option value="all">All types</option>
                 {jobTypeOptions.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               {categoryOptions.length > 0 && (
-                <select
-                  id="ops-job-category-filter"
-                  name="ops-job-category-filter"
-                  aria-label="Category"
-                  value={filterCategory}
-                  onChange={(e) => setFilterCategory(e.target.value)}
-                  className="min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base"
-                >
+                <Select id="ops-job-category-filter" name="ops-job-category-filter" aria-label="Category" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-w-0 flex-1 sm:w-48">
                   <option value="all">All categories</option>
                   {categoryOptions.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -461,46 +450,43 @@ export default function OpsClient({
                     </option>
                   ))}
                   <option value="none">Not set</option>
-                </select>
+                </Select>
               )}
             </div>
-          </div>
+          </FilterBar>
         </div>
+        ) : null}
 
-        <WorkList groups={groups} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={doneOlder} />
+        <WorkList groups={stageGroups} onClearFilters={filterCount > 0 || searching ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
 
         {cancelledJobs.length > 0 && (
-          <details className="mt-6 bg-white rounded-lg border p-4">
-            <summary className="cursor-pointer select-none text-lg font-semibold text-[#2c2c2a]">
-              Cancelled Jobs <span className="text-sm font-normal text-gray-600">({cancelledJobs.length})</span>
+          <details>
+            <summary className="min-h-tap cursor-pointer select-none py-2 text-ui-lg font-semibold text-ink">
+              Cancelled {terms.jobs} <span className="text-ui-sm font-semibold tabular-nums">{cancelledJobs.length}</span>
             </summary>
-            <ul className="mt-3 divide-y">
+            <ListCard className="mt-2">
               {cancelledJobs.map((job) => (
-                <li key={job.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm text-[#2c2c2a]">
-                      <span className="font-mono">{job.job_number}</span>
-                      {' · '}
-                      {job.customer?.name || '-'}
-                    </p>
-                    <p className="text-xs text-gray-600 truncate">{job.address_text}</p>
-                    <p className="text-sm text-rose-800 mt-0.5">
-                      {jobCancellationReasonLabel(job.cancellation_reason)}
-                      {job.cancellation_notes ? <span className="text-[#2c2c2a]"> — {job.cancellation_notes}</span> : null}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0 text-xs text-gray-600">
-                    {job.cancelled_at && <span>{new Date(job.cancelled_at).toLocaleDateString()}</span>}
-                    <Link href={`/ops/jobs/${job.id}`} onClick={openInPanel(() => panel.open(job.id))} className="text-brand-800 hover:underline font-medium">
-                      View
-                    </Link>
-                  </div>
-                </li>
+                <ListRow
+                  key={job.id}
+                  onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) panel.open(job.id) }}
+                  title={job.customer?.name || '—'}
+                  actions={
+                    <Button asChild variant="secondary" size="sm">
+                      <Link href={`/ops/jobs/${job.id}`} onClick={openInPanel(() => panel.open(job.id))}>View</Link>
+                    </Button>
+                  }
+                >
+                  <p className="break-words tabular-nums">{job.job_number} · {job.address_text}</p>
+                  <p className="break-words text-ink">
+                    {job.cancelled_at ? `${new Date(job.cancelled_at).toLocaleDateString()} · ` : ''}
+                    {jobCancellationReasonLabel(job.cancellation_reason)}
+                    {job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''}
+                  </p>
+                </ListRow>
               ))}
-            </ul>
+            </ListCard>
           </details>
         )}
-      </div>
-    </div>
+    </PageShell>
   )
 }

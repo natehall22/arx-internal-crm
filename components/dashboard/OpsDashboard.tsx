@@ -2,8 +2,12 @@
 
 import { useState, useEffect } from 'react'
 
-import { CountTo } from '@/components/ui/count-to'
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
+
+import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import type { User } from '@/lib/types/database'
 
 interface OpsStats {
@@ -166,342 +170,131 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
     })
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="flex items-center gap-2 text-gray-700">
-          <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-          </svg>
-          Loading dashboard...
-        </div>
-      </div>
-    )
-  }
+  if (loading) return <p className="py-12 text-center text-ui-base text-ink" aria-live="polite">Loading…</p>
 
   if (loadFailed) {
-    return <p role="alert" className="py-12 text-center text-gray-900">Could not load the operations dashboard. Refresh to try again.</p>
+    return <p role="alert" className="py-12 text-center text-ui-base text-ink">Could not load the operations dashboard. Refresh to try again.</p>
   }
 
+  // The same tiles as every other dashboard (components/ui/stat-tiles.tsx).
+  const now: StatTile[] = [
+    { key: 'active', label: 'Active jobs', icon: 'jobs', value: stats.activeJobs, ...(canJobBoard ? { href: '/ops' } : {}) },
+    { key: 'work-orders', label: 'Open work orders', shortLabel: 'Work orders', icon: 'team', value: stats.openWorkOrders },
+    ...(stats.materialsStep !== false ? [{ key: 'materials', label: 'Pending materials', shortLabel: 'Materials', icon: 'equipment', value: stats.pendingMaterials }] : []),
+    // No job money for this person = no tile, not a dash.
+    ...(stats.outstandingPayments != null ? [{ key: 'outstanding', label: 'Outstanding', icon: 'money', money: true as const, value: formatCurrency(stats.outstandingPayments) }] : []),
+  ]
+  const period: StatTile[] = [
+    { key: 'sold', label: 'Jobs sold', icon: 'sisu', value: opsMetricsLoading ? null : opsMetrics.jobsSold },
+    { key: 'installs', label: 'Installations', icon: 'jobs', value: opsMetricsLoading ? null : opsMetrics.installations },
+    { key: 'cancelled', label: 'Cancellations', icon: 'count', value: opsMetricsLoading ? null : opsMetrics.cancellations },
+  ]
+  const head = 'flex min-h-[60px] items-center justify-between gap-3 border-b border-surface-line px-4 py-2 sm:px-5'
+  const more = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
+  const row = 'flex min-h-tap items-start justify-between gap-3 px-4 py-3 text-ink sm:px-5'
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Top Stats Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Active Jobs */}
-        {canJobBoard ? (
-          <Link
-            href="/ops"
-            className="block bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100 hover:border-purple-200 hover:shadow transition"
-          >
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs sm:text-sm text-gray-700 truncate">Active Jobs</p>
-                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.activeJobs} /></p>
-              </div>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-                <svg className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                </svg>
-              </div>
-            </div>
-          </Link>
-        ) : (
-          <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs sm:text-sm text-gray-700 truncate">Active Jobs</p>
-                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.activeJobs} /></p>
-              </div>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-                <svg className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                </svg>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Open Work Orders */}
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Open Work Orders</p>
-              <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.openWorkOrders} /></p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-              </svg>
-            </div>
-          </div>
-        </div>
-
-        {/* Pending Materials */}
-        {stats.materialsStep !== false && (
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Pending Materials</p>
-              <p className="text-xl sm:text-2xl font-bold tabular-nums text-amber-600"><CountTo value={stats.pendingMaterials} /></p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-              </svg>
-            </div>
-          </div>
-        </div>
-        )}
-
-        {/* Outstanding Payments */}
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Outstanding</p>
-              <p className="text-xl sm:text-2xl font-bold text-red-600">{stats.outstandingPayments == null ? '—' : formatCurrency(stats.outstandingPayments)}</p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-4 sm:space-y-6">
+      <StatTiles tiles={now} />
 
       {/* Period production metrics (aligned with sales dashboard timeframes) */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-gray-700">
-          Production metrics for{' '}
-          <span className="text-gray-800 font-medium">{opsTimeFrameLabel[opsTimeframe]}</span>
-        </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h3 className="text-ui-base font-semibold text-ink">Production metrics for {opsTimeFrameLabel[opsTimeframe]}</h3>
         <select
           value={opsTimeframe}
           onChange={(e) => setOpsTimeframe(e.target.value as TimeFrame)}
-          className="text-sm border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-brand-600 w-full sm:w-auto"
+          className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 text-ui-base text-ink sm:w-auto"
           aria-label="Time period for production metrics"
         >
           <option value="today">Today</option>
           <option value="yesterday">Yesterday</option>
-          <option value="week">This Week</option>
-          <option value="last_week">Last Week</option>
-          <option value="month">This Month</option>
-          <option value="last_month">Last Month</option>
-          <option value="quarter">This Quarter</option>
-          <option value="year">This Year</option>
-          <option value="all">All Time</option>
+          <option value="week">This week</option>
+          <option value="last_week">Last week</option>
+          <option value="month">This month</option>
+          <option value="last_month">Last month</option>
+          <option value="quarter">This quarter</option>
+          <option value="year">This year</option>
+          <option value="all">All time</option>
         </select>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Jobs sold</p>
-              <p className="text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums">
-                <CountTo value={opsMetricsLoading ? null : opsMetrics.jobsSold} />
-              </p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Installations</p>
-              <p className="text-xl sm:text-2xl font-bold text-sky-700 tabular-nums">
-                <CountTo value={opsMetricsLoading ? null : opsMetrics.installations} />
-              </p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-sky-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-              </svg>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm text-gray-700 truncate">Cancellations</p>
-              <p className="text-xl sm:text-2xl font-bold text-rose-700 tabular-nums">
-                <CountTo value={opsMetricsLoading ? null : opsMetrics.cancellations} />
-              </p>
-            </div>
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-rose-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </div>
+      <StatTiles tiles={period} />
 
-      {/* Jobs Needing Attention */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="text-base sm:text-lg font-semibold text-gray-900">Jobs Needing Attention</h2>
-          {canJobBoard ? (
-            <Link href="/ops" className="text-sm text-purple-600 hover:text-purple-800">
-              View All Jobs
-            </Link>
-          ) : null}
+      <Card className="overflow-hidden p-0">
+        <div className={head}>
+          <h3 className="text-ui-lg font-semibold text-ink">Jobs needing attention</h3>
+          {canJobBoard ? <Link href="/ops" className={more}>View all jobs</Link> : null}
         </div>
         {jobsNeedingAttention.length === 0 ? (
-          <div className="p-8 text-center">
-            <div className="text-3xl mb-2">✓</div>
-            <p className="text-gray-700">All jobs are on track</p>
-          </div>
+          <p className="px-4 py-4 text-ui-base text-ink sm:px-5">All jobs are on track.</p>
         ) : (
-          <div className="divide-y divide-gray-100">
-            {jobsNeedingAttention.slice(0, 5).map((job) => (
-              <div key={job.id} className="p-4 hover:bg-gray-50">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-medium text-gray-900">{job.job_number}</span>
-                      <span className="text-gray-600">•</span>
-                      <span className="text-gray-600 truncate">{job.customer_name}</span>
-                    </div>
-                    <p className="text-sm text-gray-700 truncate mb-2">{job.address_text}</p>
-                    <div className="flex flex-wrap gap-1">
+          <ul className="divide-y divide-surface-line">
+            {jobsNeedingAttention.slice(0, 5).map((job) => {
+              const body = (
+                <>
+                  <span className="min-w-0">
+                    <span className="block break-words text-ui-base font-semibold">{job.customer_name}</span>
+                    <span className="block text-ui-sm">{[job.job_number, job.address_text].filter(Boolean).join(' · ')}</span>
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
                       {job.issues.map((issue, idx) => (
-                        <span
-                          key={idx}
-                          className={`px-2 py-0.5 text-xs font-medium rounded-full ${
-                            issue.includes('overdue') ? 'bg-red-100 text-red-700' :
-                            issue.includes('material') ? 'bg-amber-100 text-amber-700' :
-                            issue.includes('payment') ? 'bg-orange-100 text-orange-700' :
-                            'bg-gray-100 text-gray-700'
-                          }`}
-                        >
-                          {issue}
-                        </span>
+                        <Badge key={idx} tone={issue.includes('overdue') ? 'danger' : issue.includes('material') || issue.includes('payment') ? 'warning' : 'neutral'}>{issue}</Badge>
                       ))}
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-2">
-                    {canJobBoard ? (
-                      <Link
-                        href={`/ops/jobs/${job.id}`}
-                        className="text-sm text-purple-600 hover:text-purple-800 whitespace-nowrap"
-                      >
-                        View Job →
-                      </Link>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+                    </span>
+                  </span>
+                  {canJobBoard ? <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 self-center text-ink-muted" strokeWidth={1.75} /> : null}
+                </>
+              )
+              return <li key={job.id}>{canJobBoard ? <Link href={`/ops/jobs/${job.id}`} className={`${row} hover:bg-inset`}>{body}</Link> : <div className={row}>{body}</div>}</li>
+            })}
+          </ul>
         )}
-      </div>
+      </Card>
 
-      {/* Two Column Layout for Orders and Work Orders */}
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Recent Material Orders */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-4 border-b border-gray-100">
-            <h2 className="text-base sm:text-lg font-semibold text-gray-900">Recent Material Orders</h2>
-          </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="overflow-hidden p-0">
+          <div className={head}><h3 className="text-ui-lg font-semibold text-ink">Recent material orders</h3></div>
           {recentOrders.length === 0 ? (
-            <div className="p-8 text-center">
-              <p className="text-gray-700">No recent material orders</p>
-            </div>
+            <p className="px-4 py-4 text-ui-base text-ink sm:px-5">No recent material orders.</p>
           ) : (
-            <div className="divide-y divide-gray-100">
+            <ul className="divide-y divide-surface-line">
               {recentOrders.map((order) => {
                 const body = (
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="text-sm font-medium text-purple-600">{order.job_number}</span>
-                        {order.customer_name ? (
-                          <span className="text-sm text-gray-800 truncate max-w-[min(100%,12rem)]" title={order.customer_name}>
-                            · {order.customer_name}
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="text-sm text-gray-900 truncate">{order.description}</p>
-                      {order.supplier && (
-                        <p className="text-xs text-gray-700 truncate">{order.supplier}</p>
-                      )}
-                    </div>
-                    {order.amount != null ? (
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-medium text-gray-900">
-                          {formatCurrency(order.amount)}
-                        </span>
-                      </div>
-                    ) : null}
-                  </div>
+                  <>
+                    <span className="min-w-0">
+                      <span className="block break-words text-ui-base font-semibold">{order.description}</span>
+                      <span className="block text-ui-sm">{[order.job_number, order.customer_name, order.supplier].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    {order.amount != null ? <span className="shrink-0 text-ui-base font-semibold tabular-nums">{formatCurrency(order.amount)}</span> : null}
+                  </>
                 )
-                return canJobBoard ? (
-                  <Link
-                    key={order.id}
-                    href={`/ops/jobs/${order.job_id}#materials-section`}
-                    className="block p-4 hover:bg-gray-50"
-                  >
-                    {body}
-                  </Link>
-                ) : (
-                  <div key={order.id} className="block p-4">
-                    {body}
-                  </div>
-                )
+                return <li key={order.id}>{canJobBoard ? <Link href={`/ops/jobs/${order.job_id}#materials-section`} className={`${row} hover:bg-inset`}>{body}</Link> : <div className={row}>{body}</div>}</li>
               })}
-            </div>
+            </ul>
           )}
-        </div>
+        </Card>
 
-        {/* Open Work Orders */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="text-base sm:text-lg font-semibold text-gray-900">Open Work Orders</h2>
-            <Link href="/work-orders" className="text-sm text-purple-600 hover:text-purple-800">
-              View All
-            </Link>
+        <Card className="overflow-hidden p-0">
+          <div className={head}>
+            <h3 className="text-ui-lg font-semibold text-ink">Open work orders</h3>
+            <Link href="/work-orders" className={more}>View all</Link>
           </div>
           {openWorkOrders.length === 0 ? (
-            <div className="p-8 text-center">
-              <p className="text-gray-700">No open work orders</p>
-            </div>
+            <p className="px-4 py-4 text-ui-base text-ink sm:px-5">No open work orders.</p>
           ) : (
-            <div className="divide-y divide-gray-100">
+            <ul className="divide-y divide-surface-line">
               {openWorkOrders.slice(0, 8).map((wo) => (
-                <Link
-                  key={wo.id}
-                  href={`/work-orders/${wo.id}`}
-                  className={`block p-4 hover:bg-gray-50 ${wo.is_overdue ? 'bg-red-50' : ''}`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-medium text-purple-600">{wo.job_number}</span>
-                        {wo.is_overdue && (
-                          <span className="px-1.5 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded">
-                            Overdue
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm text-gray-900">{wo.work_type}</p>
-                      {wo.sub_name && (
-                        <p className="text-xs text-gray-700">{wo.sub_name}</p>
-                      )}
-                    </div>
-                    <div className="text-xs text-gray-700">
-                      {formatDate(wo.assigned_at)}
-                    </div>
-                  </div>
-                </Link>
+                <li key={wo.id}>
+                  <Link href={`/work-orders/${wo.id}`} className={`${row} hover:bg-inset`}>
+                    <span className="min-w-0">
+                      <span className="block break-words text-ui-base font-semibold">{wo.work_type}</span>
+                      <span className="block text-ui-sm">{[wo.job_number, wo.sub_name, formatDate(wo.assigned_at)].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    {wo.is_overdue ? <Badge tone="danger" className="shrink-0">Overdue</Badge> : null}
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   )

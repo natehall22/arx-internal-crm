@@ -30,8 +30,9 @@ export type QuoteLine = ProposalTaxLineItem & {
 export type SmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null; override?: SmallOrderOverride }>
 
 export type QuoteTaxMode =
-  | { kind: 'rates'; rates: readonly TaxRateInput[]; exempt: boolean }
-  | { kind: 'legacy'; percent: number }
+  /** `off` = the company switched sales tax off: no $0 or "exempt" row is shown (rates a sent quote kept still show). */
+  | { kind: 'rates'; rates: readonly TaxRateInput[]; exempt: boolean; off?: true }
+  | { kind: 'legacy'; percent: number; off?: true }
 
 export function isOptionalLine(l: Pick<QuoteLine, 'is_optional'>): boolean {
   return l.is_optional === true
@@ -139,7 +140,10 @@ export function quoteFingerprint(input: {
   scope?: string
   /** Left out (or empty) = the fingerprint of a quote with no small-order rules, unchanged. */
   smallOrderRules?: SmallOrderRules
-}): string {
+},
+/** The server passes a KEYED digest (`fingerprintOf`): the result goes to the browser and covers prices the browser may not see. */
+digest: (body: string) => string = fnv1a
+): string {
   const body = JSON.stringify({
     l: input.lines.map((l) => [l.id, Math.round((Number(l.line_total) || 0) * 100), Math.round((Number(l.unit_price) || 0) * 100), l.unit ?? '', l.price_type ?? '', l.taxable ?? null, l.is_optional === true, l.optional_default_on === true, l.name ?? '', l.description ?? '', l.quantity ?? null, ...(l.recurring_key ? [l.recurring_key] : [])]),
     dp: Number(input.discountPercent) || 0,
@@ -150,6 +154,10 @@ export function quoteFingerprint(input: {
     sc: input.scope ?? '',
     ...(input.smallOrderRules && Object.keys(input.smallOrderRules).length > 0 ? { so: Object.entries(input.smallOrderRules).sort(([a], [b]) => a.localeCompare(b)).map(([id, r]) => [id, r.rule.belowQty, r.rule.price, r.rule.label, r.taxable, ...(r.override ? [r.override.price] : [])]), pq: input.lines.map((l) => [l.id, l.pricebook_item_id ?? null]) } : {}),
   })
+  return digest(body)
+}
+
+function fnv1a(body: string): string {
   let h = 0x811c9dc5
   for (let i = 0; i < body.length; i++) {
     h ^= body.charCodeAt(i)

@@ -40,8 +40,11 @@ export function TodayTop({ eyebrow, greeting, quickCreate, logoHref, setup, cloc
       </div>
       {setup}
       {clock}
-      {needs ? <NeedsYouStrip list={needs} empty={needsEmpty} footer={needsFooter} /> : null}
-      {schedule}
+      {/* A computer uses its width: the list on the left, the day on the right. A phone reads list, then day. */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className="min-w-0">{needs ? <NeedsYouStrip list={needs} empty={needsEmpty} footer={needsFooter} /> : null}</div>
+        <div className="flex min-w-0 flex-col gap-4">{schedule}</div>
+      </div>
     </>
   )
 }

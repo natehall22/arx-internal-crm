@@ -3,7 +3,8 @@
  * legacy value renders as itself in neutral (never mislabelled). Job statuses delegate to lib/job-status.ts so
  * that module stays the single owner of the job lifecycle.
  */
-import { JOB_STATUS_CONFIG, jobStatusConfig, type JobStatus } from '@/lib/job-status'
+import { alertClass, HUE_CLASS, statusClass, type StatusKey } from '@/lib/color-code'
+import { JOB_STATUS_CONFIG, JOB_STATUS_KEY, jobStatusConfig, type JobStatus } from '@/lib/job-status'
 
 export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'accent'
 
@@ -16,54 +17,106 @@ export type StatusDomain =
   | 'work_order'
   | 'payroll_period'
   | 'supplier_order'
+  | 'invoice'
+  | 'signing'
+  | 'prize_request'
+  | 'contract'
+  | 'referral'
+  | 'permit'
 
-type Entry = { label: string; tone: StatusTone }
+/** `status` = a lifecycle color (lib/color-code.ts STATUSES); without it the pill wears its alert `tone`. */
+type Entry = { label: string; tone: StatusTone; status?: StatusKey }
 
 const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   lead: {
-    new: { label: 'New', tone: 'info' },
-    contacted: { label: 'Contacted', tone: 'info' },
-    appointment: { label: 'Appointment set', tone: 'accent' },
-    inspection: { label: 'Inspection', tone: 'accent' },
-    lost: { label: 'Lost', tone: 'neutral' },
+    new: { label: 'New', tone: 'info', status: 'lead' },
+    contacted: { label: 'Contacted', tone: 'info', status: 'lead' },
+    appointment: { label: 'Appointment set', tone: 'accent', status: 'scheduled' },
+    inspection: { label: 'Inspection', tone: 'accent', status: 'scheduled' },
+    lost: { label: 'Lost', tone: 'neutral', status: 'cancelled' },
   },
   opportunity: {
-    open: { label: 'Open', tone: 'info' },
-    in_progress: { label: 'In progress', tone: 'accent' },
-    won: { label: 'Won', tone: 'success' },
-    lost: { label: 'Lost', tone: 'neutral' },
+    open: { label: 'Open', tone: 'info', status: 'lead' },
+    in_progress: { label: 'In progress', tone: 'accent', status: 'in_progress' },
+    negotiation: { label: 'Negotiation', tone: 'warning' },
+    won: { label: 'Won', tone: 'success', status: 'sold' },
+    lost: { label: 'Lost', tone: 'neutral', status: 'cancelled' },
   },
   proposal: {
     draft: { label: 'Draft', tone: 'neutral' },
-    sent: { label: 'Sent', tone: 'info' },
-    accepted: { label: 'Accepted', tone: 'success' },
-    declined: { label: 'Declined', tone: 'danger' },
+    sent: { label: 'Sent', tone: 'info', status: 'quote_sent' },
+    viewed: { label: 'Viewed', tone: 'warning', status: 'quote_sent' },
+    accepted: { label: 'Accepted', tone: 'success', status: 'sold' },
+    declined: { label: 'Declined', tone: 'danger', status: 'cancelled' },
   },
   appointment: {
-    scheduled: { label: 'Scheduled', tone: 'info' },
-    completed: { label: 'Completed', tone: 'success' },
-    no_show: { label: 'No show', tone: 'danger' },
-    cancelled: { label: 'Cancelled', tone: 'neutral' },
+    scheduled: { label: 'Scheduled', tone: 'info', status: 'scheduled' },
+    confirmed: { label: 'Confirmed', tone: 'info', status: 'scheduled' },
+    completed: { label: 'Completed', tone: 'success', status: 'done' },
+    no_show: { label: 'No show', tone: 'danger', status: 'attention' },
+    cancelled: { label: 'Cancelled', tone: 'neutral', status: 'cancelled' },
   },
   work_order: {
     pending: { label: 'Pending', tone: 'warning' },
-    scheduled: { label: 'Scheduled', tone: 'info' },
-    completed: { label: 'Completed', tone: 'success' },
-    cancelled: { label: 'Cancelled', tone: 'neutral' },
+    assigned: { label: 'Assigned', tone: 'info' },
+    scheduled: { label: 'Scheduled', tone: 'info', status: 'scheduled' },
+    in_progress: { label: 'In progress', tone: 'accent', status: 'in_progress' },
+    completed: { label: 'Completed', tone: 'success', status: 'done' },
+    cancelled: { label: 'Cancelled', tone: 'neutral', status: 'cancelled' },
+    on_hold: { label: 'On hold', tone: 'warning', status: 'on_hold' },
   },
   payroll_period: {
     open: { label: 'Open', tone: 'info' },
     locked: { label: 'Locked', tone: 'warning' },
-    paid: { label: 'Paid', tone: 'success' },
+    paid: { label: 'Paid', tone: 'success', status: 'paid' },
   },
   supplier_order: {
     draft: { label: 'Draft', tone: 'neutral' },
-    pending_approval: { label: 'Needs approval', tone: 'warning' },
+    pending_approval: { label: 'Needs approval', tone: 'warning', status: 'attention' },
     approved: { label: 'Approved', tone: 'info' },
     submitted: { label: 'Sent', tone: 'info' },
     confirmed: { label: 'Confirmed', tone: 'success' },
     failed: { label: 'Failed', tone: 'danger' },
-    cancelled: { label: 'Cancelled', tone: 'neutral' },
+    cancelled: { label: 'Cancelled', tone: 'neutral', status: 'cancelled' },
+  },
+  invoice: {
+    draft: { label: 'Draft', tone: 'neutral' },
+    sent: { label: 'Sent', tone: 'info' },
+    partially_paid: { label: 'Partially paid', tone: 'warning' },
+    paid: { label: 'Paid', tone: 'success', status: 'paid' },
+    void: { label: 'Void', tone: 'neutral', status: 'cancelled' },
+  },
+  signing: {
+    pending: { label: 'Waiting', tone: 'warning' },
+    sent: { label: 'Sent', tone: 'warning' },
+    viewed: { label: 'Opened', tone: 'info' },
+    completed: { label: 'Signed', tone: 'success', status: 'done' },
+    signed: { label: 'Signed', tone: 'success', status: 'done' },
+    declined: { label: 'Declined', tone: 'danger' },
+    voided: { label: 'Voided', tone: 'neutral', status: 'cancelled' },
+    expired: { label: 'Expired', tone: 'neutral' },
+  },
+  contract: {
+    completed: { label: 'Signed', tone: 'success', status: 'done' },
+    pending_customer: { label: 'Awaiting Customer', tone: 'warning' },
+    voided: { label: 'Voided', tone: 'neutral', status: 'cancelled' },
+  },
+  referral: {
+    qualified: { label: 'Qualified', tone: 'info' },
+    installed: { label: 'Installed', tone: 'success', status: 'done' },
+    paid: { label: 'Paid', tone: 'success', status: 'paid' },
+    pending: { label: 'Pending', tone: 'warning' },
+  },
+  permit: {
+    approved: { label: 'Approved', tone: 'success' },
+    pending: { label: 'Pending', tone: 'warning' },
+  },
+  prize_request: {
+    requested: { label: 'Waiting', tone: 'warning' },
+    approved: { label: 'Approved', tone: 'info' },
+    handed_out: { label: 'Delivered', tone: 'success', status: 'done' },
+    declined: { label: 'Declined', tone: 'danger' },
+    cancelled: { label: 'Cancelled', tone: 'neutral', status: 'cancelled' },
   },
 }
 
@@ -84,17 +137,25 @@ export function statusMeta(domain: StatusDomain, value: string | null | undefine
   if (!value) return { label: 'Unknown', tone: 'neutral' }
   if (domain === 'job') {
     const known = value in JOB_STATUS_CONFIG
-    return { label: jobStatusConfig(value).label, tone: known ? JOB_TONE[value as JobStatus] : 'neutral' }
+    return known
+      ? { label: jobStatusConfig(value).label, tone: JOB_TONE[value as JobStatus], status: JOB_STATUS_KEY[value as JobStatus] }
+      : { label: jobStatusConfig(value).label, tone: 'neutral' }
   }
   return REGISTRY[domain][value] ?? { label: titleCase(value), tone: 'neutral' }
 }
 
-/** Dark text on a light tint for every tone (WCAG AA); the only place status colors are defined. */
+/** Alert levels; the colors come from lib/color-code.ts. */
 export const TONE_CLASS: Record<StatusTone, string> = {
-  neutral: 'bg-neutral-100 text-neutral-800 border-neutral-200',
-  info: 'bg-sky-50 text-sky-900 border-sky-200',
-  success: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-  warning: 'bg-amber-50 text-amber-900 border-amber-300',
-  danger: 'bg-red-50 text-red-900 border-red-200',
-  accent: 'bg-brand-50 text-brand-900 border-brand-200',
+  neutral: HUE_CLASS.gray.pill,
+  info: alertClass('info').pill,
+  success: alertClass('success').pill,
+  warning: alertClass('warning').pill,
+  danger: alertClass('problem').pill,
+  accent: HUE_CLASS.gold.pill,
+}
+
+/** The pill classes for any stored status value: its lifecycle color, else its alert level. */
+export function statusPillClass(domain: StatusDomain, value: string | null | undefined): string {
+  const { status, tone } = statusMeta(domain, value)
+  return status ? statusClass(status).pill : TONE_CLASS[tone]
 }

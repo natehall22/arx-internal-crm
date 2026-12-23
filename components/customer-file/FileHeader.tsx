@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import FileActions from '@/components/customer-file/FileActions'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { Badge, StatusPill } from '@/components/ui'
@@ -33,7 +34,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="break-words text-ui-xl font-bold text-ink">{customer.name || 'Customer'}</h1>
-            {builder ? <Badge tone="info" data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</Badge> : null}
+            {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
             {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
             {maps && (
               <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center break-words text-ui-base text-brand-800 underline">

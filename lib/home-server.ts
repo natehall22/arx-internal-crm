@@ -4,6 +4,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { shortcutCounts, shortcutsFor, type HomeShortcut } from '@/lib/home-shortcuts'
+import type { CardData } from '@/lib/dashboard-cards'
+import { resolveTodayViewer } from '@/lib/needs-doing'
 import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { quickCreateFor, type QuickCreateData } from '@/lib/home-actions'
 import { menuGroups, visibleNav, type MenuItem } from '@/lib/nav-config'
@@ -37,4 +40,19 @@ export async function loadHomeActions(
     quoteWord: orgProfile.terms.proposal || 'Quote', visitWord: orgProfile.terms.visit, visitEdit, tasks: orgProfile.features.reminders === true,
   })
   return { items, quickCreate }
+}
+
+/**
+ * The Dashboard's shortcut tiles (moved from Today, 2026-12-23) for anyone who opens it: their own menu, so no new access. Reads no
+ * business data; the counts come off the cards the page already loaded. A failed read is no tiles, never a failed page.
+ */
+export async function loadDashboardShortcuts(admin: SupabaseClient, userId: string, profile: Parameters<typeof resolveTodayViewer>[2]): Promise<(cards: readonly CardData[]) => HomeShortcut[]> {
+  try {
+    const { perms, orgProfile, kind } = await resolveTodayViewer(admin, userId, profile)
+    const home = await loadHomeActions(admin, { userId, profile: profile as never, perms, orgProfile })
+    return (cards) => shortcutsFor(kind, home.items, shortcutCounts(cards, orgProfile.terms))
+  } catch (e) {
+    console.error('dashboard: shortcuts failed', e)
+    return () => []
+  }
 }

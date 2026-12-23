@@ -60,6 +60,13 @@ export const needsYouTotal = (items: readonly NeedsYouStripItem[]): number => it
 /** 0 overdue money · 1 customer-facing · 2 holds up pay · 3 today · 4 soon. */
 export type NeedsYouRank = 0 | 1 | 2 | 3 | 4
 
+export type NeedsYouTag = 'overdue' | 'date' | 'crew'
+/** By issue type or queue id. Anything else carries no color. */
+const TAGS: Record<string, NeedsYouTag> = {
+  invoice_overdue: 'overdue', install_past_due: 'overdue', crew_past_due: 'overdue', 'overdue-installs': 'overdue',
+  no_install_date: 'date', 'unassigned-visits': 'crew',
+}
+
 export type NeedsYouRow = {
   key: string
   sentence: string
@@ -70,6 +77,8 @@ export type NeedsYouRow = {
   reminder?: { id: string; visit?: NonNullable<NeedsItem['queueItem']>['visit'] }
   /** The owner's one-tap pay plan fix. */
   planFix?: { role: string; compPlanId: string; label: string }
+  /** Red = overdue or stuck; amber = still time, needs a date or a crew (lib/color-code.ts). */
+  tag?: NeedsYouTag
   /** A message waiting on this person (Done / Snooze). */
   waitingId?: string
 }
@@ -152,12 +161,13 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
       // Not due yet = nothing to do today.
       if (!q.overdue) return
       if (q.jobId) return addIssue(q.jobId, 'invoice_overdue', 0, null)
-      return void rows.push({ key, sentence: `${q.title} – invoice is overdue`, detail: q.detail, rank: 0, at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
+      return void rows.push({ key, sentence: `${q.title} – invoice is overdue`, detail: q.detail, rank: 0, tag: 'overdue', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
     }
     const row = { key, rank, at: at++ }
+    const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
     const built: NeedsYouRow & { at: number } = q.reminderId
       ? { ...row, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit } }
-      : { ...row, sentence: `${q.title} – ${QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
+      : { ...row, ...tagged, sentence: `${q.title} – ${QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
     if (later) upcoming.push(built)
     else rows.push(built)
   }
@@ -177,6 +187,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
       sentence: `${who} – ${FIX_ISSUES[first.key].problem}`,
       detail: [names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `and ${issues.length - 1} more on this job` : null].filter(Boolean).join(' · ') || undefined,
       rank: first.rank,
+      ...(TAGS[first.key] ? { tag: TAGS[first.key] } : {}),
       at: first.at,
       action: { label: FIX_ISSUES[first.key].action, href: jobFixHref(jobId, first.key) },
     })
@@ -207,7 +218,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (s.key === 'overdue-invoices' && input.queues.some((q) => q.id === 'unpaid-invoices')) continue
     if (s.key === 'ai-drafts' && have('ai-changes:')) continue
     if (s.key === 'quote-approvals' && have('unsigned-proposals:held-')) continue
-    rows.push({ key: `count:${s.key}`, sentence: s.key === 'rig-check' ? s.label : `${s.count} ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`, rank: s.key === 'overdue-invoices' ? 0 : s.tone === 'bad' ? 1 : 3, at: at++, ...(s.href ? { action: { label: STRIP_ACTION[s.key], href: s.href } } : {}) })
+    rows.push({ key: `count:${s.key}`, ...(s.key === 'overdue-invoices' ? { tag: 'overdue' as const } : {}), sentence: s.key === 'rig-check' ? s.label : `${s.count} ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`, rank: s.key === 'overdue-invoices' ? 0 : s.tone === 'bad' ? 1 : 3, at: at++, ...(s.href ? { action: { label: STRIP_ACTION[s.key], href: s.href } } : {}) })
   }
 
   for (const w of input.waiting ?? []) {

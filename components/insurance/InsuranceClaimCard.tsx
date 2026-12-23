@@ -1,5 +1,6 @@
 'use client'
 
+import { alertClass } from '@/lib/color-code'
 import DepreciationPackage from '@/components/insurance/DepreciationPackage'
 import { useCallback, useEffect, useState } from 'react'
 
@@ -101,7 +102,7 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
   const money: MoneyView | null = claim.money
   const suggested = suggestedInvoiceKinds(claim.stage)
   const next = claim.next
-  const nextTone = next?.state === 'overdue' ? 'bg-red-50 border-red-300 text-red-900' : next?.state === 'due_today' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-gray-50 border-gray-200 text-gray-900'
+  const nextTone = next?.state === 'overdue' ? alertClass('problem').pill : next?.state === 'due_today' ? alertClass('warning').pill : 'bg-gray-50 border-gray-200 text-gray-900'
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 flex flex-col gap-5" id="claim-card">

@@ -102,17 +102,26 @@ const noServicePlans = (f: Pick<OrgFeatures, OrgFeature> | null | undefined) => 
 const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
   owner: [
     { key: 'dollars-sold-month' }, { key: 'open-pipeline' }, { key: 'win-rate' }, { key: 'collected-month' },
+    // The cockpit's charts (2026-12-23, Evan's analytics cockpit): the job board as a ring and a donut, right under the numbers.
+    { key: 'production-progress' }, { key: 'work-distribution' },
+    // Moved off Today (Nathan 2026-12-23): Financial performance and Today's owner numbers live here now.
+    { key: 'financial-performance' }, { key: 'revenue-month' }, { key: 'profit-month' },
+    { key: 'visits-left-today', when: servicePlans }, { key: 'unpaid-count', when: servicePlans }, { key: 'billed-7d', when: servicePlans },
     // "Needs you" lives on Today; the dashboard is the deeper charts.
-    { key: 'monthly-goal' }, { key: 'profit-month' }, { key: 'sold-by-rep-month' }, { key: 'ar-aging' }, { key: SCOREBOARD_CARD_KEY },
+    { key: 'monthly-goal' }, { key: 'sold-by-rep-month' }, { key: 'ar-aging' }, { key: SCOREBOARD_CARD_KEY },
     // The numbers Today no longer repeats beside its four (2026-12-22).
     { key: 'projects-active' }, { key: 'sits-week', when: noServicePlans }, { key: 'sales-week', when: noServicePlans },
-    { key: 'inspections-set-week', when: noServicePlans }, { key: 'appointments-week', when: noServicePlans }, { key: 'billed-7d', when: servicePlans },
+    { key: 'inspections-set-week', when: noServicePlans }, { key: 'appointments-week', when: noServicePlans },
   ],
   ops: [
     // A service company's day is visits and crews; a job company's day is the job board.
-    { key: 'office-crews-today', when: servicePlans }, { key: 'visits-done-week', when: servicePlans },
-    { key: 'jobs-today', when: noServicePlans }, { key: 'jobs-done-week', when: noServicePlans }, { key: 'projects-active' },
-    { key: 'jobs-by-stage' }, { key: 'job-hours' }, { key: 'sales-week', when: noServicePlans },
+    { key: 'office-crews-today', when: servicePlans }, { key: 'visits-left-today', when: servicePlans }, { key: 'visits-done-week', when: servicePlans },
+    { key: 'jobs-today' }, { key: 'jobs-done-week', when: noServicePlans }, { key: 'projects-active' }, { key: 'office-not-assigned' },
+    { key: 'production-progress' }, { key: 'work-distribution' },
+    // Moved off Today (2026-12-23): unpaid invoices (count, or owed and overdue for the books), billed, Financial performance.
+    { key: 'unpaid-overdue' }, { key: 'unpaid-count', when: servicePlans }, { key: 'billed-7d', when: servicePlans }, { key: 'financial-performance' },
+    // Jobs by stage is Production progress as plain bars: the same counts, so not both.
+    { key: 'job-hours' }, { key: 'sales-week', when: noServicePlans },
     // The operations dashboard ops staff opened before (Ops view), whole.
     { key: 'ops-overview' },
   ],
@@ -120,7 +129,10 @@ const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
     { key: 'dollars-sold-month' }, { key: 'win-rate' }, { key: 'quotes-sent-week' }, { key: 'won-vs-lost' },
     // The rep's own pay this week (the classic "Estimated pay" with My Comp Plan): on by default where the company has it.
     { key: 'monthly-goal' }, { key: 'classic-pay' }, { key: 'my-appointments-today' }, { key: 'deals-by-stage' }, { key: 'my-quotes-out' }, { key: SCOREBOARD_CARD_KEY },
+    // Moved off Today (2026-12-23). "Quotes out" is the total of "Quotes waiting on a customer" above (one source), so it is not added twice.
+    { key: 'sits-week', when: noServicePlans }, { key: 'sales-week', when: noServicePlans },
     { key: 'inspections-set-week', when: noServicePlans }, { key: 'appointments-week', when: noServicePlans },
+    { key: 'visits-left-today', when: servicePlans }, { key: 'billed-7d', when: servicePlans },
   ],
 }
 
@@ -131,7 +143,7 @@ export function presetCardKeys(role: DashboardRole, features: Pick<OrgFeatures, 
   return opts.opsView ? ['ops-overview', ...keys.filter((k) => k !== 'ops-overview')] : keys
 }
 
-export type UserLayout = { role: DashboardRole; cards: string[] }
+export type UserLayout = { role: DashboardRole; cards: string[]; /** Saved after Today's numbers moved here (2026-12-23): drawn exactly as saved. */ movedIn?: true }
 
 /** Tolerant read of `users.ui_prefs.dashboardLayout`; null = nothing saved (or not for this role). */
 export function readUserLayout(uiPrefs: unknown, role: DashboardRole): UserLayout | null {
@@ -140,7 +152,7 @@ export function readUserLayout(uiPrefs: unknown, role: DashboardRole): UserLayou
   const seen = new Set<string>()
   const cards: string[] = []
   for (const k of o.cards.slice(0, MAX_LAYOUT_CARDS)) if (typeof k === 'string' && !seen.has(k)) { seen.add(k); cards.push(k) }
-  return { role, cards }
+  return { role, cards, ...(o.movedIn === true ? { movedIn: true as const } : {}) }
 }
 
 /**

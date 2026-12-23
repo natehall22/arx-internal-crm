@@ -6,6 +6,7 @@
  * Saved views and "my last filter" ride on the existing `table_views` store (/api/table-views): a filter state is flattened to
  * `{ search, filters: Record<string,string> }` (lists are comma-joined) by `filtersToViewState` / `viewStateToFilters`.
  */
+import { categoryColor, type StatusKey } from '@/lib/color-code'
 
 /** 'task' = a reminder on the All work calendar (only when the company has reminders on). */
 export type WorkType = 'visit' | 'job' | 'appointment' | 'task'
@@ -27,12 +28,13 @@ export const WORK_STATUS_LABELS: Record<WorkStatus, string> = {
   done: 'Done',
   ready_to_bill: 'Done, ready to bill',
 }
-export const WORK_STATUS_COLORS: Record<WorkStatus, string> = {
-  needs_scheduling: '#b91c1c',
-  scheduled: '#1d6fa5',
-  rolled: '#c2410c',
-  done: '#2f855a',
-  ready_to_bill: '#6d28d9',
+/** Which color-coding status each chip is (lib/color-code.ts). "Ready to bill" still has time, like "needs scheduling". */
+export const WORK_STATUS_KEY: Record<WorkStatus, StatusKey> = {
+  needs_scheduling: 'waiting',
+  scheduled: 'scheduled',
+  rolled: 'on_hold',
+  done: 'done',
+  ready_to_bill: 'waiting',
 }
 export const WORK_STATUSES = Object.keys(WORK_STATUS_LABELS) as WorkStatus[]
 
@@ -129,14 +131,9 @@ export function filterOptions(
   }
 }
 
-/** Trade colors: one stable color per trade, by the company's trade order (so a trade keeps its color on every screen). */
-const TRADE_COLORS = ['#1d6fa5', '#2f855a', '#b7791f', '#9b2c6f', '#c05621', '#5a4fcf', '#0f766e', '#a61e4d'] as const
-export const NO_TRADE_COLOR = '#57574f'
-
+/** A trade's solid color (dots, stripes): lib/color-code.ts, stable by the company's trade order unless the company picked one. */
 export function tradeColor(slug: string | null | undefined, trades: ReadonlyArray<{ slug: string }>): string {
-  if (!slug) return NO_TRADE_COLOR
-  const i = trades.findIndex((t) => t.slug === slug)
-  return i < 0 ? NO_TRADE_COLOR : TRADE_COLORS[i % TRADE_COLORS.length]
+  return categoryColor('trade', slug, trades).solid
 }
 
 // --- saved views / remembered filter (table_views) ----------------------------------------------------------------------

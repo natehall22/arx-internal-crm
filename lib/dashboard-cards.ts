@@ -39,7 +39,7 @@ export const MAX_CARD_GOAL = 1_000_000_000
 export type DashboardAudience = 'owner' | 'office' | 'sales' | 'crew' | 'billing'
 export const AUDIENCE_LABELS: Record<DashboardAudience, string> = { owner: 'Owner', office: 'Office', sales: 'Sales', crew: 'Crew', billing: 'Billing' }
 export type CardGroup = 'Classic' | 'Money' | 'Recurring' | 'Work' | 'Sales' | 'Leaderboards' | 'Projects' | 'Problems' | 'My day' | 'Billing' | 'Off-season'
-export type CardDisplay = 'count' | 'money' | 'percent' | 'leaderboard' | 'list' | 'classic'
+export type CardDisplay = 'count' | 'money' | 'percent' | 'leaderboard' | 'list' | 'classic' | 'chart'
 /** Groups that get a heading on the dashboard (the original lawn groups keep their layout). */
 export const HEADED_GROUPS: readonly CardGroup[] = ['Projects', 'Problems', 'My day', 'Billing', 'Off-season']
 /** A company with at most this many visits on the calendar in the next 14 days (and at least one plan) is off-season. */
@@ -205,7 +205,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
   L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
-  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: sold, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
+  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: their price, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
   L({ key: 'needs-you', label: 'Needs you today', description: 'The lists on Today with something in them, and how many: the same lists, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'list', loader: 'needsYou', measure: 'today' }),
   L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs on today’s schedule that are not finished or cancelled, including the second day of a crew booked over two days.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
   L({ key: 'jobs-done-week', label: 'Jobs finished this week', description: 'Jobs marked complete this week.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', goal: true, loader: 'jobsBoard', measure: 'doneWeek' }),
@@ -213,11 +213,16 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'my-appointments-today', label: 'Today’s appointments', description: 'Your appointments still ahead today (the list on Today).', group: 'Sales', audience: ['sales'], money: null, display: 'list', loader: 'sales', measure: 'apptsToday' }),
   { key: 'ops-overview', label: 'Operations overview', description: 'The operations dashboard: active jobs, open work orders, materials, jobs needing attention and recent orders. Money only for people who may see it.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', roleOnly: true,
     source: { kind: 'widget', widget: 'ops-dashboard' } },
-  // Today's panels (owner decision 2026-12-22, from Evan's demo). Financial performance: sold / collected / gross profit by day against
+  // Today's panels (owner decision 2026-12-22, from Evan's demo). Financial performance (on the Dashboard too since 2026-12-23, when
+  // Nathan moved it off Today; drawn whole by the same component, the same money gate): sold / collected / gross profit by day against
   // the monthly goal, from the SAME specs as Sold this month, Collected this month and Profit and margin (lib/financial-performance-server.ts).
-  L({ key: 'financial-performance', label: 'Financial performance', description: 'Sold, collected or gross profit over the week, month or quarter, against the monthly goal from Settings → Goals.', group: 'Money', audience: ['owner', 'office'], money: 'financials', display: 'money', todayOnly: true, todayPanel: true, loader: 'performance', measure: 'periods' }),
+  L({ key: 'financial-performance', label: 'Financial performance', description: 'Sold, collected or gross profit over the week, month or quarter, against the monthly goal from Settings → Goals.', group: 'Money', audience: ['owner', 'office'], money: 'financials', display: 'money', todayPanel: true, loader: 'performance', measure: 'periods' }),
   // Operations pulse: today's work by status and the crew list, from Today's crews (lib/today-crews.ts). No money.
   L({ key: 'operations-pulse', label: 'Operations pulse', description: 'Today’s work by status (in progress, scheduled, needs a crew, done) and each crew’s booking: time, place, trade, crew.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', todayOnly: true, todayPanel: true, loader: 'pulse', measure: 'today' }),
+  // Charts (2026-12-23, Nathan, from Evan's "Live analytics cockpit"): the job board drawn as a ring and a donut, from the SAME job
+  // rows as Jobs by stage (lib/job-status.ts column rule, cancelled never counted). Tap a status or a slice: the jobs behind it.
+  L({ key: 'production-progress', label: 'Production progress', description: 'Open jobs in each column of the job board, plus jobs finished in the dates picked (this month when none). The ring is the share finished. Tap a status to see its jobs.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'chart', loader: 'jobsBoard', measure: 'progress' }),
+  L({ key: 'work-distribution', label: 'Work distribution', description: 'Open jobs and jobs finished in the dates picked, by division (the company’s trades), plus service visits in those dates. Tap a division to see its work.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'chart', loader: 'jobsBoard', measure: 'divisions' }),
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
   { key: 'sold-by-rep-month', label: 'Sold this month by rep', description: 'Signed sales this calendar month for each salesperson (signed change orders included), biggest first. A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
@@ -244,6 +249,10 @@ export const CLASSIC_CARD_KEYS: readonly string[] = DASHBOARD_CARDS.filter(isCla
 export function cardsOfferedTo(features: Pick<OrgFeatures, OrgFeature> | null | undefined, mode: 'classic' | 'cards'): DashboardCard[] {
   return DASHBOARD_CARDS.filter((c) => isCompanyListCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
 }
+
+/** `orgs.settings.dashboardCards.movedIn`: this card list was saved after Today's numbers moved here (2026-12-23), so it is drawn exactly as saved. */
+export const MOVED_IN_KEY = 'movedIn'
+export const savedSinceMove = (settings: unknown): boolean => asObject(asObject(settings)[DASHBOARD_CARDS_SETTINGS_KEY])[MOVED_IN_KEY] === true
 
 export type SavedCard = { key: string; goal: number | null }
 export type DashboardMode = 'classic' | 'cards'
@@ -367,7 +376,11 @@ export type TileData = {
   unavailable?: string
   goal: number | null
   group?: CardGroup
-  /** Numbers behind the main one, drawn as bars (Profit and margin: sold vs job costs). Same display rules as `value`. */
+  /** The page filters this card cannot honor, said in small text ("All divisions · This month"). Absent = it honors every active one. */
+  filterNote?: string
+  /** The page filters changed this number: a 0 is drawn as 0, never as "nothing yet". */
+  filtered?: boolean
+  /** Numbers behind the main one, drawn as bars (Profit and margin: price vs job costs). Same display rules as `value`. */
   parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
   /**
    * The same number over the same span one period earlier (Today's trend line: "▲ 12% vs Nov 1–21"), from the same report with
@@ -399,6 +412,7 @@ export type LeaderboardData = {
   empty: string
   failed: boolean
   group?: CardGroup
+  filterNote?: string
   /** One-number tables drawn as filling bars (jobs by stage, unpaid by age) on the role dashboard. */
   bars?: boolean
 }
@@ -429,6 +443,7 @@ export type ListData = {
   /** My day with the company's time clock on: the day clock card (components/time/DayClockCard.tsx) sits above the stops. */
   clock?: boolean
   group?: CardGroup
+  filterNote?: string
 }
 /**
  * The month's goal (role dashboards): sold so far against the goal, in dollars and / or number of sales (`goalType`, the owner's
@@ -448,21 +463,48 @@ export type GoalData = {
   /** Where the goal is typed in, for the people who may change it. */
   setHref?: string
   group?: CardGroup
+  filterNote?: string
 }
 /** The team scoreboard, kept as a card on the role dashboards: drawn by the existing scoreboard, which loads its own numbers. */
-export type ScoreboardData = { kind: 'scoreboard'; key: string; label: string; group?: CardGroup }
+export type ScoreboardData = { kind: 'scoreboard'; key: string; label: string; group?: CardGroup; filterNote?: string }
 /** An existing screen drawn whole (role dashboards): the operations dashboard. It loads its own numbers. */
-export type WidgetData = { kind: 'widget'; key: string; label: string; widget: 'ops-dashboard'; group?: CardGroup }
+export type WidgetData = { kind: 'widget'; key: string; label: string; widget: 'ops-dashboard'; group?: CardGroup; filterNote?: string }
 /**
  * A classic dashboard section kept on a role dashboard (no capability is lost when a classic company turns role dashboards on).
  * Every classic section the person keeps is drawn together by the existing classic dashboard (app/dashboard/DashboardClient.tsx,
  * `embedded`), in its own fixed order, where the first of them sits in the layout.
  */
-export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup }
+export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup; filterNote?: string }
 /** Operations pulse (Today): the donut's counts and Today's crews rows (capped; `total` is every row). */
-export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; group?: CardGroup }
+export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; group?: CardGroup; filterNote?: string }
+/** One record behind a chart's status or slice (a job or a visit), linking to where it is worked on. */
+export type DrillRow = { id: string; title: string; detail: string; href: string | null }
+/** One status (progress) or division (distribution): its count, and the first records behind it (`more` = how many are not listed). */
+export type ChartSegment = { id: string; label: string; count: number; rows: DrillRow[]; more: number; /** Its color (lib/color-code.ts): the stage's status color or the trade's own. */ color?: string; /** Where every one of them is listed. */ allHref?: string }
+/**
+ * A chart card (2026-12-23): 'progress' = the job board's columns as soft bars with the share finished in a ring; 'distribution' = a
+ * donut of work by division with a legend. Every count is a count of rows the loader read; the ring's share is finished ÷ all.
+ */
+export type ChartData = {
+  kind: 'chart'
+  key: string
+  label: string
+  chart: 'progress' | 'distribution'
+  /** What the chart counts, in one line. */
+  sub: string
+  /** The big number in the middle and its small label. `share` (0..1) = the ring's fill (progress only). */
+  center: { value: number | null; text: string; share?: number | null }
+  segments: ChartSegment[]
+  total: number
+  empty: string
+  failed: boolean
+  /** Distribution: the division the page filter picked (its slice is marked). */
+  selected?: string | null
+  group?: CardGroup
+  filterNote?: string
+}
 export type { PerformanceData }
-export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData | PulseData | PerformanceData
+export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData | PulseData | PerformanceData | ChartData
 
 export function formatCardValue(display: TileData['display'], value: number | null): string {
   if (value === null) return '—'
@@ -490,11 +532,14 @@ export function splitTickers(cards: readonly CardData[]): { tickers: TileData[];
 export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
   if (cards.length === 0) return false
   return cards.every((c) => {
-    if (c.kind === 'tile') return !c.unavailable ? c.value === 0 : c.value === null
+    // Something last period (or in the last months) is a quiet month, not a new company.
+    if (c.kind === 'tile') return (!c.unavailable ? c.value === 0 : c.value === null) && !c.previous && !c.spark?.some((v) => v !== 0) && !c.history?.some((m) => m.margin !== null)
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
     if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
-    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance') return true
+    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return true
+    if (c.kind === 'performance') return !!c.initial.series && !c.initial.truncated && c.initial.series.total === 0
     if (c.kind === 'pulse') return c.total === 0
+    if (c.kind === 'chart') return !c.failed && c.total === 0
     return !c.failed && c.count === 0 && c.rows.length === 0
   })
 }
@@ -520,7 +565,58 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
   return cards.map((c): CardData => {
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
+    if (c.kind === 'chart') return { ...c, label: say(c.label), sub: say(c.sub), empty: say(c.empty), center: { ...c.center, text: say(c.center.text) }, segments: c.segments.map((x) => ({ ...x, label: say(x.label) })) }
     if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
+}
+
+/**
+ * Which half-width cards would be left alone on their row (a whole-width card or the end comes next): they take the whole row, so the
+ * page never has a hole in it. Plain number tiles (a quarter wide) end a run. Pure.
+ */
+export function loneHalves(cards: readonly CardData[]): Set<string> {
+  const lone = new Set<string>()
+  let run: string[] = []
+  const end = () => { if (run.length % 2) lone.add(run[run.length - 1]); run = [] }
+  for (const c of cards) {
+    const half = c.kind === 'chart' || c.kind === 'list' || c.kind === 'goal' || c.kind === 'performance' || (c.kind === 'tile' && !!c.parts) || (c.kind === 'leaderboard' && (c.bars === true || c.key === 'ar-aging'))
+    if (half) run.push(c.key)
+    else end()
+  }
+  end()
+  return lone
+}
+
+/** The plain numbers after the four on top: drawn as rows of one quiet card, not as more tiles. A number with bars, a dial or a goal keeps its own card. Pure. */
+export function splitPlainNumbers(cards: readonly CardData[]): { numbers: TileData[]; rest: CardData[] } {
+  const numbers: TileData[] = []
+  const rest: CardData[] = []
+  for (const c of cards) {
+    if (c.kind === 'tile' && !c.parts && c.goal === null && c.dialShare === undefined) numbers.push(c)
+    else rest.push(c)
+  }
+  return { numbers, rest }
+}
+
+/**
+ * Numbers with nothing in them yet, folded into ONE calm line instead of a dash and a sentence on every tile (Nathan 2026-12-23).
+ * Empty = a real 0 with no earlier non-zero (never a failed read: that stays a dash on its own card), a number with nothing to
+ * measure yet (`unavailable`), a chart with nothing counted, or a bar list with no rows. With a page filter on (`filtering`) nothing
+ * is folded: 0 is then an answer, and each card says what it could not filter. Pure; order kept.
+ */
+export function foldEmptyCards(cards: readonly CardData[], filtering = false): { shown: CardData[]; empty: Array<{ key: string; label: string }> } {
+  const shown: CardData[] = []
+  const empty: Array<{ key: string; label: string }> = []
+  if (filtering) return { shown: [...cards], empty }
+  for (const c of cards) {
+    const isEmpty =
+      c.kind === 'tile' ? ((c.value === 0 && !c.previous) || (c.value === null && !!c.unavailable))
+      : c.kind === 'chart' ? !c.failed && c.total === 0
+      : c.kind === 'leaderboard' ? !!c.bars && !c.failed && c.rows.length === 0
+      : false
+    if (isEmpty) empty.push({ key: c.key, label: c.label })
+    else shown.push(c)
+  }
+  return { shown, empty }
 }

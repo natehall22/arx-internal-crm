@@ -1,5 +1,6 @@
 'use client'
 
+import { hueColor, statusColor } from '@/lib/color-code'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,6 @@ import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import {
   EMPTY_FILTERS,
   LAST_FILTER_VIEW,
-  NO_TRADE_COLOR,
   filtersToViewState,
   isFiltering,
   viewStateToFilters,
@@ -19,7 +19,7 @@ import {
   type ScheduleFilters,
   type WorkStatus,
   type WorkType,
-  WORK_STATUS_COLORS,
+  WORK_STATUS_KEY,
   WORK_STATUS_LABELS,
 } from '@/lib/schedule-filters'
 
@@ -37,7 +37,7 @@ const chipClass = (on: boolean) =>
  * person's last filter and offers named saved views — both stored in `table_views` (/api/table-views), the same store the
  * DataTable lists use. The rule that applies it is `filterWork` (lib/schedule-filters.ts).
  */
-const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '!', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
+const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '?', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
 
 export default function ScheduleFilterBar({
   value,
@@ -174,7 +174,7 @@ export default function ScheduleFilterBar({
 
   const tradeChips = [
     ...(trades ?? []).filter((t) => t.active !== false || value.trades.includes(t.slug)),
-    ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: NO_TRADE_COLOR })),
+    ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: hueColor('gray') })),
   ]
   const activeCount = value.trades.length + value.statuses.length + value.types.length + (value.customer ? 1 : 0) + (value.development ? 1 : 0) + (show.crew !== false && value.crew ? 1 : 0) + (show.tech !== false && value.tech ? 1 : 0)
   const multiCrew = value.crew.includes(',')
@@ -223,7 +223,7 @@ export default function ScheduleFilterBar({
             return (
               <button key={st} type="button" aria-pressed={on} aria-label={`Status filter: ${WORK_STATUS_LABELS[st]}`} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
                 {/* A status is a mark, not a color dot (dots are the trades' colors, and Roofing and Scheduled were both blue). */}
-                <span aria-hidden="true" className="w-3 text-center text-ui-sm font-bold" style={{ color: WORK_STATUS_COLORS[st] }}>{STATUS_MARK[st]}</span>
+                <span aria-hidden="true" className="w-3 text-center text-ui-sm font-bold" style={{ color: statusColor(WORK_STATUS_KEY[st], 'ink') }}>{STATUS_MARK[st]}</span>
                 {WORK_STATUS_LABELS[st]}
               </button>
             )

@@ -575,10 +575,11 @@ export default async function JobView({ params, embedded = false, initialTab = n
   }
   // The type tag: the original company keeps the raw type, other industries the trade's own name. A job of several trades names each one (never "mixed").
   const { job_type: jobType, status: jobStatus } = jobRes.data as { job_type?: string | null; status?: string | null }
+  const tradeList = await loadOrgTrades(admin, profile.org_id)
   let jobTypeLabel: string | null | undefined =
-    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, await loadOrgTrades(admin, profile.org_id))
+    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, tradeList)
   if (jobType === MIXED_JOB_TYPE || jobStatus === 'complete' || jobStatus === 'collected') {
-    const orgTrades = await loadOrgTrades(admin, profile.org_id)
+    const orgTrades = tradeList
     const facts = await loadJobTradeFacts(admin, profile.org_id, [params.id], orgTrades).catch(() => null)
     const trades = tradesOnJob({ ...facts?.get(params.id), jobType }, orgTrades)
     if (jobType === MIXED_JOB_TYPE || trades.length > 1) jobTypeLabel = trades.map((slug) => tradeLabel(slug, orgTrades)).join(' · ') || null
@@ -588,6 +589,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     <JobDetailClient
       lotJob={lotJob}
       jobTypeLabel={jobTypeLabel}
+      tradeList={tradeList.map(({ slug, label }) => ({ slug, label }))}
       lotLabel={lot}
       detailsSlot={detailsSlot}
       billingSlot={billingSlot}

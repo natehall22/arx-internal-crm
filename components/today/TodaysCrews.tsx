@@ -1,9 +1,11 @@
 import Link from 'next/link'
 
+import { Card } from '@/components/ui/card'
+import { statusClass } from '@/lib/color-code'
 import { cn } from '@/lib/cn'
 import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-crews-view'
 
-const PILL: Record<CrewPill, string> = { on_site: 'bg-green-100 text-green-800', scheduled: 'bg-blue-100 text-blue-800', done: 'bg-stone-800 text-white', needs_crew: 'bg-amber-100 text-amber-900' }
+const PILL: Record<CrewPill, string> = { on_site: statusClass('in_progress').pill, scheduled: statusClass('scheduled').pill, done: statusClass('done').pill, needs_crew: statusClass('waiting').pill }
 
 const ROW = 'grid min-h-[56px] grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[4.75rem_minmax(0,1fr)_auto]'
 
@@ -11,7 +13,7 @@ const ROW = 'grid min-h-[56px] grid-cols-[4.75rem_minmax(0,1fr)] items-center ga
 export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: number; empty: string }) {
   return (
     <>
-      {rows.length === 0 ? <p className="py-2 text-ui-sm text-ink-muted">{empty}</p> : (
+      {rows.length === 0 ? <p className="py-2 text-ui-base text-ink">{empty}</p> : (
         <ul>
           {rows.map((r) => {
             const body = (
@@ -19,9 +21,9 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
                 <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{r.time ?? '—'}</span>
                 <span className="min-w-0 break-words">
                   <span className="block font-semibold text-ink">{r.where}</span>
-                  <span className="block text-ui-sm text-ink-muted">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
+                  <span className="block text-ui-sm text-ink">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
                 </span>
-                <span className={cn('col-start-2 justify-self-start rounded-full px-2.5 py-1 text-ui-sm font-semibold sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
+                <span className={cn('col-start-2 justify-self-start rounded-[8px] border px-2.5 py-0.5 text-ui-sm font-medium sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
               </>
             )
             return (
@@ -32,7 +34,7 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
           })}
         </ul>
       )}
-      {total > rows.length ? <p className="border-t border-surface-line py-2 text-ui-sm text-ink-muted">{total - rows.length} more on the schedule</p> : null}
+      {total > rows.length ? <p className="border-t border-surface-line py-2 text-ui-sm text-ink">{total - rows.length} more on the schedule</p> : null}
     </>
   )
 }
@@ -43,12 +45,14 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
  */
 export function TodaysCrews({ rows, total, link, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; empty?: string }) {
   return (
-    <section aria-label="Today's schedule" className="rounded-ui border border-surface-line bg-surface px-5 py-3 sm:px-6">
+    <section aria-label="Today's schedule">
+      <Card className="p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <h2 className="py-2 text-ui-lg font-bold text-ink">Today’s schedule</h2>
+        <h2 className="py-2 text-ui-lg font-semibold text-ink">Today’s schedule</h2>
         {link ? <Link href={link.href} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{link.label}</Link> : null}
       </div>
       <CrewRows rows={rows} total={total} empty={empty} />
+      </Card>
     </section>
   )
 }

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { cache } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
+import localFont from 'next/font/local'
 import './globals.css'
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
 import InAppHistoryTracker from '@/components/InAppHistoryTracker'
@@ -18,8 +19,11 @@ import { createServiceClient } from '@/lib/supabase/service'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
-import { loadRequestLookStyle, loadRequestViewerId } from '@/lib/company-look-server'
+import { loadRequestColorVars, loadRequestLookStyle, loadRequestViewerId } from '@/lib/company-look-server'
 import { themeScript } from '@/lib/theme-mode'
+
+/** Inter, served from this app (no other host), so Windows and Android draw the same design as a Mac. */
+const inter = localFont({ src: './fonts/inter-latin-wght-normal.woff2', variable: '--font-inter', weight: '100 900', display: 'swap' })
 
 /** The original company's metadata — served ONLY on the unfenced legacy address (see generateMetadata). */
 const LEGACY_METADATA: Metadata = {
@@ -107,13 +111,14 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [orgBootstrap, lookVars, viewerId] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle(), loadRequestViewerId()])
+  const [orgBootstrap, lookVars, viewerId, colorVars] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle(), loadRequestViewerId(), loadRequestColorVars()])
+  const htmlVars = { ...lookVars, ...colorVars }
   const beforePaint = themeScript(viewerId)
   // A light-sidebar look (Pearl & Sage) has its own shapes and font (lib/company-look.ts, app/globals.css).
   const softShape = lookVars['--theme-nav-surface'] === 'light'
   return (
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
-    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
+    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(htmlVars).length > 0 ? (htmlVars as React.CSSProperties) : undefined}
       // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
       data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
       <head>
@@ -123,7 +128,7 @@ export default async function RootLayout({
         {/* Counting numbers are held back until the page runs; with scripts off the real value shows at once (components/ui/count-to.tsx). */}
         <noscript><style>{'.count-pre{opacity:1!important;animation:none!important}'}</style></noscript>
       </head>
-      <body className="overscroll-none">
+      <body className={`${inter.variable} overscroll-none`}>
         <SupportBanner />
         <OrgBootstrapProvider value={orgBootstrap}>
         {children}

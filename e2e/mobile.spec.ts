@@ -771,9 +771,9 @@ const SCREENS: Screen[] = [
     states: [
       // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
       { name: 'stage-jump', run: async (p) => { await p.getByRole('link', { name: /Scheduled/ }).first().click(); await p.waitForTimeout(300) } },
-      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
-      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
-      { name: 'done-fold', run: async (p) => { await p.locator('#work-group-done summary').click(); await p.waitForTimeout(200) } },
+      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'done-fold', run: async (p) => { await p.getByRole('link', { name: /Done/ }).first().click(); await p.locator('#work-group-done summary').waitFor() } },
       // A row opens in the side panel (the list stays); the address carries it, and Back closes it.
       { name: 'job-panel', run: async (p) => {
         await p.getByRole('link', { name: /26-0041/ }).first().click()
@@ -787,6 +787,8 @@ const SCREENS: Screen[] = [
         await panel.getByRole('tab', { name: 'History' }).click()
       } },
     ] },
+  // Long names wrap inside their row; nothing pushes the page sideways (the spec's standard checks run on this screen).
+  { name: 'ops-board-long', path: '/dev-harness/ops-board-long', ready: 'text=26-0041' },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
       // A development is ONE collapsed row until tapped (it opens by itself when it holds a flagged job or a filter is on).
@@ -907,10 +909,15 @@ const SCREENS: Screen[] = [
       await p.getByText('Jordan Rivera').first().waitFor() // the scoreboard is on by default for owners
       // the numbers end on the server's values
       await p.getByText('$112,560').first().waitFor()
+    } }, { name: 'stage-opens-its-jobs', run: async (p) => {
+      await expect(async () => {
+        await p.locator('[data-segment="scheduled"]').click()
+        await expect(p.locator('[data-drill="production-progress.scheduled"] a')).toHaveCount(9, { timeout: 2000 })
+      }).toPass()
     } }] },
-  { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Jobs by stage',
+  { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Production progress',
     states: [{ name: 'ops-preset', run: async (p) => {
-      await p.getByText('Material Ordering').waitFor()
+      await p.getByText('Ordering materials').waitFor()
       await p.getByText('Jobs to schedule').waitFor()
       const text = await p.locator('main, body').first().innerText()
       if (/\$\s?\d/.test(text)) throw new Error('ops dashboard shows a dollar amount')
@@ -1742,7 +1749,7 @@ const SCREENS: Screen[] = [
       await p.getByRole('button', { name: /See all \(\d+\)/ }).click()
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
-  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
+  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: '[data-empty-start]' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
   { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',
@@ -2005,10 +2012,12 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
       { name: 'stuck-chip', run: async (p) => {
+        await p.getByRole('button', { name: /^Filters/ }).click()
         await p.getByRole('button', { name: 'Stuck', exact: true }).click()
         await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
       { name: 'mine-chip', run: async (p) => {
+        await p.getByRole('button', { name: /^Filters/ }).click()
         await p.getByRole('button', { name: 'Mine', exact: true }).click()
         await p.waitForTimeout(200)
         if (await p.locator("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true").count()) throw new Error('Mine shows a job owned by someone else')
@@ -2195,6 +2204,7 @@ const SCREENS: Screen[] = [
     })))
   } },
   { name: 'quote-page', path: '/dev-harness/quote-page', ready: 'text=Optional extras — tick what you want',
+    mock: async (p) => { await p.route('**/api/q/*/price', (route) => route.fulfill(json({ fingerprint: 'harness0', price: { totalCents: 203300, discountCents: 0, taxRows: [{ label: 'Tax (7%)', cents: 13300 }], autoLines: [] } }))) },
     states: [{ name: 'option-ticked', run: async (p) => { await p.getByText('Driveway pressure wash').click(); await p.waitForTimeout(200) } }] },
   { name: 'quote-page-recurring', path: '/dev-harness/quote-page-recurring', ready: 'text=Recurring service' },
   { name: 'quote-page-recurring-only', path: '/dev-harness/quote-page-recurring-only', ready: 'text=Nothing due today' },
@@ -3563,3 +3573,64 @@ for (const width of [1280, 1440])
         expect(box.width).toBeGreaterThanOrEqual(200)
       }
     })
+
+/** Long, real-world names on every schedule card (2026-12-23: a lot job's trade line and pill spilled into the next day). */
+async function longNames(page: Page) {
+  const today = new Date().toLocaleDateString('en-CA')
+  const lot = 'Legacy Oaks at Harrisburg Commons · Lot 117B'
+  const crew = 'Bartholomew-Featherstonehaugh Exteriors & Restoration'
+  const row = (id: string, sub: string | null, extra: Record<string, unknown> = {}) => ({ id, job_id: `j-${id}`, job_number: '26-000000112', trade: 'tractor', customer_name: 'Wolfeschlegelsteinhausenbergerdorff Family Trust', address_text: '41250 Northwest Concord-Mooresville Connector Road', lot_label: lot, scheduled_date: today, scheduled_time_start: null, install_days: 1, assigned_sub_id: sub, status: 'scheduled', ...extra })
+  await page.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json({
+    subs: [{ id: 's1', company_name: crew, services: ['Supercalifragilisticexcavationservices'], can_email: false, scheduling_email: null }],
+    scheduled: [row('a', null), row('b', 's1', { lot_label: null })],
+    unscheduled: [row('q', null, { job_status: 'materials_ordered_waiting', sold_at: '2026-01-02' })],
+    orgTrades: [{ slug: 'tractor', label: 'Tractor / land work and finish grading' }],
+    holidays: { [today]: 'Founders Appreciation Day (companywide shutdown)' },
+  })))
+  await page.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [] })))
+}
+/** Everything inside a card (and each crew / day heading) stays within its own box, left and right, and no status word is cut. */
+const spills = (page: Page, boxes: string) =>
+  page.locator(boxes).evaluateAll((els) =>
+    els.flatMap((box) => {
+      const b = box.getBoundingClientRect()
+      if (!b.width) return []
+      return [box, ...Array.from(box.querySelectorAll('*'))].flatMap((el) => {
+        const e = el as HTMLElement
+        const r = e.getBoundingClientRect()
+        if (r.width <= 1) return []
+        const out = r.right > b.right + 1 || r.left < b.left - 1
+        const wide = e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !['INPUT', 'SELECT'].includes(e.tagName)
+        // A status word on two lines is cut in half ("Schedule / d"). Long names may break anywhere.
+        const split = Array.from(e.matches('[data-status-word], [data-status-word] *') ? e.childNodes : []).flatMap((n) => {
+          if (n.nodeType !== Node.TEXT_NODE) return []
+          return Array.from((n.textContent ?? '').matchAll(/[^\s\-/·]+/g)).flatMap((w) => {
+            const range = document.createRange()
+            range.setStart(n, w.index!)
+            range.setEnd(n, w.index! + w[0].length)
+            const tops = new Set(Array.from(range.getClientRects()).filter((c) => c.width > 0).map((c) => Math.round(c.top)))
+            return tops.size > 1 ? [`${e.tagName} "${w[0]}" split across lines`] : []
+          })
+        })
+        return [...split, ...(out || wide ? [`${e.tagName} "${(e.textContent ?? '').slice(0, 50)}" ${out ? 'past its card' : 'wider than itself'}`] : [])]
+      })
+    })
+  )
+
+for (const [screen, width] of [['ops-schedule', 1024], ['ops-schedule', 1280], ['ops-schedule', 0], ['schedule-month', 1024], ['schedule-month', 0], ['dispatch-today', 1024], ['dispatch-today', 0]] as const)
+  test(`long names stay inside their cards: ${screen} ${width || 'phone'}`, async ({ page }) => {
+    await mockApi(page)
+    await longNames(page)
+    if (width) await page.setViewportSize({ width, height: 900 })
+    await page.goto(`/dev-harness/${screen}`)
+    const tray = page.getByRole('button', { name: /^Not assigned/ })
+    // Month on a phone lists a day's cards after it is tapped.
+    if (!width && screen === 'schedule-month') await page.locator(`button[data-day="${new Date().toLocaleDateString('en-CA')}"]`).click()
+    await page.locator('[data-card]:visible').first().waitFor()
+    expect(await spills(page, '[data-card]:visible, [data-crew-label]:visible, [data-day-head]:visible')).toEqual([])
+    if (!width) {
+      await tray.click()
+      await page.getByRole('dialog').locator('[data-card]').first().waitFor()
+      expect(await spills(page, '[role=dialog] [data-card], [role=dialog] aside li')).toEqual([])
+    } else expect(await spills(page, 'aside[aria-label="Not assigned"] li')).toEqual([])
+  })

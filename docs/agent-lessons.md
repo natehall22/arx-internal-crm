@@ -346,4 +346,24 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A board screenshotted with the mock's three or four crews hid that the fifth column sat behind the tray. Lay out and test lists of unknown length with more than the mock has (8 crews), and wrap rather than scroll sideways with no hint.
 - 2026-12-23 · A throwaway screenshot fixture with one hard-coded address and job number, no holidays and a different crew email read as three product regressions. Screenshot mocks keep one distinct value per record and every field the real route sends, the same from round to round.
 - 2026-12-23 · A client component (or a dev-harness screen) importing a VALUE from a lib with server imports breaks the build (next/headers). Put shared labels / parsers in a pure module (lib/reminder-print-filter.ts).
+- 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
+- 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
+- When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
+- One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · Hiding a value in the UI is not hiding it: page props and API JSON still carry it. Strip it in the server serializer and test the payload's keys and amounts.
+- 2026-12-23 · A total that comes from the server needs a visible failed state (with Retry) and a timeout, wherever that total is shown.
+- 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
+- 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
+- 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.
+- 2026-12-23 · A plain responsive padding (sm:pb-12) beats an unprefixed conditional one (pb-28) from that width up: put the base and the conditional padding in ONE either/or, and push to CI early because only the phone suite measures it.
+- 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
+- 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
+- When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
+- One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · URL state that only opens a sheet uses `window.history.replaceState`; `router.replace` reruns the whole server page (47 reads per tap on the Dashboard).
+- 2026-12-23 · Every card kind draws its own filter note; a server test that the note exists is not enough. Render and test each kind.
+- 2026-12-23 · Check the work-category limit in EVERY loader, not only the shared one: three dashboard loaders sat outside the gate and one showed company-wide money.
 - 2026-12-23 · A highlight or other state set on a React element goes in its own data- attributes, not classes (a re-render wipes classes); and router.refresh() after a save waits until the result has been read.

@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
 import { loadWaitingForSignature } from '@/lib/signing/waiting'
@@ -38,6 +38,8 @@ import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
 import { loadTodayQueues, resolveTodayViewer } from '@/lib/needs-doing'
 import { loadHomeActions } from '@/lib/home-server'
+
+const FOOT_LINK = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
 
 export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
@@ -116,16 +118,14 @@ export default async function TodayPage() {
   ) : stops.length === 0 ? (
     <TodaysCrews rows={[]} total={0} link={myDayLink} />
   ) : null
-  const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link> : null
+  const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className={FOOT_LINK}>Print tasks</Link> : null
 
   // The greeting band's mark: the company's own logo (the same row read above), none when it has not uploaded one.
   const orgRow = await orgRowPromise
   const logoHref = orgRow ? orgLogoHref(profile.org_id, { logo_url: orgRow.logo_url ?? null, settings: orgRow.settings as never }) : null
 
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
+    <PageShell>
         <TodayTop
           eyebrow={hello.dateLabel}
           greeting={hello.greeting}
@@ -135,13 +135,19 @@ export default async function TodayPage() {
           // Only for someone on a time-tracked crew (or leading one), and only one clock on the page: My day's card carries it when it has it.
           clock={myDayHasClock ? <CardGrid cards={stops} /> : orgProfile.features.timeTracking ? <MyDayClock /> : null}
           needs={needs}
-          needsEmpty={finishSetup ? undefined : <p className="rounded-ui border border-surface-line bg-surface px-5 py-5 text-ui-lg font-semibold text-ink sm:px-6">You’re all caught up.</p>}
+          needsEmpty={finishSetup ? undefined : <p className="rounded-card border border-surface-line bg-surface p-5 text-ui-lg font-semibold text-ink shadow-card">You’re all caught up. Nothing needs you right now.</p>}
           needsFooter={printTasks}
-          schedule={<>{schedule}{!myDayHasClock && stops.length > 0 ? <CardGrid cards={stops} /> : null}</>}
+          schedule={<>
+            {schedule}
+            {!myDayHasClock && stops.length > 0 ? <CardGrid cards={stops} /> : null}
+            <div className="flex flex-wrap gap-x-5">
+              {/* One way to the numbers, for people who have a Dashboard. */}
+              {home?.items.some((i) => i.href === '/dashboard') ? <Link prefetch={false} href="/dashboard" className={FOOT_LINK}>Numbers are on your Dashboard</Link> : null}
+              {/* Forms is not in the menu (2026-12-16): this link is its door. The waiting forms themselves are rows in Needs you. */}
+              <WaitingForSignatureCard items={[]} total={0} mayOpenForms={signatures.mayOpenForms} maySend={signatures.maySend} />
+            </div>
+          </>}
         />
-        {/* Forms is not in the menu (2026-12-16): this link is its door. The waiting forms themselves are rows in Needs you. */}
-        <WaitingForSignatureCard items={[]} total={0} mayOpenForms={signatures.mayOpenForms} maySend={signatures.maySend} />
-      </main>
-    </div>
+    </PageShell>
   )
 }

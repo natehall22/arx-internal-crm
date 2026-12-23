@@ -268,6 +268,7 @@ describe('profit dial and the company look', () => {
   })
   it('plain cards unless the company picked a look', () => {
     expect(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit />)).not.toMatch(/bg-theme-card/)
-    expect(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit tone="themed" />)).toMatch(/bg-theme-card/)
+    // The kit's card: the company's look comes from its own CSS variables, no second class set.
+    expect(renderToStaticMarkup(<CardDashboard firstName="Pat" cards={[tile(0.31)]} canEdit />)).toMatch(/look-card/)
   })
 })

@@ -1,5 +1,6 @@
 'use client'
 
+import { alertClass, statusClass } from '@/lib/color-code'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatTiles } from '@/components/ui/stat-tiles'
@@ -170,24 +171,24 @@ function statusChip(status: BonusStatus): { label: string; className: string } {
   if (status === 'pending_approval') {
     return {
       label: 'Pending Review',
-      className: 'bg-amber-100 text-amber-900 border-amber-300',
+      className: alertClass('warning').pill,
     }
   }
   if (status === 'approved') {
     return {
       label: 'Approved',
-      className: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+      className: alertClass('success').pill,
     }
   }
   if (status === 'paid') {
     return {
       label: 'Paid',
-      className: 'bg-brand-100 text-brand-900 border-brand-200',
+      className: statusClass('paid').pill,
     }
   }
   return {
     label: 'Rejected',
-    className: 'bg-red-100 text-red-900 border-red-300',
+    className: statusClass('cancelled').pill,
   }
 }
 

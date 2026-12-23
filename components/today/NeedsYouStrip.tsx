@@ -11,9 +11,16 @@ import { ReminderVisitButton } from '@/components/reminders/ReminderVisitButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { statusClass } from '@/lib/color-code'
 import type { NeedsYouList, NeedsYouRow } from '@/lib/needs-you-strip'
 
 export const NEEDS_YOU_SHOWN = 5
+
+const TAG = {
+  overdue: { label: 'Overdue', className: statusClass('attention').pill },
+  date: { label: 'Needs a date', className: statusClass('waiting').pill },
+  crew: { label: 'Needs a crew', className: statusClass('waiting').pill },
+} as const
 
 /** A message waiting on this person: Done or Snooze, through the one route (/api/threads/waiting). */
 function WaitingButtons({ id }: { id: string }) {
@@ -37,18 +44,21 @@ function WaitingButtons({ id }: { id: string }) {
 
 function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
   return (
-    <li className="flex flex-col items-start gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-needs-row={row.key}>
-      <span className="flex min-w-0 flex-col gap-0.5 [text-wrap:pretty]">
-        <span className="break-words text-ui-base font-semibold text-ink">{row.sentence}</span>
-        {row.detail || row.rank === 0 ? (
-          <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink-muted">
-            {row.rank === 0 ? <Badge tone="danger">Overdue</Badge> : null}
+    <li className="relative flex flex-col items-start gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-needs-row={row.key}>
+      <span className="flex min-w-0 flex-col gap-1 [text-wrap:pretty]">
+        {/* The whole row opens the spot; the button says what you will do there. */}
+        {row.action
+          ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{row.sentence}</Link>
+          : <span className="break-words text-ui-base font-semibold text-ink">{row.sentence}</span>}
+        {row.detail || row.tag ? (
+          <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
+            {row.tag ? <Badge className={TAG[row.tag].className}>{TAG[row.tag].label}</Badge> : null}
             {row.detail}
           </span>
         ) : null}
       </span>
       {row.action || row.planFix || row.reminder || row.waitingId ? (
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className="relative z-10 flex shrink-0 flex-wrap items-center gap-2">
           {row.action ? <Button asChild variant={primary ? 'primary' : 'secondary'}><Link href={row.action.href}>{row.action.label}</Link></Button> : null}
           {row.planFix ? <FixPayPlanButton {...row.planFix} /> : null}
           {row.reminder?.visit ? <ReminderVisitButton reminderId={row.reminder.id} {...row.reminder.visit} /> : null}
@@ -74,13 +84,13 @@ export function NeedsYouStrip({ list, empty, footer }: { list: NeedsYouList; emp
   const hasMore = rows.length > NEEDS_YOU_SHOWN || more.length > 0 || hiddenOldAppointments > 0
   return (
     <section aria-label="Needs you">
-      <Card className="px-5 py-4 sm:px-6 sm:py-5">
-        <h2 className="text-ui-xl font-bold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
+      <Card className="p-4 sm:p-5">
+        <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
         {total > 1 ? <p className="text-ui-sm text-ink-muted">Most urgent first.</p> : null}
         <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} />)}</ul>
         {all ? (
           <>
-            {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink-muted">+ {m.count} more in {m.group}</p>)}
+            {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink">+ {m.count} more in {m.group}</p>)}
             {hiddenOldAppointments > 0 ? <CloseOutAppointments hidden={hiddenOldAppointments} /> : null}
           </>
         ) : null}

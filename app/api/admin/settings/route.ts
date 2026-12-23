@@ -13,10 +13,13 @@ import { canEditJobCatchUpSettings, parseJobCatchUpPatch } from '@/lib/job-catch
 import { parseDailyWelcomePatch } from '@/lib/daily-welcome'
 import { resolveReviewRedirectUrl } from '@/lib/review-requests'
 import { mergeOrgSettings } from '@/lib/org-settings'
+import { COLOR_SETTINGS_KEY, parseColorPatch } from '@/lib/color-code'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
 import { saveSalesTaxSettings } from '@/lib/sales-tax-server'
 import { LOOK_SETTINGS_KEY, parseLookPatch } from '@/lib/company-look'
+import { loadOrgTrades } from '@/lib/org-trades'
+import { loadOrgCategories } from '@/lib/categories-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -174,6 +177,23 @@ export async function PATCH(request: NextRequest) {
       const parsed = parseLookPatch(data)
       if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [LOOK_SETTINGS_KEY] })
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true })
+    }
+
+    // Color coding (lib/color-code.ts): the color a trade or work category wears. Admins and owners, one key per item.
+    if (type === 'color_coding') {
+      if (!profile?.org_id || profile.active === false || !(isSuperAdmin(profile) || profile.role === 'admin' || profile.role === 'owner')) {
+        return NextResponse.json({ error: 'Only an admin or owner can change colors' }, { status: 403 })
+      }
+      const parsed = parseColorPatch(data)
+      if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      for (const key of Object.keys(parsed.set)) {
+        const [kind, slug] = key.split(':')
+        const list: ReadonlyArray<{ slug: string }> = kind === 'trade' ? await loadOrgTrades(adminClient, profile.org_id) : await loadOrgCategories(adminClient, profile.org_id)
+        if (!list.some((x) => x.slug === slug)) return NextResponse.json({ error: 'Your company does not have that one' }, { status: 400 })
+      }
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [COLOR_SETTINGS_KEY], remove: parsed.remove })
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true })
     }

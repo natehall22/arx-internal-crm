@@ -15,7 +15,7 @@ import { addTeamMemberTool } from '@/lib/ai-connector/tools/team'
 import { draftSavedFormTool } from '@/lib/ai-connector/tools/forms'
 import { PRICING_READ_TOOLS, PRICING_WRITE_TOOLS } from '@/lib/ai-connector/tools/pricing'
 import { INSIGHTS_TOOLS } from '@/lib/ai-connector/tools/insights'
-import type { McpTool } from '@/lib/ai-connector/tools/types'
+import type { McpTool, WriteSpec } from '@/lib/ai-connector/tools/types'
 
 export const READ_TOOLS: readonly McpTool[] = [findCustomer, getCustomer, findJob, getJobSummary, listSchedule, listVisits, listInvoices, getThread, listReports, runReportTool, listCrews, findContact]
 
@@ -28,4 +28,15 @@ export const MCP_TOOLS: readonly McpTool[] = [...READ_TOOLS, ...INSIGHTS_TOOLS, 
 
 export function toolByName(name: string): McpTool | undefined {
   return MCP_TOOLS.find((t) => t.name === name)
+}
+
+/**
+ * Every change tool (it has a `write` spec), from the ONE registry above. The review page, the batch approve and the in-chat
+ * approval all resolve a stored change through this, so a tool added to MCP_TOOLS can always be approved (2026-12-23: the
+ * review page used to look only in WRITE_TOOLS, so price book, scheduling, team, forms, quote and contest changes could
+ * never be approved — "tool_unknown").
+ */
+export function changeToolByName(name: string): (McpTool & { write: WriteSpec<never> }) | undefined {
+  const t = MCP_TOOLS.find((x) => x.name === name) as (McpTool & { write?: WriteSpec<never> }) | undefined
+  return t && t.write ? (t as McpTool & { write: WriteSpec<never> }) : undefined
 }

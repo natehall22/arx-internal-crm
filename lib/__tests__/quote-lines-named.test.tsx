@@ -20,6 +20,7 @@ const ctx = (lines: QuoteLineRow[]): QuoteContext =>
     settings: { depositMode: 'none', depositPercent: 0, depositFixedCents: 0, linkDays: 30, terms: '' },
     customerId: null,
     today: '2026-11-30',
+    showLinePrices: true,
     recurring: {},
   }) as unknown as QuoteContext
 
