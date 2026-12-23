@@ -133,6 +133,13 @@ export function sortTrades<T extends { trade: Trade; created_at: string }>(rows:
   return [...rows].sort((a, b) => rank(a.trade) - rank(b.trade) || a.created_at.localeCompare(b.created_at))
 }
 
+/** Trade slugs, once each, in the company's order; slugs not on the list go last. */
+export function sortTradeSlugs(slugs: readonly Trade[], trades: readonly OrgTrade[] = DEFAULT_ORG_TRADES): Trade[] {
+  const order = new Map(orderedTrades(trades).map((t, i) => [t.slug, i]))
+  const rank = (slug: string) => order.get(slug) ?? Number.MAX_SAFE_INTEGER
+  return Array.from(new Set(slugs)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+}
+
 /** A new trade's slug from its label ("Solar panels" → "solar_panels"); `taken` slugs get a numeric suffix. */
 export function slugForNewTrade(label: string, taken: readonly string[]): string | null {
   let base = label

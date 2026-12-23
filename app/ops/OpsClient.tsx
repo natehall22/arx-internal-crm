@@ -68,15 +68,6 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
   )
 }
 
-function formatJobTypeLabel(jobType: string): string {
-  return jobType
-    .split(/[_-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-}
-
-
 export default function OpsClient({
   initialJobs,
   orgId,
@@ -199,19 +190,11 @@ export default function OpsClient({
     [jobs]
   )
 
+  // Trade filter: the trades on the listed jobs, under the company's own labels (a two-trade job matches both).
   const jobTypeOptions = useMemo(() => {
-    const preferredOrder = ['roofing', 'siding', 'windows', 'mixed']
-    const seen = new Set(jobs.map((job) => job.job_type).filter(Boolean))
-    return Array.from(seen).sort((a, b) => {
-      const aIndex = preferredOrder.indexOf(a)
-      const bIndex = preferredOrder.indexOf(b)
-      if (aIndex !== -1 || bIndex !== -1) {
-        if (aIndex === -1) return 1
-        if (bIndex === -1) return -1
-        return aIndex - bIndex
-      }
-      return a.localeCompare(b)
-    })
+    const seen = new Map<string, string>()
+    for (const job of jobs) for (const t of job.trades ?? []) seen.set(t.slug, t.label)
+    return Array.from(seen, ([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))
   }, [jobs])
 
   // Category filter: the company's categories that are on or in use on a job; hidden when there is nothing to pick.
@@ -226,7 +209,7 @@ export default function OpsClient({
       jobs.filter((job) => {
         if (job.status === CANCELLED_JOB_STATUS) return false
         if (forecastKey && !(forecastIdSet && forecastIdSet.has(job.id)) && !forecastFailed) return false
-        if (filterType !== 'all' && job.job_type !== filterType) return false
+        if (filterType !== 'all' && !job.trades?.some((t) => t.slug === filterType)) return false
         if (!matchesCategoryFilter(job, filterCategory)) return false
         return matchesActiveSearch(job, searchQuery)
       }),
@@ -456,9 +439,9 @@ export default function OpsClient({
                 className="min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base"
               >
                 <option value="all">All Types</option>
-                {jobTypeOptions.map((jobType) => (
-                  <option key={jobType} value={jobType}>
-                    {formatJobTypeLabel(jobType)}
+                {jobTypeOptions.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
                   </option>
                 ))}
               </select>

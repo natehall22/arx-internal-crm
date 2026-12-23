@@ -1,3 +1,4 @@
+import { MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { requireAuth } from '@/lib/auth'
 import BackLink from '@/components/BackLink'
 import { createClient } from '@/lib/supabase/server'
@@ -370,7 +371,7 @@ export default async function CustomerDetailPage({
                   <div className="flex items-center justify-between">
                     <div>
                       <h2 className="text-lg font-semibold text-gray-900">
-                        {project.project_type}
+                        {project.project_type === MIXED_JOB_TYPE ? 'Project' : project.project_type}
                       </h2>
                       <p className="text-sm text-gray-700 capitalize">
                         {resolveProjectDisplayStatus(project)}
