@@ -35,7 +35,7 @@ export async function GET(req: Request) {
         .eq('user_id', profile.id)
         .order('created_at', { ascending: false })
         .limit(5),
-      db.from('commissions').select('total_amount, commissionable_amount, status, commission_period').eq('user_id', profile.id).gte('commission_period', since),
+      db.from('commissions').select('total_amount, status, commission_period').eq('user_id', profile.id).gte('commission_period', since),
     ])
     if (recentRes.error || yearRes.error) throw recentRes.error || yearRes.error
     const commission = (orgRes.data as { commission?: unknown } | null)?.commission

@@ -21,7 +21,6 @@ interface JobNeedingAttention {
   job_number: string
   address_text: string
   customer_name: string
-  assigned_pm: string | null
   issues: string[]
 }
 
@@ -77,6 +76,7 @@ const opsTimeFrameLabel: Record<TimeFrame, string> = {
 
 export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps) {
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [opsTimeframe, setOpsTimeframe] = useState<TimeFrame>('week')
   const [opsMetrics, setOpsMetrics] = useState({
     jobsSold: 0,
@@ -138,9 +138,13 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
         setJobsNeedingAttention(data.jobsNeedingAttention || [])
         setRecentOrders(data.recentOrders || [])
         setOpenWorkOrders(data.openWorkOrders || [])
+      } else {
+        console.error('Error loading ops dashboard:', response.status)
+        setLoadFailed(true)
       }
     } catch (error) {
       console.error('Error loading ops dashboard:', error)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -174,6 +178,10 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
         </div>
       </div>
     )
+  }
+
+  if (loadFailed) {
+    return <p role="alert" className="py-12 text-center text-gray-900">Could not load the operations dashboard. Refresh to try again.</p>
   }
 
   return (
@@ -377,9 +385,6 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-2">
-                    {job.assigned_pm && (
-                      <span className="text-xs text-gray-700">{job.assigned_pm}</span>
-                    )}
                     {canJobBoard ? (
                       <Link
                         href={`/ops/jobs/${job.id}`}
