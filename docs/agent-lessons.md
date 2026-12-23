@@ -347,3 +347,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A throwaway screenshot fixture with one hard-coded address and job number, no holidays and a different crew email read as three product regressions. Screenshot mocks keep one distinct value per record and every field the real route sends, the same from round to round.
 - 2026-12-23 · A client component (or a dev-harness screen) importing a VALUE from a lib with server imports breaks the build (next/headers). Put shared labels / parsers in a pure module (lib/reminder-print-filter.ts).
 - 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
+- 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
+- When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut.
+- One state has one color: grep every screen that names it before choosing or changing it.

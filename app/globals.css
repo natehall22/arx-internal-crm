@@ -411,6 +411,7 @@ select.bg-slate-950:-webkit-autofill {
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .peer:checked ~ .peer-checked\:bg-brand-700 { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white):is(button, a):hover { filter: brightness(0.95); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .bg-brand-200 { background-color: var(--theme-accent-fill); color: var(--theme-on-accent); }
   /* Olive outlines take the gold too. */
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.border-brand-700, .border-brand-800) { border-color: var(--theme-nav-bar); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .ring-brand-700 { --tw-ring-color: var(--theme-nav-bar); }
@@ -468,7 +469,7 @@ html[data-theme="dark"] .side-panel :is(input, select, textarea) { --ui-field-li
 
 /* Schedule boards (components/schedule/schedule-kit.tsx): Week, Month and Day share these. Colors are theme utilities on the
    element; only shape, depth and motion live here. Dark mode lifts cards with a light top edge instead of a darker shadow. */
-.sched-card { border-radius: 10px; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.06), 0 4px 12px rgba(36, 44, 39, 0.05); transition: transform 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out; }
+.sched-card { min-width: 0; overflow-wrap: anywhere; border-radius: 10px; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.06), 0 4px 12px rgba(36, 44, 39, 0.05); transition: transform 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out; }
 html[data-theme="dark"] .sched-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 8px rgba(0, 0, 0, 0.35); }
 .sched-card:hover { box-shadow: 0 2px 4px rgba(36, 44, 39, 0.08), 0 8px 20px rgba(36, 44, 39, 0.08); }
 .sched-card[data-lifted] { transform: scale(1.02) rotate(1deg); box-shadow: 0 12px 28px rgba(36, 44, 39, 0.18), 0 4px 10px rgba(36, 44, 39, 0.1); }
@@ -601,7 +602,6 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 }
 
 /* Color coding: a warning pill carries a mark, so amber never passes for Sold's gold (lib/color-code.ts). */
-.cc-warn::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; margin-right: 0.3em; }
-
-/* A warning pill's mark takes the place of the kit pill's dot (components/ui/badge.tsx), at its own size. */
-.cc-warn::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; width: auto; height: auto; background: none; }
+.cc-warn::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.125em; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* In a kit pill the mark takes the dot's place (components/ui/badge.tsx): square it off. */
+.cc-warn::before { border-radius: 0; }

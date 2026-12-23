@@ -14,7 +14,7 @@ import { PULSE_LABEL, PULSE_ORDER, type CrewPill, type CrewRangeRow } from '@/li
 import { TODAY_RANGES, TODAY_RANGE_LABEL, isTodayRange, type TodayRange } from '@/lib/today-ranges'
 
 // Colors are text tokens drawn through currentColor, so the dark theme (lib/theme-tokens.ts) recolors them like any text.
-const RING: Record<CrewPill, string> = { on_site: statusClass('in_progress').ink, scheduled: statusClass('scheduled').ink, needs_crew: statusClass('attention').ink, done: statusClass('done').ink }
+const RING: Record<CrewPill, string> = { on_site: statusClass('in_progress').ink, scheduled: statusClass('scheduled').ink, needs_crew: statusClass('waiting').ink, done: statusClass('done').ink }
 const R = 40
 const C = 2 * Math.PI * R
 /** This device remembers the range the person last picked (a view choice, never a number). */

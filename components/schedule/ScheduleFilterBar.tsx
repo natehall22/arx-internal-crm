@@ -37,7 +37,7 @@ const chipClass = (on: boolean) =>
  * person's last filter and offers named saved views — both stored in `table_views` (/api/table-views), the same store the
  * DataTable lists use. The rule that applies it is `filterWork` (lib/schedule-filters.ts).
  */
-const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '!', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
+const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '?', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
 
 export default function ScheduleFilterBar({
   value,

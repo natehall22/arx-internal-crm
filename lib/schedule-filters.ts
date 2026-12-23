@@ -28,13 +28,13 @@ export const WORK_STATUS_LABELS: Record<WorkStatus, string> = {
   done: 'Done',
   ready_to_bill: 'Done, ready to bill',
 }
-/** Which color-coding status each chip is (lib/color-code.ts). "Ready to bill" needs someone, like "needs scheduling". */
+/** Which color-coding status each chip is (lib/color-code.ts). "Ready to bill" still has time, like "needs scheduling". */
 export const WORK_STATUS_KEY: Record<WorkStatus, StatusKey> = {
-  needs_scheduling: 'attention',
+  needs_scheduling: 'waiting',
   scheduled: 'scheduled',
   rolled: 'on_hold',
   done: 'done',
-  ready_to_bill: 'attention',
+  ready_to_bill: 'waiting',
 }
 export const WORK_STATUSES = Object.keys(WORK_STATUS_LABELS) as WorkStatus[]
 

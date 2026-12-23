@@ -241,6 +241,7 @@ function softDarkVars(): Record<string, string> {
     '--theme-edge': d.line,
     '--theme-top-text': d.ink,
     '--theme-nav-hover': d.inset,
+    '--theme-accent-ink': '#e5bb78',
   }
   for (const [k, v] of Object.entries(look)) vars[k] = `${v} !important`
   return { ...vars, '--foreground': d.ink }

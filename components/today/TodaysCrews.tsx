@@ -4,7 +4,7 @@ import { statusClass } from '@/lib/color-code'
 import { cn } from '@/lib/cn'
 import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-crews-view'
 
-const PILL: Record<CrewPill, string> = { on_site: statusClass('in_progress').pill, scheduled: statusClass('scheduled').pill, done: statusClass('done').pill, needs_crew: statusClass('attention').pill }
+const PILL: Record<CrewPill, string> = { on_site: statusClass('in_progress').pill, scheduled: statusClass('scheduled').pill, done: statusClass('done').pill, needs_crew: statusClass('waiting').pill }
 
 /** Today's crew rows (time, place, trade · crew, status pill): ONE list markup for Today's crews and the Operations pulse. */
 export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: number; empty: string }) {

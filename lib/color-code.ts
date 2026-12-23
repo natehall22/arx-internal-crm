@@ -80,6 +80,8 @@ export const STATUSES = {
   paid: { label: 'Collected / Paid', hue: 'forest', mark: '$' },
   on_hold: { label: 'On hold', hue: 'clay', mark: '‖' },
   cancelled: { label: 'Cancelled', hue: 'gray', mark: '✕' },
+  /** Still time to act: needs a crew, a day or a bill. Red (`attention`) is only for overdue, stuck or a problem. */
+  waiting: { label: 'Needs booking', hue: 'amber', mark: '?' },
   attention: { label: 'Needs you', hue: 'red', mark: '!' },
 } as const satisfies Record<string, { label: string; hue: Hue; mark: string }>
 

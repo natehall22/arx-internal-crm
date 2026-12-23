@@ -308,6 +308,8 @@ const PEARL_PALETTE: Record<string, string> = {
   ...paint('t', 'danger', ['DEFAULT'], PEARL_SAGE.red),
   ...paint('t', 'amber', ['700', '800'], PEARL_SAGE.gold),
   ...paint('t', 'brand', ['500', '600', '700', '800'], PEARL_SAGE.gold),
+  // Tab underline, field focus ring, panel links: the deep gold (3:1 or better), not the pale accent.
+  '--theme-accent-ink': PEARL_SAGE.gold,
   ...paint('b', 'white', ['DEFAULT'], PEARL_SAGE.card),
   ...paint('b', 'surface', ['DEFAULT'], PEARL_SAGE.card),
   ...paint('b', 'surface', ['subtle'], PEARL_SAGE.page),

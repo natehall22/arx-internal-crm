@@ -9,10 +9,11 @@ import JobHistoryList from '@/components/ops/JobHistoryList'
 import JobChecklistTab from '@/components/ops/JobChecklistTab'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import PhoneLink from '@/components/PhoneLink'
+import { StatusPill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PanelActions, PanelCard, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { formatCents, formatDate, formatMoney } from '@/lib/format'
-import { jobCancellationReasonLabel, JOB_STATUS_CONFIG } from '@/lib/job-status'
+import { jobCancellationReasonLabel } from '@/lib/job-status'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
 import type { PanelGuard } from '@/lib/side-panel'
@@ -42,7 +43,6 @@ type Props = {
 }
 
 export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling, checklists = false, canEditJobs = false, canEditCustomer = false, schedule }: Props) {
-  const status = job ? JOB_STATUS_CONFIG[job.status] : null
   const tabs = job
     ? [
         { value: 'overview', label: 'Overview', content: <Overview job={job} ownerName={ownerName} schedule={schedule} canEditJobs={canEditJobs} canEditCustomer={canEditCustomer} /> },
@@ -60,7 +60,7 @@ export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard,
       returnFocusSelector={jobId ? `[data-job-id="${CSS_ESCAPE(jobId)}"] a[href="/ops/jobs/${CSS_ESCAPE(jobId)}"]` : undefined}
       breadcrumb={job ? <span className="tabular-nums">{job.job_number}</span> : null}
       title={job ? job.customer?.name || job.address_text || job.job_number : 'Job'}
-      status={status ? <span className={`inline-flex h-7 items-center rounded-lg px-2.5 text-ui-sm font-medium text-ink ${status.pillClass}`}>{status.label}</span> : null}
+      status={job ? <StatusPill domain="job" value={job.status} /> : null}
       fullPageHref={job ? `/ops/jobs/${job.id}` : undefined}
       tabs={tabs}
       tab={tab}
