@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
-import { createClientBrowser } from '@/lib/supabase/client'
 import Link from 'next/link'
 
 interface DailyStats {
@@ -30,6 +29,7 @@ export default function CanvassStatsPage() {
   const [todayStats, setTodayStats] = useState<DailyStats | null>(null)
   const [weeklyStats, setWeeklyStats] = useState<WeeklyStats | null>(null)
   const [recentDays, setRecentDays] = useState<DailyStats[]>([])
+  const [loadError, setLoadError] = useState(false)
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month'>('today')
 
   useEffect(() => {
@@ -37,22 +37,6 @@ export default function CanvassStatsPage() {
   }, [])
 
   const loadStats = async () => {
-    const supabase = createClientBrowser()
-    
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      window.location.href = '/login?redirect=/canvass/stats'
-      return
-    }
-
-    const { data: profileData } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', user.id)
-      .single()
-
-    setProfile(profileData)
-
     // Get today's date range
     const today = new Date()
     today.setHours(0, 0, 0, 0)
@@ -63,14 +47,27 @@ export default function CanvassStatsPage() {
     const weekStart = new Date(today)
     weekStart.setDate(weekStart.getDate() - weekStart.getDay())
 
-    // Fetch today's leads
-    const { data: todayLeads } = await supabase
-      .from('leads')
-      .select('canvass_disposition')
-      .eq('owner_user_id', user.id)
-      .gte('created_at', today.toISOString())
-      .lt('created_at', tomorrow.toISOString())
-      .not('lat', 'is', null)
+    // One read of this week's own pins on the server (GET /api/canvass/my-pins); today is the part of it from midnight.
+    let weekLeads: Array<{ canvass_disposition: string | null; created_at: string }> = []
+    try {
+      const res = await fetch(`/api/canvass/my-pins?since=${encodeURIComponent(weekStart.toISOString())}`, { cache: 'no-store' })
+      if (res.status === 401) {
+        window.location.href = '/login?redirect=/canvass/stats'
+        return
+      }
+      const body = (await res.json().catch(() => ({}))) as { fullName?: string | null; pins?: typeof weekLeads }
+      if (!res.ok || !Array.isArray(body.pins)) throw new Error(`HTTP ${res.status}`)
+      setProfile({ full_name: body.fullName ?? null })
+      weekLeads = body.pins
+    } catch {
+      setLoadError(true)
+      setLoading(false)
+      return
+    }
+    const todayLeads = weekLeads.filter((l) => {
+      const t = new Date(l.created_at).getTime()
+      return t >= today.getTime() && t < tomorrow.getTime()
+    })
 
     if (todayLeads) {
       setTodayStats({
@@ -83,14 +80,6 @@ export default function CanvassStatsPage() {
         other: todayLeads.filter(l => !['hot_lead', 'go_back', 'not_home', 'not_interested'].includes(l.canvass_disposition || '')).length,
       })
     }
-
-    // Fetch week's leads
-    const { data: weekLeads } = await supabase
-      .from('leads')
-      .select('canvass_disposition, created_at')
-      .eq('owner_user_id', user.id)
-      .gte('created_at', weekStart.toISOString())
-      .not('lat', 'is', null)
 
     if (weekLeads) {
       const daysWithData = new Set(weekLeads.map(l => new Date(l.created_at).toDateString())).size
@@ -139,6 +128,17 @@ export default function CanvassStatsPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-100">
         <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-100 px-4 text-center" role="alert">
+        <p className="text-base text-gray-900">Could not load your stats.</p>
+        <button type="button" onClick={() => { setLoadError(false); setLoading(true); void loadStats() }} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
+          Try again
+        </button>
       </div>
     )
   }

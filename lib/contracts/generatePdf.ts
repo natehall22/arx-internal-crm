@@ -357,7 +357,8 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
 }
 
 /** Clause wording (lib/contracts/terms.ts) still names the original company; per-company templates are slice 2b (docs/multi-company-plan.md). */
-export async function generateContractPdf(contract: ContractData, brand: DocumentBrand): Promise<Buffer> {
+/** `timeZone`: the company's (lib/org-time-zone.ts) — dates the Notice of Cancellation deadline. */
+export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, timeZone: string): Promise<Buffer> {
   if (contract.agreement_type === 'contingency') {
     return generateContingencyPdf(contract, brand)
   }
@@ -703,7 +704,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   doc.text(NOTICE_OF_CANCELLATION_TITLE, pageWidth / 2, y, { align: 'center' })
   y += 30
 
-  const notice = noticeOfCancellation(contract.customer_signed_at, brand)
+  const notice = noticeOfCancellation(contract.customer_signed_at, brand, timeZone)
 
   doc.setFontSize(10)
   doc.setFont('helvetica', 'normal')

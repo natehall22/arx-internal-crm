@@ -133,9 +133,9 @@ export async function loadJobLabor(
   const subIds = Array.from(new Set(work.map((e) => e.subId).filter((s): s is string => !!s)))
   const crewNames = new Map<string, string>()
   for (const chunk of chunks(subIds)) {
-    const { data, error } = await db.from('sub_contractors').select('id, name').in('id', chunk)
+    const { data, error } = await db.from('sub_contractors').select('id, company_name').in('id', chunk)
     if (error) throw error
-    for (const r of (data ?? []) as Array<{ id: string; name: string | null }>) crewNames.set(r.id, r.name?.trim() || 'Crew')
+    for (const r of (data ?? []) as Array<{ id: string; company_name: string | null }>) crewNames.set(r.id, r.company_name?.trim() || 'Crew')
   }
   const names = await loadAnyNames(admin, orgId, users)
   const byJob = new Map<string, JobLaborSummary>()

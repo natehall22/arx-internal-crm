@@ -2,7 +2,7 @@
 import { formatDate } from '@/lib/format'
 import { formatContractDate, noticeOfCancellation } from '@/lib/contracts/terms'
 import { addDaysYmd } from '@/lib/service-plans'
-import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
 
 const brand = { legalName: 'Co LLC', addressLines: ['1 Main St'] }
 
@@ -39,7 +39,7 @@ describe('business dates', () => {
     ['2026-03-07T01:30:00Z', 'March 6, 2026', 'March 11, 2026'], // Friday evening before the change
     ['2026-10-31T00:30:00Z', 'October 30, 2026', 'November 4, 2026'], // Friday evening before the change
   ])('cancellation notice counts from the company day of signing (%s)', (at, signed, deadline) => {
-    const n = noticeOfCancellation(at, brand)
+    const n = noticeOfCancellation(at, brand, DEFAULT_TIMEZONE)
     expect([n.transactionDate, n.deadline]).toEqual([signed, deadline])
   })
 })

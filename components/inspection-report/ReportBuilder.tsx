@@ -14,7 +14,7 @@ import { toast as notify } from '@/components/ui/toast'
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 import {
   ReportDoc,
   ReportSection,
@@ -98,7 +98,6 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 
 export default function ReportBuilder(props: Props) {
   const timeZone = useOrgTimeZone()
-  const supabase = useMemo(() => createClientBrowser(), [])
   const [doc, setDoc] = useState<ReportDoc>(props.initialDoc)
   const [photos, setPhotos] = useState<Record<string, PhotoState>>(() => {
     const m: Record<string, PhotoState> = {}
@@ -648,9 +647,7 @@ export default function ReportBuilder(props: Props) {
       const slug = reportSlug(d, props.companyShortName, timeZone)
       const reg = await postStage({ stage: 'register', slug })
       const { bucket, path, token } = await reg.json()
-      const { error: upErr } = await supabase.storage
-        .from(bucket)
-        .uploadToSignedUrl(path, token, new Blob([bytes as BlobPart], { type: 'application/pdf' }), {
+      const { error: upErr } = await uploadToSignedUrl(bucket, path, token, new Blob([bytes as BlobPart], { type: 'application/pdf' }), {
           contentType: 'application/pdf',
         })
       if (upErr) throw new Error(upErr.message)
@@ -671,7 +668,7 @@ export default function ReportBuilder(props: Props) {
       console.error(e)
       notify('PDF generation failed: ' + (e instanceof Error ? e.message : 'unknown error'))
     }
-  }, [getOriginalBytes, props.reportId, pumpUploads, showToast, supabase])
+  }, [getOriginalBytes, props.reportId, pumpUploads, showToast])
 
   // Synchronous window.open inside the tap's call stack — iOS Safari blocks popups opened
   // after an await, so the redirect happens server-side (?redirect=1 → 302 to signed URL).

@@ -1,9 +1,8 @@
 'use client'
 
-import { useContext, useRef, useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { navContextFor } from '@/lib/nav-context'
 import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
@@ -25,9 +24,7 @@ import { clearMotionMemory } from '@/lib/count-motion'
 export default function Nav() {
   const pathname = usePathname()
   const router = useRouter()
-  const supabaseRef = useRef<ReturnType<typeof createClientBrowser> | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
-  const [userPermissions, setUserPermissions] = useState<string[]>([])
   const [effectivePermsReady, setEffectivePermsReady] = useState(false)
   const [effectiveFullAccess, setEffectiveFullAccess] = useState(false)
   const [superAdmin, setSuperAdmin] = useState(false)
@@ -66,9 +63,6 @@ export default function Nav() {
 
   useEffect(() => {
     const loadUserRoleAndPermissions = async () => {
-      const supabase = createClientBrowser()
-      supabaseRef.current = supabase
-
       // Fetch effective permissions first — unconditionally. The Supabase browser
       // client cannot read HttpOnly session cookies, so getSession()/getUser() return
       // null even for authenticated users. The server API reads cookies directly and
@@ -97,6 +91,9 @@ export default function Nav() {
           setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
           setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
           setTeamStatus((data as { flags?: { teamStatus?: unknown } }).flags?.teamStatus === true)
+          const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
+          setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
+          setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
           setOrgFeatures(featuresFromEffectivePermissions(data))
           setOrgProfile(profileFromEffectivePermissions(data))
           setBranding(navBrandingFromEffectivePermissions(data))
@@ -111,49 +108,6 @@ export default function Nav() {
         // Fail closed — items with requiresAnyPermission stay hidden
       } finally {
         setEffectivePermsReady(true)
-      }
-
-      // Legacy user-permission grants still use the Supabase client.
-      // These are additive — a null user here is non-fatal.
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
-      let user = session?.user ?? null
-      if (!user) {
-        const { data: userData } = await supabase.auth.getUser()
-        user = userData.user ?? null
-      }
-
-      if (user) {
-        const { data: profile } = await supabase
-          .from('users')
-          .select('role, org_id, custom_role:custom_roles(name, display_name)')
-          .eq('id', user.id)
-          .single()
-
-        const customRole = Array.isArray((profile as any)?.custom_role)
-          ? (profile as any).custom_role[0]
-          : (profile as any)?.custom_role
-        if (customRole?.name) setCustomRoleName(customRole.name)
-        if (customRole?.display_name) setCustomRoleDisplayName(customRole.display_name)
-
-        // Load user-specific permissions (legacy additive grants shown in filter)
-        const { data: userPerms } = await supabase
-          .from('user_permissions')
-          .select('permission_id, permissions(name)')
-          .eq('user_id', user.id)
-
-        if (userPerms) {
-          const permNames = userPerms
-            .map((up: { permissions: { name: string } | { name: string }[] | null }) => {
-              if (Array.isArray(up.permissions)) {
-                return up.permissions[0]?.name
-              }
-              return up.permissions?.name
-            })
-            .filter(Boolean) as string[]
-          setUserPermissions(permNames)
-        }
       }
 
       setLoading(false)
@@ -184,10 +138,6 @@ export default function Nav() {
     try {
       // The session lives in an httpOnly cookie the browser client cannot clear: the server route expires it.
       await fetch('/api/auth/logout', { method: 'POST' })
-      if (!supabaseRef.current) {
-        supabaseRef.current = createClientBrowser()
-      }
-      await supabaseRef.current.auth.signOut()
       // Force redirect to login page
       window.location.href = '/login'
     } catch (error) {

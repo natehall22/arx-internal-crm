@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canUseManagerStatementView } from '@/lib/payroll-statement-roles'
 import {
@@ -15,8 +14,7 @@ import {
   getCompPlanUnitHint,
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
-import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
-import { fetchEffectivePermissions, timeZoneFromEffectivePermissions } from '@/hooks/useOrgFeatures'
+import { parseDateValue, ymdOfLocalDate } from '@/lib/timezone'
 
 interface Commission {
   id: string
@@ -161,74 +159,24 @@ export default function CommissionWidget() {
     }
   }
 
+  const [loadError, setLoadError] = useState(false)
+
+  // Read on the server (GET /api/commissions/mine: own rows only; GET /api/user/comp-plan: own plan). The browser holds no
+  // database session, so the old browser reads never answered and the card stayed a loading placeholder.
   const loadCommissions = async () => {
-    const supabase = createClientBrowser()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    // Get user's org settings and role
-    const { data: profile } = await supabase
-      .from('users')
-      .select('org_id, role')
-      .eq('id', user.id)
-      .single()
-
-    let settings: CommissionSettings = { commission_period: 'monthly', week_start_day: 0 }
-    
-    if (profile) {
-      setUserRole(profile.role || '')
-      
-      const { data: org } = await supabase
-        .from('orgs')
-        .select('settings')
-        .eq('id', profile.org_id)
-        .single()
-
-      if (org?.settings?.commission) {
-        settings = { ...settings, ...org.settings.commission }
-      }
-    }
-
-    setCommissionSettings(settings)
-
-    // Check if user has a comp plan assigned and get details
-    if (profile?.org_id) {
-      const todayStr = todayYmd(timeZoneFromEffectivePermissions((await fetchEffectivePermissions()).data))
-      // Use select(*) to get all available columns without failing on missing ones
-      const { data: userCompPlan, error: compPlanError } = await supabase
-        .from('user_comp_plans')
-        .select(`
-          id,
-          effective_from,
-          effective_to,
-          comp_plans (*)
-        `)
-        .eq('user_id', user.id)
-        .eq('org_id', profile.org_id)
-        .lte('effective_from', todayStr)
-        .or(`effective_to.is.null,effective_to.gte.${todayStr}`)
-        .order('effective_from', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      
-      if (compPlanError) {
-        console.error('Error fetching comp plan:', compPlanError)
-      }
-      
-      let plan = userCompPlan?.comp_plans as any
-      if (!plan) {
-        const { data: defaultPlan } = await supabase
-          .from('comp_plans')
-          .select('*')
-          .eq('org_id', profile.org_id)
-          .eq('is_default', true)
-          .eq('is_active', true)
-          .limit(1)
-          .maybeSingle()
-        plan = defaultPlan
-      }
-
-      if (plan && plan.is_active !== false) {
+    setLoadError(false)
+    const yearStartStr = ymdOfLocalDate(new Date(new Date().getFullYear(), 0, 1))
+    let mine: { role?: string; settings?: Partial<CommissionSettings> | null; recent?: Commission[]; year?: Array<{ total_amount: number | null; commission_period: string; status: string }> }
+    try {
+      const [mineRes, planRes] = await Promise.all([
+        fetch(`/api/commissions/mine?since=${yearStartStr}`, { cache: 'no-store' }),
+        fetch('/api/user/comp-plan', { cache: 'no-store' }),
+      ])
+      if (!mineRes.ok) throw new Error(`HTTP ${mineRes.status}`)
+      mine = await mineRes.json()
+      const planBody = planRes.ok ? ((await planRes.json().catch(() => null)) as { hasCompPlan?: boolean; compPlan?: Record<string, any> | null } | null) : null
+      const plan = planBody?.hasCompPlan ? planBody.compPlan : null
+      if (plan) {
         setHasCompPlan(true)
         setCompPlanDetails({
           id: plan.id,
@@ -249,10 +197,18 @@ export default function CommissionWidget() {
         setHasCompPlan(false)
         setCompPlanDetails(null)
       }
+    } catch (err) {
+      console.error('Commission card load failed:', err)
+      setLoadError(true)
+      setLoading(false)
+      return
     }
 
+    setUserRole(mine.role || '')
+    const settings: CommissionSettings = { commission_period: 'monthly', week_start_day: 0, ...(mine.settings || {}) }
+    setCommissionSettings(settings)
+
     const now = new Date()
-    const yearStart = ymdOfLocalDate(new Date(now.getFullYear(), 0, 1))
     const thisPeriod = getPeriodBoundaries(settings, 0)
     const lastPeriod = getPeriodBoundaries(settings, -1)
     
@@ -265,22 +221,8 @@ export default function CommissionWidget() {
     weekEnd.setDate(weekStart.getDate() + 6)
     weekEnd.setHours(23, 59, 59, 999)
 
-    // Get recent commissions
-    const { data: recentCommissions } = await supabase
-      .from('commissions')
-      .select('*, commissionable_amount, projects(address_text), opportunities(address_text)')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(5)
-
-    setCommissions(recentCommissions || [])
-
-    // Calculate summaries
-    const { data: allCommissions } = await supabase
-      .from('commissions')
-      .select('total_amount, commissionable_amount, status, commission_period')
-      .eq('user_id', user.id)
-      .gte('commission_period', yearStart)
+    setCommissions(mine.recent || [])
+    const allCommissions = mine.year || null
 
     if (allCommissions) {
       const thisPeriodTotal = allCommissions
@@ -330,13 +272,23 @@ export default function CommissionWidget() {
     }).format(amount)
   }
 
-  if (loading) {
+  if (loading || loadError) {
     return (
-      <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-100">
-        <div className="animate-pulse">
-          <div className="h-6 bg-gray-200 rounded w-1/3 mb-4"></div>
-          <div className="h-20 bg-gray-100 rounded"></div>
-        </div>
+      <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-100" role={loadError ? 'alert' : undefined}>
+        {loadError ? (
+          <>
+            <h2 className="text-lg font-semibold text-gray-900">My Commissions</h2>
+            <p className="mt-2 text-sm text-gray-900">Could not load your commissions.</p>
+            <button type="button" onClick={() => { setLoading(true); void loadCommissions() }} className="mt-3 min-h-[44px] rounded-ui border border-gray-300 px-4 text-sm font-medium text-gray-900">
+              Try again
+            </button>
+          </>
+        ) : (
+          <div className="animate-pulse">
+            <div className="h-6 bg-gray-200 rounded w-1/3 mb-4"></div>
+            <div className="h-20 bg-gray-100 rounded"></div>
+          </div>
+        )}
       </div>
     )
   }

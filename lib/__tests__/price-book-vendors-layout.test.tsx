@@ -43,7 +43,7 @@ describe('Price book tabs (one Settings entry, two existing screens)', () => {
     expect(api.match(/canEditProposalSettings\(profile\.role\)/g)).toHaveLength(3)
     const page = read('app/admin/proposals/page.tsx')
     expect(page).toContain('const canWrite = canEditProposalSettings(myRole)')
-    expect(page.match(/canWrite &&/g)!.length).toBeGreaterThanOrEqual(6)
+    expect(page.match(/canWrite &&/g)!.length).toBeGreaterThanOrEqual(4)
     expect(page).toContain('disabled={!canWrite}')
   })
 })

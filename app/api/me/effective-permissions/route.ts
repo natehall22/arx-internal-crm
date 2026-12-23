@@ -72,12 +72,27 @@ export async function GET() {
     // "Team" in the menu (who's where): owners / office, company setting on, never field roles. Any failure answers false.
     const teamStatus = orgSettings !== undefined ? await canViewTeamStatus(admin, profile as never, { fullAccess, permissionNames }, orgSettings) : false
 
+    // The custom role's name words (the menu treats a custom role NAMED like a field role as one, lib/nav-context.ts). Nav read
+    // these from the browser, which holds no database session, so they were always blank. Company-scoped; a failed read = none.
+    let customRole: { name: string | null; display_name: string | null } | null = null
+    if (profile.custom_role_id) {
+      const { data: cr } = await admin
+        .from('custom_roles')
+        .select('name, display_name')
+        .eq('id', profile.custom_role_id as string)
+        .eq('org_id', profile.org_id as string)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null }))
+      if (cr) customRole = { name: (cr as { name?: string | null }).name ?? null, display_name: (cr as { display_name?: string | null }).display_name ?? null }
+    }
+
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)
     const timeZone = await loadOrgTimeZone(admin, profile.org_id as string)
 
     return NextResponse.json({
       role: profile.role,
+      customRole,
       superAdmin: isSuperAdmin(profile),
       fullAccess,
       canAddCustomer,

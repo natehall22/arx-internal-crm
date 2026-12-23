@@ -24,7 +24,6 @@ import { dueDayFor, loadPaymentTerms } from '@/lib/payment-terms'
 import { ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import { enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
-import { DEFAULT_TIMEZONE, todayYmd } from '@/lib/timezone'
 export { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from './invoice-lines'
 
 /**
@@ -41,12 +40,14 @@ export async function findOrgInvoice(
 ): Promise<{ id: string; job_id: string | null; status: InvoiceStatus; customer_id?: string | null } | null> {
   if (!invoiceId || !orgId) return null
   // org-scope-ok: company filter is .eq('production_jobs.org_id', orgId) on the !inner parent-job join (works before migration 202611100040)
-  const { data } = await supabase
+  const { data, error: readError } = await supabase
     .from('job_invoices')
-    .select('id, job_id, status, production_jobs!inner(org_id)')
+    .select('id, job_id, status, production_jobs!job_invoices_job_id_fkey!inner(org_id)')
     .eq('id', invoiceId)
     .eq('production_jobs.org_id', orgId)
     .maybeSingle()
+  // Never read a failed lookup as "no such invoice". 22P02 = the id in the URL is not a uuid.
+  if (readError && readError.code !== '22P02') throw new Error(`invoice lookup: ${readError.message}`)
   const row = data as { id: string; job_id: string; status: InvoiceStatus; production_jobs?: { org_id?: string } | null } | null
   // Re-check in code too: the embedded filter is the guard, this keeps a mis-shaped response from passing.
   if (row && row.production_jobs?.org_id === orgId) return { id: row.id, job_id: row.job_id, status: row.status }
@@ -830,16 +831,23 @@ export async function issueDatesFor(
 ): Promise<{ issuedAt: string; dueAt: string }> {
   const now = new Date()
   const orgId = (invoice.org_id as string | null) ?? (await orgIdOfInvoice(supabase, invoice))
-  const today = orgId ? ymdInZone(now, await loadOrgTimeZone(supabase, orgId)) : todayYmd(DEFAULT_TIMEZONE, now)
+  // No company → no calendar to date it by; refuse rather than guess another company's day.
+  if (!orgId) throw new Error('Invoice has no company: cannot date it')
+  const today = ymdInZone(now, await loadOrgTimeZone(supabase, orgId))
   if (invoice.due_at) return { issuedAt: today, dueAt: String(invoice.due_at).slice(0, 10) }
-  if (!orgId || invoice.invoice_kind === 'deposit') return { issuedAt: today, dueAt: today }
+  if (invoice.invoice_kind === 'deposit') return { issuedAt: today, dueAt: today }
   const customerId = (invoice.customer_id as string | null) ?? (await customerIdOfJob(supabase, orgId, invoice.job_id ?? null))
   return { issuedAt: today, dueAt: dueDayFor(today, await loadPaymentTerms(supabase, orgId, customerId)) }
 }
 
-/** The company of an invoice read before its org_id column exists: through its job (null when it has none). */
-async function orgIdOfInvoice(supabase: SupabaseClient, invoice: { job_id?: string | null }): Promise<string | null> {
-  if (!invoice.job_id) return null
+/** The company of an invoice read before its org_id column exists: through its job, else its customer (null when neither). */
+async function orgIdOfInvoice(supabase: SupabaseClient, invoice: { job_id?: string | null; customer_id?: string | null }): Promise<string | null> {
+  if (!invoice.job_id) {
+    if (!invoice.customer_id) return null
+    // org-scope-ok: reads the company OFF the invoice's own customer, to scope what follows
+    const { data } = await supabase.from('customers').select('org_id').eq('id', invoice.customer_id).maybeSingle()
+    return (data as { org_id?: string | null } | null)?.org_id ?? null
+  }
   // org-scope-ok: reads the company OFF the invoice's own job, to scope what follows
   const { data } = await supabase.from('production_jobs').select('org_id').eq('id', invoice.job_id).maybeSingle()
   return (data as { org_id?: string | null } | null)?.org_id ?? null

@@ -48,6 +48,7 @@ export default function InspectionFeedbackAdmin() {
   const [pendingFeedback, setPendingFeedback] = useState<PendingFeedback[]>([])
   const [completedFeedback, setCompletedFeedback] = useState<CompletedFeedback[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [sending, setSending] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'pending' | 'completed'>('pending')
   const [pendingFilter, setPendingFilter] = useState<'all' | 'overdue' | 'snoozed'>('all')
@@ -100,9 +101,14 @@ export default function InspectionFeedbackAdmin() {
         const data = await response.json()
         setPendingFeedback(data.pending || [])
         setCompletedFeedback(data.completed || [])
+        setLoadFailed(false)
+      } else {
+        console.error('Error loading feedback:', response.status)
+        setLoadFailed(true)
       }
     } catch (error) {
       console.error('Error loading feedback:', error)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -184,6 +190,7 @@ export default function InspectionFeedbackAdmin() {
       <Nav />
       
       <div className="max-w-5xl mx-auto px-4 py-6">
+        {loadFailed && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-gray-900">Could not load inspection feedback. Refresh to try again.</p>}
         {/* Header */}
         <div className="mb-6">
           <SettingsBackLink />

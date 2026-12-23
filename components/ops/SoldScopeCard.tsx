@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { createClientBrowser } from '@/lib/supabase/client'
 import GenerateJobPacketButton from './GenerateJobPacketButton'
 import AIJobPacketModal from '@/components/jobs/AIJobPacketModal'
 import type { JobSoldScope } from '@/lib/job-sold-scope'
@@ -29,11 +28,12 @@ interface AdditionalScopeItem {
   line_total: number
 }
 
-/** Cosmetic proposal metadata `lib/job-sold-scope.ts` doesn't carry ($ total, free-text scope, accepted date). */
-interface ProposalMeta {
-  id: string
-  proposal_number: string
-  total: number
+/**
+ * Cosmetic proposal metadata `lib/job-sold-scope.ts` doesn't carry ($ total, free-text scope, accepted date), read on the
+ * server by the job page (JobView) for `scope.proposal_id`. `total` is null for anyone without jobs:financials:view.
+ */
+export interface SoldProposalMeta {
+  total: number | null
   scope_of_work: string | null
   accepted_at: string | null
 }
@@ -55,6 +55,8 @@ interface SoldScopeCardProps {
    * Omitted = this person cannot change it, so no link is offered. This card never writes the job itself.
    */
   onPickProposal?: () => void
+  /** Read on the server with the job (the browser holds no database session). */
+  proposalMeta?: SoldProposalMeta | null
 }
 
 export default function SoldScopeCard({
@@ -64,11 +66,8 @@ export default function SoldScopeCard({
   showJobPacketButton = false,
   canSeePrices = false,
   onPickProposal,
+  proposalMeta: proposalMetaProp = null,
 }: SoldScopeCardProps) {
-  const [loading, setLoading] = useState(true)
-  const [lineItems, setLineItems] = useState<DisplayLineItem[]>([])
-  const [scopeText, setScopeText] = useState<string | null>(null)
-  const [proposalMeta, setProposalMeta] = useState<ProposalMeta | null>(null)
 
   // Add scope item state
   const [showAddForm, setShowAddForm] = useState(false)
@@ -80,45 +79,10 @@ export default function SoldScopeCard({
   const proposalId = scope?.proposal_id ?? null
   const hasProposal = proposalId != null
 
-  const loadSoldScope = useCallback(async () => {
-    setLoading(true)
-    setProposalMeta(null)
-    setScopeText(null)
-    setLineItems([])
-
-    const supabase = createClientBrowser()
-
-    try {
-      if (proposalId) {
-        // The proposal id is already authoritative (resolved server-side by buildJobSoldScope) —
-        // this only fills in cosmetic fields it doesn't model ($ total, free-text scope, accepted
-        // date). Squares, waste, and line items all come from `scope`, so this fetch can never
-        // disagree with the rest of the page about *which* proposal was sold.
-        const { data: proposal } = await supabase
-          .from('proposals')
-          .select('id, proposal_number, total, scope_of_work, accepted_at')
-          .eq('id', proposalId)
-          .maybeSingle()
-
-        if (proposal) {
-          setProposalMeta({
-            id: proposal.id,
-            proposal_number: proposal.proposal_number ?? scope?.proposal_number ?? '',
-            total: Number(proposal.total) || 0,
-            scope_of_work: proposal.scope_of_work ?? null,
-            accepted_at: proposal.accepted_at ?? null,
-          })
-          setScopeText(proposal.scope_of_work ?? null)
-        }
-        setLineItems(scope?.line_items ?? [])
-        return
-      }
-    } catch (err) {
-      console.error('Error loading sold scope:', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [scope, proposalId])
+  // Squares, waste and line items all come from `scope`; the proposal extras come with the job. Nothing to fetch here.
+  const proposalMeta = proposalId ? proposalMetaProp : null
+  const scopeText = proposalMeta?.scope_of_work ?? null
+  const lineItems: DisplayLineItem[] = proposalId ? scope?.line_items ?? [] : []
 
   const loadAdditionalScope = useCallback(async () => {
     if (!jobId) return
@@ -135,11 +99,10 @@ export default function SoldScopeCard({
   }, [jobId])
 
   useEffect(() => {
-    loadSoldScope()
     if (jobId) {
       loadAdditionalScope()
     }
-  }, [jobId, loadSoldScope, loadAdditionalScope])
+  }, [jobId, loadAdditionalScope])
 
   const handleAddScopeItem = async () => {
     if (!jobId || !newItem.description.trim()) {
@@ -282,13 +245,7 @@ export default function SoldScopeCard({
         </p>
       )}
 
-      {loading ? (
-        <div className="animate-pulse space-y-2">
-          <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-          <div className="h-4 bg-gray-200 rounded w-1/2"></div>
-          <div className="h-4 bg-gray-200 rounded w-2/3"></div>
-        </div>
-      ) : showEmptyState ? (
+      {showEmptyState ? (
         <div className="text-center py-4">
           <p className="text-sm text-gray-700">No accepted proposal linked to this job.</p>
 
@@ -309,7 +266,7 @@ export default function SoldScopeCard({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-sm font-medium text-green-800">
-                    {scope?.proposal_number || proposalMeta?.proposal_number || 'Proposal'}
+                    {scope?.proposal_number || 'Proposal'}
                   </span>
                   {proposalMeta?.accepted_at && (
                     <span className="text-xs text-green-600 ml-2">
@@ -317,7 +274,7 @@ export default function SoldScopeCard({
                     </span>
                   )}
                 </div>
-                {proposalMeta && (
+                {canSeePrices && proposalMeta?.total != null && (
                   <span className="text-sm font-bold text-green-800">
                     ${proposalMeta.total.toLocaleString()}
                   </span>

@@ -29,6 +29,7 @@ import { brandDocument, DEFAULT_DOCUMENT_BRAND, DEFAULT_ORG_BRAND, resolveOrgBra
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { misconfiguredMessage, outOfServiceAreaMessage } from '@/lib/public-estimate-config'
 import { formatPhoneDashed } from '@/lib/format'
+import { DEFAULT_TIMEZONE as TZ } from '@/lib/timezone'
 
 const sha = (b: Buffer) =>
   createHash('sha256')
@@ -114,7 +115,7 @@ describe('PDFs are byte-identical for the original company', () => {
   afterEach(() => jest.useRealTimers())
 
   it.each(['installation', 'contingency', 'repair'])('contract: %s', async (t) => {
-    const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, PROD_DOC)
+    const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, PROD_DOC, TZ)
     expect(sha(buf)).toBe((pdfGolden.sha256 as Record<string, string>)[`contract_${t}`])
   })
 
@@ -144,7 +145,7 @@ describe('PDFs are byte-identical for the original company', () => {
 
 describe('PDFs carry another company’s identity', () => {
   it.each(['installation', 'contingency', 'repair'])('contract letterhead: %s (clause wording is slice 2b)', async (t) => {
-    const pdf = (await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, OTHER_DOC)).toString('latin1')
+    const pdf = (await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, OTHER_DOC, TZ)).toString('latin1')
     expect(pdf).toContain('SUMMIT ROOFING & SIDING, INC.')
     expect(pdf).toContain('9 Pine Rd, Asheville, NC 28801')
     // clause 15.3 of the installation terms still names the original LLC inside its sentence (slice 2b)
@@ -380,7 +381,7 @@ describe('neutral fallback on a fenced deployment (DEPLOYMENT_ORG_ID set)', () =
     try {
       const doc = brandDocument(resolveOrgBrand(ARX_AFTER_FIX_ROW))
       for (const t of ['installation', 'contingency', 'repair']) {
-        const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, doc)
+        const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, doc, TZ)
         expect(sha(buf)).toBe((pdfGolden.sha256 as Record<string, string>)[`contract_${t}`])
       }
       expect(sha(await generateChangeOrderPdf(pdfGolden.coInput as never, doc))).toBe(pdfGolden.sha256.change_order)

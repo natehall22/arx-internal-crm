@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgDb } from '@/lib/supabase/org-db'
 import {
   addJobCostLine,
   ledgerSummaryFor,
@@ -78,8 +79,25 @@ export async function GET(_request: Request, { params }: { params: { id: string 
       vendors: line.vendor_name ? { name: line.vendor_name } : null,
     }))
 
+    // Receipts per line (the Photos & files card's paperclip counts): read here, company-scoped, because the browser holds no
+    // database session. A failed read answers no counts rather than failing the list.
+    const attachmentCounts: Record<string, number> = {}
+    const lineIds = lines.map((line) => line.id)
+    if (lineIds.length > 0) {
+      const { data: att, error: attErr } = await orgDb(supabase, profile.org_id)
+        .from('cost_attachments')
+        .select('job_cost_line_id')
+        .in('job_cost_line_id', lineIds)
+        .is('deleted_at', null)
+      if (attErr) console.warn('[cost-lines GET] attachment counts', attErr.message)
+      for (const row of (att ?? []) as Array<{ job_cost_line_id: string }>) {
+        attachmentCounts[row.job_cost_line_id] = (attachmentCounts[row.job_cost_line_id] || 0) + 1
+      }
+    }
+
     return NextResponse.json({
       costLines,
+      attachmentCounts,
       summary: canViewJobFinancials ? ledgerSummaryFor(ledger, params.id) : null,
     })
   } catch {
