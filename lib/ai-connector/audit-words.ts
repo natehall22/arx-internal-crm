@@ -6,7 +6,7 @@ const TYPES: Record<string, readonly string[]> = {
   'Notes and contacts': ['get_thread', 'add_note', 'log_contact'],
   Leads: ['create_lead'],
   Money: ['list_invoices', 'draft_invoice', 'draft_purchase_order', 'draft_quote', 'revenue_by_service_and_source'],
-  Reports: ['list_reports', 'run_report', 'what_needs_doing'],
+  Reports: ['list_reports', 'run_report', 'what_needs_doing', 'gopher_findings'],
   'Prices and plans': ['list_price_book', 'list_plan_templates', 'add_price_book_item', 'change_price_book_item', 'retire_price_book_item', 'save_plan_template', 'save_package'],
   'People and crews': ['find_contact', 'list_crews', 'add_team_member', 'create_contest', 'approve_prize_request'],
   Forms: ['draft_saved_form'],

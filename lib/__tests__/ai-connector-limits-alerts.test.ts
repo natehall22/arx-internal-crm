@@ -169,7 +169,7 @@ describe('M5: different customers per person per day', () => {
   })
   it('every look-up tool that shows customers names them (a new one is put on one list or the other)', () => {
     const counts = ['find_customer', 'get_customer', 'find_job', 'get_job_summary', 'list_schedule', 'list_visits', 'list_invoices', 'get_thread', 'run_report', 'what_needs_doing', 'development_summary']
-    const none = ['list_reports', 'list_crews', 'find_contact', 'revenue_by_service_and_source', 'list_price_book', 'list_plan_templates', 'confirm_change']
+    const none = ['list_reports', 'list_crews', 'find_contact', 'revenue_by_service_and_source', 'gopher_findings', 'list_price_book', 'list_plan_templates', 'confirm_change']
     expect(MCP_TOOLS.filter((x) => x.readOnly).map((x) => x.name).sort()).toEqual([...counts, ...none].sort())
   })
 })
