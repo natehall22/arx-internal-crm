@@ -48,6 +48,14 @@ export const shortDate = (iso: string, timeZone?: string) => new Intl.DateTimeFo
 /** One key per intent: a double tap or a retry after a lost answer sends the same one. */
 export const newRequestKey = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
 
+/**
+ * The key for a tap that writes `what`: the same key only while `what` is unchanged (a retry after a lost answer), a new
+ * one as soon as the person, amount or reason differs, so a changed retry is never answered by the earlier write.
+ */
+export function keyFor(prev: { what: string; key: string } | null, what: string): { what: string; key: string } {
+  return prev && prev.what === what ? prev : { what, key: newRequestKey() }
+}
+
 /** POST to the store. `ok` false carries the server's plain words; `lost` = no answer (keep the same key and retry). */
 export async function postStore(body: Record<string, unknown>): Promise<{ ok: boolean; lost?: boolean; error?: string; id?: string }> {
   try {

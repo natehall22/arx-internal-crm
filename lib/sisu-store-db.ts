@@ -19,7 +19,7 @@ import { contestsAvailable, CONTESTS_UNAVAILABLE, loadCompetitors, writeSisuAudi
 import { CONTEST_METRIC_LABELS, initialRedemptionStatus, isContestAdmin, nextRedemptionStatus, ordinal, pointsSummary, redemptionPointsKey, type ContestActor, type RedemptionAction, type RedemptionStatus } from '@/lib/sisu-contest-rules'
 import { sendSisuNotice } from '@/lib/sisu-heats'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
-import { isMissingColumn } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingFunctionNamed } from '@/lib/supabase/errors'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
@@ -72,15 +72,34 @@ async function ledgerRows(admin: SupabaseClient, orgId: string, userId?: string)
   })
 }
 
-export async function loadPoints(admin: SupabaseClient, orgId: string, userId: string) {
+type Balance = { balance: number; held: number; available: number }
+const NO_POINTS: Balance = { balance: 0, held: 0, available: 0 }
+
+/**
+ * THE balance reader (every screen, check and the AI use it): SUM(ledger) minus the points on open requests, per person.
+ * Both reads are paged (never a `limit`), so the 501st row or the 201st open request still counts.
+ */
+export async function loadBalances(admin: SupabaseClient, orgId: string, userId?: string) {
   const db = orgDb(admin, orgId)
-  const [rows, open] = await Promise.all([
+  const [ledger, open] = await Promise.all([
     ledgerRows(admin, orgId, userId),
-    db.from('sisu_prize_redemptions').select('points, status').eq('user_id', userId).in('status', ['requested', 'approved']),
+    fetchSupabaseAllPages<{ id: string; user_id: string; points: number; status: string }>((from, to) => {
+      const q = db.from('sisu_prize_redemptions').select('id, user_id, points, status').in('status', ['requested', 'approved'])
+      return (userId ? q.eq('user_id', userId) : q).order('id', { ascending: true }).range(from, to)
+    }),
   ])
-  if (open.error) throw new Error(open.error.message)
-  const history: LedgerRow[] = rows.slice(0, 20).map((r) => ({ delta: r.delta, reason: r.reason, created_at: r.created_at }))
-  return { ...pointsSummary(rows, (open.data ?? []) as Array<{ points: number; status: string }>), history }
+  const byUser = new Map<string, { ledger: typeof ledger; open: typeof open }>()
+  const slot = (id: string) => byUser.get(id) ?? byUser.set(id, { ledger: [], open: [] }).get(id)!
+  for (const l of ledger) slot(l.user_id).ledger.push(l)
+  for (const r of open) slot(r.user_id).open.push(r)
+  const balances = new Map<string, Balance>(Array.from(byUser, ([id, v]) => [id, pointsSummary(v.ledger, v.open)]))
+  return { ledger, balances }
+}
+
+export async function loadPoints(admin: SupabaseClient, orgId: string, userId: string) {
+  const { ledger, balances } = await loadBalances(admin, orgId, userId)
+  const history: LedgerRow[] = ledger.slice(0, 20).map((r) => ({ delta: r.delta, reason: r.reason, created_at: r.created_at }))
+  return { ...(balances.get(userId) ?? NO_POINTS), history }
 }
 
 /** The store's items. `extrasReady` false = migration 202612230100 is not applied (no photo / stock columns yet). */
@@ -226,26 +245,27 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
   if (!(await contestsAvailable(admin, orgId))) return { available: false as const, message: CONTESTS_UNAVAILABLE }
   const db = orgDb(admin, orgId)
   const zone = await orgZone(admin, orgId)
-  const [{ items, extrasReady }, openRes, doneRes, ledger, comp] = await Promise.all([
+  const [{ items, extrasReady }, openRes, doneRes, { ledger, balances }, comp] = await Promise.all([
     loadItems(admin, orgId),
+    // The queue list (display only); balances never come from it.
     db.from('sisu_prize_redemptions').select(REDEMPTION_COLS).in('status', ['requested', 'approved']).order('requested_at', { ascending: true }).limit(200),
     db.from('sisu_prize_redemptions').select(REDEMPTION_COLS).in('status', ['handed_out', 'declined', 'cancelled']).order('requested_at', { ascending: false }).limit(30),
-    ledgerRows(admin, orgId),
+    loadBalances(admin, orgId),
     loadCompetitors(admin, orgId),
   ])
   if (openRes.error || doneRes.error) throw new Error((openRes.error ?? doneRes.error)!.message)
   const open = (openRes.data ?? []) as Redemption[]
   const done = (doneRes.data ?? []) as Redemption[]
-  const names = await namesFor(admin, orgId, [...open, ...done].map((r) => r.user_id).concat(ledger.map((l) => l.user_id), comp.people.map((p) => p.id)))
+  const names = await namesFor(admin, orgId, [...open, ...done].map((r) => r.user_id).concat(Array.from(balances.keys()), comp.people.map((p) => p.id)))
   const reasons = await declineReasons(admin, orgId, done.filter((r) => r.status === 'declined').map((r) => r.id))
   const images = new Map(items.map((i) => [i.id, i.image_url ?? null]))
   const dress = (r: Redemption) => ({ ...r, who: names.get(r.user_id) ?? 'Unknown', reason: reasons.get(r.id) ?? null, image_url: r.item_id ? images.get(r.item_id) ?? null : null })
 
-  // Everyone who can earn or has ever had points, each summed from the ledger and the open requests.
-  const ids = Array.from(new Set(comp.people.filter((p) => p.active !== false && comp.isCompetitor(p.id)).map((p) => p.id).concat(ledger.map((l) => l.user_id))))
+  // Everyone who can earn or has ever had points (or holds some), from the ONE balance reader.
+  const ids = Array.from(new Set(comp.people.filter((p) => p.active !== false && comp.isCompetitor(p.id)).map((p) => p.id).concat(Array.from(balances.keys()))))
   const people = ids
     .map((id) => {
-      const s = pointsSummary(ledger.filter((l) => l.user_id === id), open.filter((r) => r.user_id === id))
+      const s = balances.get(id) ?? NO_POINTS
       return { id, name: names.get(id) ?? 'Unknown', balance: s.balance, available: s.available }
     })
     .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name))
@@ -364,13 +384,21 @@ export async function adjustPoints(admin: SupabaseClient, orgId: string, actor: 
   const { data: person } = await db.from('users').select('id, active').eq('id', userId).maybeSingle()
   if (!person) return { ok: false, status: 404, error: 'Person not found' }
   const sourceKey = `adjust:${key}`
-  const { data: prior } = await db.from('sisu_points_ledger').select('id').eq('source_key', sourceKey).maybeSingle()
-  if (prior) return { ok: true }
+  // The same tap again (the answer was lost) = already done. The same key with another person, amount or reason is stale:
+  // never answer "updated" for something that was not written.
+  const sameTap = async () => {
+    const { data: prior } = await db.from('sisu_points_ledger').select('id, user_id, delta, reason').eq('source_key', sourceKey).maybeSingle()
+    if (!prior) return null
+    const p = prior as { user_id: string; delta: number; reason: string }
+    return p.user_id === userId && Number(p.delta) === delta && p.reason === `Adjustment: ${reason}` ? ({ ok: true } as const) : ({ ok: false, status: 409, error: 'Reload the page and try again.' } as Fail)
+  }
+  const prior = await sameTap()
+  if (prior) return prior
   if (delta < 0 && (await loadPoints(admin, orgId, userId)).available + delta < 0) return { ok: false, status: 409, error: 'They do not have that many free points.' }
   const { error } = await db.from('sisu_points_ledger').insert({ user_id: userId, delta, reason: `Adjustment: ${reason}`, source: 'adjustment', source_key: sourceKey, created_by: actor.id })
   if (error) {
     const code = (error as { code?: string }).code
-    if (code === '23505') return { ok: true }
+    if (code === '23505') return (await sameTap()) ?? { ok: false, status: 500, error: 'Not saved. Try again.' }
     // 23514: the ledger's source check does not allow 'adjustment' until the migration is applied.
     return { ok: false, status: code === '23514' ? 409 : 500, error: code === '23514' ? EXTRAS_NOT_READY : 'Not saved. Try again.' }
   }
@@ -446,34 +474,49 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
   const status = initialRedemptionStatus((org as { settings?: { sisu?: unknown } } | null)?.settings?.sisu)
   const nowIso = new Date().toISOString()
   const base = { user_id: actor.id, item_id: it.id, item_name: it.name, points: it.points, status, ...(status === 'approved' ? { decided_at: nowIso } : {}) }
-  const insertRow = (row: Record<string, unknown>) => db.from('sisu_prize_redemptions').insert(row).select('id').single()
+  // With migration 202612230100 the stock check and the insert are ONE database function holding the prize row's lock
+  // (`sisu_request_prize`), so two requests can never both keep the last unit. Before it (or while the API has not seen
+  // it yet): a plain insert, and a limited prize is re-counted after it (below).
+  let locked = extrasReady
+  const insertRow = async (key?: string): Promise<{ id: string | null; error: { code?: string; message?: string } | null }> => {
+    if (locked) {
+      const { data, error } = await admin.rpc('sisu_request_prize', { p_org: orgId, p_user: actor.id, p_item: it.id, p_name: it.name, p_points: it.points, p_status: status, p_request_key: key ?? null })
+      if (!isMissingFunctionNamed(error, 'sisu_request_prize')) return { id: typeof data === 'string' ? data : null, error }
+      locked = false
+    }
+    const { data, error } = await db.from('sisu_prize_redemptions').insert(key ? { ...base, request_key: key } : base).select('id').single()
+    return { id: (data as { id: string } | null)?.id ?? null, error }
+  }
   // With the request_key column (migration 202612210060) the database itself closes the in-flight race: a second insert
   // with the same key is a unique violation and answers with the request the first one made. Without the column
   // (42703 / PGRST204): insert without it (the audit-row lookup above is the fallback).
-  let { data: made, error } = requestKey ? await insertRow({ ...base, request_key: requestKey }) : await insertRow(base)
+  let { id: madeId, error } = await insertRow(requestKey)
   if (requestKey && error) {
-    const code = (error as { code?: string }).code
+    const code = error.code
     if (code === '23505') {
       const same = await requestByKey(admin, orgId, actor.id, requestKey)
       if (same) return answerFor(same)
-    } else if (code === '42703' || code === 'PGRST204') {
-      ;({ data: made, error } = await insertRow(base))
+    } else if (isMissingColumn(error, 'request_key')) {
+      ;({ id: madeId, error } = await insertRow())
     }
   }
-  if (error || !made) return { ok: false, status: 500, error: 'Not sent. Try again.' }
-  const id = (made as { id: string }).id
+  if (error && String(error.message ?? '').includes('sisu_out_of_stock')) return { ok: false, status: 409, error: 'Someone just took the last one.' }
+  if (error && String(error.message ?? '').includes('sisu_prize_gone')) return { ok: false, status: 404, error: 'That prize is not in the store.' }
+  if (error || !madeId) return { ok: false, status: 500, error: 'Not sent. Try again.' }
+  const id = madeId
   const cancel = () => db.from('sisu_prize_redemptions').update({ status: 'cancelled' }).eq('id', id).in('status', ['requested', 'approved'])
   const after = await loadPoints(admin, orgId, actor.id)
   if (after.available < 0) {
     await cancel()
     return { ok: false, status: 409, error: 'Not enough points for that (another request just used them).' }
   }
-  if (typeof it.stock === 'number') {
-    // First come, first served: only requests past the limit give up, so two people never both lose the last one.
+  if (!locked && typeof it.stock === 'number') {
+    // Fallback only (no database function): re-count after inserting and give up if over the limit. Two requests at once
+    // may then both give up, but a prize is never promised twice.
     const live = await fetchSupabaseAllPages<{ id: string }>((from, to) =>
-      db.from('sisu_prize_redemptions').select('id').eq('item_id', it.id).in('status', USES_STOCK).order('requested_at', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      db.from('sisu_prize_redemptions').select('id').eq('item_id', it.id).in('status', USES_STOCK).order('id', { ascending: true }).range(from, to)
     )
-    if (!live.slice(0, it.stock).some((r) => r.id === id)) {
+    if (live.length > it.stock) {
       await cancel()
       return { ok: false, status: 409, error: 'Someone just took the last one.' }
     }
@@ -492,9 +535,50 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
 const handOutLedgerRow = (r: Redemption, actorId: string) => ({ user_id: r.user_id, delta: -r.points, reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: redemptionPointsKey(r.id), redemption_id: r.id, created_by: actorId })
 
 /**
+ * Fallback only: a debit written for a request that then did not end delivered (declined, or another tap moved it) is
+ * given back with ONE keyed row, so points are never lost. With `sisu_deliver_prize` this never finds anything.
+ */
+async function returnStrandedDebit(admin: SupabaseClient, orgId: string, r: Redemption, actorId: string): Promise<void> {
+  if (r.points <= 0) return
+  const db = orgDb(admin, orgId)
+  const { data: debit } = await db.from('sisu_points_ledger').select('id').eq('source_key', redemptionPointsKey(r.id)).maybeSingle()
+  if (!debit) return
+  const { error } = await db.from('sisu_points_ledger').insert({ user_id: r.user_id, delta: r.points, reason: `Prize not delivered: ${r.item_name}`, source: 'redemption', source_key: `${redemptionPointsKey(r.id)}:returned`, redemption_id: r.id, created_by: actorId })
+  if (error && (error as { code?: string }).code !== '23505') console.error('[sisu-store] debit not returned:', error.message)
+}
+
+/**
+ * Delivered: the points come off and the request flips, at most once per request. With migration 202612230100 both are
+ * ONE database function under the request's row lock. Before it: the debit (keyed by the request) is written FIRST, then
+ * the conditional flip, so free points never rise in between and a crash leaves the debit for the next tap to finish.
+ */
+async function deliver(admin: SupabaseClient, orgId: string, r: Redemption, actorId: string, nowIso: string): Promise<'delivered' | 'already' | Fail> {
+  const { data, error } = await admin.rpc('sisu_deliver_prize', { p_org: orgId, p_id: r.id, p_actor: actorId, p_at: nowIso })
+  if (!error) {
+    if (data === 'delivered' || data === 'already') return data
+    if (data === 'not_found') return { ok: false, status: 404, error: 'Not found' }
+    return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
+  }
+  if (!isMissingFunctionNamed(error, 'sisu_deliver_prize')) return { ok: false, status: 500, error: 'The points could not be taken off. Nothing changed; try again.' }
+  const db = orgDb(admin, orgId)
+  // A heat prize (lib/sisu-heat-prize.ts) costs no points: delivered, nothing comes off the ledger.
+  if (r.points > 0) {
+    const { error: debitError } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actorId))
+    if (debitError && (debitError as { code?: string }).code !== '23505') return { ok: false, status: 500, error: 'The points could not be taken off. Nothing changed; try again.' }
+  }
+  if (r.status === 'handed_out') return 'already'
+  const { data: flipped } = await db.from('sisu_prize_redemptions').update({ status: 'handed_out', handed_out_by: actorId, handed_out_at: nowIso }).eq('id', r.id).eq('status', 'approved').select('id')
+  if (flipped?.length) return 'delivered'
+  const { data: now } = await db.from('sisu_prize_redemptions').select('status').eq('id', r.id).maybeSingle()
+  if ((now as { status?: string } | null)?.status === 'handed_out') return 'already'
+  await returnStrandedDebit(admin, orgId, r, actorId)
+  return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
+}
+
+/**
  * Move a request one step: approve / decline / hand out = "delivered" (the owner) or cancel (the rep, their own, still
- * requested). Delivery takes the points off: the status flips first (conditional), then ONE ledger row keyed by the
- * request; if the ledger write fails the flip is undone so the owner can try again. Never twice (the key is unique).
+ * requested). Delivery takes the points off, once per request (`deliver`). Approve / decline / cancel are a conditional
+ * flip, so a second tap or a second person changes nothing.
  */
 export async function actOnRedemption(admin: SupabaseClient, orgId: string, actor: ContestActor, id: string, action: RedemptionAction, now = new Date(), why?: unknown): Promise<{ ok: true; status: RedemptionStatus } | Fail> {
   const db = orgDb(admin, orgId)
@@ -502,29 +586,20 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
   const r = data as Redemption | null
   if (!r) return { ok: false, status: 404, error: 'Not found' }
   if (action === 'cancel' ? r.user_id !== actor.id : !mayRunStore(actor)) return { ok: false, status: 403, error: action === 'cancel' ? 'Only the person who asked can cancel it.' : 'Only the owner approves and hands out prizes.' }
-  // Delivered tapped again (e.g. the first answer was lost): finish it — the ledger row is keyed by the request, so the
-  // points come off at most once — and answer as done.
-  if (action === 'hand_out' && r.status === 'handed_out') {
-    if (r.points <= 0) return { ok: true, status: 'handed_out' } // a heat prize: no points to take off
-    const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
-    if (error && (error as { code?: string }).code !== '23505') return { ok: false, status: 500, error: 'The points could not be taken off. Try again.' }
-    return { ok: true, status: 'handed_out' }
-  }
-  const next = nextRedemptionStatus(r.status, action)
+  // Delivered tapped again (e.g. the first answer was lost) finishes it and answers as done, without a second notice.
+  const next = action === 'hand_out' && r.status === 'handed_out' ? 'handed_out' : nextRedemptionStatus(r.status, action)
   if (!next) return { ok: false, status: 409, error: `It is ${r.status.replace('_', ' ')}; that step is not possible now.` }
   const nowIso = now.toISOString()
-  const patch: Record<string, unknown> = { status: next }
-  if (action === 'approve' || action === 'decline') Object.assign(patch, { decided_by: actor.id, decided_at: nowIso })
-  if (action === 'hand_out') Object.assign(patch, { handed_out_by: actor.id, handed_out_at: nowIso })
-  const { data: flipped } = await db.from('sisu_prize_redemptions').update(patch).eq('id', id).eq('status', r.status).select('id')
-  if (!(flipped?.length ?? 0)) return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
-  // A heat prize (lib/sisu-heat-prize.ts) costs no points: delivered, nothing comes off the ledger.
-  if (action === 'hand_out' && r.points > 0) {
-    const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
-    if (error && (error as { code?: string }).code !== '23505') {
-      await db.from('sisu_prize_redemptions').update({ status: r.status, handed_out_by: null, handed_out_at: null }).eq('id', id).eq('status', 'handed_out')
-      return { ok: false, status: 500, error: 'The points could not be taken off. Nothing changed; try again.' }
-    }
+  if (action === 'hand_out') {
+    const done = await deliver(admin, orgId, r, actor.id, nowIso)
+    if (typeof done !== 'string') return done
+    if (done === 'already') return { ok: true, status: 'handed_out' }
+  } else {
+    const patch: Record<string, unknown> = { status: next }
+    if (action === 'approve' || action === 'decline') Object.assign(patch, { decided_by: actor.id, decided_at: nowIso })
+    const { data: flipped } = await db.from('sisu_prize_redemptions').update(patch).eq('id', id).eq('status', r.status).select('id')
+    if (!(flipped?.length ?? 0)) return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
+    if (action === 'decline' && r.status === 'approved') await returnStrandedDebit(admin, orgId, r, actor.id)
   }
   const reason = action === 'decline' ? cleanText(why, 200) : ''
   await writeSisuAudit(admin, orgId, actor.id, `redemption.${action}`, id, { from: r.status, to: next, points: r.points, ...(reason ? { reason } : {}) })

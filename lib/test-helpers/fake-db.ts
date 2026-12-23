@@ -26,6 +26,14 @@ const FREE_LEASES: Record<string, () => unknown> = {
   time_cost_unlock: () => null,
 }
 
+/**
+ * `rpc` handlers for database functions a migration has not created yet: each answers as PostgREST does ("not in the
+ * schema cache", PGRST202). An rpc with no handler answers `{ data: null, error: null }`, which code reads as a real answer.
+ */
+export function missingRpc(...names: string[]): Record<string, () => never> {
+  return Object.fromEntries(names.map((fn) => [fn, () => { throw Object.assign(new Error(`Could not find the function public.${fn} in the schema cache`), { code: 'PGRST202' }) }]))
+}
+
 export function createFakeDb(
   seed: Record<string, Row[]>,
   opts: {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { card, input, newRequestKey, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, StatusChip } from '@/components/sisu/store-shared'
+import { card, input, keyFor, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -349,7 +349,7 @@ function Points({ data, send }: { data: Ready; send: Send }) {
   const [amount, setAmount] = useState('')
   const [take, setTake] = useState(false)
   const [reason, setReason] = useState('')
-  const key = useRef<string | null>(null)
+  const key = useRef<{ what: string; key: string } | null>(null)
   const armed = useRef(false)
 
   const adjust = async (e: React.FormEvent) => {
@@ -360,8 +360,8 @@ function Points({ data, send }: { data: Ready; send: Send }) {
       const who = data.people.find((p) => p.id === userId)?.name ?? 'this person'
       const delta = (take ? -1 : 1) * Number(amount)
       if (!(await confirmDialog({ title: take ? `Take ${pts(Number(amount))} points from ${who}?` : `Give ${who} ${pts(Number(amount))} points?`, description: 'It shows in their points history with your reason.', confirmLabel: take ? 'Take points' : 'Give points' }))) return
-      key.current ??= newRequestKey()
-      const r = await send({ action: 'adjust', userId, delta, reason, requestKey: key.current }, 'Points updated')
+      key.current = keyFor(key.current, JSON.stringify([userId, delta, reason.trim()]))
+      const r = await send({ action: 'adjust', userId, delta, reason, requestKey: key.current.key }, 'Points updated')
       if (!r.lost) key.current = null
       if (r.ok) {
         setAmount('')
@@ -395,22 +395,22 @@ function Points({ data, send }: { data: Ready; send: Send }) {
           <h2 className="text-lg font-bold text-ink">Adjust points</h2>
           <label className="block text-sm font-semibold text-ink">
             Person
-            <select className={input} value={userId} required onChange={(e) => { setUserId(e.target.value); key.current = null }}>
+            <select className={input} value={userId} required onChange={(e) => setUserId(e.target.value)}>
               <option value="">Choose…</option>
               {data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2" role="group" aria-label="Give or take">
-            <button type="button" aria-pressed={!take} onClick={() => { setTake(false); key.current = null }} className={!take ? primaryBtn : secondaryBtn}>Give</button>
-            <button type="button" aria-pressed={take} onClick={() => { setTake(true); key.current = null }} className={take ? primaryBtn : secondaryBtn}>Take away</button>
+            <button type="button" aria-pressed={!take} onClick={() => setTake(false)} className={!take ? primaryBtn : secondaryBtn}>Give</button>
+            <button type="button" aria-pressed={take} onClick={() => setTake(true)} className={take ? primaryBtn : secondaryBtn}>Take away</button>
           </div>
           <label className="block text-sm font-semibold text-ink">
             Points
-            <input className={input} inputMode="numeric" value={amount} required onChange={(e) => { setAmount(e.target.value.replace(/\D/g, '')); key.current = null }} />
+            <input className={input} inputMode="numeric" value={amount} required onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
           </label>
           <label className="block text-sm font-semibold text-ink">
             Reason
-            <input className={input} value={reason} maxLength={120} required onChange={(e) => { setReason(e.target.value); key.current = null }} />
+            <input className={input} value={reason} maxLength={120} required onChange={(e) => setReason(e.target.value)} />
           </label>
           <button type="submit" disabled={!userId || !Number(amount) || !reason.trim()} className={`${primaryBtn} w-full`}>Save adjustment</button>
         </form>

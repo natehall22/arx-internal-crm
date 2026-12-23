@@ -4,7 +4,8 @@ jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
 
 import { sendPushToUserBackground } from '@/lib/push-apns'
 import { actOnRedemption, adjustPoints, centsFrom, loadStore, loadStoreManage, nextPrize, requestRedemption, saveBudget, saveStoreItem } from '@/lib/sisu-store-db'
-import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
+import { keyFor } from '@/components/sisu/store-shared'
 
 const ORG = 'aaaaaaaa-0000-4000-8000-000000000001'
 const OTHER = 'aaaaaaaa-0000-4000-8000-000000000002'
@@ -19,8 +20,39 @@ const admin = { id: ADMIN, role: 'admin', active: true }
 const rep = { id: REP, role: 'sales_rep', active: true }
 const setter = { id: SETTER, role: 'setter', active: true }
 
-function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
+type Row = Record<string, unknown>
+type FakeClient = { from: (t: string) => unknown; rpc: (name: string, args: Record<string, unknown>) => unknown }
+const USES = ['requested', 'approved', 'handed_out']
+
+/** The two store functions of migration 202612230100, as the database runs them (one atomic step each). */
+const sqlFunctions = (id: () => string) => ({
+  sisu_request_prize: (a: Row, t: Record<string, Row[]>) => {
+    const it = t.sisu_store_items.find((i) => i.id === a.p_item && i.org_id === a.p_org)
+    if (!it || !it.active) throw new Error('sisu_prize_gone')
+    if (it.stock != null && t.sisu_prize_redemptions.filter((r) => r.org_id === a.p_org && r.item_id === a.p_item && USES.includes(String(r.status))).length >= Number(it.stock)) throw new Error('sisu_out_of_stock')
+    if (a.p_request_key && t.sisu_prize_redemptions.some((r) => r.org_id === a.p_org && r.user_id === a.p_user && r.request_key === a.p_request_key)) throw Object.assign(new Error('duplicate key'), { code: '23505' })
+    const row = { id: id(), org_id: a.p_org, user_id: a.p_user, item_id: a.p_item, item_name: a.p_name, points: a.p_points, status: a.p_status, requested_at: new Date().toISOString(), decided_at: a.p_status === 'approved' ? new Date().toISOString() : null, handed_out_at: null, request_key: a.p_request_key ?? null }
+    t.sisu_prize_redemptions.push(row)
+    return row.id
+  },
+  sisu_deliver_prize: (a: Row, t: Record<string, Row[]>) => {
+    const r = t.sisu_prize_redemptions.find((x) => x.id === a.p_id && x.org_id === a.p_org)
+    if (!r) return 'not_found'
+    if (r.status !== 'approved' && r.status !== 'handed_out') return r.status
+    const key = `redemption:${r.id}`
+    if (Number(r.points) > 0 && !t.sisu_points_ledger.some((l) => l.org_id === a.p_org && l.source_key === key)) {
+      t.sisu_points_ledger.push({ id: id(), org_id: a.p_org, user_id: r.user_id, delta: -Number(r.points), reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: key, redemption_id: r.id, created_at: new Date().toISOString() })
+    }
+    if (r.status === 'handed_out') return 'already'
+    Object.assign(r, { status: 'handed_out', handed_out_by: a.p_actor, handed_out_at: a.p_at })
+    return 'delivered'
+  },
+})
+
+/** `sql: false` = migration 202612230100 not applied yet: both functions answer "not found" and the app falls back. */
+function world(over: Record<string, Array<Record<string, unknown>>> = {}, { sql = true }: { sql?: boolean } = {}) {
   let n = 0
+  const nextId = () => `bbbbbbbb-0000-4000-8000-${String(++n).padStart(12, '0')}`
   const person = (a: { id: string; role: string }, name: string) => ({ id: a.id, role: a.role, full_name: name, org_id: ORG, active: true, is_super_admin: false, manager_user_id: null })
   return createFakeDb(
     {
@@ -46,7 +78,8 @@ function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
     },
     {
       unique: { sisu_points_ledger: [['org_id', 'source_key']], sisu_prize_redemptions: [{ name: 'request_key', cols: ['org_id', 'user_id', 'request_key'] }] },
-      idFactory: () => `bbbbbbbb-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+      idFactory: nextId,
+      rpc: sql ? sqlFunctions(nextId) : missingRpc('sisu_request_prize', 'sisu_deliver_prize'),
     }
   )
 }
@@ -180,5 +213,155 @@ describe('next prize', () => {
   })
   it("another company's points never count", async () => {
     expect((await view(world())).points.balance).toBe(100)
+  })
+})
+
+/** The client, but one table's write throws (a crash / lost connection at that exact step). */
+function crashOn(fake: ReturnType<typeof world>['client'], table: string, op: 'update' | 'insert') {
+  const client = fake as unknown as FakeClient
+  return {
+    ...client,
+    from: (t: string) => {
+      const b = client.from(t)
+      return t !== table ? b : new Proxy(b as object, { get: (target, prop) => (prop === op ? () => { throw new Error('crash') } : (target as Record<string | symbol, unknown>)[prop]) })
+    },
+  } as never
+}
+
+describe('review fixes (2026-12-23)', () => {
+  it('ONE balance: Manage shows the same free points as the rep sees, even past 200 open requests', async () => {
+    const early = (i: number) => ({ id: `r-${String(i).padStart(3, '0')}`, org_id: ORG, user_id: SETTER, item_id: CUP, item_name: 'Cup', points: 1, status: 'requested', requested_at: `2026-12-01T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`, decided_at: null, handed_out_at: null })
+    const db = world({
+      sisu_points_ledger: [
+        { id: 'l1', org_id: ORG, user_id: REP, delta: 100, reason: '1st', source: 'contest_place', source_key: 'k1', created_at: '2026-12-15T00:00:00Z' },
+        { id: 'l2', org_id: ORG, user_id: SETTER, delta: 500, reason: '1st', source: 'contest_place', source_key: 'k2', created_at: '2026-12-15T00:00:00Z' },
+      ],
+      sisu_prize_redemptions: [
+        ...Array.from({ length: 205 }, (_, i) => early(i)),
+        { id: 'r-rep', org_id: ORG, user_id: REP, item_id: CUP, item_name: 'Cup', points: 80, status: 'approved', requested_at: '2026-12-20T00:00:00Z', decided_at: null, handed_out_at: null },
+      ],
+    })
+    const m = (await loadStoreManage(db.client, ORG, owner, { money: false })) as { people: Array<{ id: string; balance: number; available: number }> }
+    expect(m.people.find((p) => p.id === REP)).toMatchObject({ balance: 100, available: 20 })
+    expect(m.people.find((p) => p.id === SETTER)).toMatchObject({ balance: 500, available: 295 })
+    expect((await view(db)).points.available).toBe(20)
+    expect((await view(db, setter)).points.available).toBe(295)
+  })
+
+  it.each([
+    ['with the database function', true],
+    ['before the migration (fallback)', false],
+  ])('the last unit: two requests at once never both keep it (%s)', async (_n, sql) => {
+    const db = world({}, { sql })
+    db.tables.sisu_store_items[0].stock = 1
+    const [a, b] = await Promise.all([requestRedemption(db.client, ORG, rep, CUP), requestRedemption(db.client, ORG, setter, CUP)])
+    const kept = db.tables.sisu_prize_redemptions.filter((r) => USES.includes(String(r.status)))
+    expect(kept.length).toBeLessThanOrEqual(1)
+    if (sql) expect([a.ok, b.ok].sort()).toEqual([false, true])
+    for (const r of [a, b]) if (!r.ok) expect(r).toMatchObject({ status: 409, error: 'Someone just took the last one.' })
+  })
+
+  it.each([
+    ['with the database function', true],
+    ['before the migration (fallback)', false],
+  ])('the last unit goes by commit order, not requested_at (%s)', async (_n, sql) => {
+    const db = world({}, { sql })
+    db.tables.sisu_store_items[0].stock = 1
+    // Both passed the "1 left" check; the other request commits first but carries a LATER requested_at than ours.
+    const rival = { id: 'r-rival', org_id: ORG, user_id: SETTER, item_id: CUP, item_name: 'Cup', points: 80, status: 'requested', requested_at: '2026-12-02T00:00:00Z' }
+    const inject = () => { if (!db.tables.sisu_prize_redemptions.some((r) => r.id === rival.id)) db.tables.sisu_prize_redemptions.push({ ...rival }) }
+    const base = db.client as unknown as FakeClient
+    const client = {
+      ...base,
+      rpc: (name: string, args: Record<string, unknown>) => { inject(); return base.rpc(name, args) },
+      from: (t: string) => {
+        const b = base.from(t)
+        if (t !== 'sisu_prize_redemptions') return b
+        return new Proxy(b as object, { get: (target, prop) => (prop === 'insert' ? (row: Row) => { inject(); return (target as unknown as { insert: (r: Row) => unknown }).insert({ ...row, requested_at: '2026-12-01T00:00:00Z' }) } : (target as Record<string | symbol, unknown>)[prop]) })
+      },
+    } as never
+    expect(await requestRedemption(client, ORG, rep, CUP)).toMatchObject({ ok: false, status: 409, error: 'Someone just took the last one.' })
+    expect(db.tables.sisu_prize_redemptions.filter((r) => USES.includes(String(r.status))).map((r) => r.id)).toEqual(['r-rival'])
+  })
+
+  it('with the database function but no request_key column yet, the request is still made (once)', async () => {
+    const db = world()
+    const fns = sqlFunctions(() => 'bbbbbbbb-0000-4000-8000-00000000aaaa')
+    const base = db.client as unknown as FakeClient
+    const client = {
+      ...base,
+      rpc: (name: string, args: Record<string, unknown>) =>
+        name === 'sisu_request_prize' && args.p_request_key ? Promise.resolve({ data: null, error: { code: '42703', message: 'column "request_key" of relation "sisu_prize_redemptions" does not exist' } }) : name === 'sisu_request_prize' ? Promise.resolve({ data: fns.sisu_request_prize(args, db.tables), error: null }) : base.rpc(name, args),
+    } as never
+    expect(await requestRedemption(client, ORG, rep, CUP, 'key-aaaa-0020')).toMatchObject({ ok: true })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
+  })
+
+  it.each([
+    ['with the database function', true],
+    ['before the migration (fallback)', false],
+  ])('Delivered takes the points off once, and free points never rise on the way (%s)', async (_n, sql) => {
+    const db = world({}, { sql })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    expect((await view(db)).points.available).toBe(20)
+    await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')
+    await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')
+    expect(db.tables.sisu_points_ledger.filter((l) => l.source_key === `redemption:${r.id}`)).toHaveLength(1)
+    expect((await view(db)).points).toMatchObject({ balance: 20, held: 0, available: 20 })
+    expect(db.tables.notifications.filter((x) => x.type === 'sisu_prize_delivered')).toHaveLength(1)
+  })
+
+  it('fallback: a crash between the debit and the flip leaves the points off (never free); the next tap finishes it', async () => {
+    const db = world({}, { sql: false })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    await expect(actOnRedemption(crashOn(db.client, 'sisu_prize_redemptions', 'update'), ORG, owner, r.id, 'hand_out')).rejects.toThrow('crash')
+    expect((await view(db)).points.available).toBeLessThanOrEqual(20)
+    expect(await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
+    expect(db.tables.sisu_points_ledger.filter((l) => l.source_key === `redemption:${r.id}`)).toHaveLength(1)
+    expect((await view(db)).points).toMatchObject({ balance: 20, available: 20 })
+  })
+
+  it.each([
+    ['with the database function', true],
+    ['before the migration (fallback)', false],
+  ])('a crash at the debit never leaves the prize delivered with the points still free (%s)', async (_n, sql) => {
+    const db = world({}, { sql })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    await actOnRedemption(crashOn(db.client, 'sisu_points_ledger', 'insert'), ORG, owner, r.id, 'hand_out').catch(() => null)
+    const row = db.tables.sisu_prize_redemptions.find((x) => x.id === r.id)!
+    const debited = db.tables.sisu_points_ledger.some((l) => l.source_key === `redemption:${r.id}`)
+    expect(row.status === 'handed_out').toBe(debited)
+    expect((await view(db)).points.available).toBe(20)
+  })
+
+  it('fallback: declined after a stranded debit gives the points back, once', async () => {
+    const db = world({}, { sql: false })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    await expect(actOnRedemption(crashOn(db.client, 'sisu_prize_redemptions', 'update'), ORG, owner, r.id, 'hand_out')).rejects.toThrow('crash')
+    expect(await actOnRedemption(db.client, ORG, owner, r.id, 'decline')).toMatchObject({ ok: true, status: 'declined' })
+    expect((await view(db)).points).toMatchObject({ balance: 100, held: 0, available: 100 })
+    expect(await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')).toMatchObject({ ok: false, status: 409 })
+    expect((await view(db)).points.balance).toBe(100)
+  })
+
+  it('an adjustment retried with the same key but another person or amount is refused, never "updated"', async () => {
+    const db = world()
+    const body = { userId: REP, delta: 10, reason: 'Bonus', requestKey: 'key-aaaa-0010' }
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: true })
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: true })
+    expect(await adjustPoints(db.client, ORG, owner, { ...body, userId: SETTER })).toMatchObject({ ok: false, status: 409 })
+    expect(await adjustPoints(db.client, ORG, owner, { ...body, delta: 20 })).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.sisu_points_ledger.filter((l) => l.source === 'adjustment')).toHaveLength(1)
+  })
+
+  it('the screen keeps its key only while the person, amount and reason are unchanged', () => {
+    const a = keyFor(null, JSON.stringify([REP, 10, 'Bonus']))
+    expect(keyFor(a, JSON.stringify([REP, 10, 'Bonus'])).key).toBe(a.key)
+    expect(keyFor(a, JSON.stringify([SETTER, 10, 'Bonus'])).key).not.toBe(a.key)
+    expect(keyFor(a, JSON.stringify([REP, 20, 'Bonus'])).key).not.toBe(a.key)
   })
 })
