@@ -65,7 +65,9 @@ describe('resolveProposalContent', () => {
     const measurement = { total_squares: 28, total_area_sqft: 2800, predominant_pitch: '6/12', facet_count: 8 }
     for (const m of [undefined, measurement]) {
       const legacy = markup({ ...base, measurement: m })
-      expect(markup({ ...base, measurement: m, content: resolve({}) })).toBe(legacy)
+      expect(markup({ ...base, measurement: m, content: resolve({ proposalContent: { showLinePrices: true } }) })).toBe(legacy)
+      // The default (line prices off) differs only by the Subtotal row it drops.
+      expect(markup({ ...base, measurement: m, content: resolve({}) })).not.toContain('Subtotal')
     }
     expect(text({ ...base, content: resolve({}) })).toContain('|Why Homeowners Choose ARX|')
   })
