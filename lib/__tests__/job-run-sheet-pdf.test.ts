@@ -43,6 +43,7 @@ function sheet(over: Partial<JobRunSheetData> = {}, values: Partial<Record<RunSh
     soldScope: null,
     coverage: {} as JobRunSheetData['coverage'],
     materialOrder: [],
+    roofWork: true,
     changeOrders: [],
     signedContracts: [],
     anyEdits: false,

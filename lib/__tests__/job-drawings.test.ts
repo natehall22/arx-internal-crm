@@ -10,7 +10,6 @@ import {
   DRAWING_CATEGORIES,
   JOB_DOCUMENT_CATEGORIES,
   documentCategoryLabel,
-  drawingsClosedForJob,
   groupDocumentVersions,
   isDrawingCategory,
   loadCurrentCrewDrawings,
@@ -233,20 +232,22 @@ describe('Drawings: crews and trade partners see only current drawings of their 
     expect(await signCrewDrawing(db.client, ORG_A, 'job-1', 'd-cur')).toBeNull()
     expect(signed).toHaveLength(0)
   })
-  it('a finished or cancelled job is closed', () => {
-    expect(drawingsClosedForJob({ status: 'complete' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'collected' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'cancelled' })).toBe(true)
-    expect(drawingsClosedForJob({ status: 'scheduled', cancelled_at: '2026-12-01' })).toBe(true)
-    expect(drawingsClosedForJob(null)).toBe(true)
-    expect(drawingsClosedForJob({ status: 'in_progress' })).toBe(false)
+  it('a finished or cancelled job is closed (THE crew / sub rule, lib/crew-link.ts crewAccessClosed; KR-130)', async () => {
+    const { crewAccessClosed } = await import('@/lib/crew-link')
+    const now = new Date('2026-12-22T15:00:00Z')
+    expect(crewAccessClosed({ jobStatus: 'complete', jobCompletedAt: '2026-12-22T10:00:00Z' }, now, 2)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'complete', jobCompletedAt: '2026-12-22T14:00:00Z' }, now, 2)).toBe(false)
+    expect(crewAccessClosed({ jobStatus: 'collected' }, now, 2)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'cancelled' }, now, 72)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'scheduled', jobCancelledAt: '2026-12-01' }, now, 72)).toBe(true)
+    expect(crewAccessClosed({ jobStatus: 'in_progress' }, now, 0)).toBe(false)
   })
 })
 
 // ---- the two open routes: cross-company refusal ----------------------------------------------------------------------
 let mockWorld: ReturnType<typeof world>
 let mockCrew: { orgId: string; subId: string; crewName: string } | null = null
-let mockStops: Array<{ jobId: string; status: string }> = []
+let mockStops: Array<{ jobId: string; status: string; finished?: boolean }> = []
 let mockViewer: { id: string; org_id: string } = { id: 'u-sub', org_id: ORG_A }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockWorld.db.client }))
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: async () => mockCrew }))
@@ -278,9 +279,14 @@ describe('Drawings: the crew open route', () => {
     expect((await call('job-1', 'd-b')).status).toBe(404)
     expect((await call('job-1', 'd-old')).status).toBe(404)
     expect((await call('job-b', 'd-b2')).status).toBe(404)
-    mockStops = [{ jobId: 'job-1', status: 'completed' }]
+    // Finished (done past the company's grace): refused.
+    mockStops = [{ jobId: 'job-1', status: 'completed', finished: true }]
     expect((await call('job-1', 'd-cur')).status).toBe(404)
     expect(mockWorld.signed).toHaveLength(0)
+  })
+  it('a trade completed inside the grace (not yet finished) still opens its drawing, like every other crew door', async () => {
+    mockStops = [{ jobId: 'job-1', status: 'completed' }]
+    expect((await call('job-1', 'd-cur')).status).toBe(307)
   })
   it('a dead link answers 404', async () => {
     mockCrew = null
@@ -339,7 +345,7 @@ describe('Drawings: pages', () => {
   const read = (f: string) => readFileSync(path.join(process.cwd(), f), 'utf8')
   it('the crew day page and sub job page pass only CrewDrawing rows (no money, no note)', () => {
     expect(read('app/crew/day/[token]/page.tsx')).toContain('loadCurrentCrewDrawings(admin, crew.orgId, drawingJobIds)')
-    expect(read('app/subs/jobs/[id]/page.tsx')).toContain('loadCurrentCrewDrawings(createServiceClient(), job.org_id as string, [job.id])')
+    expect(read('app/subs/jobs/[id]/page.tsx')).toContain('loadCurrentCrewDrawings(admin, sub.orgId, [r.job.id])')
   })
   it('the job Files card lists categories from the one list and offers a change order only as a prompt', () => {
     const src = read('components/ops/JobFileWorkspaceCard.tsx')

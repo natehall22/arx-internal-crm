@@ -9,9 +9,10 @@ import { ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
 
 let mockOwner = false
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => mockOwner),
   lockMoneyPermissions: (next: string[]) => next,
-  moneyPermissionIds: jest.fn(async () => new Set(['perm-money'])),
+  ownerOnlyPermissionIds: jest.fn(async () => new Set(['perm-money'])),
 }))
 let mockFeatures = { canvassing: true, servicePlans: false, timeTracking: false }
 jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: async () => mockFeatures }))

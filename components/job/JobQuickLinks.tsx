@@ -12,7 +12,8 @@ type LinkJob = {
   installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: unknown
-  job_type?: string | null
+  /** The server's `loadJobRoofWork` answer. */
+  roof_work?: boolean
 }
 
 /** Desktop side panel: the documents people open all day, one tap each. */
@@ -25,7 +26,7 @@ export default function JobQuickLinks({ job, orgProfile = null }: { job: LinkJob
     <nav aria-label="Job documents" className="rounded-xl border bg-white p-2 shadow-sm">
       <p className="px-3 pb-1 pt-2 text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Documents</p>
       <a className={row} href={`/api/ops/jobs/${job.id}/run-sheet/pdf`} target="_blank" rel="noopener noreferrer">Crew run sheet <span aria-hidden>↗</span></a>
-      {job.sold_scope && job.job_type === 'roofing' ? (
+      {job.sold_scope && job.roof_work ? (
         <a className={row} href={`/api/ops/jobs/${job.id}/material-order/pdf`} target="_blank" rel="noopener noreferrer">Supplier order sheet <span aria-hidden>↗</span></a>
       ) : null}
       {agreement?.pdf_url ? (

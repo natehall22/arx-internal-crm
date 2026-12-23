@@ -232,6 +232,24 @@ describe('accepts', () => {
         return data
       }`)
     ).toEqual([])
+    // the KR-4 sign-in gate (lib/supabase/active-session.ts) returns the caller's own identity, like x.auth.getUser(token)
+    expect(
+      findings(`import { getActiveSessionUser } from '@/lib/supabase/active-session'\n` + head + `export async function GET(req) {
+        const admin = createServiceClient()
+        const { data: { user } } = await getActiveSessionUser('tok')
+        const { data } = await admin.from('users').select('org_id').eq('id', user.id).single()
+        return data
+      }`)
+    ).toEqual([])
+    expect(
+      findings(head + `async function getActiveSessionUser(t) { return { data: { user: { id: t } } } }
+      export async function GET(req) {
+        const admin = createServiceClient()
+        const { data: { user } } = await getActiveSessionUser(req.headers.get('x'))
+        const { data } = await admin.from('users').select('org_id').eq('id', user.id).single()
+        return data
+      }`)
+    ).toHaveLength(1)
     // trusted by import path, not by name: a local function (or one from elsewhere) with the same name is checked
     expect(
       findings(head + `async function findBySigningTokenOnThisHost(a, k, t) { return { id: t } }

@@ -16,8 +16,8 @@
 --   notifications insert -> service client), app/api/lead-sources + app/admin/campaigns (lead_sources -> service client; token made on
 --   the server), components/ops/SoldScopeCard (browser update of production_jobs.linked_proposal_id -> now opens the Financials
 --   "Edit source" picker, PATCH /api/ops/jobs/[id]/financial-source, the one writer), app/work-orders/new (two browser notification
---   inserts that named a non-existent column and never worked -> deleted). Not moved: app/api/subs/jobs/[id] PATCH (sub portal, owned
---   by feat/sub-links-close-on-done; it never had an UPDATE policy on production_jobs and subs cannot sign in today). The iPhone app
+--   inserts that named a non-existent column and never worked -> deleted). The sub portal writes through lib/sub-portal.ts (service
+--   client) since the S1 branch. The iPhone app
 --   only reads its own users row. No SECURITY INVOKER trigger writes these tables from a table members still write (checked pg_trigger).
 --
 -- WHAT STILL WORKS, per dropped policy (all through server routes that use the service client):

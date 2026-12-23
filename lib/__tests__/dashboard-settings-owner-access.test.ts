@@ -6,9 +6,12 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUs
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => {
     const q: Record<string, unknown> = {}
-    for (const m of ['select', 'eq', 'is', 'order', 'in']) q[m] = () => q
+    let cols = ''
+    for (const m of ['eq', 'is', 'order', 'in']) q[m] = () => q
+    q.select = (c: string) => { cols = c; return q }
     q.single = async () => ({ data: profile, error: null })
-    q.maybeSingle = async () => ({ data: null, error: null })
+    // The sign-in gate's own read (lib/supabase/active-session.ts) gets the profile; other single-row reads find nothing.
+    q.maybeSingle = async () => ({ data: cols === 'org_id, active' ? profile : null, error: null })
     q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null })
     return { from: () => q }
   },
@@ -30,11 +33,11 @@ describe('dashboard settings: who gets in', () => {
       for (const fn of [POST]) expect((await write(fn)).status).not.toBe(403)
     }
   })
-  it('a deactivated super admin and an ordinary salesperson are still refused', async () => {
-    for (const p of [{ role: 'sales_rep', is_super_admin: true, active: false }, { role: 'sales_rep', is_super_admin: false, active: true }]) {
+  it('a deactivated super admin is refused at the sign-in gate (401) and an ordinary salesperson by the route (403)', async () => {
+    for (const [p, code] of [[{ role: 'sales_rep', is_super_admin: true, active: false }, 401], [{ role: 'sales_rep', is_super_admin: false, active: true }, 403]] as const) {
       profile = { id: 'u1', org_id: 'o1', ...p }
-      expect((await get()).status).toBe(403)
-      for (const fn of [POST]) expect((await write(fn)).status).toBe(403)
+      expect((await get()).status).toBe(code)
+      for (const fn of [POST]) expect((await write(fn)).status).toBe(code)
     }
   })
 })

@@ -1,195 +1,96 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
 import { requireAuthApi } from '@/lib/auth'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
+import { loadSubForUser, loadSubJobDetail } from '@/lib/sub-portal'
+import { orgDb } from '@/lib/supabase/org-db'
+import { jobChecklistLock } from '@/lib/job-checklist-db'
+import { jobPatchChanges, recordJobChanges, splitStatusChange } from '@/lib/job-changes'
+import { projectStatusForJobStatus } from '@/lib/job-status'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  let profile
   try {
-    const { profile } = await requireAuthApi()
-    const supabase = createClient()
-
-    // Get sub_id for this user
-    const { data: subId } = await supabase
-      .rpc('get_sub_id_for_user', { user_uuid: profile.id })
-
-    if (!subId) {
-      return NextResponse.json({ error: 'Not a sub contractor' }, { status: 403 })
-    }
-
-    // Fetch job detail - only if assigned to this sub
-    const { data: job, error: jobError } = await supabase
-      .from('production_jobs')
-      .select(`
-        id,
-        job_number,
-        job_type,
-        status,
-        address_text,
-        scheduled_date,
-        scheduled_time_start,
-        scheduled_time_end,
-        estimated_duration_hours,
-        permit_required,
-        permit_number,
-        permit_status,
-        special_instructions,
-        job_packet_pdf_path,
-        project_id,
-        customer:customers(name, phone, email),
-        project:projects(scope_of_work, product_summary)
-      `)
-      .eq('id', params.id)
-      .eq('assigned_sub_id', subId)
-      .single()
-
-    if (jobError || !job) {
-      return NextResponse.json({ error: 'Job not found or not assigned to you' }, { status: 404 })
-    }
-
-    // Fetch accepted proposal line items
-    let lineItems: any[] = []
-    if (job.project_id) {
-      const { data: proposals } = await supabase
-        .from('proposals')
-        .select('id, scope_of_work')
-        .eq('project_id', job.project_id)
-        .not('accepted_at', 'is', null)
-        .limit(1)
-
-      if (proposals && proposals.length > 0) {
-        const { data: items } = await supabase
-          .from('proposal_line_items')
-          .select('id, name, description, category, quantity, unit')
-          .eq('proposal_id', proposals[0].id)
-          .order('sort_order')
-        lineItems = items || []
-      }
-    }
-
-    // Fetch shared notes
-    const { data: notes } = await supabase
-      .from('production_job_notes')
-      .select('id, note, created_at')
-      .eq('job_id', params.id)
-      .eq('share_with_sub', true)
-      .order('created_at', { ascending: false })
-      .limit(10)
-
-    // Fetch shared files and final photos
-    const { data: files } = await supabase
-      .from('files')
-      .select('id, file_name, storage_path, photo_tag, mime_type, created_at')
-      .or(`job_id.eq.${params.id},project_id.eq.${job.project_id}`)
-      .or('share_with_sub.eq.true,photo_tag.like.final_%')
-      .order('created_at', { ascending: false })
-
-    // Transform the data
-    const customer = Array.isArray(job.customer) ? job.customer[0] : job.customer
-    const project = Array.isArray(job.project) ? job.project[0] : job.project
-
-    const jobDetail = {
-      id: job.id,
-      job_number: job.job_number,
-      job_type: job.job_type,
-      status: job.status,
-      address_text: job.address_text,
-      scheduled_date: job.scheduled_date,
-      scheduled_time_start: job.scheduled_time_start,
-      scheduled_time_end: job.scheduled_time_end,
-      estimated_duration_hours: job.estimated_duration_hours,
-      permit_required: job.permit_required,
-      permit_number: job.permit_number,
-      permit_status: job.permit_status,
-      special_instructions: job.special_instructions,
-      job_packet_pdf_path: job.job_packet_pdf_path,
-      customer_name: customer?.name,
-      customer_phone: customer?.phone,
-      scope_of_work: project?.scope_of_work,
-      product_summary: project?.product_summary,
-      line_items: lineItems,
-      notes: notes || [],
-      files: files || [],
-    }
-
-    return NextResponse.json({ job: jobDetail })
-
-  } catch (error) {
-    console.error('Error in sub job detail API:', error)
+    ;({ profile } = await requireAuthApi())
+  } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const admin = createServiceClient()
+  const sub = await loadSubForUser(admin, profile)
+  if (!sub) return NextResponse.json({ error: 'Not a sub contractor' }, { status: 403 })
+  // lib/sub-portal.ts: the sub's own company, assigned to this sub, and closed once finished (2026-12-22, Nathan).
+  const r = await loadSubJobDetail(admin, sub, params.id)
+  if (r.kind === 'not_found') return NextResponse.json({ error: 'Job not found or not assigned to you' }, { status: 404 })
+  if (r.kind === 'finished') return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+  const { org_id: _org, ...job } = r.job
+  void _org
+  return NextResponse.json({ job })
 }
 
-// Allow sub to update job status (start/complete)
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+/**
+ * PATCH { status: 'in_progress' | 'complete', completion_notes? } — the signed-in sub starts or finishes one of ITS open jobs.
+ * Read and written on the server (service client, the sub's own company, assigned to this sub), never with the sub's token (the
+ * token write matched no rows and still said "success"). One conditional update on the expected status (a double tap or a change
+ * made by the office meanwhile answers 409), the job's checklist locks "complete" like every other way to finish work, the change
+ * goes in the job's History, and the linked project status follows (same as the office job PATCH).
+ */
+export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+  let profile
   try {
-    const { profile } = await requireAuthApi()
-    const supabase = createClient()
-    const body = await request.json()
-
-    // Get sub_id for this user
-    const { data: subId } = await supabase
-      .rpc('get_sub_id_for_user', { user_uuid: profile.id })
-
-    if (!subId) {
-      return NextResponse.json({ error: 'Not a sub contractor' }, { status: 403 })
-    }
-
-    // Verify job is assigned to this sub
-    const { data: job } = await supabase
-      .from('production_jobs')
-      .select('id, status')
-      .eq('id', params.id)
-      .eq('assigned_sub_id', subId)
-      .single()
-
-    if (!job) {
-      return NextResponse.json({ error: 'Job not found or not assigned to you' }, { status: 404 })
-    }
-
-    // Only allow specific status transitions
-    const allowedTransitions: Record<string, string[]> = {
-      scheduled: ['in_progress'],
-      in_progress: ['complete'],
-    }
-
-    if (body.status) {
-      const allowed = allowedTransitions[job.status] || []
-      if (!allowed.includes(body.status)) {
-        return NextResponse.json({ 
-          error: `Cannot change status from ${job.status} to ${body.status}` 
-        }, { status: 400 })
-      }
-    }
-
-    // Build update object
-    const updates: any = {}
-    if (body.status) updates.status = body.status
-    if (body.status === 'in_progress') updates.started_at = new Date().toISOString()
-    if (body.status === 'complete') {
-      updates.completed_at = new Date().toISOString()
-      updates.completion_notes = body.completion_notes || null
-    }
-
-    const { error } = await supabase
-      .from('production_jobs')
-      .update(updates)
-      .eq('id', params.id)
-      .eq('assigned_sub_id', subId)
-
-    if (error) {
-      console.error('Error updating job:', error)
-      return NextResponse.json({ error: 'Failed to update job' }, { status: 500 })
-    }
-
-    return NextResponse.json({ success: true })
-
-  } catch (error) {
-    console.error('Error in sub job update API:', error)
+    ;({ profile } = await requireAuthApi())
+  } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const admin = createServiceClient()
+  const sub = await loadSubForUser(admin, profile)
+  if (!sub) return NextResponse.json({ error: 'Not a sub contractor' }, { status: 403 })
+  const body = ((await request.json().catch(() => null)) ?? {}) as { status?: unknown; completion_notes?: unknown }
+  const db = orgDb(admin, sub.orgId)
+  const { data: jobRow } = await db.from('production_jobs').select('id, status, project_id, completed_at, cancelled_at').eq('id', params.id).eq('assigned_sub_id', sub.subId).maybeSingle()
+  const job = jobRow as { id: string; status: string; project_id: string | null; completed_at: string | null; cancelled_at: string | null } | null
+  if (!job) return NextResponse.json({ error: 'Job not found or not assigned to you' }, { status: 404 })
+  if (await crewAccessClosedNow(admin, sub.orgId, { jobStatus: job.status, jobCompletedAt: job.completed_at, jobCancelledAt: job.cancelled_at })) {
+    return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE }, { status: 410 })
+  }
+  const next = typeof body.status === 'string' ? body.status : ''
+  if ((SUB_JOB_TRANSITIONS[job.status] ?? []).indexOf(next) < 0) {
+    return NextResponse.json({ error: next ? `Cannot change status from ${job.status} to ${next}` : 'Nothing to change' }, { status: 400 })
+  }
+  if (next === 'complete') {
+    const lock = await jobChecklistLock(admin, sub.orgId, job.id)
+    if (lock === 'unknown') return NextResponse.json({ error: 'Could not check the job’s checklist. Try again.' }, { status: 503 })
+    if (lock) return NextResponse.json({ error: lock }, { status: 409 })
+  }
+  const now = new Date().toISOString()
+  const updates: Record<string, unknown> = { status: next }
+  if (next === 'in_progress') updates.started_at = now
+  if (next === 'complete') {
+    updates.completed_at = now
+    updates.completion_notes = typeof body.completion_notes === 'string' ? body.completion_notes.slice(0, 2000) || null : null
+  }
+  const { data: changed, error } = await db
+    .from('production_jobs')
+    .update(updates)
+    .eq('id', job.id)
+    .eq('assigned_sub_id', sub.subId)
+    .eq('status', job.status)
+    .select('id')
+  if (error) {
+    console.error('[subs] job status update failed', error)
+    return NextResponse.json({ error: 'Failed to update job' }, { status: 500 })
+  }
+  if (!changed || changed.length === 0) return NextResponse.json({ error: 'This job changed. Reload and try again.' }, { status: 409 })
+  // History (never blocks the change) and the linked project's status.
+  await recordJobChanges(admin, sub.orgId, job.id, profile.id, 'status', splitStatusChange(jobPatchChanges({ status: job.status }, { status: next })).status).catch((e) => console.error('[subs] history failed', e))
+  if (job.project_id) {
+    const { error: pErr } = await db.from('projects').update({ status: projectStatusForJobStatus(next) }).eq('id', job.project_id)
+    if (pErr) console.error('[subs] project status sync failed', pErr)
+  }
+  return NextResponse.json({ success: true, status: next })
 }
+
+/** What a sub may move its own job to (unchanged from the original portal). */
+const SUB_JOB_TRANSITIONS: Record<string, string[]> = { scheduled: ['in_progress'], in_progress: ['complete'] }

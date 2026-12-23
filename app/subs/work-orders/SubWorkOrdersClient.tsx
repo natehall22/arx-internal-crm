@@ -25,6 +25,8 @@ interface WorkOrder {
   customer_name: string | null
   customer_phone: string | null
   photo_counts: { work_done: number; cleanup: number }
+  /** Finished work: the server sent no address, customer, notes or description (lib/crew-link.ts crewAccessClosed). */
+  finished?: boolean
 }
 
 interface SubWorkOrdersClientProps {
@@ -161,7 +163,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
           ) : (
             filteredWorkOrders.map(wo => {
               const statusStyle = statusColors[wo.status] || statusColors.pending
-              const canComplete = ['pending', 'assigned', 'scheduled', 'in_progress'].includes(wo.status)
+              const canComplete = !wo.finished && ['pending', 'assigned', 'scheduled', 'in_progress'].includes(wo.status)
               const totalPhotos = wo.photo_counts.work_done + wo.photo_counts.cleanup
 
               return (
@@ -182,7 +184,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                           </span>
                         )}
                       </div>
-                      <p className="font-medium text-gray-900 mt-1">{wo.title}</p>
+                      <p className="font-medium text-gray-900 mt-1">{wo.finished ? 'This job is finished. Ask the office if you need something.' : wo.title}</p>
                       {wo.customer_name && (
                         <p className="text-sm text-gray-600">{wo.customer_name}</p>
                       )}

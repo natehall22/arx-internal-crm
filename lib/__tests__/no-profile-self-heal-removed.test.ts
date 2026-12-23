@@ -35,14 +35,14 @@ beforeEach(() => {
   })
 })
 
-test('inspections/status: no profile → 400, not joined to the appointment\'s company', async () => {
+test('inspections/status: no profile → refused (401 at the sign-in gate, lib/supabase/active-session.ts), not joined to the appointment\'s company', async () => {
   const req = new Request('https://crm.example/api/inspections/status', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ appointment_id: 'appt-b', outcome: 'not_interested' }),
   })
   const res = await postStatus(req as never)
-  expect(res.status).toBe(400)
+  expect(res.status).toBe(401)
   expect(db.writes).toEqual([])
   expect(db.tables.users.map((u) => u.id)).toEqual(['u-b'])
 })

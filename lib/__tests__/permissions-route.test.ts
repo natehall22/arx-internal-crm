@@ -15,10 +15,10 @@ jest.mock('@/lib/auth', () => ({
 }))
 let ownerActor = true
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => ownerActor),
-  isMoneyPermissionName: (n: string) => n === 'reports:financials' || n === 'money:record',
 }))
-jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: jest.fn() }))
+jest.mock('@/lib/effective-permissions', () => ({ ...jest.requireActual('@/lib/effective-permissions'), resolveEffectivePermissionNames: jest.fn() }))
 jest.mock('@/lib/supabase/server', () => ({
   createClient: () => {
     throw new Error('user-scoped client must not be used for permission writes')

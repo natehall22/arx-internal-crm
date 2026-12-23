@@ -4,7 +4,7 @@ import { loadOrgLookStyle } from '@/lib/company-look-server'
 import { cache } from 'react'
 
 import { createServiceClient } from '@/lib/supabase/service'
-import { crewLinkPhotoCounts, resolveCrewLink } from '@/lib/crew-link'
+import { CREW_WORK_FINISHED_MESSAGE, crewLinkPhotoCounts, resolveCrewLink } from '@/lib/crew-link'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { loadJobPhotosRequired } from '@/lib/job-photos-db'
@@ -39,6 +39,17 @@ export async function generateMetadata({ params }: { params: { token: string } }
  */
 export default async function CrewPhotoPage({ params }: { params: { token: string } }) {
   const { admin, link, brand } = await loadCrewLink(params.token)
+
+  if (!link.ok && link.reason === 'finished') {
+    // Finished work (lib/crew-link.ts crewAccessClosed): no address, no job number, no details.
+    return (
+      <main className="min-h-screen bg-[#f7f6f2] px-4 py-10">
+        <div className="mx-auto max-w-md rounded-xl border border-[#e5e3dc] bg-white p-6 text-center" data-testid="crew-link-finished">
+          <h1 className="text-xl font-bold text-[#2c2c2a]">{CREW_WORK_FINISHED_MESSAGE}</h1>
+        </div>
+      </main>
+    )
+  }
 
   if (!link.ok) {
     return (

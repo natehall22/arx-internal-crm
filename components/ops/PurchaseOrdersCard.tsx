@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
-import { PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
+import { NEW_PURCHASE_ORDER_EVENT, PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
 import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
@@ -97,6 +97,32 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
     const sold: Line[] = fromSold ? (data.suggestedLines ?? []).map((l) => ({ description: l.description, quantity: formatQuantity(l.quantity), unit: l.unit ?? '', unitCost: l.unitCost ? l.unitCost.toFixed(2) : '', costType: 'material', costCode: '', pricebookItemId: l.pricebookItemId })) : []
     setDraft({ id: null, vendorId: only, lines: sold.length > 0 ? sold : [blankLine()], address: data.target.address ?? '', note: '', ...(only ? defaultsFor(only) : { date: '', dateKind: 'delivery' as const }) })
   }
+
+  // "Add another supplier" on the Supplier orders card opens this same new-order editor.
+  const wantsNew = useRef(false) // tapped before this card finished loading
+  useEffect(() => {
+    if (!jobId) return
+    const onNew = (e: Event) => {
+      if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId !== jobId) return
+      if (!data) {
+        if (error) return
+        wantsNew.current = true
+        return e.preventDefault()
+      }
+      if (!data.canEdit || data.target.cancelled) return
+      e.preventDefault()
+      startNew()
+    }
+    window.addEventListener(NEW_PURCHASE_ORDER_EVENT, onNew)
+    return () => window.removeEventListener(NEW_PURCHASE_ORDER_EVENT, onNew)
+  })
+
+  useEffect(() => {
+    if (!data || !wantsNew.current) return
+    wantsNew.current = false
+    if (data.canEdit && !data.target.cancelled) startNew()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the card's data arrives
+  }, [data])
 
   const editOrder = (po: PurchaseOrder) => {
     setDraftError(null)

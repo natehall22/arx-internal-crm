@@ -8,6 +8,7 @@ import { addLotWorkLine, loadCrewAddItemsOn, removeLotWorkLine, updateLotWorkLin
 import { crewTapDay } from '@/lib/crew-offline'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { crewLinkGone } from '@/lib/crew-link-gone'
+import { CREW_WORK_FINISHED_MESSAGE } from '@/lib/crew-link'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -36,6 +37,8 @@ async function crewGate(request: Request, token: string): Promise<Gate> {
   if (!stops) return fail('Could not check your stops. Try again.', 503)
   const stop = stops.find((s) => s.id === id)
   if (!stop) return fail('Stop not found', 404)
+  // Finished work is closed to the crew (lib/crew-link.ts crewAccessClosed): extras after that go through the office.
+  if (stop.finished) return fail(CREW_WORK_FINISHED_MESSAGE, 410)
   return { ok: true, admin, orgId: link.orgId, jobId: stop.jobId, crew: { subId: link.subId, label: link.crewName, today }, body }
 }
 

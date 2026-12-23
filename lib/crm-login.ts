@@ -65,3 +65,29 @@ export async function enableCrmLogin(admin: SupabaseClient, orgId: string, userI
   await writeCrmLoginColumn(admin, orgId, userId, true)
   return true
 }
+
+/**
+ * Deactivation signs a person out everywhere (security batch S1): the same auth ban as a no-login person (no new sign-in, no token
+ * refresh), then every session is deleted (`revoke_user_sessions`, migration 202612220300, service role only) so even a live
+ * access token stops working at Supabase Auth. Before that migration is applied the RPC is missing: the ban plus the app's own
+ * active check (requireAuthApi / lib/supabase/active-session.ts) still refuse them. Never throws.
+ */
+export async function signOutEverywhere(admin: SupabaseClient, userId: string): Promise<{ banned: boolean; sessionsEnded: boolean }> {
+  let banned = false
+  try {
+    const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: NO_LOGIN_BAN })
+    if (error) console.error('Disable user: auth ban', error.message)
+    else banned = true
+  } catch (e) {
+    console.error('Disable user: auth ban threw', e instanceof Error ? e.message : e)
+  }
+  let sessionsEnded = false
+  try {
+    const { error } = await admin.rpc('revoke_user_sessions', { p_user_id: userId })
+    if (error) console.warn('Disable user: sessions not ended (migration 202612220300 applied?)', error.message)
+    else sessionsEnded = true
+  } catch (e) {
+    console.warn('Disable user: sessions not ended', e instanceof Error ? e.message : e)
+  }
+  return { banned, sessionsEnded }
+}

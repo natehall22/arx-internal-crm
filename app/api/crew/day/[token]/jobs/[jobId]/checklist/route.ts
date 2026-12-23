@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
 import { crewLinkGone } from '@/lib/crew-link-gone'
+import { CREW_WORK_FINISHED_MESSAGE } from '@/lib/crew-link'
 import { crewTapDay, crewTapTime } from '@/lib/crew-offline'
 import { applyJobChecklistAction, saveJobSignoff } from '@/lib/job-checklist-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
@@ -31,6 +32,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
   if (!stops.some((s) => s.jobId === params.jobId)) return NextResponse.json({ error: 'That job isn’t on your day', permanent: true }, { status: 404 })
+  // Finished work is closed to the crew (lib/crew-link.ts crewAccessClosed): every one of this crew's stops on the job is done.
+  if (!stops.some((s) => s.jobId === params.jobId && !s.finished)) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, { status: 410 })
   const at = crewTapTime(body) ?? new Date()
   const actor = { kind: 'crew' as const, name: crew.crewName }
   if (body.action === 'signoff') {

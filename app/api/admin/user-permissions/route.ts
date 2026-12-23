@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { actorIsOwner, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
+import { accessEditRefusal, actorIsOwner, customRoleGrantRefusal, lockMoneyPermissions, ownerOnlyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 
 export const dynamic = 'force-dynamic'
@@ -77,13 +77,18 @@ export async function PUT(request: NextRequest) {
   // Verify target user is in same org
   const { data: targetUser } = await adminClient
     .from('users')
-    .select('org_id')
+    .select('id, org_id, role, is_super_admin, custom_role_id')
     .eq('id', user_id)
     .single()
 
   if (!targetUser || targetUser.org_id !== profile.org_id) {
     return NextResponse.json({ error: 'User not found' }, { status: 404 })
   }
+
+  // Never your own list or role; an admin's or owner's only by an owner (lib/money-permission-guard.ts).
+  const isOwner = await actorIsOwner(adminClient, user.id)
+  const refusal = accessEditRefusal({ id: user.id, isOwner }, targetUser)
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
 
   // Snapshot individual grants so we can restore if the insert step fails after delete.
   const { data: existingPerms } = await adminClient
@@ -104,6 +109,11 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Custom role not found' }, { status: 404 })
     }
   }
+  // Giving, replacing or removing a custom role that carries money / full access is an owner's to do (old role checked too).
+  if (Object.prototype.hasOwnProperty.call(body, 'custom_role_id')) {
+    const roleRefusal = await customRoleGrantRefusal(adminClient, isOwner, custom_role_id, targetUser.custom_role_id)
+    if (roleRefusal) return NextResponse.json({ error: roleRefusal }, { status: 403 })
+  }
 
   const { error: deleteError } = await adminClient
     .from('user_permissions')
@@ -114,13 +124,13 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update permissions' }, { status: 500 })
   }
 
-  // Only an owner may add or remove the money permissions; for anyone else they are left exactly as they were.
-  const moneyIds = await moneyPermissionIds(adminClient)
+  // Only an owner may add or remove the owner-only permissions (money, full access); for anyone else they stay exactly as they were.
+  const moneyIds = await ownerOnlyPermissionIds(adminClient)
   const savedIds = lockMoneyPermissions(
     Array.isArray(permission_ids) ? permission_ids : [],
     (existingPerms ?? []).map((p: { permission_id: string }) => p.permission_id),
     moneyIds,
-    await actorIsOwner(adminClient, user.id)
+    isOwner
   )
 
   if (savedIds.length > 0) {

@@ -1,4 +1,6 @@
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
+import { sessionUserRefusal } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -155,7 +157,10 @@ export async function POST(request: NextRequest) {
     const {
       data: { user },
     } = await authClient.auth.getUser()
-    if (!user) {
+    // Deactivated / other-company person = 401 (the one gate, lib/supabase/active-session.ts).
+    const refusal = user ? await sessionUserRefusal(user.id) : null
+    if (refusal === 'company_unavailable') return companyLookupUnavailableResponse()
+    if (!user || refusal) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 

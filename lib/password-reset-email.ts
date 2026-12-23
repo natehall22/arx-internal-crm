@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgAppUrl } from '@/lib/company-links'
+import { escapeHtml } from '@/lib/html'
 import { PRODUCT_NAME } from '@/lib/product'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 
@@ -49,4 +50,33 @@ export async function sendPasswordResetEmail(
       `,
   })
   return { ok: true }
+}
+
+/** Mask an address for a notice: "na***@example.com". */
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@')
+  if (!domain) return '***'
+  return `${local.slice(0, 2)}***@${domain}`
+}
+
+/**
+ * Security notice to the OLD address when someone changes a person's sign-in email (security batch S1): if it was not expected,
+ * they can tell the owner before a reset link reaches the new address. Never throws; answers whether it was sent.
+ */
+export async function sendSignInEmailChangedNotice(args: { orgId: string; oldEmail: string; newEmail: string; changedBy: string }): Promise<boolean> {
+  try {
+    await getMailTransport(args.orgId).sendMail({
+      from: await getCrmEmailFrom(args.orgId),
+      to: args.oldEmail,
+      subject: 'Your sign-in email was changed',
+      html: `
+        <p>The sign-in email for your account was changed to ${escapeHtml(maskEmail(args.newEmail))} by ${escapeHtml(args.changedBy)}.</p>
+        <p>If you did not expect this, contact your company owner right away.</p>
+      `,
+    })
+    return true
+  } catch (e) {
+    console.error('sign-in email change notice failed', e instanceof Error ? e.message : e)
+    return false
+  }
 }

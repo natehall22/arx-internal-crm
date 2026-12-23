@@ -9,6 +9,7 @@ import { crewTapDay } from '@/lib/crew-offline'
 import { jobChecklistLock } from '@/lib/job-checklist-db'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { crewLinkGone } from '@/lib/crew-link-gone'
+import { CREW_WORK_FINISHED_MESSAGE } from '@/lib/crew-link'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -28,10 +29,12 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
   const stop = stops.find((s) => s.id === params.id)
+  // Already completed (the 4th photo, or the office's "complete anyway"): a crew Done is a replay (checked first: a finished stop carries no lot).
+  if (stop && stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
+  // The job itself is finished (complete / collected): closed to the crew (lib/crew-link.ts crewAccessClosed).
+  if (stop?.finished) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, { status: 410 })
   if (!stop || !stop.lot) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
   if (!(await loadAfterPhotoRules(admin, crew.orgId)).lot) return NextResponse.json({ error: 'Ask the office to mark this one done.' }, { status: 403 })
-  // Already completed (the 4th photo, or the office's "complete anyway"): a crew Done is a replay.
-  if (stop.status === 'completed') return NextResponse.json({ ok: true, alreadyDone: true })
   // "Mark done" is locked until every item of the job's checklist is ticked (lib/job-checklist.ts): a real lock is final for this tap
   // (409, the phone shows the words and stops retrying); only an unreadable checklist asks it to try again (503).
   const lock = await jobChecklistLock(admin, crew.orgId, stop.jobId)

@@ -26,7 +26,6 @@ const LOCKED_TABLES = [
 const ALLOWED: Record<string, { writes: string[]; why: string }> = {
   'app/api/notifications/route.ts': { writes: ['notifications update'], why: 'a person marks their OWN notifications read (policy notifications_recipient_update)' },
   'app/api/canvass/import/route.ts': { writes: ['leads insert'], why: 'CSV import of a rep\'s own pins; leads INSERT policy kept (owner_user_id = the importer). Open item.' },
-  'app/api/subs/jobs/[id]/route.ts': { writes: ['production_jobs update'], why: 'sub portal, owned by feat/sub-links-close-on-done; has no UPDATE policy, so it cannot write today' },
 }
 
 const USER_FACTORIES = /\b(createClientBrowser|getClientBrowser|createServerClient|createRequestScopedClient|createBrowserClient)\s*\(/
