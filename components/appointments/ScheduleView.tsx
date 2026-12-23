@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
+import { parseDateValue, todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 interface TimeSlot {
   time: string
@@ -10,6 +13,7 @@ interface TimeSlot {
 
 /** Pick a new time for an appointment (?reschedule=ID). Rendered inside the Appointments hub. */
 export default function ScheduleView() {
+  const timeZone = useOrgTimeZone()
   const searchParams = useSearchParams()
   const router = useRouter()
   const rescheduleId = searchParams.get('reschedule')
@@ -40,9 +44,7 @@ export default function ScheduleView() {
       setOriginalAppointment(data)
       
       // Set default date to tomorrow
-      const tomorrow = new Date()
-      tomorrow.setDate(tomorrow.getDate() + 1)
-      setSelectedDate(tomorrow.toISOString().split('T')[0])
+      setSelectedDate(addDaysYmd(todayYmd(timeZone), 1))
     } catch (err) {
       console.error('Error loading appointment:', err)
       setError('Failed to load appointment')
@@ -100,14 +102,9 @@ export default function ScheduleView() {
     }
   }
 
-  // Generate next 14 days
-  const availableDates: string[] = []
-  const today = new Date()
-  for (let i = 1; i <= 14; i++) {
-    const date = new Date(today)
-    date.setDate(today.getDate() + i)
-    availableDates.push(date.toISOString().split('T')[0])
-  }
+  // Next 14 days, counted from the company's today. These strings are what gets booked, so the buttons must read the same day.
+  const firstDay = todayYmd(timeZone)
+  const availableDates = Array.from({ length: 14 }, (_, i) => addDaysYmd(firstDay, i + 1))
 
   if (loading) {
     return (
@@ -154,7 +151,7 @@ export default function ScheduleView() {
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Select Date</h2>
           <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
             {availableDates.map((date) => {
-              const d = new Date(date)
+              const d = parseDateValue(date)
               const isSelected = selectedDate === date
               const dayName = d.toLocaleDateString([], { weekday: 'short' })
               const dayNum = d.getDate()

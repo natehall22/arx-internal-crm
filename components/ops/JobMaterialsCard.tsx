@@ -10,6 +10,7 @@ import {
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import AddCostSheet from './AddCostSheet'
+import { formatDate } from '@/lib/format'
 
 /**
  * Materials card. "+ Add a cost" (the shared AddCostSheet) writes to the job cost ledger (`job_cost_lines`, via
@@ -193,7 +194,7 @@ export default function JobMaterialsCard({
           )}
           {materialsEta && (
             <p className="text-sm text-gray-900">
-              ETA: {new Date(materialsEta).toLocaleDateString('en-US', { timeZone: 'America/New_York' })}
+              ETA: {formatDate(materialsEta)}
             </p>
           )}
           {materialsNotes && <p className="text-sm text-gray-800 break-words">{materialsNotes}</p>}

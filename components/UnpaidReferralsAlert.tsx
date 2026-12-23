@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { parseDateValue } from '@/lib/timezone'
 
 interface UnpaidReferral {
   id: string
@@ -14,7 +15,7 @@ interface UnpaidReferral {
 }
 
 function daysSince(installDate: string): number {
-  const diffMs = Date.now() - new Date(installDate).getTime()
+  const diffMs = Date.now() - parseDateValue(installDate).getTime()
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)))
 }
 

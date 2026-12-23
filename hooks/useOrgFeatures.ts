@@ -6,6 +6,7 @@ import { DEFAULT_ORG_FEATURES, coerceOrgFeatures, type OrgFeatures } from '@/lib
 import { coerceClientBrandNames, GENERIC_BRAND_NAMES, type ClientBrandNames } from '@/lib/org-brand-client'
 import { coerceClientOrgProfile, roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgBootstrap } from '@/lib/org-bootstrap'
+import { DEFAULT_TIMEZONE, orgTimeZone } from '@/lib/timezone'
 
 /** The root layout's server-resolved words + switches (components/OrgBootstrapProvider.tsx); null = not known from the address. */
 export const OrgBootstrapContext = createContext<OrgBootstrap | null>(null)
@@ -23,6 +24,8 @@ let lastKnown: OrgFeatures | null = null
 let lastKnownProfile: ClientOrgProfile | null = null
 /** Same for the company's names (contract screen, subs text, schedule board). */
 let lastKnownBrand: ClientBrandNames | null = null
+/** Same for the company's time zone. */
+let lastKnownTimeZone: string | null = null
 
 /**
  * First-render value when the caller has none of its own: what this tab last loaded (fresh after any in-app navigation),
@@ -46,6 +49,7 @@ export function fetchEffectivePermissions(): Promise<{ ok: boolean; status: numb
         lastKnown = featuresFromEffectivePermissions(out.data)
         lastKnownProfile = profileFromEffectivePermissions(out.data)
         lastKnownBrand = brandFromEffectivePermissions(out.data)
+        lastKnownTimeZone = timeZoneFromEffectivePermissions(out.data)
       }
       return out
     })
@@ -58,6 +62,27 @@ export function fetchEffectivePermissions(): Promise<{ ok: boolean; status: numb
 export function featuresFromEffectivePermissions(data: unknown): OrgFeatures {
   const flags = data && typeof data === 'object' ? (data as { flags?: { features?: unknown } }).flags : undefined
   return coerceOrgFeatures(flags?.features)
+}
+
+/** Pure: the company's time zone out of an effective-permissions response (missing or bad → the app default). */
+export function timeZoneFromEffectivePermissions(data: unknown): string {
+  const flags = data && typeof data === 'object' ? (data as { flags?: { timeZone?: unknown } }).flags : undefined
+  return orgTimeZone(flags?.timeZone)
+}
+
+/** The company's time zone for client screens (business "today"): what this tab last loaded, then the shared fetch. */
+export function useOrgTimeZone(): string {
+  const [zone, setZone] = useState<string>(() => lastKnownTimeZone ?? DEFAULT_TIMEZONE)
+  useEffect(() => {
+    let cancelled = false
+    void fetchEffectivePermissions().then((r) => {
+      if (!cancelled && r.ok) setZone(timeZoneFromEffectivePermissions(r.data))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return zone
 }
 
 /** Pure: the company's industry profile out of an effective-permissions response (missing → roofing = today's app). */
@@ -144,6 +169,7 @@ export function resetOrgFeaturesCacheForTests(): void {
   lastKnown = null
   lastKnownProfile = null
   lastKnownBrand = null
+  lastKnownTimeZone = null
 }
 
 /**

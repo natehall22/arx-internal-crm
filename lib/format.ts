@@ -60,6 +60,8 @@ function inTz(v: Maybe<string | Date>, pattern: string, bareDay = false): string
 
 /** Oct 22, 2026 */
 export const formatDate = (v: Maybe<string | Date>) => inTz(v, 'MMM d, yyyy', true)
+/** October 22, 2026 (contracts and change orders) */
+export const formatDateLong = (v: Maybe<string | Date>) => inTz(v, 'MMMM d, yyyy', true)
 /** Oct 22 */
 export const formatDateShort = (v: Maybe<string | Date>) => inTz(v, 'MMM d', true)
 /** Thu, Oct 22 */
