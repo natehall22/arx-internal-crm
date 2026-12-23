@@ -23,8 +23,8 @@ export async function GET(_request: Request, { params }: { params: { token: stri
   const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, crew.orgId))
   const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, today, { propertyTools: await isOrgFeatureOn(crew.orgId, 'projectTools') }).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
-  // Only an open stop of this crew (a finished stop, once the close-on-done rule lands, carries `finished`).
-  const onDay = stops.some((s) => s.jobId === params.jobId && s.status !== 'completed' && !(s as { finished?: boolean }).finished)
+  // Only a stop of this crew that is not finished (lib/crew-link.ts crewAccessClosed: done past the company's grace, default 2 hours).
+  const onDay = stops.some((s) => s.jobId === params.jobId && !s.finished)
   if (!onDay) return NextResponse.json({ error: 'That job isn’t on your day' }, { status: 404 })
   const url = await signCrewDrawing(admin, crew.orgId, params.jobId, params.documentId)
   if (!url) return NextResponse.json({ error: 'This drawing isn’t available any more. Ask the office for the latest.' }, { status: 404 })

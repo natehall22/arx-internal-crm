@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { crewCallName, resolveCrewLink } from '@/lib/crew-link'
+import { crewLinkRefusal, resolveCrewLink } from '@/lib/crew-link'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { createDailyLog } from '@/lib/project-tools/daily-logs-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -19,7 +19,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const admin = createServiceClient()
   const link = await resolveCrewLink(admin, params.token)
   if (!link.ok) {
-    return NextResponse.json({ error: link.reason === 'expired' ? `This link has expired — call ${await crewCallName(admin, link.orgId)}.` : 'This link is no longer active.' }, { status: link.reason === 'expired' ? 410 : 404 })
+    const refused = await crewLinkRefusal(admin, link)
+    return NextResponse.json(refused.body, { status: refused.status })
   }
   if (!(await isOrgFeatureOn(link.ctx.orgId, 'projectTools'))) return NextResponse.json({ error: 'Progress updates are not turned on.' }, { status: 403 })
   const body = (await request.json().catch(() => ({}))) as { note?: unknown; photoIds?: unknown; weather?: unknown }

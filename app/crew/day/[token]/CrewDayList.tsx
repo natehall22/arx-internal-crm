@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatDateWeekday } from '@/lib/format'
 import { directionsHref } from '@/lib/route-order'
 import { MY_DAY_TOKEN_PREFIX, SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
-import { checklistSummary, unchecked, type ChecklistItem } from '@/lib/visit-checklist'
+import { unchecked, type ChecklistItem } from '@/lib/visit-checklist'
 import { formatCents } from '@/lib/format'
 import { QrCode } from '@/components/ui/QrCode'
 import type { RollReason } from '@/lib/work-order-rolls'
@@ -1212,16 +1212,15 @@ export default function CrewDayList({
                 const p = projectOf(s.id)
                 return (
                   <li key={s.id} className="look-card rounded-xl border-2 border-[#e5e3dc] bg-white px-3 py-2" data-testid="done-stop">
+                    {/* Name only (2026-12-22, Nathan): a finished stop shows no address, lot, notes, photos or codes; the server sends none. */}
                     <p className="text-base font-semibold">
-                      {`✓ Stop ${s.position ?? ''} · ${p?.lot ?? s.address ?? ''} — `}
+                      {`✓ Stop ${s.position ?? ''} · ${p ? p.tradeLabel : v?.planName ?? ''} — `}
                       {v
                         ? v.status === 'completed'
                           ? `Done${v.resultLabel ? ` — ${v.resultLabel}` : ''}`
                           : `Skipped — ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? 'other'}`
                         : 'Done'}
-                      {v?.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
                     </p>
-                    {v && v.status === 'completed' && v.checklist.length > 0 ? <p className="text-base">{checklistSummary(v.checklist)}</p> : null}
                     {v && undoFor === v.id ? (
                       <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#2c2c2a] px-3 py-2 text-white" role="status">
                         <span className="text-base font-semibold">Skipped.</span>

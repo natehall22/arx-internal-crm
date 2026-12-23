@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { createServiceClient } from '@/lib/supabase/service'
-import { crewCallName, crewLinkUploadRefusal, resolveCrewLink } from '@/lib/crew-link'
+import { crewLinkRefusal, crewLinkUploadRefusal, resolveCrewLink } from '@/lib/crew-link'
 import { registerJobPhotoUpload } from '@/lib/job-photo-upload'
 
 export const runtime = 'nodejs'
@@ -16,15 +16,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const admin = createServiceClient()
   const link = await resolveCrewLink(admin, params.token)
   if (!link.ok) {
-    return NextResponse.json(
-      {
-        error:
-          link.reason === 'expired'
-            ? `This photo link has expired — call ${await crewCallName(admin, link.orgId)}.`
-            : 'This photo link is no longer active.',
-      },
-      { status: link.reason === 'expired' ? 410 : 404 }
-    )
+    const refused = await crewLinkRefusal(admin, link)
+    return NextResponse.json(refused.body, { status: refused.status })
   }
 
   const refusal = await crewLinkUploadRefusal(admin, link.ctx)

@@ -206,3 +206,5 @@ Migration `202612220020_job_checklist.sql` (additive, NOT applied): `production_
 - Follow-up migration `202612220060_job_checklist_validate.sql` (NOT applied; after 0020) validates the two NOT VALID constraints.
 - **Not built:** office upload of a checklist photo from the panel (photo items tick from the crew's photo only); no link from a signed item to its document (it is in Documents on the job and the customer).
 - Tests: `job-checklist.test.ts`, `job-checklist-routes.test.ts`, `job-checklist-lock.test.ts`.
+
+- **Crew links close when the work is done (2026-12-22, Nathan).** A finished or cancelled trade, visit or job closes its no-login links and the sub portal (company grace, default 2 hours): full rule and door list in `access-and-permissions.md` → "Crew and sub links close when the work is done".

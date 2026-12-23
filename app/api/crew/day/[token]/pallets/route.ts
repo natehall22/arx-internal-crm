@@ -30,6 +30,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const stops = await loadCrewProjectStops(admin, { orgId: crew.orgId, subId: crew.subId }, day).catch(() => null)
   if (!stops) return NextResponse.json({ error: 'Could not check your stops. Try again.' }, { status: 503 })
   const stop = stops.find((s) => s.id === id)
+  // A FINISHED stop (lib/crew-link.ts crewAccessClosed) still takes its pallets count on purpose (2026-12-22): the 4th after photo completes
+  // the trade before the Finish sheet's count arrives from the outbox, and this answer carries no job details back.
   if (!mayLogPallets({ kind: 'crew', assigned: !!stop })) return NextResponse.json({ error: 'Stop not found' }, { status: 404 })
   const res = await writeLotPalletsUsed(admin, crew.orgId, stop!.jobId, parsed.value, { userId: null, label: crew.crewName })
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })

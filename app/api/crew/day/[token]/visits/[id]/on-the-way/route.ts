@@ -4,6 +4,7 @@ import { notifyVisitOnTheWay } from '@/lib/customer-messages-db'
 import { loadCrewVisit } from '@/lib/service-plans-db'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,6 +33,8 @@ export async function POST(_request: Request, { params }: { params: { token: str
   if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
   const visit = await loadCrewVisit(admin, crew, params.id)
   if (!visit) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
+  // A finished visit is closed to the crew (lib/crew-link.ts crewAccessClosed; the money steps, collect and pay link, stay open).
+  if (await crewAccessClosedNow(admin, crew.orgId, { status: visit.status, completedAt: visit.completedAt })) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, { status: 410 })
   const r = await notifyVisitOnTheWay(admin, crew.orgId, visit.id)
   const ok = r.status === 'sent' || r.status === 'already' || r.status === 'queued' || r.status === 'deferred' || r.status === 'skipped'
   return NextResponse.json({ ok, status: r.status, message: SAID[r.status] ?? 'Done' }, { status: ok ? 200 : r.status === 'failed' ? 502 : 409 })

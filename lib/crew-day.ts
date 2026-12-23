@@ -27,3 +27,19 @@ export function parseWeekStartDay(v: unknown): number | null {
 export function readWeekStartDay(scheduling: unknown): number {
   return parseWeekStartDay((scheduling as { weekStartDay?: unknown } | null | undefined)?.weekStartDay) ?? DEFAULT_SCHEDULE_WEEK_START
 }
+
+/**
+ * Crew / sub links after the work is done (2026-12-22, Nathan: "once a job is done the sub shouldn't be able to access their links to that
+ * job"): hours a finished trade, visit or job stays open on its no-login links, per company (`orgs.settings.scheduling.crewLinkGraceHours`,
+ * default 2 hours (owner decision 2026-12-22: room for late photos); an explicit 0 = closed the moment it is done). Cancelled work never gets a grace. Read by lib/crew-link.ts `loadCrewLinkGraceHours`.
+ */
+export const DEFAULT_CREW_LINK_GRACE_HOURS = 2
+export const MAX_CREW_LINK_GRACE_HOURS = 72
+
+export function parseCrewLinkGraceHours(v: unknown): number | null {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_CREW_LINK_GRACE_HOURS ? v : null
+}
+
+export function readCrewLinkGraceHours(scheduling: unknown): number {
+  return parseCrewLinkGraceHours((scheduling as { crewLinkGraceHours?: unknown } | null | undefined)?.crewLinkGraceHours) ?? DEFAULT_CREW_LINK_GRACE_HOURS
+}

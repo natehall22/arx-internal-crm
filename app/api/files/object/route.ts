@@ -10,6 +10,7 @@ import {
   signFilesObject,
   type FilesPathClass,
 } from '@/lib/files/files-object'
+import { crewAccessClosedMany } from '@/lib/crew-link'
 import { resolveSignedDocBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { User } from '@/lib/types/database'
@@ -66,7 +67,17 @@ async function staffMayRead(admin: SupabaseClient, profile: User, path: string, 
   return !(await resolveSignedDocBarred(admin, profile))
 }
 
-/** Subs read only what the sub job page shows them: shared/final files and the packet of a job assigned to their company. */
+type SubJobRow = { id: string; status: string | null; completed_at: string | null; cancelled_at: string | null }
+const SUB_JOB_COLUMNS = 'id, status, completed_at, cancelled_at'
+
+/** A sub reads a file only while one of the jobs it came through is still open (2026-12-22, Nathan; lib/crew-link.ts crewAccessClosed). */
+async function anyOpenSubJob(admin: SupabaseClient, orgId: string, rows: SubJobRow[] | null): Promise<boolean> {
+  if (!rows?.length) return false
+  const closed = await crewAccessClosedMany(admin, orgId, rows.map((j) => ({ jobStatus: j.status, jobCompletedAt: j.completed_at, jobCancelledAt: j.cancelled_at })))
+  return closed.some((c) => !c)
+}
+
+/** Subs read only what the sub job page shows them: shared/final files and the packet of a job assigned to their company, while that job is open. */
 async function subMayRead(admin: SupabaseClient, profile: User, path: string, c: FilesPathClass): Promise<boolean> {
   const { data: subId } = await admin.rpc('get_sub_id_for_user', { user_uuid: profile.id })
   if (!subId) return false
@@ -75,12 +86,12 @@ async function subMayRead(admin: SupabaseClient, profile: User, path: string, c:
     // org-scope-ok: a sub reads only rows on jobs assigned to its own sub company (assigned_sub_id = subId)
     const { data } = await admin
       .from('production_jobs')
-      .select('id')
+      .select(SUB_JOB_COLUMNS)
       .eq('id', c.jobId)
       .eq('assigned_sub_id', subId)
       .eq('job_packet_pdf_path', path)
       .limit(1)
-    if ((data?.length ?? 0) > 0) return true
+    if (await anyOpenSubJob(admin, profile.org_id, data as SubJobRow[] | null)) return true
   }
 
   // Same shape as GET /api/subs/jobs/[id]: files on the job or its project, shared with the sub or a final_* photo.
@@ -99,18 +110,17 @@ async function subMayRead(admin: SupabaseClient, profile: User, path: string, c:
   const projectIds = Array.from(new Set(candidates.map((r) => r.project_id).filter((v): v is string => !!v)))
   if (jobIds.length > 0) {
     // org-scope-ok: a sub reads only rows on jobs assigned to its own sub company (assigned_sub_id = subId)
-    const { data } = await admin.from('production_jobs').select('id').in('id', jobIds).eq('assigned_sub_id', subId).limit(1)
-    if ((data?.length ?? 0) > 0) return true
+    const { data } = await admin.from('production_jobs').select(SUB_JOB_COLUMNS).in('id', jobIds).eq('assigned_sub_id', subId)
+    if (await anyOpenSubJob(admin, profile.org_id, data as SubJobRow[] | null)) return true
   }
   if (projectIds.length > 0) {
     // org-scope-ok: a sub reads only rows on jobs assigned to its own sub company (assigned_sub_id = subId)
     const { data } = await admin
       .from('production_jobs')
-      .select('id')
+      .select(SUB_JOB_COLUMNS)
       .in('project_id', projectIds)
       .eq('assigned_sub_id', subId)
-      .limit(1)
-    if ((data?.length ?? 0) > 0) return true
+    if (await anyOpenSubJob(admin, profile.org_id, data as SubJobRow[] | null)) return true
   }
   return false
 }

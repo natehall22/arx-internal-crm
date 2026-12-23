@@ -9,6 +9,7 @@ import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
 import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN } from '@/lib/crm-login'
+import { SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE } from '@/lib/role-presets'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -187,6 +188,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Only an admin can edit an admin' }, { status: 403 })
   }
   if (role !== undefined && role !== targetUser.role) {
+    if (role === SUB_LOGIN_ROLE) return NextResponse.json({ error: SUB_LOGIN_REFUSAL }, { status: 400 })
     if (!callerIsSuperuser) {
       return NextResponse.json({ error: 'Only an admin can change roles' }, { status: 403 })
     }

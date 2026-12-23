@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { orgDb } from '@/lib/supabase/org-db'
+import { crewAccessClosedMany, crewAccessClosedNow } from '@/lib/crew-access-window'
 
 /**
  * Drawings (2026-12-22, Nathan): a builder's drawings, permit set and as-builts live in the EXISTING job Files
@@ -116,10 +117,12 @@ function toCrewDrawing(r: DocRow): CrewDrawing {
 export async function loadCurrentCrewDrawings(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Record<string, CrewDrawing[]>> {
   const ids = Array.from(new Set(jobIds.filter(Boolean))).slice(0, 100)
   if (ids.length === 0) return {}
-  // A finished or cancelled job lists nothing (same rule as opening one: drawingsClosedForJob).
-  const { data: jobs, error: jobErr } = await orgDb(admin, orgId).from('production_jobs').select('id, status, cancelled_at').in('id', ids)
+  // A finished or cancelled job lists nothing: THE crew / sub rule, with the company's grace hours (lib/crew-link.ts crewAccessClosed; KR-130).
+  const { data: jobs, error: jobErr } = await orgDb(admin, orgId).from('production_jobs').select('id, status, completed_at, cancelled_at').in('id', ids)
   if (jobErr) throw jobErr
-  const openIds = ((jobs ?? []) as Array<{ id: string; status: string | null; cancelled_at: string | null }>).filter((j) => !drawingsClosedForJob(j)).map((j) => j.id)
+  const jobRows = (jobs ?? []) as Array<{ id: string; status: string | null; completed_at: string | null; cancelled_at: string | null }>
+  const closed = await crewAccessClosedMany(admin, orgId, jobRows.map((j) => jobAccessRow(j)))
+  const openIds = jobRows.filter((_, i) => !closed[i]).map((j) => j.id)
   if (openIds.length === 0) return {}
   const { data, error } = await orgDb(admin, orgId)
     .from('documents')
@@ -136,13 +139,8 @@ export async function loadCurrentCrewDrawings(admin: SupabaseClient, orgId: stri
   return out
 }
 
-/** Job statuses after which crews and trade partners lose the job's drawings (cancelled always). */
-const CLOSED_JOB_STATUSES = ['complete', 'collected', 'cancelled']
-
-/** Pure: is the job closed to crews / trade partners? (Plain done check; see known-redundancy KR-130 for the grace-hours rule.) */
-export function drawingsClosedForJob(job: { status?: string | null; cancelled_at?: string | null } | null | undefined): boolean {
-  return !job || !!job.cancelled_at || CLOSED_JOB_STATUSES.includes(String(job.status ?? ''))
-}
+/** A job row as the crew / sub access rule reads it. */
+const jobAccessRow = (j: { status: string | null; completed_at?: string | null; cancelled_at: string | null }) => ({ jobStatus: j.status, jobCompletedAt: j.completed_at ?? null, jobCancelledAt: j.cancelled_at })
 
 /**
  * A short signed link to ONE current crew drawing of this job in this company, or null (not found, an older version,
@@ -150,8 +148,9 @@ export function drawingsClosedForJob(job: { status?: string | null; cancelled_at
  */
 export async function signCrewDrawing(admin: SupabaseClient, orgId: string, jobId: string, documentId: string): Promise<string | null> {
   const db = orgDb(admin, orgId)
-  const { data: job, error: jobErr } = await db.from('production_jobs').select('id, status, cancelled_at').eq('id', jobId).maybeSingle()
-  if (jobErr || drawingsClosedForJob(job)) return null
+  const { data: job, error: jobErr } = await db.from('production_jobs').select('id, status, completed_at, cancelled_at').eq('id', jobId).maybeSingle()
+  const j = job as { status: string | null; completed_at: string | null; cancelled_at: string | null } | null
+  if (jobErr || !j || (await crewAccessClosedNow(admin, orgId, jobAccessRow(j)))) return null
   const { data: doc, error } = await db
     .from('documents')
     .select('id, storage_path, category, status')

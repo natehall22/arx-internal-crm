@@ -8,6 +8,7 @@ import { crewLinkGone } from '@/lib/crew-link-gone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { crewTapTime, crewVisitReplay } from '@/lib/crew-offline'
 import { orgDb } from '@/lib/supabase/org-db'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,6 +28,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!visit) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
   // A repeat (the phone's offline queue resending after a lost answer, or a double tap): already in the state asked for = done.
   if (crewVisitReplay(action.action, visit.status)) return NextResponse.json({ ok: true, alreadyDone: true })
+  // Finished past the company's grace (lib/crew-link.ts crewAccessClosed): no other change from the crew phone.
+  if (await crewAccessClosedNow(admin, crew.orgId, { status: visit.status, completedAt: visit.completedAt })) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, { status: 410 })
   // "Required after photos": a recurring service visit (not a follow-on step) is not done until the four tagged photos are in.
   if (action.action === 'done' && visit.status === 'scheduled' && (await loadAfterPhotoRules(admin, crew.orgId)).visits) {
     const { data: wo } = await orgDb(admin, crew.orgId).from('work_orders').select('visit_step').eq('id', visit.id).maybeSingle()
