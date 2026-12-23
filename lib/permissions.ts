@@ -1039,9 +1039,15 @@ export type CalendarAccessLevel = 'none' | 'team' | 'regional' | 'admin'
  */
 export function deriveCalendarAccess(profile: unknown): CalendarAccessLevel {
   if (!profile || typeof profile !== 'object') return 'none'
-  const p = profile as { role?: string } & ProfileWithNestedCustomRole
+  const p = profile as { role?: string; is_super_admin?: boolean | null } & ProfileWithNestedCustomRole
   const role = String(p.role || '').toLowerCase()
   const customRole = Array.isArray(p.custom_role) ? p.custom_role[0] : p.custom_role
+  // Field roles (setters, canvassers, inside sales, Field Tech) never get the company / team calendar, whatever a custom role grants:
+  // the deny runs BEFORE any grant (access-and-permissions.md). This level also gates service-client reads (other reps' deal names).
+  const named = customRole as { name?: string | null; display_name?: string | null } | null | undefined
+  if (!p.is_super_admin && isFieldRoleLike({ role, customRoleName: named?.name ?? null, customRoleDisplayName: named?.display_name ?? null })) {
+    return 'none'
+  }
   const rolePermissions = Array.isArray(customRole?.role_permissions) ? customRole.role_permissions : []
   const customPermissionNames = new Set(
     rolePermissions

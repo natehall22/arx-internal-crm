@@ -140,12 +140,16 @@ describe('lookup cache', () => {
     expect(fetchMock.mock.calls.length).toBe(calls + 1)
   })
 
-  test('anon key only — never the service role key', async () => {
+  test('service key when configured (EXECUTE revoked from anon/authenticated, 202612220237); anon only as the no-service-key fallback', async () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-secret'
     await lookupCompanyBySubdomain('acme')
     const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> }
-    expect(JSON.stringify(init.headers)).not.toContain('service-secret')
+    expect(init.headers.apikey).toBe('service-secret')
     expect(fetchMock.mock.calls[0][0]).toBe('https://proj.supabase.co/rest/v1/rpc/org_id_for_subdomain')
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY
+    await lookupCompanyBySubdomain('other')
+    const init2 = fetchMock.mock.calls[1][1] as { headers: Record<string, string> }
+    expect(init2.headers.apikey).toBe('anon')
   })
 
   test('malformed names never reach the database', async () => {
