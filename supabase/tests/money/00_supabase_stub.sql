@@ -26,3 +26,4 @@ CREATE OR REPLACE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE
 GRANT USAGE ON SCHEMA public, extensions, auth, storage TO anon, authenticated, service_role;
 -- Two-step sign-in (202612220600): Supabase Auth's factor table (status is an enum in Supabase; text is enough here).
 CREATE TABLE IF NOT EXISTS auth.mfa_factors (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, factor_type text, status text);
+CREATE INDEX IF NOT EXISTS mfa_factors_user_id_idx ON auth.mfa_factors (user_id);

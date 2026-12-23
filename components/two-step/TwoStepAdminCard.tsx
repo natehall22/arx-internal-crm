@@ -73,7 +73,7 @@ export default function TwoStepAdminCard() {
                 value={days}
                 onChange={(e) => setDays(e.target.value)}
                 aria-label="Days to set it up"
-                className={`w-24 rounded-lg border border-[#8a8780] bg-white px-3 py-2 text-[16px] ${INK}`}
+                className={`w-24 rounded-ui border border-[#8a8780] bg-white px-3 py-2 text-[16px] ${INK}`}
               />
               <span className={`text-[16px] ${INK}`}>days</span>
               <Button className="min-h-[44px]" loading={busy === 'days'} onClick={() => send('days', 'PUT', { graceDays: Number(days) }, 'Saved')}>

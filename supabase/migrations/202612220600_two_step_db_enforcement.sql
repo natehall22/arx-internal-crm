@@ -48,8 +48,12 @@ revoke all on public.user_mfa_backup_codes from anon, authenticated;
 
 -- 3. SECURITY DEFINER functions `authenticated` may call (52 in live, listed 2026-12-22 by a read-only query on pg_proc):
 --    they skip RLS, so the restrictive policy does not reach them.
---    Guarded below (they hand back another person's company id / role / sub-contractor id / visible user ids to any caller):
---      get_user_org_id, get_user_role, get_sub_id_for_user, get_canvass_visible_user_ids.
+--    Guarded below (they hand back another person's role / sub-contractor id / visible user ids to any caller):
+--      get_user_role, get_sub_id_for_user, get_canvass_visible_user_ids.
+--    NOT redefined here: get_user_org_id. Migration 202612220200 (sub links) owns its body (sub-login guard); a second writer
+--      here would wipe that guard in filename order. It returns only a company id (no row, no value, no write), and every table
+--      read that uses it is already refused at aal1 by the restrictive policy below. It is also called per row by ~224 policies,
+--      so adding the check inside it would cost a factor lookup per row (supabase/tests/two_step_rls.test.sql times it).
 --    Exempt, argued:
 --      * 27 trigger functions (area_measurements_check, area_measurements_parent_deleted, create_inspection_status_prompt,
 --        crew_day_links_same_org, generate_work_order_number, job_invoices_batch_guard, log_insurance_stage_change,
@@ -66,10 +70,6 @@ revoke all on public.user_mfa_backup_codes from anon, authenticated;
 --        lead_in_pipeline, lead_is_mine_self, message_visible_to x2, opp_is_mine_self, project_is_mine_self, proposal_is_mine_self,
 --        sisu_is_org_admin, user_has_permission): return only true/false about an access rule, never a row, a value or a write.
 --      * company_subdomain_for_alias, org_id_for_subdomain: the public company-address lookup (also called with no session).
-create or replace function public.get_user_org_id(user_uuid uuid)
-returns uuid language sql security definer
-as $$ select org_id from users where id = user_uuid and public.mfa_level_ok(); $$;
-
 do $role$
 begin
   -- live returns text (`SELECT role::TEXT ...`); an older copy whose return type differs is left alone with a notice.
@@ -136,7 +136,6 @@ $st$;
 --     execute format('drop policy if exists two_step_required on %I.%I', r.schemaname, r.tablename);
 --   end loop;
 -- end $$;
--- create or replace function public.get_user_org_id(user_uuid uuid) returns uuid language sql security definer as $$ SELECT org_id FROM users WHERE id = user_uuid; $$;
 -- create or replace function public.get_user_role(user_uuid uuid) returns text language sql security definer as $$ SELECT role::TEXT FROM users WHERE id = user_uuid; $$;
 -- create or replace function public.get_sub_id_for_user(user_uuid uuid) returns uuid language sql security definer as $$ SELECT id FROM sub_contractors WHERE user_id = user_uuid LIMIT 1; $$;
 -- do $$ declare def text; begin
