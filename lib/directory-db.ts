@@ -146,7 +146,7 @@ async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId:
       detail: text(r.company) ?? 'Referral partner',
       phone: shown.phone,
       email: shown.email,
-      note: hidden ? (assignee?.full_name ? `Ask ${assignee.full_name} for the number` : 'Claim this partner to see the number') : null,
+      note: hidden ? (assignee?.full_name ? `Ask ${assignee.full_name} for the number` : 'Ask the office for the number') : null,
     }
   })
 }
