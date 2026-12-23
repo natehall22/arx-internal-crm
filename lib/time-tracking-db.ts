@@ -706,15 +706,16 @@ async function tapAlreadyIn(admin: SupabaseClient, orgId: string, tapId: string)
 
 /**
  * A crew link tap past the company's backdating cap: kept for the office (Time page → Late crew taps), never written into
- * time entries, so payroll, job cost, billing and reports don't count it until someone applies it. Before migration
- * 202612220400 there is nowhere to keep it: refused as before (permanent), and logged.
+ * time entries, so payroll, job cost, billing and reports don't count it until someone applies it. 'not_kept' = it could
+ * not be kept (migration 202612220400 not applied yet, or the insert failed): the caller then takes it the pre-S4 way
+ * (written, flagged for the office) — a crew's tap is never refused and lost.
  */
-async function holdLateTap(admin: SupabaseClient, actor: ClockActor & { via: 'crew_link' }, tap: ClockTap, statedAt: Date, receivedAt: Date, refusal: string): Promise<TapResult> {
+async function holdLateTap(admin: SupabaseClient, actor: ClockActor & { via: 'crew_link' }, tap: ClockTap, statedAt: Date, receivedAt: Date): Promise<TapResult | 'not_kept'> {
   const { error } = await orgDb(admin, actor.orgId).from('time_tap_holds').insert({ sub_id: actor.subId, tap_id: tap.tapId, tap, stated_at: statedAt.toISOString(), received_at: receivedAt.toISOString(), status: 'waiting' })
   if (!error || error.code === '23505') return { ok: true, done: 0, held: true }
-  if (isMissingTable(error)) console.warn('late crew tap refused: time_tap_holds not applied yet (migration 202612220400)')
-  else console.error('late crew tap hold failed', error.message)
-  return { ok: false, status: 400, error: refusal, permanent: true }
+  if (isMissingTable(error)) console.warn('LATE CREW TAP NOT HELD: time_tap_holds missing (migration 202612220400 not applied) — writing the tap flagged for the office instead (pre-S4 behavior)', { orgId: actor.orgId, tapId: tap.tapId })
+  else console.error('LATE CREW TAP NOT HELD: hold insert failed — writing the tap flagged for the office instead', error.message, { orgId: actor.orgId, tapId: tap.tapId })
+  return 'not_kept'
 }
 
 /**
@@ -724,12 +725,16 @@ async function holdLateTap(admin: SupabaseClient, actor: ClockActor & { via: 'cr
 export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, tap: ClockTap, now = new Date()): Promise<TapResult> {
   const config = await loadClockConfig(admin, actor.orgId)
   // Late taps are flagged; a crew phone link tap past the company's cap is held for the office (security audit M1).
-  const time = resolveTapTime(tap, now, tapTimeRules(config.settings, actor.via))
+  let time = resolveTapTime(tap, now, tapTimeRules(config.settings, actor.via))
   if ('error' in time) {
     // A resend of a tap that already went in (or is already held) is a no-op, whatever its age.
     if (await tapAlreadyIn(admin, actor.orgId, tap.tapId)) return { ok: true, done: 0 }
-    if (time.code === 'over_cap' && actor.via === 'crew_link' && time.statedAt) return holdLateTap(admin, actor, tap, time.statedAt, now, time.error)
-    return { ok: false, status: 400, error: time.error, permanent: true }
+    if (time.code !== 'over_cap' || actor.via !== 'crew_link' || !time.statedAt) return { ok: false, status: 400, error: time.error, permanent: true }
+    const held = await holdLateTap(admin, actor, tap, time.statedAt, now)
+    if (held !== 'not_kept') return held
+    // Could not hold it: the pre-S4 rule (the 7-day limit only); the "came in N after its time" flag sends it to the office.
+    time = resolveTapTime(tap, now, { lateFlagMinutes: config.settings.lateTapFlagMinutes, maxBackdateHours: null })
+    if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
   }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }

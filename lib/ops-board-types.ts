@@ -11,6 +11,8 @@ export interface OpsBoardJob {
   job_number: string
   status: JobStatus
   job_type: string
+  /** The trades on the job, with the company's labels (lib/job-trades-db.ts enrichJobsWithTrades). */
+  trades?: { slug: string; label: string }[]
   address_text: string
   property_id?: string | null
   /** Set when the job's property is a lot in a builder's development (lib/lot-jobs-queue.ts enrichJobsWithDevelopment). */

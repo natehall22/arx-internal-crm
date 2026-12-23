@@ -4,7 +4,7 @@ import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 import { useRef, useState } from 'react'
 
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import type { DocumentBrand } from '@/lib/org-brand'
@@ -102,12 +102,10 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
       if (separate) {
         const orig = reg.original as { storagePath: string; signedUploadToken: string } | undefined
         if (!orig) throw new Error('Upload failed — try again')
-        const { error: origError } = await createClientBrowser().storage.from(String(reg.bucket)).uploadToSignedUrl(orig.storagePath, orig.signedUploadToken, file, { contentType: file.type || 'application/octet-stream' })
+        const { error: origError } = await uploadToSignedUrl(String(reg.bucket), orig.storagePath, orig.signedUploadToken, file, { contentType: file.type || 'application/octet-stream' })
         if (origError) throw new Error('Upload failed — check signal and try again')
       }
-      const { error } = await createClientBrowser()
-        .storage.from(String(reg.bucket))
-        .uploadToSignedUrl(String(reg.storagePath), String(reg.signedUploadToken), body, {
+      const { error } = await uploadToSignedUrl(String(reg.bucket), String(reg.storagePath), String(reg.signedUploadToken), body, {
           contentType: body.type || 'image/jpeg',
         })
       if (error) throw new Error('Upload failed — check signal and try again')

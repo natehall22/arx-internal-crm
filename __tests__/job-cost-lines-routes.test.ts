@@ -135,17 +135,31 @@ describe('GET cost-lines', () => {
       { id: 'a', job_id: 'job-1', description: 'Shingles', amount: 100, cost_type: 'material', approved: true },
       { id: 'b', job_id: 'job-1', description: 'Lender / dealer fee', amount: 50, cost_type: 'misc', approved: true },
     ]
-    mockClient.mockReturnValue(fakeSupabase({ production_jobs: [{ data: { id: 'job-1' } }], job_cost_lines: [{ data: rows }] }))
+    const att = { data: [{ job_cost_line_id: 'a' }, { job_cost_line_id: 'a' }] }
+    mockClient.mockReturnValue(fakeSupabase({ production_jobs: [{ data: { id: 'job-1' } }], job_cost_lines: [{ data: rows }], cost_attachments: [att] }))
     const res: any = await GET(req({}), params)
     const body = await res.json()
     expect(body.costLines).toHaveLength(2)
     expect(body.summary.total).toBe(100)
+    expect(body.attachmentCounts).toEqual({ a: 2 })
 
     mockAccess.mockResolvedValue({ canJobBoard: true, canViewJobFinancials: false })
-    mockClient.mockReturnValue(fakeSupabase({ production_jobs: [{ data: { id: 'job-1' } }], job_cost_lines: [{ data: rows }] }))
+    mockClient.mockReturnValue(fakeSupabase({ production_jobs: [{ data: { id: 'job-1' } }], job_cost_lines: [{ data: rows }], cost_attachments: [att] }))
     const hidden = await ((await GET(req({}), params)) as any).json()
     expect(hidden.summary).toBeNull()
+    expect(hidden.costLines).toHaveLength(2)
     expect(hidden.costLines.every((l: { amount: unknown }) => l.amount === null)).toBe(true)
+  })
+
+  it('a receipts-count read that throws still answers the lines (no counts), never a 500', async () => {
+    const rows = [{ id: 'a', job_id: 'job-1', description: 'Shingles', amount: 100, cost_type: 'material', approved: true }]
+    // No cost_attachments response queued: the fake throws on that read.
+    mockClient.mockReturnValue(fakeSupabase({ production_jobs: [{ data: { id: 'job-1' } }], job_cost_lines: [{ data: rows }] }))
+    const res: any = await GET(req({}), params)
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.costLines).toHaveLength(1)
+    expect(body.attachmentCounts).toEqual({})
   })
 })
 

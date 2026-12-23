@@ -30,6 +30,8 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { lotLabel } from '@/lib/properties'
 import { loadLotJobInfo, type LotJobInfo } from '@/lib/lot-job-info'
 import { MIXED_JOB_TYPE, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
+import { tradesOnJob } from '@/lib/job-trades'
+import { loadJobTradeFacts } from '@/lib/job-trades-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
@@ -432,6 +434,25 @@ export default async function JobView({ params, embedded = false, initialTab = n
     soldScope = null
   }
 
+  // The Sold scope card's proposal extras (accepted date, free-text scope, $ total), read here with the job: the card used to
+  // read them from the browser, which holds no database session. Company-scoped; the total only for job financials.
+  let soldProposalMeta: { total: number | null; scope_of_work: string | null; accepted_at: string | null } | null = null
+  if (soldScope?.proposal_id) {
+    const { data: pm } = await orgDb(supabaseService, profile.org_id)
+      .from('proposals')
+      .select('total, scope_of_work, accepted_at')
+      .eq('id', soldScope.proposal_id)
+      .maybeSingle()
+    if (pm) {
+      const total = Number(pm.total)
+      soldProposalMeta = {
+        total: canViewJobFinancials && Number.isFinite(total) ? total : null,
+        scope_of_work: typeof pm.scope_of_work === 'string' ? pm.scope_of_work : null,
+        accepted_at: typeof pm.accepted_at === 'string' ? pm.accepted_at : null,
+      }
+    }
+  }
+
   const materialsNeed = await loadMaterialsNeed(admin, profile.org_id, [jobRes.data as { id: string } & Record<string, unknown>])
   const transformedJob = redactProductionJobFinancialSummaryFields(
     {
@@ -460,6 +481,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       payroll_attribution: payrollAttribution,
       roof_report: roofReport,
       sold_scope: soldScope,
+      sold_proposal_meta: soldProposalMeta,
       roof_work: await loadJobRoofWork(supabaseService, profile.org_id, jobRes.data, soldScope?.line_items ?? []).catch(() => false),
       // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
       ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),
@@ -551,9 +573,16 @@ export default async function JobView({ params, embedded = false, initialTab = n
       return null
     })
   }
-  // The type tag: the original company keeps the raw type. Other industries show the trade's own name, and a job of several trades shows nothing (no raw "mixed").
-  const jobTypeLabel: string | null | undefined =
-    orgProfile.id === 'roofing' ? undefined : (jobRes.data as { job_type?: string | null }).job_type === MIXED_JOB_TYPE ? null : tradeLabel((jobRes.data as { job_type?: string | null }).job_type, await loadOrgTrades(admin, profile.org_id))
+  // The type tag: the original company keeps the raw type, other industries the trade's own name. A job of several trades names each one (never "mixed").
+  const { job_type: jobType, status: jobStatus } = jobRes.data as { job_type?: string | null; status?: string | null }
+  let jobTypeLabel: string | null | undefined =
+    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, await loadOrgTrades(admin, profile.org_id))
+  if (jobType === MIXED_JOB_TYPE || jobStatus === 'complete' || jobStatus === 'collected') {
+    const orgTrades = await loadOrgTrades(admin, profile.org_id)
+    const facts = await loadJobTradeFacts(admin, profile.org_id, [params.id], orgTrades).catch(() => null)
+    const trades = tradesOnJob({ ...facts?.get(params.id), jobType }, orgTrades)
+    if (jobType === MIXED_JOB_TYPE || trades.length > 1) jobTypeLabel = trades.map((slug) => tradeLabel(slug, orgTrades)).join(' · ') || null
+  }
 
   return (
     <JobDetailClient

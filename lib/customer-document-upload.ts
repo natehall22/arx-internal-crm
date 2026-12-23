@@ -6,7 +6,7 @@
  */
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 export async function uploadCustomerDocument(
   customerId: string,
@@ -25,9 +25,7 @@ export async function uploadCustomerDocument(
     filename: multipartFilenameForUpload(file, opts.fallbackName ?? 'document'),
     propertyId: opts.propertyId || null,
   })
-  const { error } = await createClientBrowser()
-    .storage.from(String(reg.bucket))
-    .uploadToSignedUrl(String(reg.storagePath), String(reg.signedUploadToken), file, { contentType: file.type || 'application/octet-stream' })
+  const { error } = await uploadToSignedUrl(String(reg.bucket), String(reg.storagePath), String(reg.signedUploadToken), file, { contentType: file.type || 'application/octet-stream' })
   if (error) throw new Error(error.message)
   const done = await json(`/api/customers/${customerId}/documents/finalize`, {
     documentId: reg.documentId,

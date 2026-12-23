@@ -72,7 +72,8 @@ export function resolveJobBillTo(jobCustomer: CustomerRow, projectCustomer: Cust
   return { name: 'Customer', address: jobAddress, email: null, phone: null, isLinked: false }
 }
 
-const INVOICE_WITH_JOB = '*, production_jobs!inner(org_id)'
+// The key is named: billed_to_job_id also points at production_jobs, so an unnamed embed is refused as ambiguous.
+const INVOICE_WITH_JOB = '*, production_jobs!job_invoices_job_id_fkey!inner(org_id)'
 
 /**
  * An invoice the caller's company may print, by id or by invoice number (numbers are unique per company only,
@@ -88,13 +89,14 @@ export async function findPrintableInvoice(admin: SupabaseClient, orgId: string,
     return rest as unknown as JobInvoice
   }
   if (byId) {
-    const { data } = await admin
+    const { data, error } = await admin
       // org-scope-ok: company filter is .eq('production_jobs.org_id', orgId) on the !inner parent-job join, re-checked in strip()
       .from('job_invoices')
       .select(INVOICE_WITH_JOB)
       .eq('id', idOrNumber)
       .eq('production_jobs.org_id', orgId)
       .maybeSingle()
+    if (error) throw new Error(`invoice lookup: ${error.message}`)
     const found = strip(data as Record<string, unknown> | null)
     if (found) return found
     const { data: own } = await admin.from('job_invoices').select('*').eq('id', idOrNumber).eq('org_id', orgId).is('job_id', null).maybeSingle()
@@ -102,12 +104,13 @@ export async function findPrintableInvoice(admin: SupabaseClient, orgId: string,
     if (ownFound) return ownFound
   }
   // org-scope-ok: company filter is .eq('production_jobs.org_id', orgId) on the !inner parent-job join, re-checked in strip()
-  const { data: byNumber } = await admin
+  const { data: byNumber, error: numberError } = await admin
     .from('job_invoices')
     .select(INVOICE_WITH_JOB)
     .eq('invoice_number', idOrNumber)
     .eq('production_jobs.org_id', orgId)
     .maybeSingle()
+  if (numberError) throw new Error(`invoice lookup: ${numberError.message}`)
   const numbered = strip(byNumber as Record<string, unknown> | null)
   if (numbered) return numbered
   const { data: ownByNumber } = await admin.from('job_invoices').select('*').eq('invoice_number', idOrNumber).eq('org_id', orgId).is('job_id', null).maybeSingle()

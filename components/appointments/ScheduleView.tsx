@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { createClientBrowser } from '@/lib/supabase/client'
 
 interface TimeSlot {
   time: string
@@ -23,8 +22,6 @@ export default function ScheduleView() {
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const supabase = createClientBrowser()
-
   useEffect(() => {
     if (rescheduleId) {
       loadAppointment()
@@ -35,16 +32,11 @@ export default function ScheduleView() {
 
   const loadAppointment = async () => {
     try {
-      const { data, error } = await supabase
-        .from('scheduled_appointments')
-        .select(`
-          *,
-          leads(homeowner_name, address_text)
-        `)
-        .eq('id', rescheduleId)
-        .single()
-
-      if (error) throw error
+      // The appointment route checks company, work-category limit and setter contact scope (the browser holds no database session).
+      const res = await fetch(`/api/appointments/${encodeURIComponent(String(rescheduleId))}`, { cache: 'no-store' })
+      const body = (await res.json().catch(() => ({}))) as { appointment?: unknown; error?: string }
+      if (!res.ok || !body.appointment) throw new Error(body.error || `HTTP ${res.status}`)
+      const data = body.appointment
       setOriginalAppointment(data)
       
       // Set default date to tomorrow

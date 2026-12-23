@@ -114,9 +114,10 @@ export async function loadCalendarDealNames(
       // fall through to the token read
     }
   }
-  const { data: opps } = await supabase.from('opportunities').select('id, name').in('id', unique)
-  for (const o of (opps || []) as Array<{ id: string; name: string | null }>) {
-    if (o?.id) out[o.id] = o.name || ''
+  const { data: opps, error } = await supabase.from('opportunities').select('id, address_text').in('id', unique)
+  if (error) console.error('calendar deal names:', error)
+  for (const o of (opps || []) as Array<{ id: string; address_text: string | null }>) {
+    if (o?.id) out[o.id] = o.address_text || ''
   }
   return out
 }

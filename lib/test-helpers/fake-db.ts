@@ -108,7 +108,7 @@ export function createFakeDb(
 
     const embed = (r: Row): Row => {
       const out = { ...r }
-      for (const m of Array.from(selectCols.matchAll(/([a-z_]+)(?:![a-z_]+)?\(([^)]*)\)/g))) {
+      for (const m of Array.from(selectCols.matchAll(/([a-z_]+)(?:![a-z_]+)*\(([^)]*)\)/g))) {
         const name = m[1]
         const rl = rel[table]?.[name]
         // many: a child list (child[fk] = this row's id), e.g. job_invoices → job_invoice_items(*).
