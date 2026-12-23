@@ -32,6 +32,9 @@ import {
   LEGACY_MANUAL_DEFAULT_PERCENT,
   combinedTaxPercent,
   initialQuoteTaxRateIds,
+  keptTaxRates,
+  type TaxLine,
+  quoteWasSent,
   legacyTaxLabel,
   readStoredTaxLines,
   taxLineLabel,
@@ -296,6 +299,10 @@ function ProposalBuilder() {
   const [salesTax, setSalesTax] = useState<SalesTaxSettings | null>(null)
   const [taxRateIds, setTaxRateIds] = useState<string[] | null>(null)
   const [customerTaxExempt, setCustomerTaxExempt] = useState(false)
+  /** Sales tax switched off (e.g. prices already include it): the builder says nothing about tax. Not set up (null) = the original typed rate. */
+  const chargesTax = salesTax?.enabled !== false
+  /** The quote as it was loaded: its stored tax rows and total, and whether the customer was sent it. */
+  const [savedQuote, setSavedQuote] = useState<{ taxLines: TaxLine[] | null; total: number; sent: boolean } | null>(null)
   const [pricebookItems, setPricebookItems] = useState<PricebookItem[]>([])
   /** The company's price lists and the one this quote uses (a dropdown only when there is more than one). */
   const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean }>>([])
@@ -430,6 +437,7 @@ function ProposalBuilder() {
         toast('This customer is no longer tax exempt — the company’s sales tax rates were added. Check them before saving.')
       }
       setTaxRateIds(initialTax.ids)
+      setSavedQuote(data.existingProposal ? { taxLines: savedTaxLines, total: Number(data.existingProposal.proposal?.total) || 0, sent: quoteWasSent(data.existingProposal.proposal) } : null)
       setPricebookItems(data.pricebookItems || [])
       setAdders(data.adders || [])
       setPriceLists(data.priceLists || [])
@@ -1066,7 +1074,8 @@ function ProposalBuilder() {
   const isPercentageItem = (item: LineItem): boolean => isPercentageLineItem(item)
 
   /** Rates applied to this quote: null = legacy single typed rate (form.tax_rate). */
-  const appliedTaxRates = taxRateIds === null ? null : taxRatesByIds(salesTax, taxRateIds)
+  const keptRates = savedQuote?.sent ? keptTaxRates(salesTax, savedQuote.taxLines) : null
+  const appliedTaxRates = taxRateIds === null ? null : (keptRates ?? taxRatesByIds(salesTax, taxRateIds))
 
   /** The lines the stored total counts (unticked optional lines are out): the ONE list the totals AND the margin bar read. */
   const countedLineItems = lineItems.filter((li) => !li.is_optional || li.optional_default_on)
@@ -1179,6 +1188,12 @@ function ProposalBuilder() {
       toast.error(`Please fill in required fields: ${missingFields.join(', ')}`)
       setStep(1) // Go back to customer info step
       return
+    }
+
+    // Tax switched off since an unsent quote was saved with it: saving takes the tax off, so say both totals first.
+    if (!chargesTax && taxRateIds !== null && savedQuote && !savedQuote.sent && savedQuote.taxLines?.some((l) => l.amount_cents > 0)) {
+      const next = calculateTotals().total
+      if (Math.abs(next - savedQuote.total) >= 0.005 && !window.confirm(`Sales tax is now off for your company, so saving takes the tax off this quote.\n\nOld total: ${formatMoney(savedQuote.total)}\nNew total: ${formatMoney(next)}\n\nSave with the new total?`)) return
     }
 
     savingRef.current = true
@@ -2689,10 +2704,10 @@ function ProposalBuilder() {
                     <input aria-label="Line price" type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.price} onChange={(e) => setTypedLine((t) => ({ ...t, price: e.target.value }))} />
                   </label>
                 </div>
-                <label className="mt-2 flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
+                {chargesTax && <label className="mt-2 flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
                   <input type="checkbox" className="h-5 w-5" checked={typedLine.taxable} onChange={(e) => setTypedLine((t) => ({ ...t, taxable: e.target.checked }))} />
                   <span>Taxable</span>
-                </label>
+                </label>}
                 {typedLineIncomplete && <p className="mt-2 text-sm text-[#2c2c2a]" data-testid="typed-line-hint">Enter a name, quantity and price</p>}
                 <button
                   type="button"
@@ -2860,7 +2875,7 @@ function ProposalBuilder() {
                         <span>-${(totals.discountAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                       </div>
                     )}
-                    {totals.taxRows.map((row, i) => (
+                    {totals.taxRows.filter((row) => chargesTax || row.amount > 0).map((row, i) => (
                       <div key={`${i}-${row.label}`} className="flex justify-between text-ink">
                         <span>{row.label}</span>
                         <span>${(row.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>

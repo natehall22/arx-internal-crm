@@ -351,3 +351,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
 - An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut.
 - One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · Hiding a value in the UI is not hiding it: page props and API JSON still carry it. Strip it in the server serializer and test the payload's keys and amounts.
+- 2026-12-23 · A total that comes from the server needs a visible failed state (with Retry) and a timeout, wherever that total is shown.
+- 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
+- 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
+- 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.

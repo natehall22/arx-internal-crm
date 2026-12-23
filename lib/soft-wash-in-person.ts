@@ -127,7 +127,8 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
   if (view.state !== 'open') return { status: 409, body: { error: 'This sale is no longer open. Start it again from the pin.' } }
   const selectedIds = [...view.options.filter((o) => o.defaultOn).map((o) => o.id), ...view.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id)]
   const price = priceForSelection(ctx, selectedIds)
-  const lineOf = (l: { id: string; name: string; description: string; cents?: number }) => ({ id: l.id, name: l.name, description: l.description, cents: l.cents ?? 0 })
+  // Line prices off: the view holds none, and none is added here (the app gets the total, tax and deposit).
+  const lineOf = (l: { id: string; name: string; description: string; cents?: number }) => ({ id: l.id, name: l.name, description: l.description, ...(l.cents === undefined ? {} : { cents: l.cents }) })
   return {
     status: 200,
     body: {
@@ -143,10 +144,11 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
       recurring: view.recurring.filter((r) => !r.optional || selectedIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description, detail: r.detail })),
       recurringTerms: view.recurringTerms,
       totalCents: price.totalCents,
-      subtotalCents: price.subtotalCents,
+      // Line prices off: no subtotal and no charge lines (both optional in the iPhone model; an AutoLine there requires `cents`).
+      ...(view.hideLinePrices ? {} : { subtotalCents: price.subtotalCents }),
       discountCents: price.discountCents,
       taxRows: quoteTaxRows(price, view.tax),
-      autoLines: price.autoLines.map((l) => ({ name: l.name, cents: l.cents })),
+      ...(view.hideLinePrices ? {} : { autoLines: price.autoLines.map((l) => ({ name: l.name, cents: l.cents })) }),
       hasOneTime: view.hasOneTime,
       dueText: quoteDueLine(quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })),
       terms: view.terms,

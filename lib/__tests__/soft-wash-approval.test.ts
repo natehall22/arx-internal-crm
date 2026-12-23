@@ -541,7 +541,10 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     const v = await softWashInPersonView(db.client, rep as never, 'tok')
     expect(v.status).toBe(200)
     expect(v.body).toMatchObject({ ok: true, already: false, fingerprint: fingerprintOf(ctxForTest as QuoteContext), selectedIds: [], codeRequired: false, notice: { deadlineLine: expect.stringContaining('MIDNIGHT') } })
-    expect(v.body).toMatchObject({ terms: 'Terms.', subtotalCents: expect.any(Number), discountCents: 0, taxRows: expect.any(Array), dueText: 'Nothing due today', hasOneTime: false, agreeLabel: 'I agree to the service above and agree to the terms.' })
+    expect(v.body).toMatchObject({ terms: 'Terms.', discountCents: 0, taxRows: expect.any(Array), dueText: 'Nothing due today', hasOneTime: false, agreeLabel: 'I agree to the service above and agree to the terms.' })
+    // Line prices are hidden by default: the app gets no subtotal (it would print $0.00) and no auto lines.
+    expect(v.body).not.toHaveProperty('subtotalCents')
+    expect(v.body).not.toHaveProperty('autoLines')
     expect(String(v.body.cancelStatement)).toContain('may cancel this transaction')
     expect((v.body.disclosure as { version: string }).version).toBe(ESIGN_CONSENT_VERSION)
     expect(await softWashInPersonView(db.client, rep as never, 'nope')).toMatchObject({ status: 404 })
