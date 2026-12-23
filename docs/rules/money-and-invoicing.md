@@ -16,7 +16,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 - **Rounding:** once per document per rate, half-up to the cent; one rate + every line taxable = the original proposal formula (golden: `lib/__tests__/sales-tax.test.ts`, 10 real ARX proposals + 5,000 random).
 
-- **Settings** `orgs.settings.salesTax` = `{ enabled, rates[{id,name,percent,active}], defaultRateIds }`, owners only, ONE writer `saveSalesTaxSettings` (mergeOrgSettings path ['salesTax']; refused until migration 202611110040). **No `salesTax` key = original behaviour** (one typed rate per quote starting at 8.25%, every line taxed; invoices untaxed) — that is ARX today. New companies are seeded set up with no rates.
+- **Settings** `orgs.settings.salesTax` = `{ enabled, rates[{id,name,percent,active}], defaultRateIds }`, owners only, ONE writer `saveSalesTaxSettings` (mergeOrgSettings path ['salesTax']; refused until migration 202611110040). **No `salesTax` key = original behaviour** (one typed rate per quote starting at 8.25%, every line taxed; invoices untaxed) — that is ARX today. New companies are seeded set up with no rates. **`enabled: false` = the proposal builder shows nothing about tax** (no picker, Taxable box or tax row; owner 2026-12-23, for a company whose prices already include it): the total is the price as typed, no tax is recorded, so commission is figured on the full total.
 
 - **Documents keep a snapshot** (`proposals.tax_lines`, `job_invoices.tax_lines`, `[{id,name,percent,amount_cents}]`); `tax_amount` stays the sum, so the commission base (contract + COs − `proposals.tax_amount`) is unchanged. Legacy quotes (no snapshot) stay legacy when edited. Only rate IDS come from the browser; the server recomputes rate quotes.
 

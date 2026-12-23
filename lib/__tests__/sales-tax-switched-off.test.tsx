@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /** Owner 2026-12-23: a company whose prices already include tax sees nothing about sales tax in the proposal builder. */
 import { readFileSync } from 'fs'
 import { join } from 'path'
