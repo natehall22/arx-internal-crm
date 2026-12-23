@@ -31,6 +31,7 @@ export async function GET() {
 
     if (pendingError) {
       console.error('Error fetching pending:', pendingError)
+      return NextResponse.json({ error: 'Could not load inspection feedback. Try again.' }, { status: 500 })
     }
 
     // Get completed feedback from last 7 days
@@ -41,17 +42,19 @@ export async function GET() {
       .from('inspection_status_updates')
       .select(`
         *,
+        completed_at:created_at,
         closer:users!inspection_status_updates_closer_user_id_fkey(full_name),
         setter:users!inspection_status_updates_setter_user_id_fkey(full_name),
         lead:leads(homeowner_name, address_text)
       `)
       .eq('org_id', profile.org_id)
-      .gte('completed_at', sevenDaysAgo.toISOString())
-      .order('completed_at', { ascending: false })
+      .gte('created_at', sevenDaysAgo.toISOString())
+      .order('created_at', { ascending: false })
       .limit(50)
 
     if (completedError) {
       console.error('Error fetching completed:', completedError)
+      return NextResponse.json({ error: 'Could not load inspection feedback. Try again.' }, { status: 500 })
     }
 
     const nowMs = Date.now()

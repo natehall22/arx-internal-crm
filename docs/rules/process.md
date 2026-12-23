@@ -39,3 +39,6 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 - Anything touching money, permissions, signing, payroll or migrations is BUILT by the stronger model.
 - Cheaper models build simple / UI / test work.
 - Reviews (and fitting pieces together) are done by the stronger model.
+
+## Schema check (2026-12-23)
+- `scripts/schema-check.mjs` (run by jest, `__tests__/schema-check.test.ts`) refuses any column, table or embed production does not have. After applying a migration run `scripts/schema-check/refresh.mjs` and commit `snapshot.json`. Code that must ship before its migration (with a fallback) gets a `PENDING` entry in the script, removed once applied.

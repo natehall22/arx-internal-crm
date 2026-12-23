@@ -1,3 +1,4 @@
+import { chunks } from '@/lib/id-chunks'
 import { categoryScopeOf, dealHiddenFrom, filterProposalsToScope } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -47,14 +48,25 @@ export async function GET(request: NextRequest) {
 
     // List all measurements
     if (listAll) {
-      const { data: measurements } = await adminClient
+      const { data: rows, error: listError } = await adminClient
         .from('roof_measurements')
-        .select('*, opportunities(id, status)')
+        .select('*')
         .eq('org_id', profile.org_id)
         .order('created_at', { ascending: false })
+      if (listError) throw new Error(`measurements: ${listError.message}`)
+
+      // No foreign key joins a measurement to its deal, so the deal's status is a second read.
+      const dealIds = Array.from(new Set((rows || []).map((m) => m.opportunity_id as string | null).filter((id): id is string => !!id)))
+      const deals = new Map<string, { id: string; status: string | null }>()
+      for (const part of chunks(dealIds)) {
+        const { data, error: dealError } = await adminClient.from('opportunities').select('id, status').in('id', part).eq('org_id', profile.org_id)
+        if (dealError) throw new Error(`measurement deals: ${dealError.message}`)
+        for (const d of data || []) deals.set(d.id, d)
+      }
+      const measurements = (rows || []).map((m) => ({ ...m, opportunities: deals.get(m.opportunity_id) ?? null }))
 
       // A person limited to some work categories sees only the measurements of deals inside them.
-      const visible = await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), (measurements || []) as Array<{ opportunity_id?: string | null }>)
+      const visible = await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), measurements as Array<{ opportunity_id?: string | null }>)
       return NextResponse.json({ measurements: visible })
     }
 

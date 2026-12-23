@@ -36,6 +36,7 @@ export default function MeasurementsListPage() {
   const router = useRouter()
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function MeasurementsListPage() {
           router.push('/login')
           return
         }
+        setLoadFailed(true)
         return
       }
 
@@ -57,6 +59,7 @@ export default function MeasurementsListPage() {
       setMeasurements(data || [])
     } catch (error) {
       console.error('Error loading measurements:', error)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -73,6 +76,15 @@ export default function MeasurementsListPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
         </div>
+      </div>
+    )
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Nav />
+        <p role="alert" className="max-w-7xl mx-auto px-4 py-8 text-gray-900">Could not load the saved measurements. Refresh to try again.</p>
       </div>
     )
   }

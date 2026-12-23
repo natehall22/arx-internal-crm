@@ -40,12 +40,14 @@ export async function findOrgInvoice(
 ): Promise<{ id: string; job_id: string | null; status: InvoiceStatus; customer_id?: string | null } | null> {
   if (!invoiceId || !orgId) return null
   // org-scope-ok: company filter is .eq('production_jobs.org_id', orgId) on the !inner parent-job join (works before migration 202611100040)
-  const { data } = await supabase
+  const { data, error: readError } = await supabase
     .from('job_invoices')
-    .select('id, job_id, status, production_jobs!inner(org_id)')
+    .select('id, job_id, status, production_jobs!job_invoices_job_id_fkey!inner(org_id)')
     .eq('id', invoiceId)
     .eq('production_jobs.org_id', orgId)
     .maybeSingle()
+  // Never read a failed lookup as "no such invoice". 22P02 = the id in the URL is not a uuid.
+  if (readError && readError.code !== '22P02') throw new Error(`invoice lookup: ${readError.message}`)
   const row = data as { id: string; job_id: string; status: InvoiceStatus; production_jobs?: { org_id?: string } | null } | null
   // Re-check in code too: the embedded filter is the guard, this keeps a mis-shaped response from passing.
   if (row && row.production_jobs?.org_id === orgId) return { id: row.id, job_id: row.job_id, status: row.status }

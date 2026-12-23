@@ -209,17 +209,18 @@ export async function POST(
       }
     }
 
-    // Find PM to notify (assigned_user_id on work order, or job's assigned_pm_id)
+    // Find PM to notify (assigned_user_id on work order, or whoever created the job)
     let pmUserId = workOrder.assigned_user_id
     
     if (!pmUserId && workOrder.job_id) {
-      const { data: job } = await serviceClient
+      const { data: job, error: jobError } = await serviceClient
         .from('production_jobs')
-        .select('assigned_pm_id, created_by')
+        .select('created_by')
         .eq('id', workOrder.job_id)
         .single()
+      if (jobError) console.error('Work order complete: who to notify:', jobError)
       
-      pmUserId = job?.assigned_pm_id || job?.created_by
+      pmUserId = job?.created_by
     }
 
     // Create in-app notification for PM
