@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { InvoiceWithItems, INVOICE_STATUS_LABELS, INVOICE_STATUS_COLORS, INVOICE_NOTE_TEMPLATES } from '@/lib/types/invoices'
+import { InvoiceWithItems, INVOICE_NOTE_TEMPLATES, invoiceStatusColor, invoiceStatusLabel } from '@/lib/types/invoices'
 import { formatCurrency } from '@/lib/job-payments'
 import { invoiceTaxRows } from '@/lib/sales-tax'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
@@ -202,8 +202,8 @@ export default function InvoiceDetailModal({
               {invoice?.invoice_number || 'Invoice'}
             </h3>
             {invoice && (
-              <span className={`inline-block mt-1 px-2 py-0.5 text-xs font-medium rounded-full ${INVOICE_STATUS_COLORS[invoice.status]}`}>
-                {INVOICE_STATUS_LABELS[invoice.status]}
+              <span className={`inline-block mt-1 px-2 py-0.5 text-xs font-medium rounded-full ${invoiceStatusColor(invoice.status, invoice.balance_cents)}`}>
+                {invoiceStatusLabel(invoice.status, invoice.balance_cents)}
               </span>
             )}
           </div>

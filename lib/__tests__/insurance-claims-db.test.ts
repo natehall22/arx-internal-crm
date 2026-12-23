@@ -192,4 +192,14 @@ describe('stage invoice: running total and clean failure', () => {
     const db2 = seed({ production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0001', status: 'sold', job_source: 'insurance', insurance_stage: 'job_complete', sale_amount: 10000, claim_number: 'C-1' }], job_invoices: [{ id: 'i1', job_id: 'j1', status: 'sent', total_cents: 900000 }] })
     expect((await createStageInvoice(db2.client, ORG, 'u1', 'j1', 'final', 300000, { confirmOver: true })).ok).toBe(true)
   })
+  it('a supplement past the sale amount is made: the claim card skips the Create-invoice cover check (its own guard + confirmOver decide)', async () => {
+    const { createCustomAmountInvoice } = jest.requireMock('@/lib/invoices') as { createCustomAmountInvoice: jest.Mock }
+    createCustomAmountInvoice.mockClear()
+    const db = seed({
+      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0001', status: 'sold', job_source: 'insurance', insurance_stage: 'job_complete', acv_amount: 8000, depreciation_amount: 2000, supplement_amount: 1500, sale_amount: 10000, claim_number: 'C-1' }],
+      job_invoices: [{ id: 'i1', job_id: 'j1', status: 'sent', total_cents: 1000000 }],
+    })
+    expect((await createStageInvoice(db.client, ORG, 'u1', 'j1', 'supplement', null)).ok).toBe(true)
+    expect(createCustomAmountInvoice).toHaveBeenCalledWith(expect.anything(), 'j1', 'u1', 150000, expect.any(String), { noContractCap: true })
+  })
 })

@@ -10,7 +10,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { computeInvoiceBalance, findOrgInvoice } from '@/lib/invoices'
+import { invoiceOwed, type OwedInvoiceRow } from '@/lib/invoice-balance'
+import { findOrgInvoice } from '@/lib/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { OnlinePayments } from '@/lib/online-payments/accounts'
@@ -23,9 +24,16 @@ export type CheckoutResult = { ok: true; url: string } | { ok: false; status: 40
 /** Session lifetime: Stripe's minimum is 30 minutes. */
 const SESSION_MINUTES = 60
 
-/** What is still payable online: balance minus bank payments already on their way (so a clearing ACH can't be paid twice). */
+/**
+ * What is still payable online: what the invoice OWES by THE balance rule (lib/invoice-balance.ts — a job invoice on a job
+ * paid in full owes $0, so a paid customer can never be charged again through an old link) minus bank payments already on
+ * their way (so a clearing ACH can't be paid twice).
+ */
 export async function payableCents(admin: SupabaseClient, orgId: string, invoiceId: string): Promise<{ balanceCents: number; processingCents: number; payableCents: number }> {
-  const bal = await computeInvoiceBalance(admin, invoiceId)
+  // org-scope-ok: callers found the invoice in orgId (findOrgInvoice / a pay link of this company); `*` so paid_outside_cents reads before its migration
+  const { data: row, error } = await admin.from('job_invoices').select('*').eq('id', invoiceId).maybeSingle()
+  if (error || !row) throw new Error('Invoice not found')
+  const bal = { balance_cents: (await invoiceOwed(admin, orgId, row as OwedInvoiceRow)).balanceCents }
   const { data } = await orgDb(admin, orgId).from('online_payments').select('amount_cents').eq('invoice_id', invoiceId).eq('status', 'processing')
   const processingCents = ((data ?? []) as Array<{ amount_cents: number }>).reduce((s, r) => s + r.amount_cents, 0)
   return { balanceCents: bal.balance_cents, processingCents, payableCents: Math.max(0, bal.balance_cents - processingCents) }
