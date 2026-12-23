@@ -23,6 +23,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className
           // Not every browser clears a search box on Escape by itself.
           if (onClear && p.value && e.key === 'Escape') {
             e.preventDefault()
+            e.stopPropagation() // only when it clears: a second Esc still closes a surrounding dialog
             onClear()
           }
         }}

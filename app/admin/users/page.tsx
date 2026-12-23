@@ -604,7 +604,7 @@ export default function UsersPage() {
                 <button
                   onClick={() => setViewMode('list')}
                   aria-pressed={shownView === 'list'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   List
                 </button>
@@ -614,7 +614,7 @@ export default function UsersPage() {
                     setViewMode('hierarchy')
                   }}
                   aria-pressed={shownView === 'hierarchy'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   Org
                 </button>
@@ -642,7 +642,7 @@ export default function UsersPage() {
           />
         ) : shownView === 'hierarchy' ? (
           /* Org Chart View */
-          <div className="bg-white rounded-xl shadow-sm border p-6">
+          <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
             <div className="space-y-6">
               {/* Top-level managers (no manager assigned) */}
               {filteredUsers
@@ -650,7 +650,7 @@ export default function UsersPage() {
                 .map(topManager => {
                   const directReports = filteredUsers.filter(u => u.manager_user_id === topManager.id && u.active)
                   return (
-                    <div key={topManager.id} className="border rounded-xl p-4">
+                    <div key={topManager.id} className="border rounded-xl p-3 sm:p-4">
                       {/* Top Manager Card */}
                       <div className="flex items-center gap-3 mb-4">
                         <div className="w-12 h-12 rounded-full bg-brand-700 text-white flex items-center justify-center font-bold text-lg">
@@ -673,7 +673,7 @@ export default function UsersPage() {
                       
                       {/* Direct Reports */}
                       {directReports.length > 0 && (
-                        <div className="ml-8 border-l-2 border-gray-200 pl-6 space-y-3">
+                        <div className="ml-2 border-l-2 border-gray-200 pl-3 sm:ml-8 sm:pl-6 space-y-3">
                           {directReports.map(report => {
                             const subReports = filteredUsers.filter(u => u.manager_user_id === report.id && u.active)
                             return (
@@ -682,11 +682,11 @@ export default function UsersPage() {
                                   <div className="w-10 h-10 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center font-medium">
                                     {report.full_name?.charAt(0) || '?'}
                                   </div>
-                                  <div className="flex-1">
-                                    <p className="font-medium text-gray-900">{report.full_name || 'Unknown'}</p>
-                                    <p className="text-xs text-gray-700">{getUserRoleDisplay(report)}</p>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-medium text-gray-900 break-words">{report.full_name || 'Unknown'}</p>
+                                    <p className="text-xs text-gray-700">{getUserRoleDisplay(report)}{report.team?.name && <span className="sm:hidden"> · {report.team.name}</span>}</p>
                                   </div>
-                                  <span className="text-xs text-gray-600">{report.team?.name || ''}</span>
+                                  <span className="hidden sm:inline text-xs text-gray-600">{report.team?.name || ''}</span>
                                   <button
                                     onClick={() => handleEdit(report)}
                                     className="p-1.5 text-gray-600 hover:text-gray-900 rounded hover:bg-gray-200"
@@ -699,14 +699,14 @@ export default function UsersPage() {
                                 
                                 {/* Sub-reports (third level) */}
                                 {subReports.length > 0 && (
-                                  <div className="ml-6 mt-2 border-l border-gray-200 pl-4 space-y-2">
+                                  <div className="ml-3 pl-2 sm:ml-6 sm:pl-4 mt-2 border-l border-gray-200 space-y-2">
                                     {subReports.map(sub => (
                                       <div key={sub.id} className="flex items-center gap-2 p-2 rounded hover:bg-gray-50">
-                                        <div className="w-8 h-8 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-sm">
+                                        <div className="w-8 h-8 rounded-full bg-gray-100 text-gray-700 hidden sm:flex items-center justify-center text-sm">
                                           {sub.full_name?.charAt(0) || '?'}
                                         </div>
-                                        <div className="flex-1">
-                                          <p className="text-sm text-gray-700">{sub.full_name || 'Unknown'}</p>
+                                        <div className="flex-1 min-w-0">
+                                          <p className="text-sm text-gray-700 break-words">{sub.full_name || 'Unknown'}</p>
                                           <p className="text-xs text-gray-600">{getUserRoleDisplay(sub)}</p>
                                         </div>
                                         <button
@@ -732,9 +732,9 @@ export default function UsersPage() {
               
               {/* Unassigned users section */}
               {filteredUsers.filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role))).length > 0 && (
-                <div className="border border-dashed border-gray-300 rounded-xl p-4">
+                <div className="border border-dashed border-gray-300 rounded-xl p-3 sm:p-4">
                   <h3 className="text-sm font-medium text-gray-700 mb-3">Unassigned (No Manager)</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                     {filteredUsers
                       .filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role)))
                       .map(user => (
@@ -747,7 +747,7 @@ export default function UsersPage() {
                             {user.full_name?.charAt(0) || '?'}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-gray-700 line-clamp-2 break-words">{user.full_name || 'Unknown'}</p>
+                            <p className="text-sm text-gray-700 break-words">{user.full_name || 'Unknown'}</p>
                             <p className="text-xs text-gray-600">{getUserRoleDisplay(user)}</p>
                           </div>
                         </button>
