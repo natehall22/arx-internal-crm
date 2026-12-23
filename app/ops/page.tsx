@@ -19,6 +19,7 @@ import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
 import { loadJobOwnerCandidates } from '@/lib/job-owner'
+import { enrichJobsWithTrades } from '@/lib/job-trades-db'
 import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { filterJobsForPerson } from '@/lib/closer-scope'
@@ -82,6 +83,7 @@ export default async function OpsPage() {
     enrichOpsJobsWithSoldSquares(supabase, profile.org_id, rawJobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(supabase, profile.org_id, rawJobs)),
     // Work category (job override, else customer's) for the board's filter; its own read, never fails the board.
     enrichJobsWithCategory(admin, profile.org_id, rawJobs),
+    enrichJobsWithTrades(admin, profile.org_id, rawJobs),
     // A builder's lots: one card per development on the board (no-op when no job is on a lot — every roofing job today).
     enrichJobsWithDevelopment(admin, profile.org_id, rawJobs),
     // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.

@@ -1,3 +1,4 @@
+import { CHANGE_ORDER_SALE_TYPE } from '@/lib/reporting/sale-rows'
 /**
  * What can be reported on. Every dataset is a SQL view (supabase/migrations/202610220010_reporting_views.sql) —
  * the view is where a metric is DEFINED; this file only names it for people and says who may see it.
@@ -42,6 +43,13 @@ export type Dataset = {
   groupSortColumn?: string
   /** The view is written (supabase/migrations) but not applied yet: the dataset is not offered and cannot be run. Remove the flag when the migration is applied. */
   viewPending?: boolean
+  /**
+   * Rows that adjust DOLLARS but are not an item of their own (a signed change order in Sales): they add to sums (and summed
+   * extras / ratios) but never to a count, an average's count or a rate, and a group made only of them is not a count group.
+   * Matched on `column` = `value` (a column every row has, so it works before the migration that adds such rows). `flagColumn`
+   * (a `pendingMigration` column) is always read, so the runner warns loudly while that migration is not applied.
+   */
+  adjustment?: { column: string; value: string; flagColumn?: string }
 }
 
 export const DATASET_KEYS = [
@@ -70,14 +78,17 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'sale_amount' }],
   },
   sales: {
-    idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements and door soft wash sales, credited to the closer (and setter). Filter or group by "Soft wash sale" to split them.',
+    idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements and door soft wash sales, credited to the closer (and setter), plus signed change orders (their dollar change, on the day signed; never counted as a sale). Filter or group by "Soft wash sale" or "Change order" to split them.',
     view: 'rpt_sales', dateColumn: 'signed_at', ownerColumn: 'closer_user_id',
+    // "Sold" includes signed change orders (owner, Nathan 2026-12-22): their rows add dollars, never a sale to a count.
+    adjustment: { column: 'agreement_type', value: CHANGE_ORDER_SALE_TYPE, flagColumn: 'is_change_order' },
     columns: [
       c('signed_at', 'Signed', 'date'), c('address', 'Address'), c('amount', 'Sale amount', 'money', false, true), c('agreement_type', 'Type'),
       c('payment_method', 'Payment method'), c('closer', 'Closer'), c('setter', 'Setter'), c('job_source', 'Lead source'),
       c('is_self_generated', 'Self-generated', 'bool'),
       // Door soft wash sales count as full sales; this ONE field splits them out (filter Yes / No, group by it, CSV).
       { ...c('is_soft_wash', 'Soft wash sale', 'bool'), pendingMigration: '202612210100_heat_metric_prize' },
+      { ...c('is_change_order', 'Change order', 'bool'), pendingMigration: '202612220700_rpt_sales_change_orders' },
     ],
   },
   recurring_sales: {

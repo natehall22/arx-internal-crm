@@ -149,3 +149,9 @@ Migrations `202611300190` (search), `…191` (reminders), `…192` (last contact
 - **Contacts:** migration `202612220050_customer_contacts.sql` (NOT applied) adds `customers.contacts jsonb NULL` (array of `{name, role, development, phone, email}`, at most 50). The code reads it tolerantly: before the migration, or with none saved, the customer row's own name / phone / email is the one contact (`builderContactsOf`). No writer yet (KR-120).
 - **Out of scope this round:** document expiry dates (insurance certificate, W-9) and reminders.
 
+
+## "+ Task" everywhere (2026-12-23, owner: "I need to create a task and can't do it quickly here")
+- ONE task sheet (`components/reminders/RemindButton.tsx`) and ONE creator (`createReminder`). Never a second task form.
+- "+ Task" is on the job card (phone: first screen, beside Exterior Measure; desktop: beside History), Customer File quick actions, customer page, Sales section, project page, a visit's More, and beside Send on internal notes. "Make task" is in a Needs reply / Urgent note's More.
+- The sheet CLOSES on a successful save with "Task saved for <day> · Undo · View" (Undo CANCELS it, never "done": `cancelReminder`, DELETE /api/reminders/<id>, maker only, untouched and under 60s; audit row in `ai_audit_log`, bell withdrawn, waiting item back); on an error it stays open. One `clientId` per composed task, hashed to the row id, so a double tap or retry saves once. Every create writes one `reminder_changes` row (never the text).
+- From a note (`lib/note-task.ts`): the job / customer come from the note; the assignee must be able to read the note; a private note makes a private task (admin / owner only); the maker's "Waiting on you" item for it clears. "+ Task" beside Send sends the task's fields with the note, so a task that would be refused stops the note too (`postMessage` `check` → `checkReminder`).

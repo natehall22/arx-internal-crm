@@ -101,7 +101,14 @@ export async function postMessage(
   profile: { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null },
   deal: DealForPost | null,
   draft: MessageDraft,
-  opts: { viewer?: ThreadViewer; now?: Date; resolveViewer?: (u: OrgUser) => Promise<ThreadViewer>; job?: JobAnchor } = {}
+  opts: {
+    viewer?: ThreadViewer
+    now?: Date
+    resolveViewer?: (u: OrgUser) => Promise<ThreadViewer>
+    job?: JobAnchor
+    /** Asked with the row as it WILL be written, before anything is: a refusal writes nothing (a note sent with its task). */
+    check?: (gate: { audience: Audience; restricted_pricing: boolean; visible_user_ids: string[] | null }) => Promise<{ status: number; error: string } | null>
+  } = {}
 ): Promise<PostResult> {
   const jobAnchor = deal ? null : opts.job ?? null
   if (!deal && !jobAnchor) return { ok: false, status: 404, error: 'Deal not found' }
@@ -228,6 +235,9 @@ export async function postMessage(
       return { ok: false, status: 429, error: `Urgent is limited to ${URGENT_PER_DAY} a day` }
     }
   }
+
+  const refused = await opts.check?.({ audience, restricted_pricing: restricted, visible_user_ids: visibleIds })
+  if (refused) return { ok: false, status: refused.status as Extract<PostResult, { ok: false }>['status'], error: refused.error }
 
   const thread = deal ? await ensureThread(admin, viewer.orgId, deal) : null
 

@@ -689,12 +689,15 @@ export const HARNESS_LEADERBOARD = {
 
 // Projects list (components/projects/ProjectsView).
 export const HARNESS_PROJECTS = {
-  projects: [
-    { id: 'p1', address_text: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', project_type: 'roofing', status: 'in_progress', customers: { name: 'Bartholomew Featherstonehaugh-Smythe' }, leads: null, production_jobs: [{ status: 'in_progress' }] },
-    { id: 'p2', address_text: '12 Elm Street, Concord NC 28025', project_type: 'roofing', status: 'open', customers: null, leads: { homeowner_name: 'Ashley Gaines' }, production_jobs: [] },
+  rows: [
+    { id: 'p1', customer: 'Bartholomew Featherstonehaugh-Smythe', address: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', closer: 'Sam Closer-Longname Hernandez', bucket: 'active', status: 'in progress', trades: [{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }] },
+    { id: 'p2', customer: 'Ashley Gaines', address: '12 Elm Street, Concord NC 28025', closer: 'Nathan Hall', bucket: 'done', status: 'collected', trades: [{ slug: 'gutters', label: 'Gutters' }] },
+    { id: 'p3', customer: 'Lot Fourteen Homes', address: '9 Oak Ridge', closer: 'Nathan Hall', bucket: 'active', status: 'on hold', trades: [{ slug: 'soft_wash', label: 'Soft wash / pressure washing' }, { slug: 'tractor_land_work', label: 'Tractor / land work' }] },
+    { id: 'p4', customer: 'Cancelled Carl', address: null, closer: '—', bucket: 'cancelled', status: 'cancelled', trades: [] },
   ],
+  trades: [{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }, { slug: 'soft_wash', label: 'Soft wash / pressure washing' }, { slug: 'tractor_land_work', label: 'Tractor / land work' }],
   projectsError: null,
-  closerByProjectId: { p1: 'Sam Closer-Longname Hernandez', p2: 'Nathan Hall' },
+  userId: 'u1',
 }
 
 /** Shaped like prod job 26-0037: roofing crew date already past with photos missing, gutters later, materials marked received but no supplier orders on file, balance owed. */

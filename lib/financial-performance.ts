@@ -3,7 +3,7 @@
  * quarter, for one of three measures. Pure and client-safe: this file only lays out numbers the server already read.
  *
  * Every dollar comes from an existing one-definition source, read by the ONE report runner (lib/financial-performance-server.ts):
- *   sold      = the Sales report (`rpt_sales.amount`, the "Sold this month" card's spec), by the day it was signed;
+ *   sold      = the Sales report (`rpt_sales.amount`, the "Sold this month" card's spec: agreements + signed change orders), by the day it was signed;
  *   collected = the Revenue report (`rpt_revenue.collected`: the job_payments ledger, refunds off), by its day;
  *   profit    = the Jobs report's profit before commission on jobs FINISHED with some cost logged (the Profit and margin card's
  *               population), by the day each job was finished.
@@ -16,9 +16,9 @@ import { TODAY_RANGE_LABEL, daysInMonth, rangeSpan, spanLabel, type DaySpan, typ
 
 export const PERF_METRICS = ['sold', 'collected', 'profit'] as const
 export type PerfMetric = (typeof PERF_METRICS)[number]
-export const PERF_METRIC_LABEL: Record<PerfMetric, string> = { sold: 'Sold (signed)', collected: 'Collected', profit: 'Gross profit' }
+export const PERF_METRIC_LABEL: Record<PerfMetric, string> = { sold: 'Sold', collected: 'Collected', profit: 'Gross profit' }
 export const PERF_METRIC_NOTE: Record<PerfMetric, string> = {
-  sold: 'Signed agreements, by the day signed. Later change orders are not counted.',
+  sold: 'Signed agreements and signed change orders, by the day signed',
   collected: 'Payments received, refunds taken off',
   profit: 'Profit before commission on jobs finished with costs logged',
 }

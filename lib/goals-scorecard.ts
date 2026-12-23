@@ -34,6 +34,7 @@ import {
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 
 export type OrgMonthlyGoal = {
   id: string
@@ -242,7 +243,7 @@ async function resolveLeadIdsFromOpportunities(
 function buildChannelRows(
   sets: { lead_id: string | null; opportunity_id: string | null }[],
   // order_form_contracts has no lead_id column — resolved via opportunity_id only.
-  sales: { opportunity_id: string | null; project_cost: number | string | null }[],
+  sales: { opportunity_id: string | null; project_cost: number | string | null; agreement_type?: string | null }[],
   leadMap: Map<string, { source: string | null; channel: string | null; canvass_disposition: string | null }>,
   oppLeadMap: Map<string, string | null>
 ): ChannelRow[] {
@@ -273,7 +274,7 @@ function buildChannelRows(
     const lead = leadFor(null, sale.opportunity_id)
     const channel = resolveLeadChannel(lead || {})
     const row = rows[index(channel)]
-    row.sales += 1
+    if (!isChangeOrderSaleRow(sale)) row.sales += 1 // a signed change order adds dollars, never a sale
     row.revenue += Number(sale.project_cost || 0)
   }
 
@@ -329,7 +330,7 @@ export async function buildScorecardPayload(
 
   const sitOutcomeIdSet = await loadSitOutcomeSet(supabase, orgId)
 
-  const [doors, sets, sits, contracts, goal, trailingDoors, trailingSets, trailingSits, trailingContracts] =
+  const [doors, sets, sits, saleRows, goal, trailingDoors, trailingSets, trailingSits, trailingSaleRows] =
     await Promise.all([
       countDoorsInPeriod(supabase, orgId, startIso, endIso),
       fetchInspectionSets(supabase, orgId, startIso, endIso),
@@ -356,7 +357,10 @@ export async function buildScorecardPayload(
       fetchSignedContracts(supabase, orgId, trailingStart, endIso),
     ])
 
-  const revenueSigned = contracts.reduce((sum, c) => sum + Number(c.project_cost || 0), 0)
+  // Sold dollars include signed change orders (their signed delta, on the day signed); sales COUNT agreements only.
+  const contracts = saleRows.filter((c) => !isChangeOrderSaleRow(c))
+  const trailingContracts = trailingSaleRows.filter((c) => !isChangeOrderSaleRow(c))
+  const revenueSigned = saleRows.reduce((sum, c) => sum + Number(c.project_cost || 0), 0)
 
   const monthEndDate = new Date(endIso)
   monthEndDate.setUTCDate(monthEndDate.getUTCDate() - 1)
@@ -494,7 +498,7 @@ export async function buildScorecardPayload(
     },
     {
       key: 'revenueSigned',
-      label: 'Revenue (signed)',
+      label: 'Sold',
       value: revenueSigned,
       goal: goal?.revenue_target != null ? Number(goal.revenue_target) : null,
       attainmentPct: attainmentPct(revenueSigned, goal?.revenue_target != null ? Number(goal.revenue_target) : null),
@@ -531,7 +535,7 @@ export async function buildScorecardPayload(
     timezone: GOALS_TIMEZONE,
     kpis,
     funnel,
-    channels: buildChannelRows(sets, contracts, leadMap, oppLeadMap),
+    channels: buildChannelRows(sets, saleRows, leadMap, oppLeadMap),
     channelFootnote: GOAL_CHANNEL_ATTRIBUTION_FOOTNOTE,
     dataQuality: {
       jobsMissingCostData: economics.jobsMissingCostData,
@@ -671,11 +675,14 @@ async function buildForecastHistory(
     leadId: row.lead_id,
   }))
 
-  const sales = contracts.map((c) => ({
+  // Sales are agreements (counts, conversion, typical sale value); signed change orders are dollars only (`changeOrders`).
+  const toHistory = (c: (typeof contracts)[number]) => ({
     signedAt: c.customer_signed_at as string,
     projectCost: Number(c.project_cost || 0),
     opportunityId: c.opportunity_id,
-  }))
+  })
+  const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(toHistory)
+  const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(toHistory)
 
   const historyStartDate = historyStartIso.slice(0, 10)
   const historyEndDate = new Date(historyEndIso)
@@ -706,7 +713,7 @@ async function buildForecastHistory(
     }))
   }
 
-  return { doors, sets, sits, sales, payments }
+  return { doors, sets, sits, sales, changeOrders, payments }
 }
 
 /**

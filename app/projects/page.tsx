@@ -13,6 +13,10 @@ import {
   isRepLikeCustomerRecordRole,
 } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { activeTrades, loadOrgTrades, sortTradeSlugs, tradeLabel } from '@/lib/org-trades'
+import { loadJobTradeFacts } from '@/lib/job-trades-db'
+import type { JobTradeFacts } from '@/lib/job-trades'
+import { projectState, projectTradeChips, type ProjectListRow } from '@/lib/projects-list'
 
 export default async function ProjectsPage() {
   const { profile, authUser } = await requireAuth()
@@ -76,7 +80,7 @@ export default async function ProjectsPage() {
 
   let projectsQuery = supabase
     .from('projects')
-    .select('id, org_id, created_at, address_text, project_type, status, opportunity_id, owner_user_id, customers(name), leads(homeowner_name), production_jobs(status, updated_at)')
+    .select('id, org_id, created_at, address_text, project_type, scope_of_work, status, opportunity_id, owner_user_id, customers(name), leads(homeowner_name), production_jobs(id, status, job_type)')
     .eq('org_id', profile.org_id)
     .order('created_at', { ascending: false })
 
@@ -113,6 +117,7 @@ export default async function ProjectsPage() {
     const { data: opps } = await supabase
       .from('opportunities')
       .select('id, owner_user_id')
+      .eq('org_id', profile.org_id)
       .in('id', oppIds)
     for (const o of opps || []) {
       oppOwnerByOppId.set(o.id, o.owner_user_id)
@@ -125,6 +130,7 @@ export default async function ProjectsPage() {
     const { data: users } = await supabase
       .from('users')
       .select('id, full_name')
+      .eq('org_id', profile.org_id)
       .in('id', Array.from(userIdsNeeded))
     for (const u of users || []) {
       userById.set(u.id, u.full_name || '—')
@@ -143,10 +149,29 @@ export default async function ProjectsPage() {
     return '—'
   }
 
-  const closerByProjectId: Record<string, string> = {}
-  for (const project of projects || []) closerByProjectId[project.id] = closerLabel(project)
+  const jobIds = (projects || []).flatMap((p) => (([] as { id: string }[]).concat((p.production_jobs as { id: string }[] | null) ?? [])).map((j) => j.id))
+  let crewError: string | null = null
+  const orgTrades = await loadOrgTrades(supabase, profile.org_id)
+  const factsByJob = await loadJobTradeFacts(supabase, profile.org_id, jobIds, orgTrades).catch((e: Error) => {
+    console.error('[Projects] trades failed:', e.message)
+    crewError = 'Trades could not be checked against the crews. Reload to try again.'
+    return new Map<string, JobTradeFacts>()
+  })
 
-  return (
-    <ProjectsView projects={projects} projectsError={projectsError?.message ?? null} closerByProjectId={closerByProjectId} />
-  )
+  const rows: ProjectListRow[] = (projects || []).map((project: any) => {
+    const lead = Array.isArray(project.leads) ? project.leads[0] : project.leads
+    return {
+      id: project.id,
+      customer: project.customers?.name || lead?.homeowner_name || '—',
+      address: project.address_text,
+      closer: closerLabel(project),
+      ...projectState(project),
+      trades: projectTradeChips(project, factsByJob, orgTrades),
+    }
+  })
+  // The filter offers the company's own trades: the ones that are on, plus any already on a listed project.
+  const filterSlugs = [...activeTrades(orgTrades).map((t) => t.slug), ...rows.flatMap((r) => r.trades.map((t) => t.slug))]
+  const tradeFilter = sortTradeSlugs(filterSlugs, orgTrades).map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
+
+  return <ProjectsView rows={rows} trades={tradeFilter} projectsError={projectsError?.message ?? crewError} userId={profile.id} />
 }

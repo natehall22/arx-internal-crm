@@ -6,7 +6,7 @@ import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { createServiceClient } from '@/lib/supabase/service'
-import { dealTypeLabel, loadOrgProfile } from '@/lib/org-profile'
+import { projectTradeNames } from '@/lib/projects-list-db'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -36,6 +36,7 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import PayrollAttributionEditor, {
   type PayrollAttributionData,
 } from '@/components/payroll/PayrollAttributionEditor'
+import RemindButton from '@/components/reminders/RemindButton'
 import ReviewRequestCard from '@/components/reviews/ReviewRequestCard'
 import { isReviewEligibleStatus } from '@/lib/review-requests'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -336,6 +337,9 @@ export default async function ProjectDetailPage({
           <div className="flex justify-between items-start mb-4">
             <h1 className="text-2xl font-bold text-gray-900">Project Details</h1>
             <div className="flex items-center gap-3 flex-wrap justify-end">
+              {(project.customer_id || (showOpsJobLinks && productionJob?.id)) && (
+                <RemindButton target={{ ...(project.customer_id ? { customerId: project.customer_id } : {}), ...(showOpsJobLinks && productionJob?.id ? { jobId: productionJob.id } : {}) }} />
+              )}
               {(isOrgSuperuserRoleSlug(profile.role) ||
                 ['regional_manager', 'operations', 'manager', 'sales_manager'].includes(profile.role)) && (
                 <SendToOpsButton 
@@ -407,7 +411,7 @@ export default async function ProjectDetailPage({
             </div>
             <div>
               <h3 className="text-sm font-medium text-gray-700">Project Type</h3>
-              <p className="mt-1 text-sm text-gray-900 capitalize">{dealTypeLabel(await loadOrgProfile(createServiceClient(), profile.org_id), project.project_type)}</p>
+              <p className="mt-1 text-sm text-gray-900">{await projectTradeNames(createServiceClient(), profile.org_id, project)}</p>
             </div>
             <div className="md:col-span-2">
               <h3 className="text-sm font-medium text-gray-700">Address</h3>

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { noteTaskInput, noteTaskTarget, PRIVATE_NOTE_REFUSED, resolveNoteWaiting } from '@/lib/note-task'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { canMakeReminderPrivate, canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady } from '@/lib/reminders'
+import { canMakeReminderPrivate, canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady, taskKeyId } from '@/lib/reminders'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -56,7 +57,8 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/reminders { assigneeId, dueOn, body, jobId? | customerId? | partnerId? | propertyId? (none = a plain task), dueTime? ('HH:MM'),
- * durationMinutes?, isPrivate? (admin / owner only, else 403), visibleUserIds? }
+ * durationMinutes?, isPrivate? (admin / owner only, else 403), visibleUserIds?, clientId? (one per composed task: a repeat saves once),
+ * fromMessageId? (made from a note: the record comes from the note, lib/note-task.ts) }
  */
 export async function POST(request: Request) {
   const who = await signedIn()
@@ -64,10 +66,21 @@ export async function POST(request: Request) {
   const { profile } = who
   const off = await orgFeatureOffResponse(profile.org_id, 'reminders')
   if (off) return off
-  const body = await request.json().catch(() => null)
+  let body = await request.json().catch(() => null)
   const admin = createServiceClient()
   const viewer = await resolveThreadViewer(admin, profile)
-  const result = await createReminder(admin, profile.org_id, { id: profile.id, name: profile.full_name, viewer, mayPrivate: canMakeReminderPrivate(profile) }, body)
+  const key = isReminderId(body?.clientId) ? (body.clientId as string) : null
+  const mayPrivate = canMakeReminderPrivate(profile)
+  // A task made from a note: the note names the record (not the request), and a private note makes a private task.
+  const fromMessageId = body?.fromMessageId
+  if (fromMessageId !== undefined && fromMessageId !== null) {
+    const note = await noteTaskTarget(admin, viewer, fromMessageId, body.assigneeId)
+    if (!note.ok) return NextResponse.json({ error: note.error }, { status: note.status })
+    if (note.isPrivate && !mayPrivate) return NextResponse.json({ error: PRIVATE_NOTE_REFUSED }, { status: 403 })
+    body = noteTaskInput(body, note)
+  }
+  const result = await createReminder(admin, profile.org_id, { id: profile.id, name: profile.full_name, viewer, mayPrivate }, body, new Date(), key ? { id: taskKeyId(profile.org_id, profile.id, key), replay: true } : {})
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
+  if (fromMessageId) await resolveNoteWaiting(admin, profile.org_id, profile.id, fromMessageId)
   return NextResponse.json({ reminder: result.reminder }, { status: 201 })
 }
