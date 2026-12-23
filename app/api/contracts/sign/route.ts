@@ -13,6 +13,8 @@ import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
 import { ensureContractPdf } from '@/lib/contracts/finalize-pdf'
 import { completeEnvelope, loadSignedAttachments } from '@/lib/signing/complete'
+import { contractDocumentTitle } from '@/lib/signing/envelope'
+import { loadOrgProfile, t } from '@/lib/org-profile'
 import { consentCheck } from '@/lib/signing/consent'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -165,18 +167,12 @@ async function finishSignedContract(
   }
   const rawAgreementType = contract.agreement_type || 'installation'
   const isContingency = rawAgreementType === 'contingency'
-  const isRepair = rawAgreementType === 'repair'
   const isSaleAgreement = rawAgreementType === 'installation' || rawAgreementType === 'repair'
   // A contract made from an online quote approval (lib/quotes/approve.ts): same pipeline (deal won, job, commission base), but no
-  // roofing-terms PDF and no "Installation Agreement" email — the quote has its own record and confirmation.
+  // roofing-terms PDF and no agreement email — the quote has its own record and confirmation.
   const isQuoteApproval = !!contract.quote_approval_id
-  const agreementLabel = isQuoteApproval
-    ? 'Quote approval'
-    : isContingency
-      ? 'Insurance Contingency Agreement'
-      : isRepair
-        ? 'Repair Agreement'
-        : 'Installation Agreement'
+  // The name this contract carries (its envelope froze it when it was sent: a renamed agreement keeps its old name here).
+  const agreementLabel = isQuoteApproval ? 'Quote approval' : await contractDocumentTitle(supabase, 'contract', contract)
   const printName = contract.customer_print_name
   const clientIp = contract.customer_ip
   const customerSignedAt = contract.customer_signed_at
@@ -894,6 +890,7 @@ async function finishSignedContract(
         isContingency,
         projectCost: contract.project_cost,
         customerPdfUrl,
+        installName: isContingency ? t(await loadOrgProfile(supabase, contract.org_id), 'agreement') : undefined,
       })
       // The certificate rides on the customer's copy only when the company turned `emails.signedCopy` on (same subject and body).
       const attachments = await loadSignedAttachments(supabase, { kind: 'contract', docId: contract.id, orgId: contract.org_id })

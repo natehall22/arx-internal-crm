@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { signFilesObject } from '@/lib/files/files-object'
 import { canActOnSigning } from '@/lib/signing/access'
-import { documentTitle, isSigningKind, loadDocRow, peekEnvelope } from '@/lib/signing/envelope'
+import { documentTitle, envelopeTitle, isSigningKind, loadDocRow, peekEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents } from '@/lib/signing/events'
 import { getSigningProvider } from '@/lib/signing/provider'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -40,7 +40,7 @@ export async function GET(_request: NextRequest, { params }: { params: { kind: s
   return NextResponse.json(
     {
       ready: true,
-      title: documentTitle(g.kind, row),
+      title: envelopeTitle(env) ?? documentTitle(g.kind, row),
       status,
       statusLabel: STATUS_LABELS[status],
       provider: env.provider,

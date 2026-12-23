@@ -1,4 +1,5 @@
 import { longDayLabel } from '@/lib/door-sale-cancel'
+import { BASE_TERMS } from '@/lib/industry-profiles'
 import type { DocumentBrand } from '@/lib/org-brand'
 import { formatDateLong } from '@/lib/format'
 import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
@@ -147,17 +148,48 @@ export const INSTALLATION_TERMS: readonly TermsSection[] = [
   },
   ]
 
-/** Insurance Contingency Agreement — Terms. */
-export const CONTINGENCY_TERMS: readonly string[] = [
+/**
+ * The name of the company's main signed agreement (agreement_type 'installation'): `t(profile, 'agreement')`
+ * (lib/org-profile.ts; default "Installation Agreement", an owner may rename it). Contingency and repair keep fixed names.
+ * A sent or signed document keeps the name its envelope froze (`contractDocumentTitle`, lib/signing/envelope.ts).
+ */
+export const DEFAULT_AGREEMENT_NAME: string = BASE_TERMS.agreement
+
+/** The ONE title of a built-in agreement by type. `installName` = the company's word for its installation agreement. */
+export function agreementTitle(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
+  return type === 'contingency' ? 'Insurance Contingency Agreement' : type === 'repair' ? 'Repair Agreement' : installName
+}
+
+/**
+ * The title of an online quote approval's signed record (certificate, filed copy, attachment name): "Signed agreement P-00012",
+ * or, when the company named its agreement, "<that name> P-00012".
+ */
+export function signedAgreementTitle(installName: string | null | undefined, number: string | null | undefined): string {
+  const base = installName && installName !== DEFAULT_AGREEMENT_NAME ? installName : 'Signed agreement'
+  return `${base}${number ? ` ${number}` : ''}`
+}
+
+/** Inside a sentence-case label ("Installation agreement ↗"): the default keeps its lower-case second word; a company's own name prints as typed. */
+export function agreementTitleInLabel(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
+  if (type === 'repair') return 'Repair agreement'
+  return installName === DEFAULT_AGREEMENT_NAME ? 'Installation agreement' : installName
+}
+
+/** Insurance Contingency Agreement — Terms (`installName`: the final agreement's name). */
+export function contingencyTerms(installName: string = DEFAULT_AGREEMENT_NAME): readonly string[] {
+  return [
   '1. Purpose. Customer authorizes ARX to inspect, document, estimate, and communicate with the insurance carrier about exterior storm damage. This agreement does not authorize construction work.',
   '2. Contingency. Customer has no obligation to move forward unless the insurance carrier approves the claim and ARX accepts the approved scope and price.',
-  '3. Contractor Selection. If the claim, scope, and price are approved, Customer agrees to use ARX for the approved exterior work, subject to a final Installation Agreement before construction starts.',
+  `3. Contractor Selection. If the claim, scope, and price are approved, Customer agrees to use ARX for the approved exterior work, subject to a final ${installName} before construction starts.`,
   '4. Customer Costs. Customer remains responsible for the deductible, upgrades, non-covered work, code items not paid by insurance, and signed change orders. ARX will not waive deductibles or offer improper inducements.',
   '5. Claim Help. ARX may provide photos, measurements, estimates, supplements, and meeting support. ARX is not a public adjuster and does not decide coverage.',
-  '6. No Construction Start. Materials are not ordered and work does not start until the final Installation Agreement is signed.',
-  '7. Cancellation. Customer may cancel within any required 3-business-day cancellation period and before the final Installation Agreement. If Customer asks ARX to incur outside costs, Customer will reimburse documented costs.',
+  `6. No Construction Start. Materials are not ordered and work does not start until the final ${installName} is signed.`,
+  `7. Cancellation. Customer may cancel within any required 3-business-day cancellation period and before the final ${installName}. If Customer asks ARX to incur outside costs, Customer will reimburse documented costs.`,
   '8. Photos And Communication. Customer authorizes ARX to take photos/video for claim documentation, quality control, training, and project records.',
   ]
+}
+/** The default wording (the original company's own; unchanged). */
+export const CONTINGENCY_TERMS: readonly string[] = contingencyTerms()
 
 /** Repair Agreement — Terms. */
 export const REPAIR_TERMS: readonly string[] = [

@@ -47,7 +47,8 @@ import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine }
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
-import type { DoorSaleCancelFacts } from '@/lib/contracts/terms'
+import { signedAgreementTitle, type DoorSaleCancelFacts } from '@/lib/contracts/terms'
+import { loadOrgProfile, t } from '@/lib/org-profile'
 import { consentCheck } from '@/lib/signing/consent'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
@@ -648,7 +649,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
           signerName: approval.typed_name,
           signedAt: approval.approved_at,
           pdfPath,
-          documentTitle: `Signed agreement${proposal.proposal_number ? ` ${proposal.proposal_number}` : ''}`,
+          documentTitle: await approvalRecordTitle(admin, orgId, proposal.proposal_number),
           documentNumber: proposal.proposal_number,
           customerId: (o as { customer_id?: string | null } | null)?.customer_id ?? null,
           link: approval.opportunity_id ? `/opportunities/${approval.opportunity_id}` : `/proposals/${proposal.id}`,
@@ -669,7 +670,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
       // The customer's copy goes through the signing-token download route (never a bucket URL), like a signed contract's.
       const copyUrl = pdfPath && contractToken ? customerSignedDocUrl('contract', contractToken, await tryOrgAppUrl(orgId, 'quote approval copy')) : null
       // A door sale: the signed copy (agreement + the two cancellation notices) goes WITH the email, so the buyer holds it at once.
-      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, proposal.proposal_number) : []
+      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, await approvalRecordTitle(admin, orgId, proposal.proposal_number)) : []
       const sent = await sendApprovalConfirmation(admin, orgId, approval, proposal.customer_email, opts.pageUrl ?? null, copyUrl, plans, attachments).catch((e) => {
         console.error('quote approval confirmation failed', e)
         return false
@@ -689,12 +690,22 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
   }
 }
 
+/** "Signed agreement P-00012", or the company's own agreement name (lib/contracts/terms.ts). A failed read keeps the default: a title never stops a sale. */
+async function approvalRecordTitle(admin: SupabaseClient, orgId: string, number: string | null): Promise<string> {
+  try {
+    return signedAgreementTitle(t(await loadOrgProfile(admin, orgId), 'agreement'), number)
+  } catch (e) {
+    console.error('approval record title: company word not readable, using the default', e instanceof Error ? e.message : e)
+    return signedAgreementTitle(null, number)
+  }
+}
+
 /** The stored signed PDF as an email attachment ([] when it cannot be read: the email still goes, with the download link). */
-async function signedCopyAttachment(admin: SupabaseClient, path: string, number: string | null): Promise<Array<{ filename: string; content: Buffer; contentType: string }>> {
+async function signedCopyAttachment(admin: SupabaseClient, path: string, title: string): Promise<Array<{ filename: string; content: Buffer; contentType: string }>> {
   try {
     const { data, error } = await admin.storage.from('files').download(path)
     if (error || !data) return []
-    return [{ filename: `Signed agreement${number ? ` ${number}` : ''}.pdf`, content: Buffer.from(await (data as Blob).arrayBuffer()), contentType: 'application/pdf' }]
+    return [{ filename: `${title}.pdf`, content: Buffer.from(await (data as Blob).arrayBuffer()), contentType: 'application/pdf' }]
   } catch (e) {
     console.error('signed copy could not be attached (the email still goes)', e)
     return []

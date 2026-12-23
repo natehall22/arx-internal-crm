@@ -4,6 +4,8 @@ import { categoryScopeOf } from '@/lib/category-scope'
 import BackLink from '@/components/BackLink'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
+import { agreementTitle } from '@/lib/contracts/terms'
+import { loadOrgProfile, t } from '@/lib/org-profile'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { createServiceClient } from '@/lib/supabase/service'
 import { projectTradeNames } from '@/lib/projects-list-db'
@@ -280,8 +282,10 @@ export default async function ProjectDetailPage({
     currentContractTotal != null && Number(currentContractTotal) > 0
       ? Number(currentContractTotal)
       : null
-  const agreementLabel =
-    installationAgreement?.agreement_type === 'repair' ? 'Repair Agreement' : 'Installation Agreement'
+  const agreementLabel = agreementTitle(
+    installationAgreement?.agreement_type === 'repair' ? 'repair' : 'installation',
+    t(await loadOrgProfile(supabase, profile.org_id), 'agreement')
+  )
 
   const updateAddress = async (formData: FormData) => {
     'use server'

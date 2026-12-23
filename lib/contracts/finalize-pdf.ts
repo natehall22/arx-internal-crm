@@ -9,6 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDocumentBrand } from '@/lib/org-brand'
+import { loadOrgProfile, t } from '@/lib/org-profile'
+import { contractDocumentTitle } from '@/lib/signing/envelope'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 
 export type FinalizeContractPdfResult = {
@@ -36,9 +38,13 @@ export async function ensureContractPdf(admin: SupabaseClient, contractId: strin
     const documentBrand = await getDocumentBrand(admin, orgId)
     // Dynamic import: @react-pdf/renderer must not load in the edge runtime.
     const { generateContractPdf } = await import('@/lib/contracts/generatePdf')
-    const pdfBuffer = await generateContractPdf(contract as never, documentBrand, await loadOrgTimeZone(admin, orgId))
-
     const type = contract.agreement_type || 'installation'
+    // The agreement's name as this contract carries it (frozen by its envelope when it was sent; a contingency names the
+    // company's current word as its "final" agreement). Contingency / repair titles themselves never change.
+    const agreementName =
+      type === 'installation' ? await contractDocumentTitle(admin, 'contract', contract) : type === 'contingency' ? t(await loadOrgProfile(admin, orgId), 'agreement') : undefined
+    const pdfBuffer = await generateContractPdf(contract as never, documentBrand, await loadOrgTimeZone(admin, orgId), { agreementName })
+
     const prefix = type === 'contingency' ? 'contingency' : type === 'repair' ? 'repair_agreement' : 'contract'
     const path = `org/${contract.org_id}/contracts/${prefix}_${contract.id}_${Date.now()}.pdf`
 

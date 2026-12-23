@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 import { filesDocHref } from '@/lib/files/files-object'
 import SigningStatus from '@/components/signing/SigningStatus'
+import { useAgreementName } from '@/hooks/useOrgFeatures'
 
 interface ContractListItemProps {
   contract: {
@@ -18,6 +19,7 @@ interface ContractListItemProps {
 
 export default function ContractListItem({ contract }: ContractListItemProps) {
   const router = useRouter()
+  const agreementName = useAgreementName()
   const [pdfBusy, setPdfBusy] = useState(false)
 
   // A signed contract whose PDF was never stored: make it now from the signature already on file.
@@ -42,7 +44,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
       ? 'Insurance Contingency'
       : contract.agreement_type === 'repair'
         ? 'Repair Agreement'
-        : 'Installation Agreement'
+        : agreementName
 
   return (
     <div className={`p-4 border rounded-lg ${isCompleted ? 'bg-green-50 border-green-200' : 'bg-gray-50'}`}>

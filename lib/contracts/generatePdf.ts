@@ -4,7 +4,8 @@ import type { DocumentBrand } from '@/lib/org-brand'
 import {
   contractShingleFieldLabel,
   contractShingleLabel,
-  CONTINGENCY_TERMS,
+  contingencyTerms,
+  DEFAULT_AGREEMENT_NAME,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
@@ -93,7 +94,7 @@ function wrapText(doc: jsPDF, text: string, maxWidth: number): string[] {
   return lines
 }
 
-function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): Buffer {
+function generateContingencyPdf(contract: ContractData, brand: DocumentBrand, installName: string): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
   const pageWidth = 612
   const pageHeight = 792
@@ -161,7 +162,7 @@ function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): B
   doc.line(margin, y, pageWidth - margin, y)
   y += 12
   doc.setFont('helvetica', 'normal')
-  for (const term of CONTINGENCY_TERMS) addWrapped(term)
+  for (const term of contingencyTerms(installName)) addWrapped(term)
   y += 8
 
   doc.setFont('helvetica', 'bold')
@@ -358,9 +359,17 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
 
 /** Clause wording (lib/contracts/terms.ts) still names the original company; per-company templates are slice 2b (docs/multi-company-plan.md). */
 /** `timeZone`: the company's (lib/org-time-zone.ts) — dates the Notice of Cancellation deadline. */
-export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, timeZone: string): Promise<Buffer> {
+/**
+ * `agreementName`: the company's name for its installation agreement as this document carries it (`contractDocumentTitle`,
+ * frozen by the envelope; for a contingency, the company's current word, which its terms name as the "final" agreement).
+ * The default name prints exactly what was always printed (golden hashes); a renamed agreement is named on the cover and in
+ * the PDF's title.
+ */
+export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, timeZone: string, opts: { agreementName?: string } = {}): Promise<Buffer> {
+  const agreementName = opts.agreementName?.trim() || DEFAULT_AGREEMENT_NAME
+  const renamed = agreementName !== DEFAULT_AGREEMENT_NAME
   if (contract.agreement_type === 'contingency') {
-    return generateContingencyPdf(contract, brand)
+    return generateContingencyPdf(contract, brand, agreementName)
   }
   if (contract.agreement_type === 'repair') {
     return generateRepairPdf(contract, brand)
@@ -396,6 +405,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   }
 
   // PAGE 1: Cover Page
+  if (renamed) doc.setProperties({ title: agreementName })
   doc.setFontSize(24)
   doc.setFont('helvetica', 'bold')
   doc.text(brand.legalNameUpper, pageWidth / 2, 200, { align: 'center' })
@@ -409,6 +419,11 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   doc.setFont('helvetica', 'bold')
   doc.rect(200, 340, 212, 50)
   doc.text('Order Form', pageWidth / 2, 375, { align: 'center' })
+  if (renamed) {
+    // The company's own name for this agreement, under the box (the default name never printed here).
+    doc.setFontSize(18)
+    doc.text(agreementName, pageWidth / 2, 425, { align: 'center' })
+  }
   
   addPageNumber()
 

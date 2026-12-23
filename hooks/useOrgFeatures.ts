@@ -182,6 +182,14 @@ export function useRoofingWord(initial?: ClientOrgProfile | null): <T extends st
   return (roofing, other) => roofingOr(profile, roofing, other)
 }
 
+/**
+ * The company's name for its main signed agreement (Settings → Quotes & signing → Agreement name; default "Installation
+ * Agreement"). Staff screens show the current word; customer documents keep the name they were sent under.
+ */
+export function useAgreementName(initial?: ClientOrgProfile | null): string {
+  return useOrgProfile(initial).terms.agreement
+}
+
 /** True for the roofing profile (and the original company, which resolves to it). Hide roofing-only fields with it. */
 export function useIsRoofingProfile(): boolean {
   return roofingOr(useOrgProfile(), true, false)

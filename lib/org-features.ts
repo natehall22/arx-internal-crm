@@ -302,12 +302,12 @@ export function parseOrgFeaturesPatch(body: unknown): { set: Partial<OrgFeatures
  * 202611270010 the column is missing and the plan is NULL (everything allowed). Throws on any other read error.
  */
 let warnedNoPlanColumn = false
-export async function readOrgFeatureSettings(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
+export async function readOrgFeatureSettings(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; terms?: unknown; entitlements: unknown }> {
   return oncePerRequest(client, `features|${orgId}`, () => readOrgFeatureSettingsRow(client, orgId))
 }
 
-async function readOrgFeatureSettingsRow(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
-  const base = 'features:settings->features, profile:settings->profile'
+async function readOrgFeatureSettingsRow(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; terms?: unknown; entitlements: unknown }> {
+  const base = 'features:settings->features, profile:settings->profile, terms:settings->terms'
   let res = await client.from('orgs').select(`${base}, entitlements:plan_entitlements`).eq('id', orgId).maybeSingle()
   if (isMissingColumn(res.error, 'plan_entitlements')) {
     if (!warnedNoPlanColumn) {
@@ -317,9 +317,11 @@ async function readOrgFeatureSettingsRow(client: SupabaseClient, orgId: string):
     res = await client.from('orgs').select(base).eq('id', orgId).maybeSingle()
   }
   if (res.error) throw res.error
-  const row = (res.data ?? {}) as { features?: unknown; profile?: unknown; entitlements?: unknown }
+  const row = (res.data ?? {}) as { features?: unknown; profile?: unknown; terms?: unknown; entitlements?: unknown }
   const entitlements = row.entitlements ?? null
-  return row.profile == null ? { features: row.features ?? {}, entitlements } : { features: row.features ?? {}, profile: row.profile, entitlements }
+  // The company's own words (lib/org-profile.ts companyTerms); absent when nothing is stored, so the result is unchanged.
+  const terms = row.terms == null ? {} : { terms: row.terms }
+  return row.profile == null ? { features: row.features ?? {}, ...terms, entitlements } : { features: row.features ?? {}, profile: row.profile, ...terms, entitlements }
 }
 
 /** Load an org's plan (`orgs.plan_entitlements` resolved: every feature true/false). Throws on a read error (callers decide). */

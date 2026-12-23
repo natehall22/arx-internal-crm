@@ -62,6 +62,37 @@ function asObject(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
+/**
+ * Words a company sets for itself, on top of its profile (`orgs.settings.terms`, one flat key per word, written only by
+ * `/api/admin/settings` type 'agreement_name' through mergeOrgSettings path ['terms']). Only `agreement` for now.
+ * A stored value that fails `cleanAgreementName` is ignored (the profile word is used).
+ */
+export const COMPANY_TERMS_SETTINGS_KEY = 'terms'
+export const AGREEMENT_NAME_MIN = 3
+export const AGREEMENT_NAME_MAX = 40
+
+/**
+ * Validate an agreement name: trimmed, inner spaces collapsed, 3–40 characters, plain text (letters, digits, spaces and
+ * & ' ’ - . , ( ) /). null = not acceptable. It lands in PDFs, email subjects and HTML, so nothing else is allowed.
+ */
+export function cleanAgreementName(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const s = v.replace(/\s+/g, ' ').trim()
+  if (s.length < AGREEMENT_NAME_MIN || s.length > AGREEMENT_NAME_MAX) return null
+  if (!/^[A-Za-z0-9 &'’.,()\/-]+$/.test(s) || !/[A-Za-z]/.test(s)) return null
+  return s
+}
+
+function companyTerms(s: Record<string, unknown>): Partial<Terms> {
+  const name = cleanAgreementName(asObject(s[COMPANY_TERMS_SETTINGS_KEY]).agreement)
+  return name ? { agreement: name } : {}
+}
+
+/** The company renamed its agreement (anything but the default word). Used where the default keeps an older wording. */
+export function hasCustomAgreementName(profile: Pick<ResolvedOrgProfile, 'terms'> | null | undefined): boolean {
+  return t(profile, 'agreement') !== BASE_TERMS.agreement
+}
+
 /** Pure: profile defaults + the company's own settings (`orgs.settings`, whole object) + the plan (`orgs.plan_entitlements`, see lib/org-features.ts). */
 export function resolveOrgProfile(settings: unknown, entitlements?: unknown): ResolvedOrgProfile {
   const s = asObject(settings)
@@ -78,7 +109,7 @@ export function resolveOrgProfile(settings: unknown, entitlements?: unknown): Re
     unknownStoredId: storedRaw !== null && storedRaw !== id ? storedRaw : null,
     // Always the whole-settings form so the profile is applied even when the company saved no switch yet.
     features: resolveOrgFeatures({ features: asObject(s.features), profile: s[ORG_PROFILE_SETTINGS_KEY] ?? null }, entitlements),
-    terms: { ...BASE_TERMS, ...p.terms },
+    terms: { ...BASE_TERMS, ...p.terms, ...companyTerms(s) },
     nav: p.nav,
     today: p.today,
     pricebook: p.pricebook,
@@ -236,7 +267,10 @@ export function coerceClientOrgProfile(v: unknown): ClientOrgProfile {
   const o = asObject(v)
   const id = storedProfileId({ profile: { id: o.id } })
   // Words / lists always come from this build's definition of that id, so a stale or tampered payload can't inject text.
-  return clientOrgProfile(resolveOrgProfile(id === DEFAULT_INDUSTRY_PROFILE ? {} : { profile: { id } }))
+  // The one company-set word (agreement) is carried only when it passes the same check the save uses.
+  const own = cleanAgreementName(asObject(o.terms).agreement)
+  const terms = own ? { [COMPANY_TERMS_SETTINGS_KEY]: { agreement: own } } : {}
+  return clientOrgProfile(resolveOrgProfile(id === DEFAULT_INDUSTRY_PROFILE ? terms : { profile: { id }, ...terms }))
 }
 
 /* ------------------------------------------------------------------------ *

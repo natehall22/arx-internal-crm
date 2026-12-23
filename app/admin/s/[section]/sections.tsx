@@ -13,6 +13,7 @@ import ReportLinksCard from '@/components/admin/ReportLinksCard'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
 import ProposalContentCard from '@/components/admin/ProposalContentCard'
+import AgreementNameCard from '@/components/admin/AgreementNameCard'
 import QuickBooksActivityCard from '@/components/admin/QuickBooksActivityCard'
 import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
@@ -122,6 +123,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       { anchor: 'price-lock', render: () => <QuotePriceLockCard /> },
       { anchor: 'margin-travel', render: () => <QuoteMarginCard /> },
       { anchor: 'signing', render: () => <SigningSettingsCard /> },
+      { anchor: 'agreement-name', render: ({ orgProfile }) => <AgreementNameCard initialName={orgProfile.terms.agreement} /> },
       { anchor: 'report-links', render: () => <ReportLinksCard /> },
     ],
   },

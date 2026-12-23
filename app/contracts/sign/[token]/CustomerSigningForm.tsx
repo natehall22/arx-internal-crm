@@ -9,7 +9,9 @@ import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
-  CONTINGENCY_TERMS,
+  agreementTitle,
+  contingencyTerms,
+  DEFAULT_AGREEMENT_NAME,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
   installationAcknowledgements,
@@ -57,25 +59,25 @@ interface CustomerSigningFormProps {
   token: string
   /** Company identity (letterhead spellings) — loaded server-side from the contract's org. */
   brand: DocumentBrand
-  /** Installation Agreement Notice of Cancellation, computed server-side as if signed now (the same rule as the PDF). */
+  /** The installation agreement's Notice of Cancellation, computed server-side as if signed now (the same rule as the PDF). */
   cancellationNotice: CancellationNotice
   /** The e-sign notice, when the company's consent step is on (null/absent = the page is exactly as it always was). */
   consent?: ConsentDisclosure | null
   /** Show "I can't sign this" (the company's decline switch). */
   declineEnabled?: boolean
+  /** The document's title (lib/signing/envelope.ts contractDocumentTitle: the company's agreement name, frozen once sent). */
+  agreementLabel?: string
+  /** The company's word for its installation agreement (a contingency names it as the "final" agreement). */
+  installName?: string
 }
 
-export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title, installName = DEFAULT_AGREEMENT_NAME }: CustomerSigningFormProps) {
   useSigningBeacon('contract', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
   const isContingency = contract.agreement_type === 'contingency'
   const isRepair = contract.agreement_type === 'repair'
-  const agreementLabel = isContingency
-    ? 'Insurance Contingency Agreement'
-    : isRepair
-      ? 'Repair Agreement'
-      : 'Installation Agreement'
+  const agreementLabel = title || agreementTitle(contract.agreement_type)
   const [preferredContact, setPreferredContact] = useState<'phone' | 'email'>('phone')
   const [printName, setPrintName] = useState('')
   const [signature, setSignature] = useState<string | null>(null)
@@ -381,7 +383,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
               <section>
                 <h2 className="text-lg font-bold text-black border-b pb-2 mb-4">Contingency Summary</h2>
                 <div className="p-4 bg-amber-50 rounded-lg text-sm text-black">
-                  This agreement does not start construction, order materials, or set the final project price. A final Installation Agreement is required before work begins.
+                  This agreement does not start construction, order materials, or set the final project price. A final {installName} is required before work begins.
                 </div>
                 {contract.notes && (
                   <div className="mt-3 text-sm">
@@ -415,7 +417,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                   className="mt-4 p-4 bg-gray-50 rounded-lg max-h-96 overflow-y-auto text-base leading-relaxed text-[#2c2c2a] space-y-3"
                 >
                   {isContingency || isRepair ? (
-                    (isContingency ? CONTINGENCY_TERMS : REPAIR_TERMS).map((term) => <p key={term}>{term}</p>)
+                    (isContingency ? contingencyTerms(installName) : REPAIR_TERMS).map((term) => <p key={term}>{term}</p>)
                   ) : (
                     INSTALLATION_TERMS.map((section) => (
                       <div key={section.title} className="space-y-1">

@@ -1,6 +1,7 @@
 'use client'
 
-import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useAgreementName, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { agreementTitleInLabel } from '@/lib/contracts/terms'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import Link from 'next/link'
 
@@ -20,6 +21,7 @@ type LinkJob = {
 export default function JobQuickLinks({ job, orgProfile = null }: { job: LinkJob; orgProfile?: ClientOrgProfile | null }) {
   // The job page passes its server-resolved profile so the first paint says the company's word, not roofing's.
   const rw = useRoofingWord(orgProfile)
+  const agreementName = useAgreementName(orgProfile)
   const row = 'flex min-h-[44px] items-center justify-between rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50'
   const agreement = job.installation_agreement?.status === 'completed' ? job.installation_agreement : null
   return (
@@ -31,7 +33,7 @@ export default function JobQuickLinks({ job, orgProfile = null }: { job: LinkJob
       ) : null}
       {agreement?.pdf_url ? (
         <a className={row} href={filesDocHref(null, agreement.pdf_url) ?? undefined} target="_blank" rel="noopener noreferrer">
-          {agreement.agreement_type === 'repair' ? 'Repair agreement' : 'Installation agreement'} <span aria-hidden>↗</span>
+          {agreementTitleInLabel(agreement.agreement_type, agreementName)} <span aria-hidden>↗</span>
         </a>
       ) : null}
       {job.roof_report?.pdf_generated_at ? (

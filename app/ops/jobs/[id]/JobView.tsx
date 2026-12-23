@@ -160,7 +160,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const jobProposalId = await resolveJobProposalId(admin, profile.org_id, jobRes.data)
   const resolvedOppId = await resolveJobOpportunityId(admin, profile.org_id, jobProposalId, jobRes.data.project_id ?? null, jobRes.data.address_text ?? null)
   const saleContracts = await findJobSaleContracts(admin, profile.org_id, { proposalId: jobProposalId, opportunityId: resolvedOppId })
-  // The "View Installation Agreement" link: the newest signed sale agreement (a split deal's later one).
+  // The "View <agreement name>" link: the newest signed sale agreement (a split deal's later one).
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
   const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = newestSaleContract
     ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType }

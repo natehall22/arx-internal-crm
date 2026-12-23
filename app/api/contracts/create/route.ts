@@ -10,7 +10,7 @@ import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
-import { builtInContractsAvailable, loadOrgProfileStrict } from '@/lib/org-profile'
+import { builtInContractsAvailable, loadOrgProfileStrict, t } from '@/lib/org-profile'
 import {
   saveDealSaleCredit,
   loadDealSaleCredit,
@@ -20,7 +20,7 @@ import {
   type SaleCreditChange,
 } from '@/lib/deal-sale-credit'
 import { isSuperAdmin } from '@/lib/super-admin'
-import { cleanRoofColor } from '@/lib/contracts/terms'
+import { agreementTitle, cleanRoofColor } from '@/lib/contracts/terms'
 import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { newSigningTokenColumns } from '@/lib/signing-tokens'
@@ -109,12 +109,8 @@ export async function POST(request: NextRequest) {
       safeAgreementType === 'contingency' || safeAgreementType === 'repair'
         ? null
         : (additionalProducts || null)
-    const agreementLabel =
-      safeAgreementType === 'contingency'
-        ? 'Insurance Contingency Agreement'
-        : safeAgreementType === 'repair'
-          ? 'Repair Agreement'
-          : 'Installation Agreement'
+    // The company's current name for its agreement (Settings → Quotes & signing); the envelope made on send freezes it.
+    const agreementLabel = agreementTitle(safeAgreementType, t(orgProfile.profile, 'agreement'))
 
     const needsProjectPrice = safeAgreementType === 'installation' || safeAgreementType === 'repair'
     if (!customerName || !projectAddress || (needsProjectPrice && !safeProjectCost)) {
@@ -318,6 +314,7 @@ export async function POST(request: NextRequest) {
             isContingency: safeAgreementType === 'contingency',
             projectCost: safeProjectCost,
             repName,
+            installName: t(orgProfile.profile, 'agreement'),
           })
         : null
       const provider = await getSigningProvider(supabase, profile.org_id, 'contract')
