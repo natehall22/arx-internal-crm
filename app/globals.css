@@ -579,3 +579,6 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
   :root[data-look="themed"]:not([data-look-shape="soft"]):not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
   :root[data-look="themed"]:not([data-look-shape="soft"]):not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):is(button, a):hover { filter: brightness(0.95); }
 }
+
+/* Color coding: a warning pill carries a mark, so amber never passes for Sold's gold (lib/color-code.ts). */
+.cc-warn::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; margin-right: 0.3em; }

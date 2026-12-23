@@ -912,7 +912,7 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Jobs by stage',
     states: [{ name: 'ops-preset', run: async (p) => {
-      await p.getByText('Material Ordering').waitFor()
+      await p.getByText('Ordering materials').waitFor()
       await p.getByText('Jobs to schedule').waitFor()
       const text = await p.locator('main, body').first().innerText()
       if (/\$\s?\d/.test(text)) throw new Error('ops dashboard shows a dollar amount')

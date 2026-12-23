@@ -1,5 +1,6 @@
 'use client'
 
+import { seriesColor } from '@/lib/color-code'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   LineChart,
@@ -607,9 +608,9 @@ export default function CoachingClient({
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line type="monotone" dataKey="sets" stroke="#f97316" strokeWidth={2} dot={{ r: 3 }} name="Sets" />
-                  <Line type="monotone" dataKey="sits" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} name="Sits" />
-                  <Line type="monotone" dataKey="sales" stroke="#22c55e" strokeWidth={2} dot={{ r: 3 }} name="Sales" />
+                  <Line type="monotone" dataKey="sets" stroke={seriesColor(0)} strokeWidth={2} dot={{ r: 3 }} name="Sets" />
+                  <Line type="monotone" dataKey="sits" stroke={seriesColor(1)} strokeWidth={2} dot={{ r: 3 }} name="Sits" />
+                  <Line type="monotone" dataKey="sales" stroke={seriesColor(2)} strokeWidth={2} dot={{ r: 3 }} name="Sales" />
                 </LineChart>
               </ResponsiveContainer>
             )}

@@ -23,7 +23,8 @@ describe('dark mode colors', () => {
   })
 
   it('every tinted or neutral background has a dark value that carries its own text', () => {
-    for (const bg of TOKENS.filter((x) => x.role === 'b')) {
+    // Color-coding tokens pair with their own ink: lib/__tests__/color-code.test.ts.
+    for (const bg of TOKENS.filter((x) => x.role === 'b' && x.family !== 'cc')) {
       const hue = bg.family === 'brand' || ['white', 'surface', 'gray', 'slate', 'zinc', 'neutral', 'stone'].includes(bg.family) ? null : bg.family
       for (const c of [DARK.ink, DARK.ink2]) expect([bg.family, bg.shade, contrast(c, bg.dark) >= 4.5]).toEqual([bg.family, bg.shade, true])
       if (hue) {

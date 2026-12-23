@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useSubWords } from '@/hooks/useSubWords'
 import BackLink from '@/components/BackLink'
 import { useState } from 'react'
@@ -54,16 +55,6 @@ interface StatusHistory {
   new_status: string
   created_at: string
   changed_by_user?: { full_name: string } | null
-}
-
-const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  assigned: 'bg-blue-100 text-blue-800',
-  scheduled: 'bg-purple-100 text-purple-800',
-  in_progress: 'bg-brand-100 text-brand-900',
-  completed: 'bg-green-100 text-green-800',
-  cancelled: 'bg-gray-100 text-gray-800',
-  on_hold: 'bg-orange-100 text-orange-800',
 }
 
 const priorityLabels: Record<string, { label: string; color: string }> = {
@@ -172,7 +163,7 @@ export default function WorkOrderDetailClient({
                 <div>
                   <div className="flex items-center gap-3 mb-2">
                     <span className="text-sm font-mono text-gray-700">{workOrder.work_order_number}</span>
-                    <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[workOrder.status]}`}>
+                    <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusPillClass('work_order', workOrder.status)}`}>
                       {workOrder.status.replace('_', ' ')}
                     </span>
                     <span className={`text-sm font-medium ${priority.color}`}>

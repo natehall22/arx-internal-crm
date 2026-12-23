@@ -11,6 +11,7 @@
  */
 import colors from 'tailwindcss/colors'
 
+import { HUES as CODE_HUES, HUE_KEYS as CODE_HUE_KEYS } from './color-code'
 import { contrast, mix } from './company-look'
 import { tokenName } from './token-name'
 
@@ -89,6 +90,15 @@ function buildTokens(): Token[] {
     add('l', f, '300', palette[f]['300'], mix(DARK.tint, palette[f]['500'], 0.55))
   }
   for (const s of ['50', '100', '200'] as const) add('l', 'brand', s, BRAND[Number(s) as 50], mix(DARK.tint, DARK.gold, 0.4))
+  // Color coding (lib/color-code.ts owns the values): bg-cc-<hue>, text-cc-<hue>, border-cc-<hue> and their -solid.
+  for (const h of CODE_HUE_KEYS) {
+    const { light, dark } = CODE_HUES[h]
+    add('b', 'cc', h, light.fill, dark.fill)
+    add('b', 'cc', `${h}-solid`, light.solid, dark.solid)
+    add('t', 'cc', h, light.ink, dark.ink)
+    add('l', 'cc', h, light.line, dark.line)
+    add('l', 'cc', `${h}-solid`, light.solid, dark.solid)
+  }
   return out
 }
 
