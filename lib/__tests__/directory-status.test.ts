@@ -32,9 +32,14 @@ const db = () =>
     ],
     sub_contractors: [{ id: CREW, org_id: ORG, company_name: 'Peak', tracks_time: true, active: true }],
     crew_members: [{ org_id: ORG, sub_id: CREW, user_id: TECH }],
+    work_orders: [
+      { id: 'w1', org_id: ORG, assigned_sub_id: CREW, job_id: 'j1', title: 'Today job', address: '1 A St', scheduled_date: '2026-11-03', scheduled_time_start: '07:00:00', status: 'scheduled' },
+      { id: 'w2', org_id: ORG, assigned_sub_id: CREW, job_id: 'j2', title: 'Two day job', address: '2 B St', scheduled_date: '2026-11-02', install_days: 2, status: 'in_progress' },
+      { id: 'w3', org_id: ORG, assigned_sub_id: CREW, job_id: 'j3', title: 'Yesterday only', address: '3 C St', scheduled_date: '2026-11-02', install_days: 1, status: 'scheduled' },
+    ],
   }).client as never
 
-const profileOf = (client: never, me: string, role: string, id: string) => loadTeamProfile(client, { authUser: { id: me }, profile: { id: me, org_id: ORG, role } }, id)
+const profileOf = (client: never, me: string, role: string, id: string) => loadTeamProfile(client, { authUser: { id: me }, profile: { id: me, org_id: ORG, role } }, id, new Date('2026-11-03T17:00:00Z'))
 
 it('the list, the profile and the crew panel say the same', async () => {
   const client = db()
@@ -43,6 +48,14 @@ it('the list, the profile and the crew panel say the same', async () => {
   const crew = (await profileOf(client, ME, 'owner', `crew:${CREW}`))!
   expect([list[`staff:${TECH}`].status.text, person.presence!.text, crew.crew!.members[0].status!.text]).toEqual([status.text, status.text, status.text])
   expect(person.hours).toBe('31.0 h')
+})
+
+it('a crew member’s Today is the crew’s Today, the second day of a two-day job included', async () => {
+  const client = db()
+  const person = (await profileOf(client, ME, 'owner', `staff:${TECH}`))!
+  const crew = (await profileOf(client, ME, 'owner', `crew:${CREW}`))!
+  expect(person.schedule).toEqual(crew.schedule)
+  expect(person.schedule!.map((s) => s.what).sort()).toEqual(['Today job', 'Two day job'])
 })
 
 it('your own card holds your own number: none saved stays empty, whatever anyone else has', async () => {

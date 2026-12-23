@@ -251,6 +251,7 @@ const SCREENS: Screen[] = [
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.waitForSelector('text=ABC Supply'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No match') } },
       { name: 'chip-suppliers', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: 'Suppliers 1', exact: true }).click(); await p.waitForSelector('text=ABC Supply') } },
+      { name: 'ask-for-number', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
       { name: 'profile', run: async (p) => { await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.getByRole('button', { name: 'See all 7 deals' }).click(); await p.waitForSelector('[role=dialog] >> text=Frank Ruiz'); if (!p.url().includes('open=staff')) throw new Error('the panel must be in the address') } },
     ] },
   { name: 'team-page-field', path: '/dev-harness/team-page-field', ready: 'text=Peak Crew',

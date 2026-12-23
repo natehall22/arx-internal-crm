@@ -35,8 +35,14 @@ const STATUS: Record<string, { status: TeamStatus; hours: string | null }> = {
 
 /** A field role's page: everyone's contact and status, no hours, and only the lists a field role gets. */
 export const HARNESS_FIELD_DIRECTORY: Directory = { customersLink: false, failed: [], entries: HARNESS_DIRECTORY.entries.filter((e) => e.kind === 'staff' || e.kind === 'crew' || e.kind === 'sub') }
+/** A setter also gets referral partners (their permission), with numbers another rep holds hidden. */
+export const HARNESS_SETTER_DIRECTORY: Directory = { customersLink: false, failed: [], entries: HARNESS_DIRECTORY.entries.filter((e) => e.kind !== 'supplier' && e.kind !== 'builder') }
 export const HARNESS_DIRECTORY_STATUSES = STATUS
 export const HARNESS_FIELD_STATUSES = Object.fromEntries(Object.entries(STATUS).map(([id, s]) => [id, { ...s, hours: null }]))
+
+/** The crew's work today: its card and each member's card show the same rows (one query on the server). */
+const crewDay = (field: boolean): TeamProfile['schedule'] => [{ time: '7:00 AM', what: field ? 'Job' : 'Job 26-0040 roof replacement', where: field ? null : '418 Oak Hollow Dr, Kannapolis NC', href: field ? null : '/ops/jobs/j1' }]
+const CREW_MEMBERS = ['staff:u3', 'staff:u4']
 
 const CUSTOMERS = ['Ashley Gaines', 'A homeowner with a very long name indeed', 'Brian Okafor', 'Carla Mendes', 'Derek Shah', 'Elena Park', 'Frank Ruiz']
 
@@ -47,14 +53,14 @@ export function harnessProfile(id: string, viewer: 'owner' | 'field' | 'self' = 
   const self = viewer === 'self'
   const out: TeamProfile = { entry, self, presence: null, hours: null, schedule: null, numbers: null, deals: null, activity: null, crew: null, admin: null, mine: null }
   if (entry.kind === 'crew') {
-    out.schedule = [{ time: '7:00 AM', what: field ? 'Job' : 'Job 26-0040 roof replacement', where: field ? null : '418 Oak Hollow Dr, Kannapolis NC', href: field ? null : '/ops/jobs/j1' }]
-    out.crew = { members: ['staff:u3', 'staff:u4'].map((m) => ({ name: HARNESS_DIRECTORY.entries.find((e) => e.id === m)!.name, status: STATUS[m].status, hours: field ? null : STATUS[m].hours })), photos: field ? null : [] }
+    out.schedule = crewDay(field)
+    out.crew = { members: CREW_MEMBERS.map((m) => ({ name: HARNESS_DIRECTORY.entries.find((e) => e.id === m)!.name, status: STATUS[m].status, hours: field ? null : STATUS[m].hours })), photos: field ? null : [] }
   }
   if (entry.kind !== 'staff') return out
   out.presence = STATUS[entry.id]?.status ?? null
   // A field tech sees no hours, their own included (hours are payroll admins only).
   out.hours = field || (self && entry.detail === 'Field Tech') ? null : (STATUS[entry.id]?.hours ?? null)
-  out.schedule = entry.id === 'staff:u1' ? [{ time: '2:00 PM', what: 'Appointment', where: field ? null : '1001 Lyerly Ridge Rd NW, Concord NC 28027', href: null }] : []
+  out.schedule = CREW_MEMBERS.includes(entry.id) ? crewDay(field) : entry.id === 'staff:u1' ? [{ time: '2:00 PM', what: 'Appointment', where: field ? null : '1001 Lyerly Ridge Rd NW, Concord NC 28027', href: null }] : []
   if (self) out.mine = { phone: entry.phone ?? '' }
   if (field || self) return out
   out.numbers = { doors: 42, sits: 6, sales: 2 }

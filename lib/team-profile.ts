@@ -7,6 +7,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf } from '@/lib/category-scope'
+import { addDaysYmd } from '@/lib/service-plans'
+import { tradeHoursOn } from '@/lib/dispatch'
 import { hmLabel } from '@/lib/checkup-booking'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -125,7 +127,8 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
     const today = ymdInZone(now, zone)
     const day = zonedDayBounds('appointments', today, today, zone)
     const crewIds = crewCard ? [recordId] : Array.from(new Set(members.map((m) => String(m.sub_id))))
-    const workQuery = () => db.from('work_orders').select('id, job_id, title, work_order_number, address, scheduled_time_start, status, assigned_user_id, assigned_sub_id').eq('scheduled_date', today).neq('status', 'cancelled').limit(50)
+    // Started yesterday too: a crew booking can run two days (the Today screen's rule, `tradeHoursOn`, decides which days).
+    const workQuery = () => db.from('work_orders').select('id, job_id, title, work_order_number, address, scheduled_date, install_days, scheduled_time_start, status, assigned_user_id, assigned_sub_id').gte('scheduled_date', addDaysYmd(today, -1)).lte('scheduled_date', today).neq('status', 'cancelled').limit(50)
     const [appts, mine, crewWork]: Row[][] = await Promise.all([
       person
         ? db.from('scheduled_appointments').select('id, scheduled_for, address_text').eq('closer_user_id', recordId).in('status', ['scheduled', 'completed']).gte('scheduled_for', day.start).lte('scheduled_for', day.end).order('scheduled_for').limit(50).then(rowsOf)
@@ -133,7 +136,8 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
       person ? workQuery().eq('assigned_user_id', recordId).then(rowsOf) : Promise.resolve([] as Row[]),
       crewIds.length ? workQuery().in('assigned_sub_id', crewIds).then(rowsOf) : Promise.resolve([] as Row[]),
     ])
-    const work = new Map([...mine, ...crewWork].map((w) => [String(w.id), w]))
+    const onToday = (w: Row) => w.scheduled_date === today || tradeHoursOn(String(w.scheduled_date), w.install_days, today) > 0
+    const work = new Map([...mine, ...crewWork].filter(onToday).map((w) => [String(w.id), w]))
     const items: Array<ScheduleItem & { sort: string }> = [
       ...appts.map((a) => {
         const sort = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(String(a.scheduled_for)))

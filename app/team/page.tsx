@@ -3,7 +3,6 @@ export const dynamic = 'force-dynamic'
 import { notFound } from 'next/navigation'
 
 import TeamDirectory from '@/components/team/TeamDirectory'
-import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
@@ -31,11 +30,8 @@ export default async function TeamPage() {
     return null
   })
 
-  const count = directory.entries.length
-
   return (
     <PageShell width="detail">
-      <PageHeader title="Directory" className="pb-0" meta={<span className="text-gray-700">{count} {count === 1 ? 'contact' : 'contacts'}</span>} />
       <TeamDirectory directory={directory} statuses={cardStatuses(presence)} />
     </PageShell>
   )

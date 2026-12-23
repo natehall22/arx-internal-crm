@@ -297,7 +297,7 @@ export function TeamProfilePanel({ id, entry, onClose, onOpen, guard }: { id: st
 
   const data = load.state === 'ready' && load.data.entry.id === id ? load.data : null
   return (
-    <SidePanel open={!!id} onClose={onClose} title={<span className="sr-only">{entry?.name ?? data?.entry.name ?? 'Profile'}</span>} guard={guard} recordKey={id ?? undefined} returnFocusSelector={id ? `[data-card="${id}"]` : undefined}>
+    <SidePanel open={!!id} onClose={onClose} title={entry?.name ?? data?.entry.name ?? 'Profile'} floatingClose guard={guard} recordKey={id ?? undefined} returnFocusSelector={id ? `[data-card="${id}"]` : undefined}>
       {data ? (
         <Details
           key={data.entry.id}
