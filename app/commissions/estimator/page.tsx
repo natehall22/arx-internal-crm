@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import BackLink from '@/components/BackLink'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { roofingOr, t } from '@/lib/org-profile'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
@@ -72,57 +71,31 @@ export default function CommissionEstimatorPage() {
     calculateEstimate()
   }, [personalSales, compPlan, selectedAdders, adders, currentUser])
 
+  const [loadError, setLoadError] = useState(false)
+
+  // Own role + comp plan from GET /api/user/comp-plan (the browser holds no database session).
   const loadData = async () => {
-    const supabase = createClientBrowser()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
+    setLoadError(false)
+    let planRes: Response
+    try {
+      planRes = await fetch('/api/user/comp-plan', { cache: 'no-store' })
+    } catch {
+      setLoadError(true)
+      setLoading(false)
+      return
+    }
+    if (planRes.status === 401) {
       router.push('/login')
       return
     }
-
-    const { data: profile } = await supabase
-      .from('users')
-      .select('id, org_id, role, full_name, manager_user_id')
-      .eq('id', user.id)
-      .single()
-
-    if (!profile) {
-      router.push('/dashboard')
+    const planBody = (await planRes.json().catch(() => null)) as { role?: string | null; hasCompPlan?: boolean; compPlan?: CompPlan | null } | null
+    if (!planRes.ok || !planBody) {
+      setLoadError(true)
+      setLoading(false)
       return
     }
-
-    setCurrentUser(profile)
-    const todayStr = new Date().toISOString().split('T')[0]
-
-    // Get user's comp plan
-    const { data: userCompPlan } = await supabase
-      .from('user_comp_plans')
-      .select('*, comp_plans(*)')
-      .eq('user_id', user.id)
-      .eq('org_id', profile.org_id)
-      .lte('effective_from', todayStr)
-      .or(`effective_to.is.null,effective_to.gte.${todayStr}`)
-      .order('effective_from', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    const assignedPlan = userCompPlan?.comp_plans as any
-    if (assignedPlan && assignedPlan.is_active !== false) {
-      setCompPlan(userCompPlan.comp_plans as CompPlan)
-    } else {
-      // Try to get default plan
-      const { data: defaultPlan } = await supabase
-        .from('comp_plans')
-        .select('*')
-        .eq('org_id', profile.org_id)
-        .eq('is_default', true)
-        .eq('is_active', true)
-        .single()
-
-      if (defaultPlan) {
-        setCompPlan(defaultPlan as CompPlan)
-      }
-    }
+    setCurrentUser({ role: planBody.role ?? null })
+    if (planBody.hasCompPlan && planBody.compPlan) setCompPlan(planBody.compPlan)
 
     // Load adders for commission calculation
     const adderRes = await fetch('/api/commissions/estimator-adders').then((r) => (r.ok ? r.json() : { adders: [] })).catch(() => ({ adders: [] }))
@@ -245,6 +218,20 @@ export default function CommissionEstimatorPage() {
         <Nav />
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
+        </div>
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Nav />
+        <div className="mx-auto max-w-lg px-4 py-10 text-center" role="alert">
+          <p className="text-base text-gray-900">Could not load your commission plan.</p>
+          <button type="button" onClick={() => { setLoading(true); void loadData() }} className="mt-4 min-h-[44px] rounded-ui border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
+            Try again
+          </button>
         </div>
       </div>
     )

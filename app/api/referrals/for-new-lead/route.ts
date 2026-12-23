@@ -7,6 +7,22 @@ import { createServiceClient } from '@/lib/supabase/service'
 export const dynamic = 'force-dynamic'
 
 /**
+ * GET — the company's default referral bonus (orgs.settings.referral_bonus), to prefill the new-lead form. Anyone signed in
+ * who can open the form; the company is the caller's own. (The form read it from the browser, which holds no database session.)
+ */
+export async function GET() {
+  let profile
+  try {
+    ;({ profile } = await requireAuthApi())
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  const { data } = await createServiceClient().from('orgs').select('referral_bonus:settings->referral_bonus').eq('id', profile.org_id).maybeSingle()
+  const raw = Number((data as { referral_bonus?: unknown } | null)?.referral_bonus)
+  return NextResponse.json({ defaultBonus: Number.isFinite(raw) && raw > 0 ? raw : null })
+}
+
+/**
  * Records the referral for a lead that was just created on the new-lead form. The browser used to find-or-create the referrer's
  * customer and insert the referral itself, using the referrer's phone / email it had searched up. That needs read access to
  * people who are not the setter's own work, so it now happens here with the service role: the form sends only WHO (type + id).

@@ -1077,7 +1077,7 @@
   "components/ops/SoldScopeCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 18
+    "radius": 13
   },
   "components/ops/SupplierOrdersCard.tsx": {
     "radius": 10

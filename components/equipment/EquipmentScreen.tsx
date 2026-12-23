@@ -682,9 +682,9 @@ async function uploadProblemPhoto(equipmentId: string, problemId: string, file: 
     const res = await fetch(`/api/equipment/${equipmentId}/photo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ problemId }) })
     if (!res.ok) return false
     const reg = (await res.json()) as { storagePath: string; bucket: string; signedUploadToken: string }
-    const [{ shrinkFileForUpload }, { createClientBrowser }] = await Promise.all([import('@/lib/photo-shrink'), import('@/lib/supabase/client')])
+    const [{ shrinkFileForUpload }, { uploadToSignedUrl }] = await Promise.all([import('@/lib/photo-shrink'), import('@/lib/supabase/client')])
     const blob = await shrinkFileForUpload(file)
-    const { error } = await createClientBrowser().storage.from(reg.bucket).uploadToSignedUrl(reg.storagePath, reg.signedUploadToken, blob, { contentType: blob.type || 'image/jpeg' })
+    const { error } = await uploadToSignedUrl(reg.bucket, reg.storagePath, reg.signedUploadToken, blob, { contentType: blob.type || 'image/jpeg' })
     return !error
   } catch {
     return false

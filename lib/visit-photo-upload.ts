@@ -5,7 +5,7 @@
  */
 import type { UploadSteps } from '@/lib/job-photo-queue'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 async function post(url: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -15,14 +15,13 @@ async function post(url: string, body: unknown): Promise<Record<string, unknown>
 }
 
 export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSteps {
-  const supabase = createClientBrowser()
   return {
     async register(_id, filename) {
       const b = await post(`${base}/register`, { filename, ...(photoTag ? { photo_tag: photoTag } : {}) })
       return { photoId: String(b.photoId), storagePath: String(b.storagePath), bucket: String(b.bucket), signedUploadToken: String(b.signedUploadToken) }
     },
     async upload(reg, blob, mime) {
-      const { error } = await supabase.storage.from(reg.bucket).uploadToSignedUrl(reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
+      const { error } = await uploadToSignedUrl(reg.bucket, reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
     },
     async finalize(_id, body) {

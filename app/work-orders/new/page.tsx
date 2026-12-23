@@ -60,8 +60,6 @@ export default async function NewWorkOrderPage({ searchParams }: PageProps) {
       projects={projectsRes.data || []}
       users={usersRes.data || []}
       subs={subsRes.data || []}
-      orgId={profile.org_id}
-      userId={profile.id}
       initialCustomerId={initialCustomerId}
       initialProjectId={initialProjectId}
       initialJobId={initialJobId}

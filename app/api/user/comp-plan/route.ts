@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
 
     const { data: profile } = await supabase
       .from('users')
-      .select('org_id')
+      .select('org_id, role')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -127,16 +127,18 @@ export async function GET(request: NextRequest) {
         .maybeSingle()
 
       if (!defaultPlan) {
-        return NextResponse.json({ hasCompPlan: false, compPlan: null })
+        return NextResponse.json({ hasCompPlan: false, compPlan: null, role: profile.role ?? null })
       }
 
       plan = defaultPlan
       assignment = null
     } else if (plan.is_active === false) {
-      return NextResponse.json({ hasCompPlan: false, compPlan: null, reason: 'inactive' })
+      return NextResponse.json({ hasCompPlan: false, compPlan: null, reason: 'inactive', role: profile.role ?? null })
     }
 
     return NextResponse.json({
+      // The caller's own role (the commission estimator picks setter / closer / manager wording and the manager override from it).
+      role: profile.role ?? null,
       hasCompPlan: true,
       compPlan: {
         id: plan.id,
@@ -151,7 +153,9 @@ export async function GET(request: NextRequest) {
         hybrid_components: plan.hybrid_components || null,
         volume_bonuses: plan.volume_bonuses || [],
         is_manager_plan: plan.is_manager_plan || false,
-        personal_sales_enabled: plan.personal_sales_enabled || false,
+        // Blank = on, the same rule as the plan version copy (lib/comp-plan-version.ts); `|| false` turned 4 blank plans off.
+        personal_sales_enabled: plan.personal_sales_enabled !== false,
+        tiers: plan.tiers ?? null,
         // Legacy plan-tier overrides are not payroll-backed. Keep the response shape
         // temporarily for older clients, but make the fields explicitly inert.
         team_override_enabled: false,

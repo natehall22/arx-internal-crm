@@ -196,7 +196,10 @@ export async function PUT(request: NextRequest) {
     if (buffer_minutes !== undefined) updateData.buffer_minutes = buffer_minutes
     if (buffer_before !== undefined) updateData.buffer_before = buffer_before
     if (buffer_after !== undefined) updateData.buffer_after = buffer_after
-    if (priority !== undefined) updateData.priority = priority
+    if (priority !== undefined) {
+      if (!Number.isInteger(priority) || priority < 0 || priority > 10000) return NextResponse.json({ error: 'Priority must be a whole number' }, { status: 400 })
+      updateData.priority = priority
+    }
 
     const { error } = await adminClient
       .from('team_closer_queue')

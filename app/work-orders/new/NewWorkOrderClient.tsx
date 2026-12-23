@@ -3,11 +3,10 @@
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useSubWords } from '@/hooks/useSubWords'
 import BackLink from '@/components/BackLink'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
-import { createClientBrowser } from '@/lib/supabase/client'
 import { toast } from '@/components/ui/toast'
 
 interface Customer {
@@ -41,8 +40,6 @@ interface NewWorkOrderClientProps {
   projects: Project[]
   users: User[]
   subs: SubContractor[]
-  orgId: string
-  userId: string
   initialCustomerId?: string
   initialProjectId?: string
   initialJobId?: string
@@ -54,8 +51,6 @@ export default function NewWorkOrderClient({
   projects,
   users,
   subs,
-  orgId,
-  userId,
   initialCustomerId,
   initialProjectId,
   initialJobId,
@@ -64,6 +59,8 @@ export default function NewWorkOrderClient({
   const w = useSubWords()
   const router = useRouter()
   const [saving, setSaving] = useState(false)
+  // Armed before the first await: a double tap must not create two work orders.
+  const submittingRef = useRef(false)
 
   // Parse initial address
   const parseAddress = (addressText: string) => {
@@ -133,8 +130,6 @@ export default function NewWorkOrderClient({
 
   const [formData, setFormData] = useState(getInitialFormData)
 
-  const supabase = createClientBrowser()
-
   const handleCustomerChange = (customerId: string) => {
     setFormData(prev => ({ ...prev, customer_id: customerId, project_id: '' }))
     
@@ -199,55 +194,34 @@ export default function NewWorkOrderClient({
       return
     }
 
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSaving(true)
+    let created = false
 
     try {
-      const workOrderData: any = {
-        org_id: orgId,
-        created_by: userId,
-        work_order_type: formData.work_order_type,
-        priority: formData.priority,
-        title: formData.title,
-        description: formData.description || null,
-        scope_of_work: formData.scope_of_work || null,
-        customer_id: formData.customer_id || null,
-        project_id: formData.project_id || null,
-        job_id: formData.job_id || null,
-        address: formData.address || null,
-        city: formData.city || null,
-        state: formData.state || null,
-        zip: formData.zip || null,
-        scheduled_date: formData.scheduled_date || null,
-        estimated_hours: formData.estimated_hours ? parseFloat(formData.estimated_hours) : null,
-        materials: formData.materials.filter(m => m.name),
-        status: 'pending',
+      // One server route writes it (POST /api/work-orders: job-board gate, every id checked against this company).
+      const res = await fetch('/api/work-orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      })
+      const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string }
+      if (!res.ok || !body.id) {
+        toast.error(body.error || 'Failed to create work order')
+        return
       }
-
-      if (formData.assignee_type === 'user' && formData.assigned_user_id) {
-        workOrderData.assigned_user_id = formData.assigned_user_id
-        workOrderData.status = 'assigned'
-      } else if (formData.assignee_type === 'sub' && formData.assigned_sub_id) {
-        workOrderData.assigned_sub_id = formData.assigned_sub_id
-        workOrderData.status = 'assigned'
-      }
-
-      const { data: workOrder, error } = await supabase
-        .from('work_orders')
-        .insert(workOrderData)
-        .select()
-        .single()
-
-      if (error) throw error
-
-      // No in-app notification is written from the browser (security batch S3: notifications are server-only). The two inserts that
-      // were here named a `user_id` column the table does not have, so they never delivered anything.
-
-      router.replace(`/work-orders/${workOrder.id}`)
+      // Stays armed while the page moves on: a late second tap must not create another.
+      created = true
+      router.replace(`/work-orders/${body.id}`)
     } catch (error) {
       console.error('Error creating work order:', error)
-      toast.error('Failed to create work order')
+      toast.error('Failed to create work order. Check your connection and try again.')
     } finally {
-      setSaving(false)
+      if (!created) {
+        submittingRef.current = false
+        setSaving(false)
+      }
     }
   }
 
