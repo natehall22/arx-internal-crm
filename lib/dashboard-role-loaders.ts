@@ -29,6 +29,9 @@ import {
   type LeaderboardData,
   type ListData,
   type ListRow,
+  type ChartData,
+  type ChartSegment,
+  type DrillRow,
   type PerformanceData,
   type PulseData,
   type TileData,
@@ -36,6 +39,8 @@ import {
 import { loadFinancialPerformance } from '@/lib/financial-performance-server'
 import { loadTodaysCrews } from '@/lib/today-crews'
 import type { DashboardWindow } from '@/lib/dashboard-cards-server'
+import type { FilterSpan } from '@/lib/dashboard-filters'
+import { loadOrgTrades, orderedTrades, tradeLabel, MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -44,7 +49,7 @@ import type { ReportContext, ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { memberMonths, type PausePeriod } from '@/lib/service-packages'
 import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
-import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
+import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, loadVisitStatusRows, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { applyTodayProfile, loadOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
@@ -91,6 +96,41 @@ export type RoleCtx = {
   roleSettings?: DashboardRoleSettings
   /** Last week's Sunday 00:00 up to this moment's time last week, as instants in the company's zone (right on clock-change days). */
   lastWeekSoFar: () => { start: string; end: string }
+  /** The page filters (lib/dashboard-filters.ts). Absent / null = none. */
+  filters?: { division: { slug: string; label: string } | null; span: FilterSpan | null } | null
+  /** This card's window is the page filter's dates (it honors them and a date filter is on). */
+  datesFiltered?: (cardKey: string) => boolean
+  /** The job board's rows, each read once per page for every card that counts jobs (stages, progress, distribution). */
+  openJobs?: () => Promise<JobLite[]>
+  doneJobs?: () => Promise<JobLite[]>
+}
+
+/** A job as the chart cards and Jobs by stage need it. */
+export type JobLite = { id: string; job_number: string | null; status: string; job_type: string | null; address_text: string | null; scheduled_date: string | null; completed_at: string | null }
+/** Open jobs now (the board's open columns, cancelled and on hold never) and jobs finished in `days` (the page's dates, else this month). */
+export type JobsInPlay = { open: JobLite[]; done: JobLite[]; days: { from: string; to: string }; ownDates: boolean }
+const JOB_LITE_COLS = 'id, job_number, status, job_type, address_text, scheduled_date, completed_at'
+const OPEN_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress']
+const DONE_JOB_STATUSES = ['complete', 'collected']
+
+/** The company days the finished jobs are counted over: the page's dates, else this calendar month. */
+export function jobsDoneDays(win: DashboardWindow, span: FilterSpan | null): { from: string; to: string } {
+  return span ? { from: span.from, to: span.to } : { from: win.monthStart, to: win.monthEnd }
+}
+
+/** Open jobs on the board (up to 20,000, like Jobs by stage always read). Throws on a read error (a card says "Couldn't load"). */
+export async function loadOpenJobs(admin: SupabaseClient, orgId: string): Promise<JobLite[]> {
+  const db = orgDb(admin, orgId)
+  return readAll<JobLite>((from, to) => db.from('production_jobs').select(JOB_LITE_COLS).in('status', OPEN_JOB_STATUSES).order('id').range(from, to), 20000)
+}
+
+/** Jobs finished in the company days `span` covers (this month when none), as instants in the company's zone. */
+export async function loadDoneJobs(admin: SupabaseClient, orgId: string, win: DashboardWindow, span: FilterSpan | null): Promise<JobLite[]> {
+  const db = orgDb(admin, orgId)
+  const days = jobsDoneDays(win, span)
+  const fromIso = zonedInstant(days.from, '00:00', win.timeZone).toISOString()
+  const toIso = new Date(zonedInstant(addDaysYmd(days.to, 1), '00:00', win.timeZone).getTime() - 1).toISOString()
+  return readAll<JobLite>((from, to) => db.from('production_jobs').select(JOB_LITE_COLS).in('status', DONE_JOB_STATUSES).gte('completed_at', fromIso).lte('completed_at', toIso).order('id').range(from, to), 20000)
 }
 
 const ROW_CAP = 8
@@ -304,13 +344,20 @@ async function jobHours(ctx: RoleCtx, card: DashboardCard, goal: number | null):
 
 async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
   const db = orgDb(ctx.admin, ctx.orgId)
+  // Division (page filter): the job's trade slug (`job_type`); a job of several trades ("mixed") is in no single division.
+  const division = ctx.filters?.division?.slug ?? null
   if (measure === 'active') {
-    const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).eq('status', 'in_progress')
+    let q = db.from('production_jobs').select('id', { count: 'exact', head: true }).eq('status', 'in_progress')
+    if (division) q = q.eq('job_type', division)
+    const { count, error } = await q
     if (error) throw error
     return tile(card, goal, count ?? 0)
   }
   if (measure === 'backlog') {
-    const rows = await readAll<{ sale_amount: number | string | null }>((from, to) => db.from('production_jobs').select('sale_amount').in('status', ['sold', 'materials', 'scheduled']).order('id').range(from, to))
+    const rows = await readAll<{ sale_amount: number | string | null }>((from, to) => {
+      const q = db.from('production_jobs').select('sale_amount').in('status', ['sold', 'materials', 'scheduled'])
+      return (division ? q.eq('job_type', division) : q).order('id').range(from, to)
+    })
     const priced = rows.filter((r) => num(r.sale_amount) != null)
     const total = priced.reduce((t, r) => t + (num(r.sale_amount) ?? 0), 0)
     return tile(card, goal, Math.round(total), { sub: `${rows.length} job${rows.length === 1 ? '' : 's'} sold, not started${rows.length > priced.length ? ` · ${rows.length - priced.length} with no price` : ''}` })
@@ -777,37 +824,137 @@ async function needsYou(ctx: RoleCtx, card: DashboardCard): Promise<ListData> {
   return listCard(card, rows, live.reduce((t, q) => t + q.count, 0), 'Nothing needs you right now.')
 }
 
-/** The job board, counted (production_jobs; cancelled never counts). */
+/** The job board, counted (production_jobs; cancelled never counts). Division (page filter) = the job's trade slug (`job_type`). */
 async function jobsBoard(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
   const db = orgDb(ctx.admin, ctx.orgId)
+  const division = ctx.filters?.division?.slug ?? null
   if (measure === 'today') {
     // On today: starting today, or a crew booked over two calendar days that started yesterday (crewLastDay, the crew span rule).
     const yesterday = addDaysYmd(ctx.win.today, -1)
-    const { data, error } = await db.from('production_jobs').select('id, scheduled_date, install_days').in('scheduled_date', [yesterday, ctx.win.today]).in('status', ['scheduled', 'in_progress']).limit(2000)
+    let q = db.from('production_jobs').select('id, scheduled_date, install_days').in('scheduled_date', [yesterday, ctx.win.today]).in('status', ['scheduled', 'in_progress'])
+    if (division) q = q.eq('job_type', division)
+    const { data, error } = await q.limit(2000)
     if (error) throw error
     const on = ((data ?? []) as Array<{ scheduled_date: string | null; install_days: number | string | null }>).filter((j) => j.scheduled_date === ctx.win.today || (crewLastDay(j) ?? '') >= ctx.win.today)
     return tile(card, goal, on.length)
   }
   if (measure === 'doneWeek') {
-    const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).in('status', ['complete', 'collected']).gte('completed_at', ctx.win.fromIso).lte('completed_at', ctx.win.toIso)
+    // This week, or the page's dates when a date filter is on (company days as instants, through the time-zone database).
+    const span = ctx.datesFiltered?.(card.key) && ctx.filters?.span ? ctx.filters.span : null
+    const fromIso = span ? zonedInstant(span.from, '00:00', ctx.win.timeZone).toISOString() : ctx.win.fromIso
+    const toIso = span ? new Date(zonedInstant(addDaysYmd(span.to, 1), '00:00', ctx.win.timeZone).getTime() - 1).toISOString() : ctx.win.toIso
+    let q = db.from('production_jobs').select('id', { count: 'exact', head: true }).in('status', DONE_JOB_STATUSES).gte('completed_at', fromIso).lte('completed_at', toIso)
+    if (division) q = q.eq('job_type', division)
+    const { count, error } = await q
     if (error) throw error
     return tile(card, goal, count ?? 0)
   }
-  // stages: the board's open columns (the same column rule as the board, lib/job-status.ts), finished jobs left out.
+  // Open jobs are read once per page (Jobs by stage, both charts); finished jobs only when a chart needs them.
+  const span = ctx.filters?.span ?? null
+  const openRows = await (ctx.openJobs ?? (() => loadOpenJobs(ctx.admin, ctx.orgId)))()
+  const doneRows = measure === 'progress' || measure === 'divisions' ? await (ctx.doneJobs ?? (() => loadDoneJobs(ctx.admin, ctx.orgId, ctx.win, span)))() : []
+  const inPlay: JobsInPlay = { open: openRows, done: doneRows, days: jobsDoneDays(ctx.win, span), ownDates: !span }
   const materialsOn = ctx.features?.materialOrdering !== false
+  if (measure === 'divisions') return workDistribution(ctx, card, inPlay)
+  const inDivision = (j: JobLite) => !division || j.job_type === division
+  const open = inPlay.open.filter(inDivision)
+  if (measure === 'progress') return productionProgress(ctx, card, open, inPlay.done.filter(inDivision), inPlay, materialsOn)
+  // stages: the board's open columns (the same column rule as the board, lib/job-status.ts), finished jobs left out.
   const columns = boardColumnStatuses(materialsOn).filter((s) => s !== 'complete')
-  const rows = await readAll<{ status: string }>((from, to) => db.from('production_jobs').select('status').in('status', ['sold', 'materials', 'scheduled', 'in_progress']).order('id').range(from, to), 20000)
   const counts = new Map<string, number>(columns.map((c) => [c, 0]))
-  for (const r of rows) {
+  for (const r of open) {
     const col = boardColumnForStatus(r.status, materialsOn)
     if (col && counts.has(col)) counts.set(col, (counts.get(col) ?? 0) + 1)
   }
   return {
     kind: 'leaderboard', key: card.key, label: card.label, group: card.group, failed: false, bars: true, empty: 'No open jobs.',
     columns: [{ key: 'n', label: 'Jobs', format: 'count' }],
-    rows: rows.length === 0 ? [] : columns.map((c) => ({ id: c, name: jobStatusConfig(c).label, values: [counts.get(c) ?? 0] })),
+    rows: open.length === 0 ? [] : columns.map((c) => ({ id: c, name: jobStatusConfig(c).label, values: [counts.get(c) ?? 0] })),
   }
 }
+
+/** How many records a chart's status or slice lists in its pop-up; the rest are counted and linked. */
+export const DRILL_CAP = 25
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const shortDay = (ymd: string | null | undefined) => (ymd && /^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${MONTH_ABBR[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}` : null)
+
+/** A job as one row of a pop-up list: the address first (what people know a job by), then its number, stage and date. */
+export function jobDrillRow(j: JobLite, timeZone: string): DrillRow {
+  const done = DONE_JOB_STATUSES.includes(j.status)
+  const when = done ? (j.completed_at ? `finished ${shortDay(ymdInZone(new Date(j.completed_at), timeZone))}` : 'finished') : j.scheduled_date ? `scheduled ${shortDay(j.scheduled_date)}` : 'no date yet'
+  const detail = [j.job_number ? `#${j.job_number}` : null, done ? null : jobStatusConfig(j.status).label, when].filter(Boolean).join(' · ')
+  return { id: `job:${j.id}`, title: j.address_text?.trim() || (j.job_number ? `#${j.job_number}` : 'No address'), detail, href: `/ops/jobs/${j.id}` }
+}
+
+function segment(id: string, label: string, rows: DrillRow[], allHref?: string): ChartSegment {
+  return { id, label, count: rows.length, rows: rows.slice(0, DRILL_CAP), more: Math.max(0, rows.length - DRILL_CAP), ...(allHref ? { allHref } : {}) }
+}
+
+const finishedWhen = (inPlay: JobsInPlay, span: FilterSpan | null | undefined) => (inPlay.ownDates || !span ? 'this month' : `in ${span.label}`)
+
+/**
+ * Production progress: open jobs in each board column now, and jobs finished in the dates (this month when none). The ring = the
+ * share of those jobs that are finished (finished ÷ all): a count, never a guessed "percent done" per job.
+ */
+function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], done: JobLite[], inPlay: JobsInPlay, materialsOn: boolean): ChartData {
+  const columns = boardColumnStatuses(materialsOn)
+  const byCol = new Map<string, JobLite[]>(columns.map((c) => [c, []]))
+  for (const j of open) {
+    const col = boardColumnForStatus(j.status, materialsOn)
+    if (col && col !== 'complete') byCol.get(col)?.push(j)
+  }
+  const sortOpen = (a: JobLite, b: JobLite) => (a.scheduled_date ?? '9999').localeCompare(b.scheduled_date ?? '9999') || (a.job_number ?? '').localeCompare(b.job_number ?? '')
+  const sortDone = (a: JobLite, b: JobLite) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')
+  const segments = columns.map((c) => {
+    const jobs = c === 'complete' ? [...done].sort(sortDone) : (byCol.get(c) ?? []).sort(sortOpen)
+    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), '/ops')
+  })
+  const total = segments.reduce((t, s) => t + s.count, 0)
+  const share = total > 0 ? done.length / total : null
+  return {
+    kind: 'chart', chart: 'progress', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
+    sub: `Open jobs now, and jobs finished ${finishedWhen(inPlay, ctx.filters?.span)}. Tap a stage to see its jobs.`,
+    center: { value: share === null ? null : Math.round(share * 100), text: 'finished', share },
+    empty: 'No open or finished jobs yet. Jobs show here once a quote is signed.',
+  }
+}
+
+/**
+ * Work distribution: open jobs, jobs finished in the dates and (service companies) visits in the dates, by division (the company's
+ * trades, in their own order; every active trade listed, even at 0). A job of several trades is "Several trades"; a job or visit
+ * with no known trade is "No division" — never dropped. The page's division is marked, not filtered (this card IS the split).
+ */
+async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsInPlay): Promise<ChartData> {
+  const [trades, visits] = await Promise.all([
+    loadOrgTrades(ctx.admin, ctx.orgId),
+    ctx.features?.servicePlans === true ? loadVisitStatusRows(ctx.admin, ctx.orgId, { from: inPlay.days.from, to: inPlay.days.to }) : Promise.resolve([]),
+  ])
+  const label = (slug: string | null) => (!slug ? 'No division' : slug === MIXED_JOB_TYPE ? 'Several trades' : tradeLabel(slug, trades))
+  const rows = new Map<string, DrillRow[]>()
+  const push = (slug: string | null, r: DrillRow) => { const k = slug || NO_DIVISION; const list = rows.get(k) ?? []; list.push(r); rows.set(k, list) }
+  const jobs = [...inPlay.open, ...inPlay.done].sort((a, b) => (a.address_text ?? '').localeCompare(b.address_text ?? ''))
+  for (const j of jobs) push(j.job_type, jobDrillRow(j, ctx.win.timeZone))
+  for (const v of visits) {
+    if (v.status === 'cancelled') continue
+    const status = v.status === 'completed' ? 'done' : v.status === 'skipped' ? 'skipped' : 'scheduled'
+    push(v.trade, { id: `visit:${v.id}`, title: `${label(v.trade)} visit`, detail: [shortDay(v.scheduledDate), status].filter(Boolean).join(' · '), href: v.customerId ? `/customers/${v.customerId}` : null })
+  }
+  const order = orderedTrades(trades).filter((t) => t.active || rows.has(t.slug)).map((t) => t.slug)
+  for (const k of Array.from(rows.keys())) if (!order.includes(k) && k !== MIXED_JOB_TYPE && k !== NO_DIVISION) order.push(k)
+  if (rows.has(MIXED_JOB_TYPE)) order.push(MIXED_JOB_TYPE)
+  if (rows.has(NO_DIVISION)) order.push(NO_DIVISION)
+  const segments = order.map((k) => segment(k, label(k === NO_DIVISION ? null : k), rows.get(k) ?? []))
+  const total = segments.reduce((t, s) => t + s.count, 0)
+  const visitWords = ctx.features?.servicePlans === true ? ' and service visits' : ''
+  return {
+    kind: 'chart', chart: 'distribution', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
+    selected: ctx.filters?.division?.slug ?? null,
+    sub: `Open jobs, plus jobs finished${visitWords} ${finishedWhen(inPlay, ctx.filters?.span)}, by division. Tap one to see its work.`,
+    center: { value: total, text: ctx.features?.servicePlans === true ? 'jobs and visits' : total === 1 ? 'job' : 'jobs' },
+    empty: 'No work in these dates yet.',
+  }
+}
+const NO_DIVISION = '__none'
 
 /** Open deals by the pipeline's own stage rule (lib/pipeline-stage-db.ts): no quote sent yet vs a quote waiting on a signature. */
 async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<LeaderboardData> {

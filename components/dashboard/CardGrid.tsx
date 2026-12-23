@@ -1,5 +1,7 @@
 import Link from 'next/link'
 
+import ChartCard from '@/components/dashboard/ChartCard'
+import { FinancialPerformance } from '@/components/today/FinancialPerformance'
 import GoalBar from '@/components/dashboard/GoalBar'
 import GoalCard from '@/components/dashboard/GoalCard'
 import MyDayList from '@/components/dashboard/MyDayList'
@@ -26,6 +28,22 @@ const BAR = 'bg-green-500'
 /** The counting format for a tile's display (a percent tile shows whole percents, like formatCardValue). */
 const tileFormat = (d: TileData['display']): CountFormat => (d === 'money' ? 'money' : d === 'percent' ? 'percent' : 'count')
 
+/** What a card cannot narrow by the page filters ("All divisions · This month"), in small dark text under its name. */
+export function FilterNote({ note, className = '' }: { note?: string; className?: string }) {
+  return note ? <p className={`text-sm font-medium text-gray-900 ${className}`} data-filter-note>{note}</p> : null
+}
+
+/** The numbers with nothing in them yet, said once in one calm line (lib/dashboard-cards.ts foldEmptyCards). */
+export function EmptyNumbersLine({ items }: { items: Array<{ key: string; label: string }> }) {
+  if (items.length === 0) return null
+  return (
+    <p className="mb-4 rounded-ui border border-surface-line bg-surface px-4 py-3 text-ui-sm text-ink sm:mb-6" data-empty-numbers>
+      <span className="font-semibold">Nothing yet: </span>
+      {items.map((i) => i.label).join(' · ')}. They fill in as the work comes in.
+    </p>
+  )
+}
+
 /** A tile's number, counting (a percent is whole, the same text formatCardValue writes). */
 export function TileNumber({ t }: { t: TileData }) {
   return <CountTo value={t.value === null ? null : t.display === 'percent' ? Math.round(t.value) : t.value} format={tileFormat(t.display)} />
@@ -41,6 +59,7 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
         <p className="text-sm font-medium text-gray-800">{t.label}</p>
         {t.ownersOnly ? <Badge tone="warning" className="shrink-0">Owners only</Badge> : null}
       </div>
+      <FilterNote note={t.filterNote} />
       {empty ? <p className="mt-2 text-base font-semibold text-gray-900">{empty.text}</p> : <>
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums"><TileNumber t={t} /></p>
@@ -85,6 +104,7 @@ function ListCard({ list, tone }: { list: ListData; tone: UiTone }) {
         {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-gray-800">(<CountTo value={list.count} />)</span> : null}
       </h2>
       {list.sub ? <p className="px-4 pb-2 text-sm text-gray-800">{list.sub}</p> : null}
+      <FilterNote note={list.filterNote} className="px-4 pb-2" />
       {list.failed ? (
         <p className="px-4 pb-4 text-sm text-gray-800">Couldn’t load this card.</p>
       ) : list.rows.length === 0 ? (
@@ -124,6 +144,7 @@ function BarList({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
   return (
     <Card className={`p-4 sm:col-span-2${tone === 'themed' ? ` ${LOOK_CLASS.card}` : ''}`} data-card={lb.key}>
       <h2 className={`text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
+      <FilterNote note={lb.filterNote} />
       {lb.failed ? (
         <p className="mt-1 text-sm text-gray-800">Couldn’t load this card.</p>
       ) : lb.rows.length === 0 ? (
@@ -159,6 +180,7 @@ function StackedAging({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
         <h2 className={`text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
         <p className="text-lg font-bold tabular-nums text-gray-900"><CountTo value={total} format="money" /></p>
       </div>
+      <FilterNote note={lb.filterNote} />
       <div aria-hidden="true" data-testid="aging-bar" className="home-track mt-3 flex h-4 overflow-hidden">
         {lb.rows.map((r) => <span key={r.id} style={{ width: total > 0 ? `${((r.values[amount] ?? 0) / total) * 100}%` : 0, background: AGE_COLORS[r.id] }} />)}
       </div>
@@ -213,6 +235,7 @@ function Leaderboard({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
   return (
     <section className={`${tone === 'themed' ? `${LOOK_CLASS.card} rounded-ui shadow-sm border` : 'bg-white rounded-xl shadow-sm border border-gray-100'} overflow-hidden sm:col-span-2 lg:col-span-4`} data-card={lb.key}>
       <h2 className={`px-4 pt-4 pb-2 text-base sm:text-lg font-semibold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'}`}>{lb.label}</h2>
+      <FilterNote note={lb.filterNote} className="px-4 pb-2" />
       {lb.failed ? (
         <p className="px-4 pb-4 text-sm text-gray-800">Couldn’t load this card.</p>
       ) : lb.rows.length === 0 ? (
@@ -269,11 +292,13 @@ export default function CardGrid({ cards, scoreboard, tone = 'plain' }: { cards:
             {heading ? <h2 className={`col-span-full text-lg font-bold ${tone === 'themed' ? LOOK_CLASS.heading : 'text-gray-900'} mt-2`} data-group-heading>{heading}</h2> : null}
             {c.kind === 'leaderboard' ? <Leaderboard lb={c} tone={tone} />
               : c.kind === 'list' ? <ListCard list={c} tone={tone} />
+              : c.kind === 'chart' ? <ChartCard chart={c} tone={tone} />
               : c.kind === 'goal' ? <GoalCard g={c} className={tone === 'themed' ? LOOK_CLASS.card : undefined} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
-              // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
-              // Today's panels are Today-only (never on a dashboard list).
-              : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse' ? null
+              // Financial performance (moved from Today, 2026-12-23): the same panel, whole width, loading its other periods itself.
+              : c.kind === 'performance' ? <div className="sm:col-span-2 lg:col-span-4" data-card={c.key}><FinancialPerformance data={c} /></div>
+              // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid; the pulse is Today-only.
+              : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'pulse' ? null
               : <Tile t={c} tone={tone} />}
           </div>
         )

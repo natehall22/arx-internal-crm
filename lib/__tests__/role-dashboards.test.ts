@@ -37,9 +37,10 @@ describe('presets: each role starts on its standard set', () => {
     }
   })
   it('owner: KPI strip first, then goal, profit, ranked reps, who owes you, the scoreboard, then the numbers Today no longer repeats', () => {
-    expect(presetCardKeys('owner', roofing)).toEqual(['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'monthly-goal', 'profit-month', 'sold-by-rep-month', 'ar-aging', SCOREBOARD_CARD_KEY, 'projects-active', 'sits-week', 'sales-week', 'inspections-set-week', 'appointments-week'])
+    // 2026-12-23: the cockpit charts right under the numbers, then what moved off Today (Financial performance, Billed this month).
+    expect(presetCardKeys('owner', roofing)).toEqual(['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'production-progress', 'work-distribution', 'financial-performance', 'revenue-month', 'profit-month', 'monthly-goal', 'sold-by-rep-month', 'ar-aging', SCOREBOARD_CARD_KEY, 'projects-active', 'sits-week', 'sales-week', 'inspections-set-week', 'appointments-week'])
   })
-  it('ops: no money card at all, the scoreboard OFF, and the day follows the company (jobs vs visits)', () => {
+  it('ops: money only where Today showed it (moved 2026-12-23, each behind its own gate), the scoreboard OFF, and the day follows the company', () => {
     const job = presetCardKeys('ops', roofing)
     const visits = presetCardKeys('ops', lawn)
     expect(job).toEqual(expect.arrayContaining(['jobs-today', 'jobs-done-week', 'jobs-by-stage', 'job-hours', 'ops-overview']))
@@ -47,13 +48,14 @@ describe('presets: each role starts on its standard set', () => {
     expect(job).not.toContain('needs-you')
     expect(job).not.toContain('office-crews-today')
     expect(visits).toEqual(expect.arrayContaining(['office-crews-today', 'visits-done-week']))
-    expect(visits).not.toContain('jobs-today')
-    for (const k of [...job, ...visits]) expect(dashboardCardByKey(k)?.money ?? null).toBeNull()
+    // Today showed office staff these money cards (each still behind its own gate: books / reports:financials); no other.
+    const TODAY_OPS_MONEY = ['unpaid-overdue', 'billed-7d', 'financial-performance']
+    for (const k of [...job, ...visits]) if (dashboardCardByKey(k)?.money) expect(TODAY_OPS_MONEY).toContain(k)
     expect(job).not.toContain(SCOREBOARD_CARD_KEY)
   })
   it('sales: own numbers, today, deals by stage, goal ring, scoreboard ON', () => {
     // the rep's own pay this week (classic "Estimated pay") is on by default
-    expect(presetCardKeys('sales', roofing)).toEqual(['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'classic-pay', 'my-appointments-today', 'deals-by-stage', 'my-quotes-out', SCOREBOARD_CARD_KEY, 'inspections-set-week', 'appointments-week'])
+    expect(presetCardKeys('sales', roofing)).toEqual(['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'classic-pay', 'my-appointments-today', 'deals-by-stage', 'my-quotes-out', SCOREBOARD_CARD_KEY, 'sits-week', 'sales-week', 'inspections-set-week', 'appointments-week'])
   })
   it('role from audiences: owner > office > sales; crew / billing only / nothing = no preset', () => {
     expect(roleForAudiences(new Set(['owner', 'office']))).toBe('owner')

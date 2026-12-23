@@ -27,13 +27,14 @@ import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import type { ReactNode } from 'react'
 import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashboard-roles'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
-import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
-import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
+import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
+import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
+import { anyCardTakesFilters } from '@/lib/dashboard-filters'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { toneClass, uiToneOf } from '@/lib/company-look'
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams?: Record<string, string | string[] | undefined> } = {}) {
   const { authUser, profile } = await requireAuth()
   const supabase = createClient()
 
@@ -52,8 +53,9 @@ export default async function DashboardPage() {
   let roleView: { render: (classicNode: ReactNode) => JSX.Element; sections: ClassicSection[] } | null = null
   if (readDashboardRoleSettings(orgSettings).roleDashboards) {
     const admin = createServiceClient()
-    const roleFeatures = await getOrgFeatures(profile.org_id)
-    const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures)
+    // The page filters (Division, dates; lib/dashboard-filters.ts) from the URL, checked against the company's own trades.
+    const [roleFeatures, page] = await Promise.all([getOrgFeatures(profile.org_id), resolvePageFilters(admin, profile.org_id, searchParams)])
+    const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures, undefined, { filters: page.active, timeZone: page.timeZone })
     if (role) {
       const words = resolveOrgProfile(orgSettings).terms
       const ops = role.layout.includes('ops-overview') ? { profile, canJobBoard: (await resolveOpsAccess(admin, authUser.id, profile)).canJobBoard } : undefined
@@ -68,7 +70,8 @@ export default async function DashboardPage() {
       const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
         <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
-          <Nav />
+          {/* Focus mode: no menu, only the cards (a wall screen or a meeting). */}
+          {page.filters.focus ? null : <Nav />}
             <RoleDashboard
               firstName={profile.full_name?.split(' ')[0] || ''}
               role={role.role}
@@ -82,6 +85,10 @@ export default async function DashboardPage() {
               ops={ops}
               frame={frame}
               tone={uiTone}
+              filters={page.filters}
+              divisions={page.divisions}
+              spanLabel={page.spanLabel}
+              showFilters={anyCardTakesFilters(role.layout.map((k) => dashboardCardByKey(k)))}
             />
         </div>
       )
@@ -127,13 +134,25 @@ export default async function DashboardPage() {
     const hasSeasonCards = dashboard.cards.some((c) => dashboardCardByKey(c.key)?.season)
     const viewer = { ...resolved, offSeason: hasSeasonCards ? await detectOffSeason(admin, profile.org_id, resolved, orgProfile.features) : false }
     const visible = cardsForViewer(dashboard.cards, viewer, orgProfile.features)
-    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features, compare: true, charts: true }), orgProfile.terms)
+    const page = await resolvePageFilters(admin, profile.org_id, searchParams)
+    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features, compare: true, charts: true, filters: page.active, timeZone: page.timeZone }), orgProfile.terms)
+    const canEdit = isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)
+    // Customize dashboard on the page edits the company's WHOLE list (every role's cards), the same data as Settings → Dashboard settings.
+    const offered = cardsOfferedTo(orgProfile.features, 'cards')
+    const tag = (c: { audience: readonly string[] }) => c.audience.map((a) => AUDIENCE_LABELS[a as keyof typeof AUDIENCE_LABELS]).join(', ')
+    const editor = canEdit ? {
+      layout: dashboard.cards.map((c) => c.key),
+      goals: Object.fromEntries(dashboard.cards.map((c) => [c.key, c.goal])),
+      offered: offered.map((c) => ({ key: c.key, label: sayDashboardWords(c.label, orgProfile.terms), description: sayDashboardWords(c.description, orgProfile.terms), tag: tag(c) })),
+      custom: dashboard.custom,
+    } : null
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
     const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
     return (
       <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
-        <Nav />
-          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} tone={uiTone} />
+        {page.filters.focus ? null : <Nav />}
+          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={canEdit} tone={uiTone}
+            filters={page.filters} divisions={page.divisions} spanLabel={page.spanLabel} showFilters={anyCardTakesFilters(visible.map((v) => v.card))} editor={editor} />
       </div>
     )
   }

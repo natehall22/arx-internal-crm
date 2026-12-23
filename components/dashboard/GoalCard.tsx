@@ -32,7 +32,10 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
   return (
     <Card className={`p-4 sm:col-span-2${className ? ` ${className}` : ''}`} data-card={g.key}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base sm:text-lg font-semibold text-gray-900">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
+        <div>
+          <h2 className="text-base sm:text-lg font-semibold text-gray-900">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
+          {g.filterNote ? <p className="text-sm font-medium text-gray-900" data-filter-note>{g.filterNote}</p> : null}
+        </div>
         {canToggle ? (
           <div role="group" aria-label="Goal measured by" className="look-seg inline-flex rounded-ui border border-gray-300 overflow-hidden">
             {(['dollars', 'sales'] as const).map((x) => (

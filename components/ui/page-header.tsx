@@ -19,6 +19,7 @@ export function PageHeader({
   primary,
   eyebrow,
   mark,
+  size = 'md',
   className,
 }: {
   title: string
@@ -32,6 +33,8 @@ export function PageHeader({
   meta?: React.ReactNode
   more?: React.ReactNode
   primary?: React.ReactNode
+  /** 'lg' = a big calm title (the Dashboard cockpit); 'md' = every other page. */
+  size?: 'md' | 'lg'
   className?: string
 }) {
   const hasActions = actions || more || primary
@@ -46,7 +49,7 @@ export function PageHeader({
           </div>
         ) : eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
-        <h1 className="look-h1 break-words text-ui-xl font-bold text-ink">{title}</h1>
+        <h1 className={cn('look-h1 break-words text-ink', size === 'lg' ? 'text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-[2.25rem]' : 'text-ui-xl font-bold')}>{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
         {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>

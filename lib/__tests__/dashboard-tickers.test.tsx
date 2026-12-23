@@ -89,7 +89,7 @@ describe('card dashboards', () => {
   it('renders the row then the grid', () => {
     const html = renderToStaticMarkup(<CardDashboard firstName="Pat" canEdit={false} cards={[tile('Billed', 1200, { display: 'money' }), list('Quotes')]} />)
     expect(html.indexOf('$1,200')).toBeLessThan(html.indexOf('Quotes'))
-    expect(html).toContain('aria-label="This week"')
+    expect(html).toContain('aria-label="Your numbers"')
   })
 })
 

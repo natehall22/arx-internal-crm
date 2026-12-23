@@ -134,7 +134,9 @@ import SupportAccessCard from '@/components/admin/SupportAccessCard'
 import SupportPlans from '@/app/support/SupportPlans'
 import { ORG_FEATURE_KEYS as PLAN_HARNESS_KEYS, resolveOrgEntitlements as planHarnessEntitlements } from '@/lib/org-features'
 import SupportBannerView from '@/components/support/SupportBannerView'
-import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES } from '@/e2e/fixtures'
+import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES, HARNESS_CHART_PROGRESS, HARNESS_CHART_DIVISIONS, HARNESS_DIVISIONS } from '@/e2e/fixtures'
+import { filterSpan, parseDashboardFilters } from '@/lib/dashboard-filters'
+import { buildPerfView } from '@/lib/financial-performance'
 import JobSheetsEditor from '@/app/ops/jobs/[id]/sheets/JobSheetsEditor'
 import DashboardClient from '@/app/dashboard/DashboardClient'
 import CardDashboard from '@/components/dashboard/CardDashboard'
@@ -591,7 +593,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
-export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } }) {
+export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
   switch (params.screen) {
@@ -1114,7 +1116,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'today-empty':
       return harnessToday('service-owner', true)
     case 'dashboard-home-empty':
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" cards={HARNESS_EMPTY_ROLE} layout={HARNESS_EMPTY_ROLE.map((c) => c.key)} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
       return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
     case 'team-page-field':
@@ -1128,8 +1130,14 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'dashboard-role-sales': {
       // The three standard presets (lib/dashboard-roles.ts) as the server hands them over; the scoreboard card loads /api/dashboard/team-stats.
       const role = params.screen === 'dashboard-role-owner' ? 'owner' : params.screen === 'dashboard-role-ops' ? 'ops' : 'sales'
-      const f = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }} /></div>
+      const base = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
+      // Financial performance, moved from Today (2026-12-23): after the charts for the owner.
+      const perf = { kind: 'performance' as const, key: 'financial-performance', label: 'Financial performance', setTargetHref: '/admin/goals', initial: buildPerfView({ period: 'month', metric: 'sold', today: '2026-12-23', span: { start: '2026-12-01', end: '2026-12-31' }, daily: new Map([['2026-12-02', 18400], ['2026-12-08', 26100], ['2026-12-15', 31900], ['2026-12-21', 36160]]), goals: new Map([['2026-12', 190000]]) }) }
+      const f = role === 'owner' ? { ...base, cards: [...base.cards.slice(0, 6), perf, ...base.cards.slice(6)], layout: [...base.layout.slice(0, 6), 'financial-performance', ...base.layout.slice(6)] } : base
+      // The cockpit's filters come from the URL like the real page (?division=, ?dates=, ?focus=1); the numbers are the fixture's.
+      const hf = parseDashboardFilters(searchParams ?? {}, HARNESS_DIVISIONS.map((d) => d.slug))
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }}
+        filters={hf} divisions={HARNESS_DIVISIONS} spanLabel={filterSpan(hf, '2026-12-23')?.label ?? null} showFilters={role !== 'sales'} /></div>
     }
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>

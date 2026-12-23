@@ -33,11 +33,13 @@ import {
   type TileData,
 } from '@/lib/dashboard-cards'
 import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
+import { cardFilterSupport, filterNoteFor, filterSpan, parseDashboardFilters, periodFreeLabel, type DashboardFilters, type FilterSpan } from '@/lib/dashboard-filters'
+import { activeTrades, loadOrgTrades, orderedTrades } from '@/lib/org-trades'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { isCrewFieldRole } from '@/lib/permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
-import { loadRoleCard, type RoleCtx } from '@/lib/dashboard-role-loaders'
+import { loadDoneJobs, loadOpenJobs, loadRoleCard, type RoleCtx } from '@/lib/dashboard-role-loaders'
 import {
   SCOREBOARD_CARD_KEY,
   keepHidden,
@@ -225,6 +227,56 @@ export function dashboardWindow(now: Date, timeZone: string): DashboardWindow {
   }
 }
 
+/**
+ * The page filters as the loaders need them (lib/dashboard-filters.ts): the division's slug AND its label (the Revenue report's billed
+ * rows carry the trade's label), and the company days the dates cover. null = not filtered.
+ */
+export type ActiveDashboardFilters = { division: { slug: string; label: string } | null; span: FilterSpan | null }
+
+/**
+ * The dashboard's page filters from the URL (lib/dashboard-filters.ts), checked against the company's own trades, plus what the
+ * loaders need: the division's label (the Revenue report's billed rows carry it) and the company days the dates cover.
+ * A failed trades read = no Division filter (the picker is not drawn), never an error page.
+ */
+export async function resolvePageFilters(
+  admin: SupabaseClient,
+  orgId: string,
+  searchParams: Record<string, string | string[] | undefined> | null | undefined,
+  now = new Date()
+): Promise<{ filters: DashboardFilters; divisions: Array<{ slug: string; label: string }>; active: ActiveDashboardFilters; spanLabel: string | null; timeZone: string }> {
+  const [timeZone, trades] = await Promise.all([
+    loadOrgTimeZone(admin, orgId),
+    loadOrgTrades(admin, orgId).catch((e) => { console.error('dashboard: trades read failed', e); return [] }),
+  ])
+  const all = orderedTrades(trades)
+  const filters = parseDashboardFilters(searchParams, all.map((t) => t.slug))
+  const span = filterSpan(filters, ymdInZone(now, timeZone))
+  const picked = filters.division ? all.find((t) => t.slug === filters.division) ?? null : null
+  return {
+    filters,
+    divisions: activeTrades(all).map((t) => ({ slug: t.slug, label: t.label })),
+    active: { division: picked ? { slug: picked.slug, label: picked.label } : null, span },
+    spanLabel: span?.label ?? null,
+    timeZone,
+  }
+}
+
+/**
+ * A card as the active filters make it: a Revenue billed card gets the trade filter; a card whose dates the filter sets loses its
+ * period words and its goal (a weekly goal means nothing over 30 days); `note` = what it cannot honor. Pure.
+ */
+export function filteredCard(card: DashboardCard, goal: number | null, filters: ActiveDashboardFilters | null | undefined): { card: DashboardCard; goal: number | null; datesFiltered: boolean; note: string | null } {
+  if (!filters || (!filters.division && !filters.span)) return { card, goal, datesFiltered: false, note: null }
+  const support = cardFilterSupport(card)
+  const datesFiltered = !!filters.span && support.dates
+  let next = card
+  if (filters.division && support.division === 'trade' && card.source.kind === 'report') {
+    next = { ...next, source: { ...card.source, spec: { ...card.source.spec, filters: [...card.source.spec.filters, { column: 'trade', op: 'eq', value: filters.division.label }] } } }
+  }
+  if (datesFiltered) next = { ...next, label: periodFreeLabel(next.label) }
+  return { card: next, goal: datesFiltered ? null : goal, datesFiltered, note: filterNoteFor(card, { division: !!filters.division, dates: !!filters.span }) }
+}
+
 /** The report runner for one viewer: a salesperson (not an owner) only ever reads their own deals — narrowing, never widening. */
 function narrowCtx(ctx: ReportContext, viewer: DashboardViewerInfo): ReportContext {
   return viewer.audiences.has('owner') ? ctx : { ...ctx, scope: 'own', scopedUserIds: [viewer.userId] }
@@ -277,7 +329,7 @@ export function dayReadKey(spec: Pick<ReportSpec, 'dataset' | 'filters'>, ctx: P
 
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean; /** Only these tiles read a trend line (Today's four); left out = every one that can. */ sparks?: ReadonlySet<string> }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; /** The page filters (Division, dates); left out = every card on its own window. */ filters?: ActiveDashboardFilters | null; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean; /** Only these tiles read a trend line (Today's four); left out = every one that can. */ sparks?: ReadonlySet<string> }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
@@ -286,7 +338,15 @@ export async function loadDashboardCardData(
 
   // Defense in depth: whatever list the caller passes, a card this viewer may not see (audience, money, season, feature) is never
   // loaded — the same rule as the page's own filter (cardsForViewer), so a hidden card's loader does not run.
-  const allowed = args.cards.filter(({ card }) => cardsForViewer([{ key: card.key, goal: null }], viewer, features).length > 0)
+  const visibleCards = args.cards.filter(({ card }) => cardsForViewer([{ key: card.key, goal: null }], viewer, features).length > 0)
+  // The page filters: each card as they make it (trade filter, period words), and which cards read the filter's dates.
+  const filters = args.filters ?? null
+  const shaped = visibleCards.map(({ card, goal }) => filteredCard(card, goal, filters))
+  const allowed = shaped.map(({ card, goal }) => ({ card, goal }))
+  const datesFiltered = new Set(shaped.filter((x) => x.datesFiltered).map((x) => x.card.key))
+  const notes = new Map(shaped.flatMap((x) => (x.note ? [[x.card.key, x.note] as const] : [])))
+  const spanBounds = (dataset: ReportSpec['dataset']) => zonedDayBounds(dataset, filters!.span!.from, filters!.span!.to, win.timeZone)
+  const boundsFor = (key: string, src: Extract<CardSource, { kind: 'report' }>) => datesFiltered.has(key) ? spanBounds(src.spec.dataset) : src.range === 'spec' ? undefined : cardBounds(win, src.spec.dataset, src.range)
   const once = <T,>(fn: () => Promise<T>) => { let p: Promise<T> | null = null; return () => (p ??= fn()) }
   const viewerReportCtx = once(() => buildReportContext(admin, profile, args.perms))
   const reportCtx = once(async () => narrowCtx(await viewerReportCtx(), viewer))
@@ -297,25 +357,27 @@ export async function loadDashboardCardData(
   })
   // One scan per (dataset, week, grouping, filters) for cards that sum different columns of it (billed + collected share rpt_revenue):
   // the first card's run also sums its siblings' columns (the runner's `alsoSum`).
+  // The page's dates replace a card's own window: such cards share runs only with each other ('filter').
+  const rangeOf = (key: string, src: Extract<CardSource, { kind: 'report' }>) => (datesFiltered.has(key) ? 'filter' : src.range)
   const runKey = (spec: ReportSpec, range: string) => JSON.stringify([spec.dataset, range, spec.groupBy ?? null, spec.filters, spec.metric.kind])
   const siblingSums = new Map<string, string[]>()
   for (const { card } of allowed) {
     const src = card.source
     if (src.kind !== 'report' || src.spec.metric.kind !== 'sum') continue
-    const k = runKey(src.spec, src.range)
+    const k = runKey(src.spec, rangeOf(card.key, src))
     const cols = siblingSums.get(k) ?? []
     if (!cols.includes(src.spec.metric.column)) cols.push(src.spec.metric.column)
     siblingSums.set(k, cols)
   }
   const reportRuns = new Map<string, Promise<ReportResult>>()
-  const runCard = (ctx: ReportContext, src: Extract<CardSource, { kind: 'report' }>): Promise<ReportResult> => {
-    const k = runKey(src.spec, src.range)
+  const runCard = (ctx: ReportContext, cardKey: string, src: Extract<CardSource, { kind: 'report' }>): Promise<ReportResult> => {
+    const k = runKey(src.spec, rangeOf(cardKey, src))
     const cols = siblingSums.get(k)
     // Only a plain summed card shares; every other spec runs as written.
     const spec: ReportSpec = cols && src.spec.metric.kind === 'sum' && cols.length > 1 ? { ...src.spec, metric: { kind: 'sum', column: cols[0] }, alsoSum: cols.slice(1) } : src.spec
     const key = cols && cols.length > 1 ? k : `${k}|${JSON.stringify(src.spec.metric)}`
     let p = reportRuns.get(key)
-    if (!p) { p = runReport(admin, ctx, spec, src.range === 'spec' ? {} : { bounds: cardBounds(win, src.spec.dataset, src.range) }); reportRuns.set(key, p) }
+    if (!p) { const bounds = boundsFor(cardKey, src); p = runReport(admin, ctx, spec, bounds ? { bounds } : {}); reportRuns.set(key, p) }
     return p
   }
   const weeklySpark = async (ctx: ReportContext, spec: ReportSpec): Promise<number[] | undefined> => {
@@ -372,6 +434,10 @@ export async function loadDashboardCardData(
     roleSettings: args.roleSettings,
     lastWeekSoFar: () => previousSpan(now, win.timeZone, 'sales', 'week'),
     compare: args.compare, charts: args.charts, sparks: args.sparks,
+    filters: filters ? { division: filters.division, span: filters.span } : null,
+    datesFiltered: (key) => datesFiltered.has(key),
+    openJobs: once(() => loadOpenJobs(admin, orgId)),
+    doneJobs: once(() => loadDoneJobs(admin, orgId, win, filters?.span ?? null)),
   }
   // The books cards (collected this week): money:record is enough, so the report runs with the money fence open for THIS card
   // only (it reads one collected total, never cost, profit or pay) and over the company, not the viewer's own deals.
@@ -379,7 +445,9 @@ export async function loadDashboardCardData(
 
   async function one(item: { card: DashboardCard; goal: number | null }): Promise<CardData | null> {
     const r = await oneInner(item)
-    return r ? { ...r, group: item.card.group } : r
+    if (!r) return r
+    const note = notes.get(item.card.key)
+    return r.kind === 'performance' ? { ...r, group: item.card.group } : { ...r, group: item.card.group, ...(note ? { filterNote: note } : {}) }
   }
   async function oneInner({ card, goal }: { card: DashboardCard; goal: number | null }): Promise<CardData | null> {
     const src = card.source
@@ -388,8 +456,10 @@ export async function loadDashboardCardData(
         const ctx = card.money === 'books' && !viewer.financials && viewer.books ? await booksCtx() : await reportCtx()
         // Today's trend: the same spec, viewer scope and money fence over the same span one period earlier, read alongside the
         // current number. A failed earlier read = no trend line.
-        const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
-        const wantSpark = !!args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        // A card on the page filter's dates has no "same days last period" and no weekly line: the filter is the window.
+        const ownWindow = !datesFiltered.has(card.key)
+        const span = ownWindow && args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
+        const wantSpark = ownWindow && !!args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
         if (span) {
           // A failed combined read falls back to the separate reads below.
           const d = await fromDays(ctx, src, span, wantSpark).catch((e) => { console.error('dashboard card: by-day read failed', card.key, e); return null })
@@ -400,7 +470,7 @@ export async function loadDashboardCardData(
         const sparkP = wantSpark
           ? weeklySpark(ctx, src.spec).catch((e) => { console.error('dashboard card: weekly line failed', card.key, e); return undefined })
           : null
-        const r = await runCard(ctx, src)
+        const r = await runCard(ctx, card.key, src)
         if (src.read === 'groups') {
           // One row per salesperson, grouped by user id (two people with the same name stay two rows); the name is only the label.
           const ids = r.rows.map((row) => String(row.group)).filter((id) => id !== '(none)')
@@ -408,7 +478,7 @@ export async function loadDashboardCardData(
           // "Sold this month by rep": the same rows as ranked bars, dollars only.
           const ranked = card.key === 'sold-by-rep-month'
           const lb: LeaderboardData = {
-            kind: 'leaderboard', key: card.key, label: card.label, failed: false, empty: ranked ? 'No sales yet this month.' : 'Nothing this week yet.', ...(ranked ? { bars: true } : {}),
+            kind: 'leaderboard', key: card.key, label: card.label, failed: false, empty: datesFiltered.has(card.key) ? 'Nothing in these dates.' : ranked ? 'No sales yet this month.' : 'Nothing this week yet.', ...(ranked ? { bars: true } : {}),
             columns: ranked ? [{ key: 'dollars', label: 'Dollars sold', format: 'money' }] : [{ key: 'wins', label: 'Quotes won', format: 'count' }, { key: 'dollars', label: 'Dollars sold', format: 'money' }],
             rows: r.rows.map((row) => {
               const id = String(row.group)
@@ -418,7 +488,7 @@ export async function loadDashboardCardData(
           return lb
         }
         if (src.spec.metric.kind === 'sum') {
-          const cols = siblingSums.get(runKey(src.spec, src.range))
+          const cols = siblingSums.get(runKey(src.spec, rangeOf(card.key, src)))
           if (cols && cols.length > 1 && src.spec.metric.column !== cols[0]) {
             return tile(card, goal, r.rows.reduce((t, row) => t + (Number(row[`sum_${(src.spec.metric as { column: string }).column}`]) || 0), 0))
           }
@@ -612,7 +682,7 @@ export async function roleDashboardKeys(admin: SupabaseClient, profile: RoleProf
  * preset: they keep the dashboard they have today. `classicSections` = the classic sections they keep (drawn by the classic
  * dashboard itself, `embedded`, which the page renders only when this list is not empty).
  */
-export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date): Promise<(RoleDashboardLoad & { classicSections: ClassicSection[] }) | null> {
+export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date, opts: { filters?: ActiveDashboardFilters | null; timeZone?: string } = {}): Promise<(RoleDashboardLoad & { classicSections: ClassicSection[] }) | null> {
   const settings = readDashboardRoleSettings(orgSettings)
   if (!settings.roleDashboards) return null
   const who = await roleViewer(admin, profile, orgSettings, features)
@@ -620,12 +690,15 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
   const { allowed } = who
   const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features, who.presetOpts)
   const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))
-  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true, charts: true })
+  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true, charts: true, filters: opts.filters ?? null, ...(opts.timeZone ? { timeZone: opts.timeZone } : {}) })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
   const cards: CardData[] = []
   for (const k of layout) {
     const def = dashboardCardByKey(k)
-    if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard' })
+    if (k === SCOREBOARD_CARD_KEY) {
+      const note = def && opts.filters ? filterNoteFor(def, { division: !!opts.filters.division, dates: !!opts.filters.span }) : null
+      cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard', ...(note ? { filterNote: note } : {}) })
+    }
     else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section })
     else { const c = byKey.get(k); if (c) cards.push(c.kind === 'tile' && c.history ? { ...c, target: readTodaySettings(orgSettings).marginTarget } : c) }
   }
