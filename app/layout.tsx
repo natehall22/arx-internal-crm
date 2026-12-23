@@ -117,7 +117,7 @@ export default async function RootLayout({
   const softShape = lookVars['--theme-nav-surface'] === 'light'
   return (
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
-    <html lang="en" className={inter.variable} data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
+    <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(lookVars).length > 0 ? (lookVars as React.CSSProperties) : undefined}
       // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
       data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
       <head>
@@ -127,7 +127,7 @@ export default async function RootLayout({
         {/* Counting numbers are held back until the page runs; with scripts off the real value shows at once (components/ui/count-to.tsx). */}
         <noscript><style>{'.count-pre{opacity:1!important;animation:none!important}'}</style></noscript>
       </head>
-      <body className="overscroll-none">
+      <body className={`${inter.variable} overscroll-none`}>
         <SupportBanner />
         <OrgBootstrapProvider value={orgBootstrap}>
         {children}
