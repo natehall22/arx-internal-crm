@@ -1,3 +1,4 @@
+import { MIXED_JOB_TYPE } from '@/lib/org-trades'
 import Link from 'next/link'
 
 import LinkProjectToCustomerButton from '@/components/customers/LinkProjectToCustomerButton'
@@ -44,7 +45,7 @@ export default function AccountCard({ customerId, customerName, leads, projects,
               {projects.map((p) => (
                 <li key={p.id}>
                   <Link href={`/projects/${p.id}`} className="flex min-h-tap items-center py-2 text-ui-base text-brand-800 underline">
-                    {p.project_type || 'Project'}{p.address_text ? ` · ${p.address_text}` : ''}
+                    {(p.project_type !== MIXED_JOB_TYPE && p.project_type) || 'Project'}{p.address_text ? ` · ${p.address_text}` : ''}
                   </Link>
                 </li>
               ))}

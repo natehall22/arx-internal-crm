@@ -20,12 +20,13 @@ import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { visitWindowLabel } from '@/lib/visit-window'
 import { checklistSummary } from '@/lib/visit-checklist'
 import MoveHistory from '@/components/schedule/MoveHistory'
+import RemindButton from '@/components/reminders/RemindButton'
 import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
 import { MoreMenu } from '@/components/ui/more-menu'
-import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
@@ -96,6 +97,9 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   const [sheet, setSheet] = React.useState<Sheet | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [open, setOpen] = React.useState<Set<string>>(new Set())
+  // "+ Task" on a visit: one task sheet, mounted for the customer whose button was tapped.
+  const tasksOn = useOrgFeatures().reminders
+  const [taskFor, setTaskFor] = React.useState<string | null>(null)
   // Stop order being arranged for one crew's day ("day|crewId" → visit ids, top to bottom) and the last miles note per crew day.
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
@@ -459,6 +463,9 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                             {d.incentiveMarks && v.status === 'completed' ? (
                               <VisitIncentiveMarks workOrderId={v.id} initial={d.incentiveMarks[v.id] ?? { review: false, callback: false }} onChanged={() => void load()} />
                             ) : null}
+                            {tasksOn && v.customerId ? (
+                              <Button size="sm" variant="secondary" className="self-start" onClick={() => setTaskFor(v.customerId)}>+ Task</Button>
+                            ) : null}
                             <FileDropZone compact accept="image/*" disabled={busy} label="Add photos (drop or tap)" onFiles={(files) => void onPhotos(v.id, files)} />
                             {v.photoCount ? (
                               <Button size="sm" variant="ghost" className="self-start underline" onClick={() => void openPhotos(v)}>
@@ -476,6 +483,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
           </section>
         )
       })}
+
+      {taskFor ? <RemindButton key={taskFor} target={{ customerId: taskFor }} autoOpen onClose={() => setTaskFor(null)} /> : null}
 
       {sheet?.kind === 'photos' ? (
         <Dialog open onOpenChange={(o) => !o && setSheet(null)}>

@@ -251,7 +251,7 @@ const SCREENS: Screen[] = [
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.waitForSelector('text=ABC Supply'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No match') } },
       { name: 'chip-suppliers', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: 'Suppliers 1', exact: true }).click(); await p.waitForSelector('text=ABC Supply') } },
-      { name: 'ask-for-number', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
+      { name: 'ask-for-number', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.locator('[role=dialog]').getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
       { name: 'profile', run: async (p) => { await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.getByRole('button', { name: 'See all 7 deals' }).click(); await p.waitForSelector('[role=dialog] >> text=Frank Ruiz'); if (!p.url().includes('open=staff')) throw new Error('the panel must be in the address') } },
     ] },
   { name: 'team-page-field', path: '/dev-harness/team-page-field', ready: 'text=Peak Crew',
@@ -611,7 +611,22 @@ const SCREENS: Screen[] = [
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
   { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requests waiting' },
-  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
+  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
+    states: [
+      // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
+      { name: 'trades-and-status', run: async (p) => {
+        const cards = p.locator('[data-testid=project-card]:visible')
+        if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
+        const first = await cards.first().innerText()
+        if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
+        await p.getByLabel('Trade').selectOption('gutters')
+        if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
+        await p.getByRole('button', { name: /^Done/ }).click()
+        await p.reload()
+        // The saved choice is applied after hydration, over the All default.
+        await p.locator('button[aria-pressed=true]', { hasText: 'Done' }).waitFor()
+      } },
+    ] },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
       // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
@@ -3031,7 +3046,7 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
     return route.fulfill(json({ today: '2026-11-10', seesAll: false, meId: 'u1', canMakeVisit: true, reminders: [{ id: 'r1', body: 'Call about the sprinkler quote', dueOn: '2026-11-11', assigneeId: 'u3', assigneeName: 'Riley Ops', createdById: 'u1', createdByName: 'Me', jobId: null, customerId: 'cust-1' }] }))
   })
   await page.goto('/dev-harness/remind')
-  const open = page.getByRole('button', { name: /^Tasks/ })
+  const open = page.getByRole('button', { name: /^\+ Task/ })
   await open.waitFor()
   await open.click()
   const dialog = page.getByRole('dialog')
@@ -3060,7 +3075,9 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
   await dialog.getByLabel('What needs doing?').press('Enter')
   await expect.poll(() => posted.length).toBe(1)
   expect(posted[0]).toMatchObject({ body: 'Check the gate latch', customerId: 'cust-1', assigneeId: 'u1', dueOn: '2026-11-10' })
-  // The box empties after a save; "Pick a day" sets another day.
+  // The sheet closes on a save (owner, 2026-12-23); opened again it is empty. "Pick a day" sets another day.
+  await expect(dialog).toHaveCount(0)
+  await open.click()
   await expect(dialog.getByLabel('What needs doing?')).toHaveValue('')
   await dialog.getByLabel('What needs doing?').fill('Order parts')
   await dialog.getByRole('button', { name: 'Pick a day' }).click()
@@ -3068,7 +3085,10 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
   await dialog.getByRole('button', { name: 'Save task' }).click()
   await expect.poll(() => posted.length).toBe(2)
   expect(posted[1]).toMatchObject({ body: 'Order parts', customerId: 'cust-1', assigneeId: 'u1', dueOn: '2026-11-12' })
+  await expect(dialog).toHaveCount(0)
   await expectNoSidewaysScroll(page)
+  await open.click()
+  await dialog.waitFor()
   // "Make a visit" opens the one-off visit sheet filled in from the reminder, and the save names the reminder.
   const visits: Array<Record<string, unknown>> = []
   await page.route('**/api/customers/cust-1/service-plans', (route) => route.fulfill(json(HARNESS_SERVICE_PLANS)))
@@ -3318,5 +3338,69 @@ test('daily welcome / centered card fits the screen, Start my day is focused and
   expect((await start.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   expect((await card.getByRole('button', { name: 'Close' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await expect(start).toBeFocused()
+  await expectNoSidewaysScroll(page)
+})
+
+// "+ Task" (owner, 2026-12-23): on the job page's first screen on the smallest phone, and beside Send on a note.
+const TASK_FLAGS = { role: 'owner', fullAccess: true, permissions: [], flags: { features: { reminders: true } } }
+async function mockTasks(page: Page, posted: Array<Record<string, unknown>>, listed: string[] = []) {
+  await page.route('**/api/me/effective-permissions', (route) => route.fulfill(json(TASK_FLAGS)))
+  await page.route('**/api/users', (route) => route.fulfill(json({ users: [{ id: 'u1', full_name: 'Nathan Hall' }] })))
+  await page.route('**/api/reminders**', async (route) => {
+    if (route.request().method() === 'POST') {
+      posted.push(JSON.parse(route.request().postData() || '{}'))
+      return route.fulfill(json({ reminder: { id: 'r2' } }, 201))
+    }
+    listed.push(route.request().url())
+    return route.fulfill(json({ today: '2026-12-22', seesAll: true, meId: 'u1', reminders: [] }))
+  })
+}
+
+test('+ Task on the job page: on the first screen, saves for the job, the sheet closes', async ({ page }) => {
+  await mockApi(page)
+  await mockJob0037(page)
+  const posted: Array<Record<string, unknown>> = []
+  const listed: string[] = []
+  await mockTasks(page, posted, listed)
+  await page.goto('/dev-harness/job-page')
+  const open = page.getByRole('button', { name: '+ Task' })
+  await open.waitFor()
+  await expect(open).toHaveCount(1)
+  // One button mounted (not a hidden second one for desktop): one instance reads the job's tasks. `next dev` (strict mode) runs
+  // its effect twice; two instances would read four times.
+  await page.waitForLoadState('networkidle')
+  expect(listed.length).toBeLessThanOrEqual(2)
+  await expect(open).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: `test-results/task-job-${test.info().project.name}.png` })
+  await open.click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('What needs doing?').fill('Order drip edge')
+  await dialog.getByRole('button', { name: 'Tomorrow' }).click()
+  await page.screenshot({ path: `test-results/task-sheet-${test.info().project.name}.png` })
+  await dialog.getByRole('button', { name: 'Save task' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('Task saved for tomorrow')).toBeVisible()
+  await page.screenshot({ path: `test-results/task-saved-${test.info().project.name}.png` })
+  expect(posted).toHaveLength(1)
+  expect(posted[0]).toMatchObject({ body: 'Order drip edge', dueOn: '2026-12-23' })
+  expect(posted[0].jobId).toBeTruthy()
+  await expectNoSidewaysScroll(page)
+})
+
+test('+ Task beside Send on a note: full-size, fits, opens the same sheet with the note text', async ({ page }) => {
+  await mockApi(page)
+  const posted: Array<Record<string, unknown>> = []
+  await mockTasks(page, posted)
+  await page.goto('/dev-harness/customer-file')
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await composer.fill('Order the drip edge')
+  const add = composer.locator('xpath=..').getByRole('button', { name: '+ Task' })
+  await add.scrollIntoViewIfNeeded()
+  const box = (await add.boundingBox())!
+  expect(box.height).toBeGreaterThanOrEqual(43.5)
+  await page.screenshot({ path: `test-results/task-composer-${test.info().project.name}.png` })
+  await add.click()
+  await expect(page.getByRole('dialog').getByLabel('What needs doing?')).toHaveValue('Order the drip edge')
+  await page.screenshot({ path: `test-results/task-from-note-${test.info().project.name}.png` })
   await expectNoSidewaysScroll(page)
 })
