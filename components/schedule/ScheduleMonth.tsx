@@ -13,6 +13,7 @@ import Link from 'next/link'
 
 import {
   CustomerNoticeSheet,
+  CLAMP,
   PREVIEW_CHIP,
   MoveSheet,
   NotAssignedTray,
@@ -343,11 +344,11 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                                     {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
                                   </span>
                                 ) : hints?.best === d ? (
-                                  <span /* ui-ok: best-day tag while dragging */ className="block break-words rounded-ui bg-brand-700 px-1.5 font-bold text-white">Best · {hints.bestCrew}</span>
+                                  <span /* ui-ok: best-day tag while dragging */ className={`${CLAMP} rounded-ui bg-brand-700 px-1.5 font-bold text-white`}>Best · {hints.bestCrew}</span>
                                 ) : hint && hint.tone !== 'ok' && hint.text ? (
                                   <span className={`block break-words ${hint.tone === 'bad' ? 'text-danger' : 'text-amber-900'}`}>{hint.text}</span>
                                 ) : holiday ? (
-                                  <span className="block break-words text-ink">{holiday}</span>
+                                  <span title={holiday} className={`${CLAMP} text-ink`}>{holiday}</span>
                                 ) : null}
                               </span>
                             </span>
