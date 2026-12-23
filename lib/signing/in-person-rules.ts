@@ -93,6 +93,11 @@ export function readInPersonInput(body: unknown): InPersonInput | { error: strin
 
 export type StaffContact = { email: string | null; phone: string | null }
 
+/** `permission_audit.permission_name` for a person changing their own phone (Directory → your card): old and new number. */
+export const OWN_PHONE_AUDIT = 'own_phone'
+/** A number a staff member had this recently still counts as theirs when a customer's contact is checked. */
+export const OWN_PHONE_REMEMBERED_DAYS = 90
+
 /**
  * Pure: is the "customer's" email or mobile actually a staff member's? A signed copy, a code or a cancellation notice sent to
  * the rep's own inbox would prove nothing, so this is refused. Compared case-blind (email) and on the last 10 digits (phone).

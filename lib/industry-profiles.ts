@@ -141,7 +141,7 @@ export function manageSubsLabel(terms: Pick<Terms, 'subs'>): string {
   return terms.subs === BASE_TERMS.subs ? 'Manage Subs' : terms.subs
 }
 
-export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu' | 'quotes' | 'equipment'
+export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu' | 'quotes' | 'equipment' | 'team'
 /**
  * Today's section order (lib/nav-config.ts NAV_SECTIONS). 'quotes' is the one opt-in section: a profile that lists it in
  * its order gets Quotes as a main-menu item (and loses the Pipeline sub-item); roofing does not list it, so it never shows.

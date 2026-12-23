@@ -150,9 +150,11 @@ type Props = {
   returnFocusSelector?: string
   /** A window of the caller's own sits on top: Escape belongs to it. */
   ignoreEscape?: boolean
+  /** No title band: the close button floats over the body's top right (the body draws its own heading; `title` is read aloud only). */
+  floatingClose?: boolean
 }
 
-export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHref, tabs, tab, onTabChange, children, guard: givenGuard, recordKey, returnFocusSelector, ignoreEscape }: Props) {
+export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHref, tabs, tab, onTabChange, children, guard: givenGuard, recordKey, returnFocusSelector, ignoreEscape, floatingClose }: Props) {
   const [ownGuard] = React.useState(createPanelGuard)
   const guard = givenGuard ?? ownGuard
   const contentRef = React.useRef<HTMLDivElement | null>(null)
@@ -199,16 +201,25 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
   }, [open, recordKey])
 
   const active = tabs?.find((t) => t.value === tab)?.value ?? tabs?.[0]?.value
-  const header = (
+  const closeButton = (
+    <button type="button" aria-label="Close" onClick={() => void requestClose()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-theme-edge text-ink">
+      <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+  )
+  const header = floatingClose ? (
+    <div className="absolute right-3 top-3 z-20 rounded-ui bg-surface bg-theme-card">
+      <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+      <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>
+      {closeButton}
+    </div>
+  ) : (
     <div className="shrink-0 px-4 pt-3 sm:px-6 sm:pt-5">
       {breadcrumb ? <div className="text-ui-sm text-ink">{breadcrumb}</div> : null}
       <div className="flex items-start gap-2">
         <DialogPrimitive.Title className="min-w-0 flex-1 break-words text-xl font-bold text-theme-heading">{title}</DialogPrimitive.Title>
-        <button type="button" aria-label="Close" onClick={() => void requestClose()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-theme-edge text-ink">
-          <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+        {closeButton}
       </div>
       <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>
       {status || fullPageHref ? (
@@ -277,7 +288,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
                 ))}
               </Tabs>
             ) : (
-              <div className={`${body} mt-3 border-t border-theme-edge`}>{children}</div>
+              <div className={floatingClose ? body : `${body} mt-3 border-t border-theme-edge`}>{children}</div>
             )}
           </GuardContext.Provider>
         </DialogPrimitive.Content>

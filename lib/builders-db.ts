@@ -121,6 +121,20 @@ async function readableBuilders(admin: SupabaseClient, viewer: ThreadViewer, ids
   return rows.filter((r) => open.has(r.id))
 }
 
+/** The viewer's readable builders with their saved contacts, for the Directory. Same list and rule as the Builders view. */
+export async function loadBuilderContactRows(admin: SupabaseClient, access: BuilderViewAccess, only?: string[]): Promise<BuilderRow[]> {
+  const rows = await readableBuilders(admin, access.viewer, only)
+  if (rows.length === 0) return rows
+  const saved = new Map<string, unknown>()
+  for (const ids of chunks(rows.map((r) => r.id))) {
+    // Before the contacts migration (or on any read error): each builder's own name / phone / email.
+    const { data, error } = await orgDb(admin, access.orgId).from('customers').select('id, contacts').in('id', ids)
+    if (error && !isMissingColumn(error, 'contacts')) console.error('builders: contacts read failed', error)
+    for (const r of (data ?? []) as Array<{ id: string; contacts?: unknown }>) saved.set(r.id, r.contacts)
+  }
+  return rows.map((r) => ({ ...r, contacts: saved.get(r.id) ?? null }))
+}
+
 /** Sees every builder's production (the job side): owners, the job board, managers (canSeeProduction's company-wide branch). */
 export function seesAllProduction(v: ThreadViewer): boolean {
   return !isFieldRole(v) && seesCompanyRecords(v)

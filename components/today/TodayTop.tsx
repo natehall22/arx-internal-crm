@@ -70,7 +70,7 @@ export function TodayTop({ eyebrow, greeting, summary, actions, actionsBelowOnPh
       {pulse || crews || team ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {pulse ? <OperationsPulse data={pulse} /> : crews ? <TodaysCrews rows={crews.rows} total={crews.total} /> : null}
-          {team ? <TeamList people={team} variant="compact" limit={6} everyoneHref="/team" /> : null}
+          {team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
         </div>
       ) : null}
     </>

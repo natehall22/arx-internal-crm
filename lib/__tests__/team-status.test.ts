@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // Team status — who's where (2026-12-22): precedence, the clocked-in-too-long flag, times in the company zone, the heartbeat
 // throttle, who may see it, and the fallback before users.last_seen_at exists.
-import { heartbeatDue, hoursLabel, lastSeenLabel, mayViewTeamStatus, sortTeam, teamStatusFor, teamSummary } from '@/lib/team-status'
+import { heartbeatDue, hoursLabel, lastSeenLabel, mayViewTeamStatus, sortTeam, teamStatusFor } from '@/lib/team-status'
 import { todayGreeting } from '@/lib/today-greeting'
 
 const NY = 'America/New_York'
@@ -41,7 +41,6 @@ describe('clocked in too long', () => {
     const p = (name: string, s: ReturnType<typeof teamStatusFor>) => ({ name, status: s })
     const list = sortTeam([p('Ann', teamStatusFor({ lastSeenAt: ago(1) }, now, NY)), p('Bo', teamStatusFor({ clock: { startedAt: ago(800), where: null } }, now, NY)), p('Cy', teamStatusFor({ clock: { startedAt: ago(30), where: null } }, now, NY))])
     expect(list.map((x) => x.name)).toEqual(['Bo', 'Cy', 'Ann'])
-    expect(teamSummary(list).map((s) => s.label)).toEqual(['1 on a job', '1 check clock-out', '1 online'])
   })
 })
 
