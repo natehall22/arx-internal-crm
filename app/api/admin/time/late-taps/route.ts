@@ -27,5 +27,5 @@ export async function POST(request: Request) {
   }
   const r = await decideLateTap(a.admin, a.profile.org_id, body.id, body.decision, a.profile.id)
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, ...(r.note ? { note: r.note } : {}) })
 }
