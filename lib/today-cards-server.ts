@@ -12,7 +12,7 @@ import type { resolveEffectivePermissionNames } from '@/lib/effective-permission
 
 import type { StatTile } from '@/components/ui/stat-tiles'
 import { applyDashboardWords, cardsForViewer, type CardData, type PerformanceData, type PulseData } from '@/lib/dashboard-cards'
-import { dashboardWindow, loadDashboardCardData, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
+import { dashboardWindow, loadDashboardCardData, resolveDashboardViewer, roleDashboardKeys } from '@/lib/dashboard-cards-server'
 import { roleForAudiences } from '@/lib/dashboard-roles'
 import { DASHBOARD_CARDS_SETTINGS_KEY } from '@/lib/dashboard-cards'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -26,13 +26,13 @@ import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { Queue } from '@/lib/today'
-import { TODAY_CARD_HREF, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
+import { TODAY_BACKUP_CARDS, TODAY_CARD_HREF, TODAY_HERO_COUNT, earlierTodayCards, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayTile, type TodayRole } from '@/lib/today-cards'
 import { buildNeedsYouStrip, type NeedsYouStripItem } from '@/lib/needs-you-strip'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { countLowStock } from '@/lib/inventory-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
-type Profile = { id: string; org_id: string; role: string; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
+type Profile = { id: string; org_id: string; role: string; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null; ui_prefs?: unknown; dashboard_view?: string | null }
 
 export type TodayKpis = {
   role: TodayRole; tiles: StatTile[]; marginTarget: number | null; financials: boolean
@@ -53,8 +53,24 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
   if (!role) return null
   const settings = readTodaySettings(orgSettings)
   const wanted = todayCardKeys(role, settings, opts.ownerTiles).map((key) => ({ key, goal: null }))
-  const list = cardsForViewer(wanted, viewer, features)
-  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, perms: opts.perms, timeZone: opts.timeZone })
+  let list = cardsForViewer(wanted, viewer, features)
+  // The standard Today is four numbers: a hidden one (money, a feature off) is made up from the role's stand-ins. An earlier
+  // number that their Dashboard does not show follows the four: a number never disappears.
+  if (!settings.cards[role]) {
+    const panels = list.filter((c) => c.card.todayPanel)
+    const numbers = list.filter((c) => !c.card.todayPanel)
+    const backups = TODAY_BACKUP_CARDS[role].filter((k) => !wanted.some((w) => w.key === k)).map((key) => ({ key, goal: null }))
+    const more = numbers.length < TODAY_HERO_COUNT ? cardsForViewer(backups, viewer, features) : []
+    const hero = [...numbers, ...more].slice(0, TODAY_HERO_COUNT)
+    const shown = new Set(hero.map((c) => c.card.key))
+    const earlier = cardsForViewer(earlierTodayCards(role, opts.ownerTiles).filter((k) => !shown.has(k)).map((key) => ({ key, goal: null })), viewer, features)
+    // A failed read of the dashboard's layout keeps them all: shown twice beats shown nowhere.
+    const elsewhere = new Set(earlier.length ? await roleDashboardKeys(admin, profile, orgSettings, features, viewer).catch(() => []) : [])
+    list = [...hero, ...earlier.filter((c) => !elsewhere.has(c.card.key)), ...panels]
+  }
+  // Only the four hero numbers draw a trend line; the tiles after them read no history.
+  const sparks = new Set(list.filter((c) => !c.card.todayPanel).slice(0, TODAY_HERO_COUNT).map((c) => c.card.key))
+  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, sparks, perms: opts.perms, timeZone: opts.timeZone })
   // In the company's own words ("Project" for a builder): the same rule as the dashboard and Today's My day.
   const byKey = new Map<string, CardData>((opts.terms ? applyDashboardWords(loaded, opts.terms) : loaded).map((c) => [c.key, c]))
   const tiles = list.flatMap(({ card }) => {

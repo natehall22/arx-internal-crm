@@ -59,9 +59,10 @@ export function saleKeyOf(r: Row): string | null {
  */
 export async function fetchPeriodMetricRows(
   admin: SupabaseClient,
-  args: { orgId: string; startIso: string; endIso: string; timeBasis?: DoorTimeBasis }
+  args: { orgId: string; startIso: string; endIso: string; timeBasis?: DoorTimeBasis; /** Read only these lists (the others come back empty): a trend line needs one of them, not every door. */ only?: ReadonlyArray<keyof PeriodMetricRows> }
 ): Promise<PeriodMetricRows> {
   const { orgId, startIso, endIso } = args
+  const wants = (k: keyof PeriodMetricRows) => !args.only || args.only.includes(k)
   // `idCol` is a unique tiebreaker: dates alone tie (bulk inserts, split deals), and a tie on a page boundary repeats or skips rows.
   const page = (view: string, columns: string, dateCol: string, idCol: string) =>
     fetchSupabaseAllPages<Row>(async (from, to) =>
@@ -83,16 +84,18 @@ export async function fetchPeriodMetricRows(
 
   const [testIds, doors, sets, sits, sales, calendar] = await Promise.all([
     loadTestAccountIds(admin, orgId),
-    loadBoardDoors(admin, orgId, { start: startIso, end: endIso }, {
-      basis: args.timeBasis ?? 'knock',
-      repeatMinutes: doorRepeatMinutes(settings),
-      isContact: (d) => isContactDisposition(d, contactIds),
-    }),
-    page('rpt_inspection_sets', 'appointment_id, setter_user_id, closer_user_id, set_at', 'set_at', 'appointment_id'),
-    page('rpt_sits', 'opportunity_id, setter_user_id, closer_user_id, sat_at', 'sat_at', 'opportunity_id'),
-    page('rpt_sales', 'opportunity_id, contract_id, agreement_type, setter_user_id, closer_user_id, signed_at', 'signed_at', 'contract_id'),
+    wants('doors')
+      ? loadBoardDoors(admin, orgId, { start: startIso, end: endIso }, {
+          basis: args.timeBasis ?? 'knock',
+          repeatMinutes: doorRepeatMinutes(settings),
+          isContact: (d) => isContactDisposition(d, contactIds),
+        })
+      : Promise.resolve([] as Awaited<ReturnType<typeof loadBoardDoors>>),
+    wants('sets') ? page('rpt_inspection_sets', 'appointment_id, setter_user_id, closer_user_id, set_at', 'set_at', 'appointment_id') : Promise.resolve([] as Row[]),
+    wants('sits') ? page('rpt_sits', 'opportunity_id, setter_user_id, closer_user_id, sat_at', 'sat_at', 'opportunity_id') : Promise.resolve([] as Row[]),
+    wants('sales') ? page('rpt_sales', 'opportunity_id, contract_id, agreement_type, setter_user_id, closer_user_id, signed_at', 'signed_at', 'contract_id') : Promise.resolve([] as Row[]),
     // Appointments an owner closed out as "outcome not recorded" are not part of the efficiency denominator.
-    page('rpt_appointments', 'appointment_id, closer_user_id, scheduled_for, outcome_not_recorded_at', 'scheduled_for', 'appointment_id'),
+    wants('calendar') ? page('rpt_appointments', 'appointment_id, closer_user_id, scheduled_for, outcome_not_recorded_at', 'scheduled_for', 'appointment_id') : Promise.resolve([] as Row[]),
   ])
 
   // Test accounts get no credit anywhere (their id is simply not credited).

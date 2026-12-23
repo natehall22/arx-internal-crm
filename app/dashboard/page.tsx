@@ -127,7 +127,7 @@ export default async function DashboardPage() {
     const hasSeasonCards = dashboard.cards.some((c) => dashboardCardByKey(c.key)?.season)
     const viewer = { ...resolved, offSeason: hasSeasonCards ? await detectOffSeason(admin, profile.org_id, resolved, orgProfile.features) : false }
     const visible = cardsForViewer(dashboard.cards, viewer, orgProfile.features)
-    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features }), orgProfile.terms)
+    const cards = applyDashboardWords(await loadDashboardCardData(admin, { profile, viewer, cards: visible, features: orgProfile.features, compare: true, charts: true }), orgProfile.terms)
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
     const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
     return (

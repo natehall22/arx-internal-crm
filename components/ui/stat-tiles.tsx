@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { CountTo } from '@/components/ui/count-to'
+import { HomeIcon } from '@/components/home/HomeIcon'
+import { Sparkline } from '@/components/ui/sparkline'
 import { computeStatChange } from '@/lib/stat-change'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
@@ -15,7 +17,19 @@ type StatTileBase = {
   /** Makes the whole tile a tap target to the list behind the number. */
   href?: string
   hint?: string
+  /** The hint in fewer words for a phone (home tiles). */
+  shortHint?: string
   tone?: StatTone
+  /** Home screens: a tinted icon chip beside the label (components/home/HomeIcon.tsx). */
+  icon?: string
+  /** Home screens: the running total this period, one point per day. */
+  spark?: number[]
+  /** Home screens: a name short enough for half a small phone (shown under 640px in place of `label`). */
+  shortLabel?: string
+  /** Home screens: the number against its target, both shares of 1 (Gross margin). */
+  bullet?: { share: number; target: number }
+  /** Home screens: nothing to count yet — this line (and the action that starts it) replaces the "$0". `value` stays the true number. */
+  empty?: { text: string; cta?: string; start?: 'lead' | 'quote' | 'visit' }
   trend?: { dir: 'up' | 'down'; text: string }
   /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
   compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
@@ -32,6 +46,20 @@ export type StatTile = StatTileBase &
 
 const CHANGE_TONE = { good: 'text-green-800', bad: 'text-red-800', none: 'text-ink' } as const
 const ARROW = { up: '▲', down: '▼', flat: '' } as const
+/** Home tiles say the comparison in one short line. */
+const shortVs = (vs: string) => vs.replace('vs same days last week', 'vs last wk')
+
+/** The number against its target: a bar to the number, a tick at the target. */
+function Bullet({ share, target }: { share: number; target: number }) {
+  const top = Math.max(0.5, share, target * 1.25)
+  const at = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`
+  return (
+    <div aria-hidden="true" data-testid="bullet" className="home-track relative mt-2 h-3 w-full">
+      <div className={cn('h-full', share >= target ? 'home-fill-good' : 'home-fill-warn')} style={{ width: at(share) }} />
+      <div className="home-target absolute -bottom-1 -top-1 w-0.5" style={{ left: at(target) }} />
+    </div>
+  )
+}
 
 const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
 
@@ -43,24 +71,65 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
 export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; }) {
+  // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
+  const home = tiles.some((t) => !!t.icon)
+  // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.
+  const trio = home && tiles.length === 3
+  const tight = trio && tiles.every((t) => !!t.empty)
+  const grid = tight
+    ? 'grid grid-cols-3 gap-2 sm:gap-3'
+    : home
+    ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
+    : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4'
   return (
-    <div className={cn(compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
+    <div className={cn(grid, className)}>
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
-        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
-        const body = (
+        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+        const label = t.shortLabel ? <><span className="sm:hidden">{t.shortLabel}</span><span className="hidden sm:inline">{t.label}</span></> : t.label
+        const changeLine = change ? (
+          <p data-testid="ticker-change" className={cn('font-semibold', home ? 'whitespace-nowrap text-[13px]' : 'text-ui-sm', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
+            {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
+            {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
+          </p>
+        ) : null
+        const extras = (
+          <>
+            {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
+            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden">{t.shortHint}</span><span className="hidden sm:inline">{t.hint}</span></> : t.hint}</p> : null}
+          </>
+        )
+        const body = home ? (
+          <div className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? 'Couldn’t load' : undefined}>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <p className="home-label min-w-0 truncate">{label}</p>
+              {t.icon ? <HomeIcon name={t.icon} /> : null}
+            </div>
+            {t.empty ? (
+              <>
+                <p className="home-value mt-1">—</p>
+                <div aria-hidden="true" className="mt-1 border-t-2 border-dashed border-surface-line" />
+                {t.empty.cta ? <p className="mt-2 text-ui-sm font-bold text-brand-800 underline">{t.empty.cta}</p> : <p className="mt-2 text-ui-sm font-semibold text-ink">{t.empty.text}</p>}
+              </>
+            ) : (
+              <>
+                <p className={cn('home-value mt-1 break-words', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+                {changeLine}
+                {extras}
+                <div className="mt-auto">
+                  {t.bullet && t.value !== null ? <Bullet {...t.bullet} /> : null}
+                  {t.spark && t.value !== null ? <Sparkline values={t.spark} /> : null}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
           <div className={cn('look-stat', compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm text-ink-muted">{t.label}</p>
             <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
-            {change ? (
-              <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
-                {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
-                {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
-              </p>
-            ) : null}
-            {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+            {changeLine}
+            {extras}
           </div>
         )
         return t.href ? (

@@ -1,31 +1,45 @@
 import Link from 'next/link'
 
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
+import { GoalRing } from '@/components/ui/goal-ring'
 import type { FinishSetupItem } from '@/lib/finish-setup'
 
-/** Today's "Finish setup" checklist for a new company's owner: each step links to where it is done. */
-export default function FinishSetupCard({ items }: { items: FinishSetupItem[] }) {
-  const left = items.filter((i) => !i.done).length
+/** How many steps are shown before "More setup". */
+const SHOWN = 4
+
+function Step({ i }: { i: FinishSetupItem }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Finish setup</CardTitle>
-        <Badge tone="warning">{left} left</Badge>
-      </CardHeader>
-      <CardContent>
-        <ul className="divide-y divide-surface-line">
-          {items.map((i) => (
-            <li key={i.id}>
-              <Link href={i.href} className="flex min-h-tap items-center gap-3 py-2 hover:bg-surface-subtle">
-                <span aria-hidden className={i.done ? 'text-green-700' : 'text-ink-muted'}>{i.done ? '✓' : '○'}</span>
-                <span className={i.done ? 'text-ink-muted line-through' : 'font-semibold text-ink'}>{i.label}</span>
-                <span className="sr-only">{i.done ? ' (done)' : ' (not done)'}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
+    <li>
+      <Link href={i.href} className="flex min-h-tap items-center gap-3 py-2 hover:bg-surface-subtle">
+        <span aria-hidden className={i.done ? 'text-green-800' : 'text-ink'}>{i.done ? '✓' : '○'}</span>
+        <span className={i.done ? 'text-ink line-through' : 'font-semibold text-ink'}>{i.label}</span>
+        <span className="sr-only">{i.done ? ' (done)' : ' (not done)'}</span>
+      </Link>
+    </li>
+  )
+}
+
+/** Today's "Get set up" card for a new company's owner: a progress ring and the next steps, each a link to where it is done. */
+export default function FinishSetupCard({ items }: { items: FinishSetupItem[] }) {
+  const done = items.filter((i) => i.done).length
+  const todo = items.filter((i) => !i.done)
+  const rest = [...todo.slice(SHOWN), ...items.filter((i) => i.done)]
+  return (
+    <Card className="p-4" data-card="finish-setup">
+      <div className="flex items-center gap-4">
+        <GoalRing share={done / items.length} label={`${done} of ${items.length} setup steps done`} />
+        <div>
+          <h2 className="text-ui-lg font-bold text-ink">Get set up</h2>
+          <p className="text-ui-sm font-semibold text-ink">{done} of {items.length} done</p>
+        </div>
+      </div>
+      <ul className="mt-2 divide-y divide-surface-line">{todo.slice(0, SHOWN).map((i) => <Step key={i.id} i={i} />)}</ul>
+      {rest.length > 0 ? (
+        <details>
+          <summary className="flex min-h-tap cursor-pointer items-center text-ui-sm font-bold text-brand-800">More setup ({rest.length})</summary>
+          <ul className="divide-y divide-surface-line">{rest.map((i) => <Step key={i.id} i={i} />)}</ul>
+        </details>
+      ) : null}
     </Card>
   )
 }

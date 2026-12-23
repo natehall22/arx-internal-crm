@@ -220,6 +220,9 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'operations-pulse', label: 'Operations pulse', description: 'Today’s work by status (in progress, scheduled, needs a crew, done) and each crew’s booking: time, place, trade, crew.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', todayOnly: true, todayPanel: true, loader: 'pulse', measure: 'today' }),
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
+  { key: 'sold-by-rep-month', label: 'Sold this month by rep', description: 'Signed sales this calendar month for each salesperson, biggest first. A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
+    source: { kind: 'report', read: 'groups', range: 'month', spec: base('sales', { groupBy: 'closer_user_id', metric: { kind: 'sum', column: 'amount' } }) } },
+
   // ── Leaderboards ─────────────────────────────────────────────────────────────────────────────────────────────
   { key: 'salespeople', label: 'Salespeople', description: 'Quotes won and dollars sold this week, per salesperson (one row per person, not per name). A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
     source: { kind: 'report', read: 'groups', range: 'week', spec: base('sales', { groupBy: 'closer_user_id', metric: { kind: 'sum', column: 'amount' } }) } },
@@ -373,6 +376,12 @@ export type TileData = {
   previous?: number | null
   /** What `previous` covers, said after the change ("vs Nov 1–21"). */
   vs?: string
+  /** Dollars so far this month, a running total per company day (same report as `value`, grouped by day). Home screens' sparkline. */
+  spark?: number[]
+  /** Dashboard Profit card: margin (share of 1) for each of the last months; null = no costed job that month. */
+  history?: Array<{ label: string; margin: number | null }>
+  /** The company's margin target (percent), drawn as a line on that chart. Absent = none set. */
+  target?: number | null
   /** Only people with reports:financials see this card: said on the card ("Owners only"). */
   ownersOnly?: boolean
   /**

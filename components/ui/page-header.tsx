@@ -18,11 +18,14 @@ export function PageHeader({
   more,
   primary,
   eyebrow,
+  mark,
   className,
 }: {
   title: string
   /** A short line above the title (Today: the company's date, "MONDAY, DEC 21"). */
   eyebrow?: string
+  /** A small image on the eyebrow's line (Today: the company's logo). */
+  mark?: React.ReactNode
   subtitle?: string
   actions?: React.ReactNode
   back?: { href: string; label: string }
@@ -36,7 +39,12 @@ export function PageHeader({
     <header className={cn('look-header flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
       <div className="min-w-0 flex-1 sm:min-w-[14rem]">
         {back ? <BackLink href={back.href} label={back.label} /> : null}
-        {eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+        {mark ? (
+          <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {mark}
+            {eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+          </div>
+        ) : eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
         <h1 className="look-h1 break-words text-ui-xl font-bold text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}

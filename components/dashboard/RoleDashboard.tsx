@@ -113,7 +113,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8" data-role-dashboard={role}>
       <PageHeader
-        title={`Welcome back, ${firstName || 'there'}!`}
+        title="Dashboard"
         subtitle={SUBTITLE[role]}
         className="mb-2"
         actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setSaved(null); setEditing(true) }}>Customize</Button> : undefined}

@@ -1,7 +1,10 @@
 import Link from 'next/link'
 
 import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
+import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { emptyFor } from '@/lib/home-actions'
+import { SHORT_LABELS } from '@/lib/today-cards'
 import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import type { UiTone } from '@/lib/company-look'
 
@@ -35,18 +38,25 @@ export function tickerTile(t: TileData): StatTile {
     value: t.value === null ? null : formatCardValue(t.display, t.value),
     // The number counts up from 0 on every open (the text above is what it ends on).
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
+    icon: t.display === 'money' ? 'money' : 'count',
+    // The same short names as Today, so half a phone never cuts a label off.
+    ...(SHORT_LABELS[t.key] ? { shortLabel: SHORT_LABELS[t.key] } : {}),
+    ...(t.spark ? { spark: t.spark } : {}),
+    ...(t.previous !== undefined && t.value !== null ? { compare: { current: t.value, previous: t.previous, vs: t.vs ?? '' } } : {}),
+    // "Nothing to measure yet" is said in words, never a lone dash (a failed read has no `unavailable` and stays a dash).
+    ...(t.value === null && t.unavailable ? { empty: { text: t.unavailable } } : emptyFor(t.key, t.value, t.previous) ? { empty: emptyFor(t.key, t.value, t.previous) } : {}),
     hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
     tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
   }
 }
 
-export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false, tone = 'plain' }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The company's look (lib/company-look.ts). */ tone?: UiTone }) {
+export default function CardDashboard({ cards, canEdit, emptyStart = false, tone = 'plain' }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The company's look (lib/company-look.ts). */ tone?: UiTone }) {
   const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Welcome back, {firstName || 'there'}!</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-gray-700 text-sm sm:text-base mt-1">Here’s how the week is going.</p>
         </div>
         {canEdit ? (

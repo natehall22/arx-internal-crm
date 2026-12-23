@@ -32,6 +32,14 @@ describe('dark mode colors', () => {
     }
   })
 
+  it('the home tiles’ tone colors go through the theme variables, so dark mode gets its light twin', () => {
+    const css = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8')
+    for (const [family, shade] of [['amber', '900'], ['red', '800'], ['green', '800']]) {
+      const color = (themeColors('t')[family] as Record<string, string>)[shade].replace(' / <alpha-value>', '')
+      expect(css).toContain(`.home-value.text-${family}-${shade} { color: ${color}; }`)
+    }
+  })
+
   it('every hand-written dark-text or light-surface hex in the app has a dark counterpart', () => {
     const src = execFileSync('git', ['grep', '-hoE', '(text|bg)-\\[#[0-9a-fA-F]+\\]', '--', 'app', 'components', ':!app/(canvass-app)'], { encoding: 'utf8' })
     const missing = new Set<string>()

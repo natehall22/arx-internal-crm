@@ -102,13 +102,17 @@ const noServicePlans = (f: Pick<OrgFeatures, OrgFeature> | null | undefined) => 
 const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
   owner: [
     { key: 'dollars-sold-month' }, { key: 'open-pipeline' }, { key: 'win-rate' }, { key: 'collected-month' },
-    { key: 'monthly-goal' }, { key: 'profit-month' }, { key: 'ar-aging' }, { key: 'needs-you' }, { key: SCOREBOARD_CARD_KEY },
+    // "Needs you" lives on Today; the dashboard is the deeper charts.
+    { key: 'monthly-goal' }, { key: 'profit-month' }, { key: 'sold-by-rep-month' }, { key: 'ar-aging' }, { key: SCOREBOARD_CARD_KEY },
+    // The numbers Today no longer repeats beside its four (2026-12-22).
+    { key: 'projects-active' }, { key: 'sits-week', when: noServicePlans }, { key: 'sales-week', when: noServicePlans },
+    { key: 'inspections-set-week', when: noServicePlans }, { key: 'appointments-week', when: noServicePlans }, { key: 'billed-7d', when: servicePlans },
   ],
   ops: [
     // A service company's day is visits and crews; a job company's day is the job board.
     { key: 'office-crews-today', when: servicePlans }, { key: 'visits-done-week', when: servicePlans },
     { key: 'jobs-today', when: noServicePlans }, { key: 'jobs-done-week', when: noServicePlans }, { key: 'projects-active' },
-    { key: 'jobs-by-stage' }, { key: 'needs-you' }, { key: 'job-hours' },
+    { key: 'jobs-by-stage' }, { key: 'job-hours' }, { key: 'sales-week', when: noServicePlans },
     // The operations dashboard ops staff opened before (Ops view), whole.
     { key: 'ops-overview' },
   ],
@@ -116,6 +120,7 @@ const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
     { key: 'dollars-sold-month' }, { key: 'win-rate' }, { key: 'quotes-sent-week' }, { key: 'won-vs-lost' },
     // The rep's own pay this week (the classic "Estimated pay" with My Comp Plan): on by default where the company has it.
     { key: 'monthly-goal' }, { key: 'classic-pay' }, { key: 'my-appointments-today' }, { key: 'deals-by-stage' }, { key: 'my-quotes-out' }, { key: SCOREBOARD_CARD_KEY },
+    { key: 'inspections-set-week', when: noServicePlans }, { key: 'appointments-week', when: noServicePlans },
   ],
 }
 

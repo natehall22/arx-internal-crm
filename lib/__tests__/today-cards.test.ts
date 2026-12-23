@@ -4,34 +4,33 @@
 import { cardsForViewer, dashboardCardByKey, type CardData, type DashboardAudience } from '@/lib/dashboard-cards'
 import { roleForAudiences } from '@/lib/dashboard-roles'
 import { resolveOrgProfile } from '@/lib/org-profile'
-import { TODAY_NEW_CARDS, oldTodayTiles, todayPreset, marginTargetLine, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayCardsOffered, todayTile } from '@/lib/today-cards'
+import { TODAY_HERO_COUNT, todayPreset, marginTargetLine, parseTodaySettingsInput, readTodaySettings, todayCardKeys, todayCardsOffered, todayTile } from '@/lib/today-cards'
 
 const features = resolveOrgProfile({ profile: { id: 'roofing', version: 6 } }).features
 const viewer = (aud: DashboardAudience[], financials: boolean, books = financials) => ({ audiences: new Set(aud), financials, books })
+import { presetCardKeys } from '@/lib/dashboard-roles'
 
 describe('role → Today cards', () => {
-  it('each role keeps exactly its old Today tiles first, then gets the new cards (roofing)', () => {
-    expect(todayPreset('owner', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active', 'financial-performance', 'operations-pulse'])
+  it('each role starts with four numbers, then the panels', () => {
+    expect(todayPreset('owner', undefined)).toEqual(['revenue-month', 'profit-month', 'open-pipeline', 'projects-active', 'financial-performance', 'operations-pulse'])
     expect(todayPreset('ops', undefined)).toEqual(['sales-week', 'jobs-today', 'office-not-assigned', 'unpaid-overdue', 'financial-performance', 'operations-pulse'])
-    expect(todayPreset('sales', undefined)).toEqual(['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week', 'deals-by-stage', 'open-pipeline', 'win-rate'])
+    expect(todayPreset('sales', undefined)).toEqual(['sits-week', 'sales-week', 'open-pipeline', 'win-rate'])
+    expect(todayPreset('owner', ['visits-left-today', 'unpaid-invoices', 'billed-week'])).toEqual(['revenue-month', 'profit-month', 'visits-left-today', 'unpaid-count', 'financial-performance', 'operations-pulse'])
     for (const role of ['owner', 'ops', 'sales'] as const) for (const k of todayPreset(role, ['visits-left-today', 'unpaid-invoices', 'billed-week'])) expect(dashboardCardByKey(k)).toBeDefined()
   })
 
   // The tiles app/today/page.tsx drew before 2026-12-22, per kind and profile: a profile with `today.ownerTiles` showed those to every
   // kind but the setter; otherwise owners and closers saw Sits / Sales / Inspections set / Appointments, office Sales this week.
   const OLD: Record<string, string> = { 'visits-left-today': 'visits-left-today', 'unpaid-invoices': 'unpaid-count', 'billed-week': 'billed-7d' }
-  it.each(['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder'])('%s: every role\'s default Today ⊇ the tiles it had before, and the viewer still sees them', (id) => {
+  it.each(['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder'])('%s: every tile a role had on Today is still on Today or on that role\'s standard Dashboard', (id) => {
     const p = resolveOrgProfile({ profile: { id, version: 6 } })
     const ownerTiles = p.today.ownerTiles
     for (const role of ['owner', 'ops', 'sales'] as const) {
       const old = ownerTiles ? ownerTiles.filter((k) => !(k === 'unpaid-invoices' && role === 'sales')).map((k) => OLD[k]) : role === 'ops' ? ['sales-week'] : ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week']
-      expect(oldTodayTiles(role, ownerTiles)).toEqual(old)
       const preset = todayPreset(role, ownerTiles)
-      expect(preset).toEqual(expect.arrayContaining([...old, ...TODAY_NEW_CARDS[role]]))
-      // Who saw them before still sees them: money tiles (billed) only with financials, exactly as the old page did.
-      const aud: DashboardAudience[] = role === 'owner' ? ['owner'] : role === 'ops' ? ['office'] : ['sales']
-      const seen = cardsForViewer(preset.map((key) => ({ key, goal: null })), viewer(aud, true), p.features).map((c) => c.card.key)
-      for (const k of old) if (!(k === 'visits-left-today' && !p.features.servicePlans)) expect(seen).toContain(k)
+      expect(preset.filter((k) => !dashboardCardByKey(k)!.todayPanel)).toHaveLength(TODAY_HERO_COUNT)
+      const both = [...preset, ...presetCardKeys(role, p.features)]
+      for (const k of old) if (!(k === 'visits-left-today' && !p.features.servicePlans)) expect(both).toContain(k)
       // The owner can save the standard list as it is.
       expect(parseTodaySettingsInput({ cards: { [role]: preset } }, p.features).ok).toBe(true)
     }
@@ -109,11 +108,11 @@ describe('one loaded card → one Today tile', () => {
 
   it('Profit and margin is drawn as the margin against the owner’s target', () => {
     const c: CardData = { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 4000, goal: null, dialShare: 0.324 }
-    expect(todayTile(c, { marginTarget: 35 })).toMatchObject({ label: 'Gross margin', value: '32.4%', hint: 'Target 35% · under target', tone: 'warn' })
-    expect(todayTile(c, { marginTarget: 30 })).toMatchObject({ hint: 'Target 30% · on target', tone: 'neutral' })
+    expect(todayTile(c, { marginTarget: 35 })).toMatchObject({ label: 'Gross margin', value: '32.4%', hint: 'Goal 35%', tone: 'warn' })
+    expect(todayTile(c, { marginTarget: 30 })).toMatchObject({ hint: 'Goal 30%', tone: 'neutral' })
     expect(todayTile(c, { marginTarget: null })).toMatchObject({ hint: 'No target set' })
     expect(todayTile({ ...c, dialShare: null } as CardData, { marginTarget: 35 })).toMatchObject({ value: null })
-    expect(marginTargetLine(null, 35).text).toBe('Target 35%')
+    expect(marginTargetLine(null, 35).text).toBe('Goal 35%')
   })
 
   it('a table is its first column added up; a list is its count', () => {
@@ -121,5 +120,13 @@ describe('one loaded card → one Today tile', () => {
     expect(todayTile(lb, { marginTarget: null })).toMatchObject({ label: 'Pipeline · open deals', value: 7, hint: 'No quote sent yet 4 · Quote sent, not signed 3' })
     expect(todayTile({ ...lb, failed: true } as CardData, { marginTarget: null })!.value).toBeNull()
     expect(todayTile({ kind: 'list', key: 'my-quotes-out', label: 'Quotes', count: 5, rows: [], empty: '', failed: false }, { marginTarget: null })!.value).toBe(5)
+  })
+})
+
+describe('phone wording', () => {
+  it('quotes out says "N not signed" on a phone, the full line elsewhere', () => {
+    const card = (sub: string) => todayTile({ kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub }, { marginTarget: null })
+    expect(card('7 quotes out, not signed')).toMatchObject({ hint: '7 quotes out, not signed', shortHint: '7 not signed' })
+    expect(card('1 quote out, not signed')).toMatchObject({ shortHint: '1 not signed' })
   })
 })
