@@ -36,12 +36,12 @@ export const FIX_ISSUES = {
   paid_not_marked_collected: { problem: 'paid in full but not marked collected', label: 'Mark it collected', action: 'Mark collected', needs: 'billing' },
   no_closer: { problem: 'no closer is credited', label: 'Needs a closer', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
   no_setter: { problem: 'no setter is credited', label: 'Needs a setter or self-generated', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
-  self_gen_setter_conflict: { problem: 'self-generated but has a setter too', label: 'Fix the sale credit', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
+  self_gen_setter_conflict: { problem: 'marked as the closer’s own lead but has a setter too', label: 'Fix the sale credit', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
   no_signed_contract: { problem: 'no signed agreement is linked', label: 'No signed agreement linked', action: 'Open', needs: 'view' },
-  missing_commission_base: { problem: 'commission base is blank', label: 'Commission base is blank', action: 'Review', needs: 'view' },
-  commission_base_mismatch: { problem: 'commission base does not match the agreement', label: 'Commission base does not match', action: 'Review', needs: 'view' },
+  missing_commission_base: { problem: 'commission amount is blank', label: 'Commission amount is blank', action: 'Review', needs: 'view' },
+  commission_base_mismatch: { problem: 'commission amount does not match the agreement', label: 'Commission amount does not match', action: 'Review', needs: 'view' },
   sale_amount_mismatch: { problem: 'sale amount does not match the agreement', label: 'Sale amount does not match', action: 'Review', needs: 'view' },
-  no_deal_linked: { problem: 'no deal is linked', label: 'No deal linked', action: 'Open', needs: 'view' },
+  no_deal_linked: { problem: 'not linked to a sale', label: 'No sale linked', action: 'Open', needs: 'view' },
 } as const satisfies Record<string, Issue>
 
 export type FixKey = keyof typeof FIX_ISSUES

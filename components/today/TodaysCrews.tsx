@@ -5,6 +5,8 @@ import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-c
 
 const PILL: Record<CrewPill, string> = { on_site: 'bg-green-100 text-green-800', scheduled: 'bg-blue-100 text-blue-800', done: 'bg-stone-800 text-white', needs_crew: 'bg-amber-100 text-amber-900' }
 
+const ROW = 'grid min-h-[56px] grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[4.75rem_minmax(0,1fr)_auto]'
+
 /** Today's crew rows (time, place, trade · crew, status pill): ONE list markup for Today's crews and the Operations pulse. */
 export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: number; empty: string }) {
   return (
@@ -14,17 +16,17 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
           {rows.map((r) => {
             const body = (
               <>
-                <span className="w-[4.75rem] shrink-0 whitespace-nowrap text-ui-sm font-semibold text-ink">{r.time ?? '—'}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-ink">{r.where}</span>
-                  <span className="block truncate text-ui-sm text-ink-muted">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
+                <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{r.time ?? '—'}</span>
+                <span className="min-w-0 break-words">
+                  <span className="block font-semibold text-ink">{r.where}</span>
+                  <span className="block text-ui-sm text-ink-muted">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
                 </span>
-                <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-ui-sm font-semibold', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
+                <span className={cn('col-start-2 justify-self-start rounded-full px-2.5 py-1 text-ui-sm font-semibold sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
               </>
             )
             return (
               <li key={r.id} className="border-t border-surface-line">
-                {r.href ? <Link href={r.href} className="flex min-h-[56px] items-center gap-3 py-1 hover:bg-surface-subtle">{body}</Link> : <div className="flex min-h-[56px] items-center gap-3 py-1">{body}</div>}
+                {r.href ? <Link href={r.href} className={cn(ROW, 'hover:bg-surface-subtle')}>{body}</Link> : <div className={ROW}>{body}</div>}
               </li>
             )
           })}
@@ -35,15 +37,18 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
   )
 }
 
-/** Today's crews (lib/today-crews.ts): owners and office. Time, place, crew and a status pill; "Schedule" opens the schedule. */
-export function TodaysCrews({ rows, total }: { rows: TodayCrewRow[]; total: number }) {
+/**
+ * Today's schedule: the viewer's own day. Owners and office see the crews, jobs and visits out today (lib/today-crews.ts); a rep
+ * sees their appointments. Every row opens its record.
+ */
+export function TodaysCrews({ rows, total, link, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; empty?: string }) {
   return (
-    <section aria-label="Today's crews" className="rounded-ui border border-surface-line bg-surface px-4 py-2">
-      <div className="flex items-center justify-between">
-        <h2 className="text-ui-lg font-bold text-ink">Today’s crews</h2>
-        <Link href="/ops/schedule" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 hover:underline">Schedule</Link>
+    <section aria-label="Today's schedule" className="rounded-ui border border-surface-line bg-surface px-5 py-3 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <h2 className="py-2 text-ui-lg font-bold text-ink">Today’s schedule</h2>
+        {link ? <Link href={link.href} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{link.label}</Link> : null}
       </div>
-      <CrewRows rows={rows} total={total} empty="Nothing on the schedule today." />
+      <CrewRows rows={rows} total={total} empty={empty} />
     </section>
   )
 }

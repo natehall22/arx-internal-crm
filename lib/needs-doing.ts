@@ -73,7 +73,7 @@ export async function loadTodayQueues(
 ) {
   const { kind, perms, orgProfile } = ctx
   // Service-plan visits (only companies with the servicePlans switch on): ops and owners see today's crews + skips first.
-  // Every kind but setter loads the visit queue on a service company (the "Visits left today" tile); only ops / owners get the queue cards.
+  // Only ops / owners load the visit queues (Needs you, and Today's schedule reads visits itself).
   const visitsOn = kind !== 'setter' && orgProfile.features.servicePlans
   const visitCardsOn = kind === 'ops' || kind === 'owner'
   // Crew time clock: shifts the system stopped with no finish time (may be paying 0 h) — payroll admins (ops / owners).
@@ -116,7 +116,7 @@ export async function loadTodayQueues(
     loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)).catch((e) => { console.error('today: unassigned visits failed', e); return loadFailedQueue('unassigned-visits', 'Visits with no crew') }),
   ]).then((qs) => qs.filter((q) => q.count > 0 || q.empty.includes('couldn’t load'))) : null
   const officeTextsT = kind === 'ops' ? () => loadSmsInboxQueue(admin, profile.org_id).then((q) => (q.count > 0 ? { ...q, items: q.items.map((i) => ({ ...i, href: '' })) } : null)).catch((e) => { console.error('today: texts failed', e); return loadFailedQueue('texts-waiting', 'Texts waiting for you') }) : null
-  const visitsT = visitsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
+  const visitsT = visitsOn && visitCardsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
   const closerT = kind === 'closer' ? () => loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : null
   const opsT = kind === 'ops' ? () => loadOpsQueues(admin, profile.org_id) : null
   const ownerT = kind === 'owner' ? () => loadOwnerExceptions(admin, profile.org_id, new Date(), { money: hasFinancials(perms) }) : null

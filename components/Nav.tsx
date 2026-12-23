@@ -18,6 +18,7 @@ import NotificationBell from './NotificationBell'
 import NavGroups, { useMenuOpen } from './NavGroups'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
 import { clearMotionMemory } from '@/lib/count-motion'
 
@@ -307,6 +308,7 @@ export default function Nav() {
           <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
             <NavGroups
               groups={moreGroups}
+              defaultOpen
               currentHref={activeHref}
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}
@@ -338,6 +340,7 @@ export default function Nav() {
       </Dialog>
       <GlobalSearch pages={groups.flatMap((g) => g.items)} />
       <AnnouncementBanner />
+      <BackHome />
       <Heartbeat />
     </>
   )

@@ -50,3 +50,22 @@ test('no access, or a made-up key: the page just opens', async ({ page }) => {
   await expect(page.locator('[data-fix-on]')).toHaveCount(0)
   await expect(page.getByTestId('fix-note')).toHaveCount(0)
 })
+
+test('a page opened from Today says so and goes back there', async ({ page }) => {
+  await mock(page, { fixed: false })
+  await page.route('**/api/dashboard/**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }))
+  // Today is a harness screen here: stamp the history entry the way an in-app tap from /today would.
+  await page.addInitScript(() => { if (!window.history.state?.__arxPrev) window.history.replaceState({ __arxPrev: '/today' }, '') })
+  await page.goto('/dev-harness/today-owner')
+  await page.goto('/dev-harness/job-page?fix=permit_pending')
+  const back = page.getByTestId('back-link').first()
+  await expect(back).toHaveText(/← Today/)
+  await expect(page.getByTestId('back-link')).toHaveCount(1)
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  if (process.env.SHOT_DIR) {
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.waitForTimeout(3500)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/back-to-today-${test.info().project.name}.png` })
+  }
+})

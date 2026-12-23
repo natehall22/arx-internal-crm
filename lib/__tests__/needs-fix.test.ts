@@ -119,3 +119,18 @@ describe('is it fixed', () => {
     expect(fixOutcome('<script>', { open: [], checked: [] })).toBe('none')
   })
 })
+
+describe('Today’s schedule and the list never say the same thing twice', () => {
+  const q = (id: string): Queue => ({ id, title: id, count: 1, empty: '', items: [{ id: 'a', title: '12 Oak St', detail: '1:00 PM', href: '/opportunities/a', ref: 'Appointment', note: '' }] })
+  const list = (over: Partial<Parameters<typeof buildNeedsYouList>[0]>) => buildNeedsYouList({ queues: [], health: null, strip: [], caps: { edit: true, billing: true }, ...over })
+  it('a queue drawn as the schedule is not a row', () => {
+    expect(list({ queues: [q('today-appointments')] }).total).toBe(1)
+    expect(list({ queues: [q('today-appointments')], inSchedule: ['today-appointments'] }).total).toBe(0)
+  })
+  it('messages waiting and unsigned forms are rows in the one list', () => {
+    const l = list({ waiting: [{ id: 'n1', priority: 'needs_reply', title: 'Dana', body: 'Call me', link_url: '/c/1' }], signatures: { total: 3, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] } })
+    expect(l.rows.map((r) => [r.sentence, r.action?.label, r.waitingId])).toEqual([['Dana – Call me', 'Reply', 'n1'], ['Pat Lee – Photo release is not signed yet', 'Open', undefined]])
+    expect(l.more).toEqual([{ group: 'Forms', count: 2 }])
+    expect(l.total).toBe(4)
+  })
+})

@@ -1,12 +1,7 @@
 /**
- * The top of the home screens (Today and Dashboard): the Quick create items, the shortcut tiles and what an empty number says.
- * Pure and client-safe. Shortcuts are cut from the menu this person already sees (`menuGroups(visibleNav())`), so no permission
- * rule lives here; counts are handed in by the page from lists it already loaded.
+ * The top of the home screens (Today and Dashboard): the Quick create items and what an empty number says.
+ * Pure and client-safe.
  */
-import type { MenuItem } from '@/lib/nav-config'
-
-export type HomeKind = 'setter' | 'ops' | 'owner' | 'closer' | 'crew'
-
 export type QuickCreateData = {
   leadHref: string | null
   quote: { href: string; label: string } | null
@@ -23,42 +18,6 @@ export function quickCreateFor(i: { pages: readonly string[]; fullAccess: boolea
     visitLabel: i.visitEdit ? `New ${i.visitWord.toLowerCase()}` : null,
     task: i.tasks,
   }
-}
-
-/** A count beside a shortcut: drawn only above 0 (a list that failed to load hands in nothing, never a false 0). */
-export type ShortcutCount = { count: number; text: string }
-export type HomeShortcut = { key: string; href: string; label: string; line: string; count: number | null }
-
-export const MAX_SHORTCUTS = 6
-
-const ORDER: Record<HomeKind, readonly string[]> = {
-  owner: ['schedule', 'jobs', 'quotes', 'invoices', 'customers', 'lots', 'builders', 'pipeline', 'team', 'reports'],
-  ops: ['schedule', 'jobs', 'invoices', 'customers', 'lots', 'team', 'quotes', 'builders', 'pipeline', 'reports'],
-  closer: ['pipeline', 'appointments', 'quotes', 'customers', 'canvass', 'my-pay', 'pricebook', 'reports'],
-  setter: ['canvass', 'appointments', 'pipeline', 'sisu', 'customers', 'my-pay'],
-  crew: ['schedule', 'jobs', 'customers', 'equipment', 'my-pay'],
-}
-
-/** The line under a shortcut's name when there is nothing to count. */
-const LINE: Record<string, string> = {
-  schedule: 'Who is going where', jobs: 'Every job by stage', quotes: 'Sent and waiting', invoices: 'Billing and payments',
-  customers: 'Look anyone up', lots: 'Lots by builder', builders: 'Your builder accounts', pipeline: 'Leads and deals',
-  team: 'Who is where now', reports: 'Your numbers in detail', appointments: 'Your calendar', canvass: 'Knock doors',
-  'my-pay': 'What you have earned', pricebook: 'Items and prices', sisu: 'Contests and prizes', equipment: 'Rigs and tools',
-}
-
-export function shortcutsFor(kind: HomeKind, items: readonly MenuItem[], counts: Readonly<Record<string, ShortcutCount | undefined>>): HomeShortcut[] {
-  // A company with its own Quotes row shows it as "quotes"; a menu without Schedule etc. simply has no tile.
-  const byKey = new Map(items.map((i) => [i.key, i]))
-  return ORDER[kind]
-    .flatMap((key): HomeShortcut[] => {
-      const item = byKey.get(key)
-      if (!item) return []
-      const c = counts[key]
-      const some = c && c.count > 0 ? c : null
-      return [{ key, href: item.href, label: item.label, line: some ? some.text : (LINE[key] ?? 'Open'), count: some ? some.count : null }]
-    })
-    .slice(0, MAX_SHORTCUTS)
 }
 
 /* ------------------------------------------------------------------------ *

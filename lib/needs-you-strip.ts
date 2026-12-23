@@ -70,6 +70,8 @@ export type NeedsYouRow = {
   reminder?: { id: string; visit?: NonNullable<NeedsItem['queueItem']>['visit'] }
   /** The owner's one-tap pay plan fix. */
   planFix?: { role: string; compPlanId: string; label: string }
+  /** A message waiting on this person (Done / Snooze). */
+  waitingId?: string
 }
 
 export type NeedsYouList = { rows: NeedsYouRow[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number }
@@ -82,6 +84,11 @@ export type NeedsYouListInput = {
   strip: NeedsYouStripItem[]
   caps: FixCaps
   canFixPayPlans?: boolean
+  /** Queues the page draws under "Today's schedule": not repeated here. */
+  inSchedule?: readonly string[]
+  /** Messages waiting on this person (lib/threads/waiting.ts) and forms sent but not signed (lib/signing/waiting.ts). */
+  waiting?: ReadonlyArray<{ id: string; priority: string; title: string; body: string; link_url: string | null; blind?: boolean }>
+  signatures?: { items: ReadonlyArray<{ id: string; customer: string; form: string; sentOn: string; href: string }>; total: number }
 }
 
 /** Queues whose rows are jobs: the row's id is the job (crew-not-done: in its href). */
@@ -154,8 +161,9 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (later) upcoming.push(built)
     else rows.push(built)
   }
-  for (const item of needs.items) fromQueue(item, false)
-  for (const item of needs.upcoming) fromQueue(item, true)
+  const shown = (i: NeedsItem) => !input.inSchedule?.includes(i.source)
+  for (const item of needs.items.filter(shown)) fromQueue(item, false)
+  for (const item of needs.upcoming.filter(shown)) fromQueue(item, true)
 
   jobs.forEach((job, jobId) => {
     // Data health's narrower materials rule says the same thing louder.
@@ -202,7 +210,18 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     rows.push({ key: `count:${s.key}`, sentence: s.key === 'rig-check' ? s.label : `${s.count} ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`, rank: s.key === 'overdue-invoices' ? 0 : s.tone === 'bad' ? 1 : 3, at: at++, ...(s.href ? { action: { label: STRIP_ACTION[s.key], href: s.href } } : {}) })
   }
 
+  for (const w of input.waiting ?? []) {
+    const body = w.body.length > 120 ? `${w.body.slice(0, 119)}…` : w.body
+    rows.push({ key: `waiting:${w.id}`, sentence: `${w.title} – ${body}`, rank: w.priority === 'fyi' ? 3 : 1, at: at++, waitingId: w.id, ...(w.link_url ? { action: { label: w.blind ? 'Open the job' : 'Reply', href: w.link_url } } : {}) })
+  }
+  const forms = input.signatures
+  for (const f of forms?.items ?? []) {
+    rows.push({ key: `signature:${f.id}`, sentence: `${f.customer} – ${f.form} is not signed yet`, detail: `Sent ${f.sentOn}`, rank: 3, at: at++, action: { label: 'Open', href: f.href } })
+  }
+  const moreForms = forms ? forms.total - forms.items.length : 0
+  const more = moreForms > 0 ? [...needs.more, { group: 'Forms', count: moreForms }] : needs.more
+
   rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
-  const total = rows.length + needs.more.reduce((n, m) => n + m.count, 0)
-  return { rows: rows.map(({ at: _at, ...r }) => r), upcoming, more: needs.more, total, hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+  const total = rows.length + more.reduce((n, m) => n + m.count, 0)
+  return { rows: rows.map(({ at: _at, ...r }) => r), upcoming, more, total, hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
 }
