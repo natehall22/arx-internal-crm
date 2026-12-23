@@ -348,3 +348,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A client component (or a dev-harness screen) importing a VALUE from a lib with server imports breaks the build (next/headers). Put shared labels / parsers in a pure module (lib/reminder-print-filter.ts).
 - 2026-12-23 · Distinct counts (homes in 14 days vs in 70) grow with the length of the window, so an unchanged company looked like a surge. Compare distinct counts only between equal-length windows, and test every trend rule with "nothing changed" and "everything fell".
 - 2026-12-23 · A cache or scope key used `all` / `none` as sentinels beside company-typed slugs that can be exactly those words. A sentinel must be something no real value can be (a prefix with `:`).
+- 2026-12-23 · Hiding a value in the UI is not hiding it: page props and API JSON still carry it. Strip it in the server serializer and test the payload's keys and amounts.
+- 2026-12-23 · A total that comes from the server needs a visible failed state (with Retry) and a timeout, wherever that total is shown.
+- 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
+- 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
+- 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.

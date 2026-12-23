@@ -7,6 +7,7 @@
  *  - A builder's lots are left out: 20 lots for one builder are not 20 homeowners.
  *  - EQUAL LENGTHS: distinct homes are compared only between periods of the same length (a longer one always holds more), so the usual
  *    number is the average of the equal periods before. More than usual = twice that or more, whatever the company's size.
+ *  - A busier COMPANY is not a busier area: when the homes outside the area at least doubled too (spring for a lawn company), it is not "more than usual".
  *  - A company with few jobs is looked at over a longer period, and the message names it.
  *  - Coverage honesty: too few homes with a map location, now or before, = no finding, and the reason says so.
  */
@@ -53,6 +54,8 @@ export type AreaFinding = {
   comingUp: number
   /** Homes there in an average period of the same length before. */
   usualHomes: number
+  /** How many earlier periods that is the average of; one is not "usually". */
+  comparedWith: number
   sharePct: number
   weeks: number
   from: string
@@ -213,11 +216,20 @@ export function watchAreas(input: AreaInput): { findings: AreaFinding[]; nothing
 
   const before = p.before.map(placed)
   const planned = placed(p.planned)
+  const mapped = placed(p.recent)
+  const average = (count: (period: Home[]) => number) => before.reduce((n, period) => n + count(period), 0) / before.length
   const findings: AreaFinding[] = []
-  for (const { inside, center } of clustersOf(placed(p.recent), minHomes)) {
+  for (const { inside, center } of clustersOf(mapped, minHomes)) {
     const homes = countHomes(inside)
-    const usualHomes = before.reduce((n, period) => n + countHomes(near(period, center)), 0) / before.length
-    const kind = homes >= usualHomes * GOPHER.surgeTimes ? 'surge' : homes * 100 >= GOPHER.steadySharePct * p.recent.length && homes >= usualHomes * GOPHER.steadyFloor ? 'steady' : null
+    const usualHomes = average((period) => countHomes(near(period, center)))
+    const taken = new Set(inside)
+    const elsewhere = countHomes(mapped.filter((h) => !taken.has(h)))
+    const usualElsewhere = average((period) => { const there = new Set(near(period, center)); return countHomes(period.filter((h) => !there.has(h))) })
+    const busierAllOver = elsewhere >= usualElsewhere * GOPHER.surgeTimes && elsewhere - usualElsewhere >= GOPHER.minHomesStretched
+    const twice = homes >= usualHomes * GOPHER.surgeTimes
+    // Scattered one-time work lands close together by chance, so two weeks of it need clearly more homes, not just twice a few.
+    const surge = twice && !busierAllOver && (p.stretched || homes - usualHomes >= GOPHER.minHomes)
+    const kind = surge ? 'surge' : !twice && homes * 100 >= GOPHER.steadySharePct * p.recent.length && homes >= usualHomes * GOPHER.steadyFloor ? 'steady' : null
     const name = areaName(inside)
     if (!kind || !name?.name) continue
     findings.push({
@@ -229,6 +241,7 @@ export function watchAreas(input: AreaInput): { findings: AreaFinding[]; nothing
       visits: inside.reduce((n, h) => n + new Set(h.stops.map((s) => s.day)).size, 0),
       comingUp: countHomes(near(planned, center)),
       usualHomes: Math.round(usualHomes * 10) / 10,
+      comparedWith: before.length,
       sharePct: Math.round((homes / p.recent.length) * 100),
       weeks: p.weeks,
       from: p.from,
@@ -259,12 +272,17 @@ export type GopherAction = 'marketing' | 'doors'
 
 const DO: Record<string, string> = { marketing: 'send marketing here', doors: 'send reps door to door here', 'marketing+doors': 'send marketing and door-to-door reps here' }
 
+/** The number to compare with, never more than was counted: one earlier period is named, not called "usual"; "none" is a true zero. */
+function compared(f: Pick<AreaFinding, 'usualHomes' | 'comparedWith' | 'weeks'>): string {
+  if (f.comparedWith < 2) return `${f.usualHomes ? Math.round(f.usualHomes) : 'None'} in the ${f.weeks} weeks before`
+  return `You usually do ${!f.usualHomes ? 'none' : f.usualHomes < 1 ? 'hardly any' : `about ${Math.round(f.usualHomes)}`}`
+}
+
 /** The suggestion as the person reads it: how many, where, since when, the usual number, what to do. No money, customer names or coordinates. */
-export function areaMessage(f: Pick<AreaFinding, 'kind' | 'name' | 'shortName' | 'homes' | 'usualHomes' | 'weeks'>, actions: readonly GopherAction[]): { title: string; body: string } {
-  const usual = Math.round(f.usualHomes)
+export function areaMessage(f: Pick<AreaFinding, 'kind' | 'name' | 'shortName' | 'homes' | 'usualHomes' | 'comparedWith' | 'weeks'>, actions: readonly GopherAction[]): { title: string; body: string } {
   return {
     title: `${f.kind === 'surge' ? 'More work than usual' : 'Always busy'} near ${f.name}`,
-    body: `${plural(f.homes, 'home')} near ${f.shortName} in the last ${f.weeks} weeks. You usually do ${usual ? `about ${usual}` : 'none'}. Good time to ${DO[actions.join('+')]}.`,
+    body: `${plural(f.homes, 'home')} near ${f.shortName} in the last ${f.weeks} weeks. ${compared(f)}. Good time to ${DO[actions.join('+')]}.`,
   }
 }
 

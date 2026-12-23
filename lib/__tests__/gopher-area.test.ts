@@ -63,8 +63,23 @@ describe('equal lengths: what is and is not more than usual', () => {
     expect(say(findings[0])).toMatch(/You usually do none\. Good time/)
   })
   it('just under twice the usual is not a surge; exactly twice is', () => {
-    const kinds = (now: number) => look([...many(now, {}), ...scattered(40, 5), ...eachPeriod(5), ...scattered(40, 40)]).findings.map((f) => f.kind)
+    const kinds = (now: number) => look([...many(now, {}), ...scattered(40, 5), ...eachPeriod(5), ...[1, 2, 3, 4, 5].flatMap((k) => scattered(40, 14 * k + 4))]).findings.map((f) => f.kind)
     expect([kinds(9), kinds(10)]).toEqual([[], ['surge']])
+  })
+  it('SPRING: the whole company got busy again, so no one area is news, new or not', () => {
+    expect(look([...many(20, {}), ...scattered(40, 5), ...many(2, { ago: 40 }), ...scattered(6, 40)]).findings).toEqual([])
+    // The same cluster while the rest of the work held steady is news.
+    expect(look([...many(20, {}), ...weekly(scattered(40, 0), 0, 11)]).findings).toMatchObject([{ kind: 'surge', homes: 20 }])
+  })
+  it('twice a few by chance is neither more than usual nor always busy', () => {
+    expect(look([...many(6, {}), ...scattered(6, 5), ...eachPeriod(2), ...scattered(30, 40)]).findings).toEqual([])
+  })
+  it('says no more than was counted: one earlier period is named, and "none" is a true zero', () => {
+    const f = (o: Partial<AreaFinding>) => say({ ...area, ...o }).split('. ')[1]
+    expect(f({ usualHomes: 0.4 })).toBe('You usually do hardly any')
+    expect(f({ usualHomes: 0 })).toBe('You usually do none')
+    expect(f({ usualHomes: 0, comparedWith: 1, weeks: 7 })).toBe('None in the 7 weeks before')
+    expect(f({ usualHomes: 2, comparedWith: 1, weeks: 7 })).toBe('2 in the 7 weeks before')
   })
   it('spread-out work is not a finding; two areas are, more than usual first', () => {
     expect(look([...scattered(12, 5), ...scattered(20, 40)]).nothing).toMatch(/No area stands out/)
@@ -82,7 +97,7 @@ describe('a company with few, big jobs', () => {
   it('is looked at back to its last 10 homes; 3 together are enough; the message names the period', () => {
     const { findings } = look(roofer(3))
     expect(findings).toMatchObject([{ kind: 'surge', homes: 3, usualHomes: 0, weeks: 7 }])
-    expect(say(findings[0])).toBe('3 homes near Shadeville Rd in the last 7 weeks. You usually do none. Good time to send marketing here.')
+    expect(say(findings[0])).toBe('3 homes near Shadeville Rd in the last 7 weeks. None in the 7 weeks before. Good time to send marketing here.')
     expect(look(roofer(2)).findings).toEqual([])
   })
   it('never looks back more than 12 weeks, and compares with the 12 before', () => {
@@ -152,7 +167,7 @@ describe('names', () => {
   })
 })
 
-const area: AreaFinding = { kind: 'surge', name: 'Shadeville Rd, Crawfordville', shortName: 'Shadeville Rd', center: HERE, radiusMiles: 1, homes: 9, visits: 14, comingUp: 0, usualHomes: 3.2, sharePct: 41, weeks: 2, from: '2026-12-10', to: TODAY, customerIds: [] }
+const area: AreaFinding = { kind: 'surge', name: 'Shadeville Rd, Crawfordville', shortName: 'Shadeville Rd', center: HERE, radiusMiles: 1, homes: 9, visits: 14, comingUp: 0, usualHomes: 3.2, comparedWith: 5, sharePct: 41, weeks: 2, from: '2026-12-10', to: TODAY, customerIds: [] }
 
 describe('door knocking there', () => {
   it('knocked heavily lately = not worth it', () => {

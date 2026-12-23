@@ -225,7 +225,7 @@ describe('Builder save guards and the New quote header', () => {
   const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
   const actions = readFileSync(join(process.cwd(), 'components/proposals/NewQuoteActions.tsx'), 'utf8')
   it('a PUT never moves a quote to another deal and checks the deal it attaches', () => {
-    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at'\)/)
+    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at(?:, [a-z_]+)*'\)/)
     expect(put).toMatch(/if \(storedDealId && bodyDealId !== storedDealId\) \{\n\s+return NextResponse\.json\(\{ error: '[^']+' \}, \{ status: 409 \}\)/)
     expect(put).toMatch(/!storedDealId && bodyDealId && \(await dealHiddenFrom\(adminClient, profile, bodyDealId\)\)/)
   })

@@ -12,8 +12,7 @@ import {
   taxRatesByIds,
   type SalesTaxResult,
   type SalesTaxSettings,
-  type TaxDocLine,
-} from '@/lib/sales-tax'
+  type TaxDocLine, keptTaxRates, readStoredTaxLines } from '@/lib/sales-tax'
 
 /**
  * Server side of sales tax: load a company's settings and a customer's exemption, save the owner's settings.
@@ -146,7 +145,9 @@ export async function proposalSalesTaxFields(
   client: SupabaseClient,
   orgId: string,
   proposal: Record<string, unknown>,
-  lineItems: readonly Record<string, unknown>[]
+  lineItems: readonly Record<string, unknown>[],
+  /** The stored quote being re-saved, when its total was already sent (`quoteWasSent`). */
+  sent?: { tax_lines?: unknown } | null
 ): Promise<Record<string, unknown> | null> {
   // Only the chosen rate IDS are taken from the browser; names, percents and amounts come from the company's list.
   if (!Array.isArray(proposal.tax_lines)) return null
@@ -165,7 +166,7 @@ export async function proposalSalesTaxFields(
     customerId = proposal.customer_id
   }
   const exemption = await loadCustomerTaxExemption(client, orgId, customerId)
-  const rates = taxRatesByIds(settings, rateIds)
+  const rates = keptTaxRates(settings, readStoredTaxLines(sent?.tax_lines)) ?? taxRatesByIds(settings, rateIds)
   const t = computeProposalTotals({
     items: countedTaxItems(lineItems),
     discountPercent: Number(proposal.discount_percent) || 0,
@@ -181,7 +182,8 @@ export async function proposalSalesTaxFields(
     total: t.totalCents / 100,
     tax_lines: t.taxLines,
     taxable_subtotal: t.taxableCents / 100,
-    tax_exempt: t.exempt,
+    // Tax switched off and none kept: there is nothing to be exempt from.
+    tax_exempt: t.exempt && (settings.enabled || rates.length > 0),
   }
 }
 

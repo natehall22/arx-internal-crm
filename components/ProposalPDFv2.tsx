@@ -1207,7 +1207,8 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
 
           {/* Pricing Card */}
           <View style={styles.pricingCard}>
-            {!proposal.show_only_total_investment && (
+            {/* The quote's own "total only" switch can hide more, never less, than the company's line-price setting. */}
+            {!proposal.show_only_total_investment && !content.hideSubtotal && (
               <View style={styles.pricingRow}>
                 <Text style={styles.pricingLabel}>Subtotal</Text>
                 <Text style={styles.pricingValue}>{formatCurrency(displayPricing.subtotal)}</Text>
