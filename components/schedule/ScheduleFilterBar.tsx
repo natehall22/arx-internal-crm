@@ -1,6 +1,6 @@
 'use client'
 
-import { statusColor } from '@/lib/color-code'
+import { hueColor, statusColor } from '@/lib/color-code'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,6 @@ import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import {
   EMPTY_FILTERS,
   LAST_FILTER_VIEW,
-  NO_TRADE_COLOR,
   filtersToViewState,
   isFiltering,
   viewStateToFilters,
@@ -175,7 +174,7 @@ export default function ScheduleFilterBar({
 
   const tradeChips = [
     ...(trades ?? []).filter((t) => t.active !== false || value.trades.includes(t.slug)),
-    ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: NO_TRADE_COLOR })),
+    ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: hueColor('gray') })),
   ]
   const activeCount = value.trades.length + value.statuses.length + value.types.length + (value.customer ? 1 : 0) + (value.development ? 1 : 0) + (show.crew !== false && value.crew ? 1 : 0) + (show.tech !== false && value.tech ? 1 : 0)
   const multiCrew = value.crew.includes(',')

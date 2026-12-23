@@ -203,7 +203,8 @@ const categoryVar = (kind: CategoryKind, slug: string, part: Part) => `--cc-${ki
  */
 export function categoryColor(kind: CategoryKind, slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>): Swatch {
   const fallback = defaultCategoryHue(slug, list)
-  const part = (p: Part) => (slug && SLUG_RE.test(slug) ? `rgb(var(${categoryVar(kind, slug, p)}, ${ref(fallback, p)}))` : `rgb(${ref('gray', p)})`)
+  const listed = !!slug && SLUG_RE.test(slug) && list.some((x) => x.slug === slug)
+  const part = (p: Part) => (listed ? `rgb(var(${categoryVar(kind, slug, p)}, ${ref(fallback, p)}))` : `rgb(${ref('gray', p)})`)
   return { fill: part('fill'), ink: part('ink'), line: part('line'), solid: part('solid') }
 }
 
