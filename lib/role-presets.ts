@@ -14,6 +14,7 @@
  * board, pipeline or settings; it keeps the crew time clock as a member of a crew (isCrewFieldRole).
  */
 import { resolveOrgFeatures, type OrgFeatures } from '@/lib/org-features'
+import { PAYROLL_ADMIN_ROLES } from '@/lib/payroll-admin-access'
 
 export const FIELD_TECH_ROLE = 'field_tech'
 /**
@@ -38,6 +39,45 @@ export const USER_ROLE_CHOICES = [
   'operations',
   'custom',
 ] as const
+/**
+ * Roles only an OWNER may give, take away or create (security batch S1, 2026-12-22): full access (admin / owner) and the payroll
+ * admin roles (PAYROLL_ADMIN_ROLES: admin, owner, operations). `owner` itself is never in the Role dropdown.
+ */
+export const OWNER_ONLY_ROLES: readonly string[] = PAYROLL_ADMIN_ROLES
+/**
+ * THE table of which roles each role may give (create a person with, or move a person to). Owners (`isOwnerProfile`) may give
+ * every role, `owner` included. Anyone not listed gives nothing. A custom role's own permissions are checked separately
+ * (lib/money-permission-guard.ts `customRoleCarriesOwnerOnly`).
+ */
+const ROLES_EACH_ROLE_MAY_GIVE: Readonly<Record<string, readonly string[]>> = {
+  admin: USER_ROLE_CHOICES.filter((r) => !OWNER_ONLY_ROLES.includes(r)),
+  regional_manager: ['sales_manager', 'setter_manager', 'inside_sales', 'sales_rep', 'setter', 'call_center', 'canvasser', 'field_tech', 'custom'],
+  regional_setter_manager: ['setter_manager', 'inside_sales', 'setter', 'call_center', 'canvasser'],
+}
+
+/** The roles this person may give. `actorIsOwner` = `isOwnerProfile` of the person acting. */
+export function assignableRoles(actorRole: string | null | undefined, actorIsOwner: boolean): string[] {
+  if (actorIsOwner) return [...USER_ROLE_CHOICES, 'owner']
+  return [...(ROLES_EACH_ROLE_MAY_GIVE[String(actorRole || '').toLowerCase().trim()] ?? [])]
+}
+
+/**
+ * Why this person may not move someone from `fromRole` to `toRole` (null = allowed). `fromRole` null = a new person. A role off
+ * the list (a typo, a legacy value) is refused; moving someone OUT of an owner-only role needs an owner too.
+ */
+export const UNKNOWN_ROLE = 'That role does not exist.'
+
+export function roleChangeRefusal(actor: { role: string | null | undefined; isOwner: boolean }, fromRole: string | null, toRole: string): string | null {
+  if (![...USER_ROLE_CHOICES, 'owner'].includes(toRole)) return UNKNOWN_ROLE
+  if (fromRole !== null && !actor.isOwner && OWNER_ONLY_ROLES.includes(String(fromRole).toLowerCase())) {
+    return 'Only an owner can change the role of an admin, owner or operations person.'
+  }
+  if (!assignableRoles(actor.role, actor.isOwner).includes(toRole)) {
+    return OWNER_ONLY_ROLES.includes(toRole) ? 'Only an owner can give the admin, owner or operations role.' : 'You cannot give that role.'
+  }
+  return null
+}
+
 /** Door-knocking base roles: meaningless when canvassing is off. */
 const CANVASS_ROLES: readonly string[] = ['setter', 'canvasser', 'call_center', 'regional_setter_manager', 'setter_manager']
 /** Door-knocking BASE roles of presets (the setter-lane ones). */

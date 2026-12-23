@@ -39,10 +39,11 @@ jest.mock('@/lib/auth', () => ({
 }))
 jest.mock('@/lib/setter-email', () => ({ getCrmEmailFrom: () => 'x@example.com', getMailTransport: () => ({ sendMail: jest.fn() }) }))
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => false),
-  isMoneyPermissionName: () => false,
+  isOwnerOnlyPermissionName: () => false,
   lockMoneyPermissions: (next: string[]) => next,
-  moneyPermissionIds: jest.fn(async () => new Set<string>()),
+  ownerOnlyPermissionIds: jest.fn(async () => new Set<string>()),
 }))
 let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({

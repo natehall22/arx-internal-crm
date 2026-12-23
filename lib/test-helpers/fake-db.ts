@@ -80,6 +80,9 @@ export function createFakeDb(
     return true
   }
 
+  /** Request headers sent with `setHeader` (e.g. the owner-role guard's actor), in order. */
+  const sentHeaders: Array<{ table: string; name: string; value: string }> = []
+
   // `see` limits which rows a client can read or change (e.g. an emulated row-level-security view, see `viewClient`).
   function builder(table: string, see?: (table: string, r: Row) => boolean) {
     let rows = (tables[table] ??= [])
@@ -186,6 +189,8 @@ export function createFakeDb(
     const api: Record<string, unknown> = {
       select(cols = '*', o?: { count?: string; head?: boolean }) { if (op === 'select') selectCols = cols; head = !!o?.head; count = !!o?.count; return api },
       insert(p: Row | Row[]) { op = 'insert'; payload = Array.isArray(p) ? p : [p]; return api },
+      // PostgREST request header (the owner-role guard's actor): recorded, no effect on the fake.
+      setHeader(name: string, value: string) { sentHeaders.push({ table, name, value }); return api },
       upsert(p: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) { op = 'upsert'; payload = Array.isArray(p) ? p : [p]; onConflict = o?.onConflict ?? null; ignoreDuplicates = !!o?.ignoreDuplicates; return api },
       update(p: Row) { op = 'update'; patch = p; return api },
       delete() { op = 'delete'; return api },
@@ -260,6 +265,7 @@ export function createFakeDb(
     viewClient: (see: (table: string, r: Row) => boolean) => makeClient(see) as never,
     tables,
     writes,
+    sentHeaders,
   }
 }
 
