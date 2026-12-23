@@ -42,6 +42,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 ## Each person's theme: light / dark (2026-12-22, Nathan)
 - Theme button in the top bar (`components/ThemeToggle.tsx`): Light (the default for everyone) / Dark, opt-in per person; the device's dark mode is never followed, remembered on the device per person (`lib/theme-mode.ts`). A script in `<head>` sets `<html data-theme>` before the first paint.
 - ONE color table, `lib/theme-tokens.ts`: light-surface utilities read `--p-*` variables whose fallback is Tailwind's own color (light mode unchanged); dark sets them. A new hand-written dark-text or light-surface hex class must be listed in `ARBITRARY` (test). A new color family or shade used on a light surface needs a token. Inline `style` colors do not flip: use `rgb(var(--p-t-ink, 44 44 42))` or a class.
+- Pearl & Sage is Evan's demo palette, light and dark, as his last stylesheet renders it (2026-12-23, Nathan). Its dark colors are `DARK_SOFT`, set only under `data-look-shape="soft"`; other looks keep `DARK`.
 - Light only: customer, signing and new-hire pages (`PlainLookScope`), crew pages (`.crew-skin`), the canvass app, sign-in, print pages. A new page of these kinds carries `data-light-only`. `keep-light` keeps one box light inside a dark page.
 - Company look `pearl_sage` (Pearl & Sage: light sage sidebar, gold current page, 19px cards, Inter) is a preset like the others; no company was switched to it.
 
