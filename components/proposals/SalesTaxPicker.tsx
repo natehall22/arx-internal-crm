@@ -4,7 +4,8 @@ import { combinedTaxPercent, taxRatesByIds, type SalesTaxSettings } from '@/lib/
 
 /**
  * Which company tax rates apply to this quote (rates stack). Starts with the company default stack; a retired rate
- * that an older draft already uses stays listed so it can be removed. Exempt customers are never charged.
+ * that an older draft already uses stays listed so it can be removed. Exempt customers are never charged. Tax switched
+ * off for the company = nothing is shown (owner 2026-12-23: some companies' prices already include it).
  */
 export default function SalesTaxPicker({
   settings,
@@ -18,7 +19,7 @@ export default function SalesTaxPicker({
   onChange: (ids: string[]) => void
 }) {
   if (!settings?.enabled) {
-    return <p className="text-sm text-[#2c2c2a]">Sales tax is turned off for your company.</p>
+    return null
   }
   if (exempt) {
     return <p className="text-sm font-semibold text-[#2c2c2a]">This customer is tax exempt — no sales tax is charged.</p>

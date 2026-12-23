@@ -3,6 +3,7 @@
  * builder's address, and makes the recurring line the builder starts with. Used by the Packages cards, the "New customer"
  * sheet (its Start a quote) and the builder itself, so they can never disagree.
  */
+import { billsTax } from '@/lib/sales-tax'
 import { templateOfferedOnQuote } from '@/lib/quotes/recurring'
 import { DEFAULT_TERM_MONTHS, includedSummary, packagePrice, type IncludedService } from '@/lib/service-packages'
 
@@ -25,7 +26,7 @@ export type PackageTileData = {
   active: boolean
 }
 
-export function packageTileOf(t: { id: string; name: string; image_url?: string | null; description?: string | null; term_months?: number | null; taxable?: boolean; active: boolean; included_services?: readonly IncludedService[] | null; pricing: { tiers: Array<{ price: number }> } }): PackageTileData {
+export function packageTileOf(t: { id: string; name: string; image_url?: string | null; description?: string | null; term_months?: number | null; taxable?: boolean; active: boolean; included_services?: readonly IncludedService[] | null; pricing: { tiers: Array<{ price: number }> } }, salesTax?: { enabled: boolean } | null): PackageTileData {
   return {
     id: t.id,
     name: t.name,
@@ -34,7 +35,7 @@ export function packageTileOf(t: { id: string; name: string; image_url?: string 
     termMonths: t.term_months && t.term_months > 0 ? t.term_months : DEFAULT_TERM_MONTHS,
     description: (t.description ?? '').trim(),
     included: includedSummary(t.included_services ?? []),
-    taxable: t.taxable === true,
+    taxable: billsTax(salesTax, t.taxable),
     active: t.active,
   }
 }

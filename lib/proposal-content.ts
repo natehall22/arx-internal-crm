@@ -23,12 +23,11 @@ export const LIST_FIELDS = ['processSteps', 'whyUsItems'] as const
 export const COVER_SUBTITLE_HIDDEN_KEY = 'coverSubtitleHidden'
 type TextField = (typeof TEXT_FIELDS)[number]
 type ListField = (typeof LIST_FIELDS)[number]
-/** Owner switch "Show line prices on proposals" (settings.proposalContent.showLinePrices). Unset = the profile's default. */
+/**
+ * Owner switch "Show line prices to customers" (settings.proposalContent.showLinePrices). Unset = OFF for every company (Nathan,
+ * 2026-12-23): customers see the items and the total. ONE rule for the proposal PDF, the online quote page and the approval copy.
+ */
 export const SHOW_LINE_PRICES_KEY = 'showLinePrices'
-/** Default: off for roofing (the PDF lists what is included, the investment section carries the price), on for every other profile (their quotes rely on line prices). */
-export function defaultShowLinePrices(profileId: IndustryProfileId): boolean {
-  return profileId !== 'roofing'
-}
 export type ProposalContentEdits = Partial<Record<TextField, string> & Record<ListField, ProposalContentItem[]>> & { showLinePrices?: boolean }
 
 /** What the PDF is fed (`ProposalPDFData.content`). */
@@ -46,8 +45,10 @@ export type ProposalPdfContent = {
   findingsTitle?: string
   /** Set only for a non-roofing company: the PDF lists every line (what the customer's quote page lists), whatever each line's show_to_customer says. Absent for roofing, so its snapshots and PDF are unchanged. */
   listAllLines?: true
-  /** `false` when the company's "Show line prices" setting is off (default for roofing, Nathan 2026-12-04): "Project Includes" lists Description / Qty / Unit with no dollar amount per line (a discount line still shows its amount). Absent = prices print (default for other profiles, and every snapshot saved before this existed, so a rebuilt old PDF still prints them). */
+  /** `false` when the company's "Show line prices" setting is off (the default): "Project Includes" lists Description / Qty / Unit with no dollar amount per line (a discount line still shows its amount). Absent = prices print (the owner switched them on, and every snapshot saved before this existed, so a rebuilt old PDF still prints them). */
   linePrices?: false
+  /** Set with `linePrices: false`: the investment page prints no Subtotal either. A separate key so a snapshot saved before it rebuilds as it was sent. */
+  hideSubtotal?: true
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -100,6 +101,11 @@ export function readProposalContentEdits(stored: unknown): ProposalContentEdits 
   return out
 }
 
+/** May this company's customers see a price on each quote line? (whole `orgs.settings`; unreadable = no). */
+export function showsLinePrices(settings: unknown): boolean {
+  return readProposalContentEdits(settings).showLinePrices === true
+}
+
 /** THE reader: profile defaults + the company's edits (`org.settings`) + the company's word for the document. */
 export function resolveProposalContent(org: { settings?: unknown } | null | undefined, profile: { id: IndustryProfileId; terms: { proposal: string; inspection?: string } }): ProposalPdfContent {
   const d = defaultProposalContent(profile.id)
@@ -115,7 +121,7 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     proposalWord: profile.terms.proposal,
     findingsTitle: profile.terms.inspection && profile.terms.inspection !== BASE_TERMS.inspection ? `${profile.terms.inspection} notes` : 'Inspection Findings',
     ...(profile.id !== 'roofing' ? { listAllLines: true as const } : {}),
-    ...((e.showLinePrices ?? defaultShowLinePrices(profile.id)) ? {} : { linePrices: false as const }),
+    ...(showsLinePrices(org?.settings) ? {} : { linePrices: false as const, hideSubtotal: true as const }),
   }
 }
 
@@ -137,7 +143,7 @@ export function proposalCoverTitle(title: string | null | undefined, content: Pi
  * A save from Settings: the full edited form → what to write and what to clear. A field equal to the profile's default (or
  * blank) is cleared, so untouched fields keep following the profile. `{ reset: true }` clears everything.
  */
-export function parseProposalContentPatch(body: unknown, defaults: ProposalContentDefaults, defaultLinePrices = true): { set: ProposalContentEdits; remove: string[] } | { error: string } {
+export function parseProposalContentPatch(body: unknown, defaults: ProposalContentDefaults): { set: ProposalContentEdits; remove: string[] } | { error: string } {
   const b = obj(body)
   const allKeys = [...TEXT_FIELDS, ...LIST_FIELDS, COVER_SUBTITLE_HIDDEN_KEY, SHOW_LINE_PRICES_KEY] as string[]
   if (b.reset === true) return { set: {}, remove: allKeys }
@@ -180,8 +186,8 @@ export function parseProposalContentPatch(body: unknown, defaults: ProposalConte
       else set[k] = items
     } else if (k === SHOW_LINE_PRICES_KEY) {
       if (typeof v !== 'boolean') return { error: 'Show line prices must be on or off' }
-      // Equal to the profile's default = cleared, so it keeps following the profile.
-      if (v === defaultLinePrices) remove.push(k)
+      // Off is the default = cleared.
+      if (!v) remove.push(k)
       else set[k] = v
     } else {
       return { error: `Unknown setting: ${k}` }
