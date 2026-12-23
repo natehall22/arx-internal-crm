@@ -1,6 +1,13 @@
 -- DB test for 202612220600 (two-step sign-in in the database). Runs on the money-suite database (prod baseline schema + every
 -- pending migration, supabase/tests/money/build_db.sh). See run-two-step-rls.sh. One transaction, rolled back.
 \set ON_ERROR_STOP 1
+-- 202612220200 (sub links) runs its own BEGIN / COMMIT, so it is re-applied here, BEFORE this test's transaction (inside it, its
+-- COMMIT would end the transaction and every later SET LOCAL ROLE would silently run as the superuser). build_db.sh applied
+-- 0200 then 0600; re-applying 0200 alone and then 0600 inside the transaction keeps the 0200 → 0600 order under test.
+\set has0200 `test -f supabase/migrations/202612220200_sub_portal_server_reads.sql && echo true || echo false`
+\if :has0200
+\i supabase/migrations/202612220200_sub_portal_server_reads.sql
+\endif
 BEGIN;
 
 -- Like live: `authenticated` / `anon` have NO usage on arx_private (build_db.sh grants it after the migrations; take it back), so a
@@ -29,12 +36,10 @@ END $live$;
 -- A permissive storage policy like a member bucket's, so the restrictive one has something to narrow (test only, rolled back).
 GRANT SELECT, INSERT ON storage.objects TO authenticated;
 CREATE POLICY two_step_test_member_files ON storage.objects FOR ALL TO authenticated USING (bucket_id = 'files') WITH CHECK (bucket_id = 'files');
--- Order with the sub-links migration (202612220200 redefines get_user_org_id with a sub-login guard; 0600 must not wipe it).
--- With 0200 in the tree it is applied; until that branch lands, its exact get_user_org_id body stands in (fixture).
-\set has0200 `test -f supabase/migrations/202612220200_sub_portal_server_reads.sql && echo true || echo false`
+-- Order with the sub-links migration: 0200 was re-applied just before BEGIN (above); 0600 follows here, so 0200 → 0600.
 \if :has0200
-\i supabase/migrations/202612220200_sub_portal_server_reads.sql
 \else
+-- 0200 not in the tree yet: its exact get_user_org_id body stands in (fixture).
 CREATE OR REPLACE FUNCTION public.get_user_org_id(user_uuid uuid)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $f$ SELECT u.org_id FROM public.users u WHERE u.id = user_uuid AND (u.role::text <> 'sub' OR coalesce(u.is_super_admin, false)); $f$;
@@ -48,6 +53,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', p_role, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', p_role, 'aal', p_aal)::text, true);
   EXECUTE format('SET LOCAL ROLE %I', p_role);
+  IF current_user <> p_role THEN RAISE EXCEPTION 'two_step_rls: still running as %, not % (outside the transaction?)', current_user, p_role; END IF;
 END $$;
 GRANT EXECUTE ON FUNCTION pg_temp.act(uuid, text, text) TO PUBLIC;
 
@@ -64,6 +70,12 @@ INSERT INTO auth.mfa_factors (user_id, factor_type, status) VALUES
 INSERT INTO teams (id, org_id, name) VALUES ('00000000-0000-0000-0000-0000000005f1', '00000000-0000-0000-0000-0000000005c1', 'Team A');
 INSERT INTO storage.objects (bucket_id, name) VALUES ('files', 'org/00000000-0000-0000-0000-0000000005c1/x.pdf');
 
+DO $tx$ BEGIN
+  -- A COMMIT from an included file would leave us outside the transaction: SET LOCAL would then do nothing.
+  IF (SELECT count(*) FROM pg_stat_activity WHERE pid = pg_backend_pid() AND state = 'active' AND xact_start IS NOT NULL AND xact_start < statement_timestamp()) = 0 THEN
+    RAISE EXCEPTION 'two_step_rls: not inside the test transaction';
+  END IF;
+END $tx$;
 CREATE TEMP TABLE results (name text, got bigint, want bigint);
 GRANT ALL ON results TO PUBLIC;
 
