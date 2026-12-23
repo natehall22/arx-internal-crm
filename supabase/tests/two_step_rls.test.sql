@@ -27,7 +27,7 @@ BEGIN
         CASE WHEN r.with_check IS NOT NULL THEN ' WITH CHECK (' || r.with_check || ')' ELSE '' END);
     END LOOP;
     DROP FUNCTION public.get_user_role(uuid) CASCADE;
-    CREATE FUNCTION public.get_user_role(user_uuid uuid) RETURNS text LANGUAGE sql SECURITY DEFINER AS $b$ SELECT role::TEXT FROM users WHERE id = user_uuid; $b$;
+    CREATE FUNCTION public.get_user_role(user_uuid uuid) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'extensions', 'pg_temp' AS $b$ SELECT role::TEXT FROM users WHERE id = user_uuid; $b$;
     GRANT EXECUTE ON FUNCTION public.get_user_role(uuid) TO authenticated, service_role;
     -- live's policies compare its text result: the dump's enum casts become text casts
     FOREACH st IN ARRAY stmts LOOP EXECUTE replace(st, '::user_role_old', '::text'); END LOOP;
@@ -123,6 +123,11 @@ SELECT pg_temp.act('00000000-0000-0000-0000-0000000005a1', 'authenticated', 'aal
 INSERT INTO results SELECT 'no-app aal1: get_user_role = setter', count(*), 1 FROM (SELECT public.get_user_role(auth.uid()) AS r) x WHERE r = 'setter';
 RESET ROLE;
 INSERT INTO results SELECT 'get_user_role returns text', (prorettype = 'text'::regtype)::int, 1 FROM pg_proc WHERE oid = 'public.get_user_role(uuid)'::regprocedure;
+-- 3b'. 0600 keeps live's settings on every helper it redefines (202612220237 pinned search_path; a bare CREATE OR REPLACE drops it).
+INSERT INTO results SELECT 'live settings kept: ' || p::text,
+  coalesce(provolatile = 'v' AND prosecdef AND proconfig = ARRAY['search_path=public, extensions, pg_temp'], false)::int, 1
+  FROM pg_proc, unnest(ARRAY['public.get_user_role(uuid)', 'public.get_sub_id_for_user(uuid)', 'public.get_canvass_visible_user_ids(uuid)']::regprocedure[]) p
+  WHERE pg_proc.oid = p;
 
 -- 3c. Writes (teams: admins and managers manage their company's teams).
 INSERT INTO results SELECT 'admin aal2: insert team', pg_temp.wrote('00000000-0000-0000-0000-0000000005d1', 'aal2',
@@ -171,9 +176,9 @@ INSERT INTO results SELECT 'authenticated may execute', has_function_privilege('
 INSERT INTO results SELECT 'anon may not execute', has_function_privilege('anon', 'public.mfa_level_ok()', 'EXECUTE')::int, 0;
 INSERT INTO results SELECT 'storage.objects has the policy', count(*), 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'two_step_required';
 
-SELECT name, got, want, CASE WHEN got = want THEN 'ok' ELSE 'FAIL' END AS r FROM results ORDER BY name;
+SELECT name, got, want, CASE WHEN got IS NOT DISTINCT FROM want THEN 'ok' ELSE 'FAIL' END AS r FROM results ORDER BY name;
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM results WHERE got <> want) THEN RAISE EXCEPTION 'two_step_rls: assertions failed'; END IF;
+  IF EXISTS (SELECT 1 FROM results WHERE got IS DISTINCT FROM want) THEN RAISE EXCEPTION 'two_step_rls: assertions failed'; END IF;
   RAISE NOTICE 'REPORT (rolled back by design): all assertions passed';
 END $$;
 ROLLBACK;
