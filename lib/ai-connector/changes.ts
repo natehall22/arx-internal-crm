@@ -12,7 +12,7 @@ import { writeAudit } from '@/lib/ai-connector/audit'
 import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
-import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
+import { stripInvisibleDeep, wrapUntrusted } from '@/lib/ai-connector/untrusted'
 import { ID, ToolError, type ChangeOutcome, type ChangePreview, type McpTool, type ToolContext, type ToolResult, type WriteSpec } from '@/lib/ai-connector/tools/types'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -62,8 +62,10 @@ function previewForAi(p: ChangePreview) {
   }
 }
 
-export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, ctx: ToolContext, args: A): Promise<ToolResult> {
+export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, ctx: ToolContext, rawArgs: A): Promise<ToolResult> {
   assertWritesAllowed(ctx)
+  // Characters nobody can see never reach a preview or a save, whichever tool it is.
+  const args = stripInvisibleDeep(rawArgs)
   const rate = ctx.rate ?? dbRateGate(ctx.admin, ctx.now)
   const r = await rate(`mcp:write-preview:user:${ctx.userId}`, RATE_LIMITS.writePreviewPerMinute, 60)
   if (!r.ok) throw new ToolError('unavailable', 'Too many change requests. Wait a minute and try again.', 'rate_limited')

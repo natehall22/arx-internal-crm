@@ -8,7 +8,7 @@
  * the hour gets an invoice without a job (the customer's), with every line carrying the visit (work_order_id), exactly
  * as Ready to bill does — so each refuses what the other billed.
  */
-import { UNLIMITED_SCOPE, filterByCustomerScope, inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
+import { UNLIMITED_SCOPE, filterByCustomerScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgTimeZone } from '@/lib/cron-orgs'
@@ -411,7 +411,7 @@ function daysFor(t: HoursTarget, l: Loaded, fromYmd: string): HoursDay[] {
 
 /** A limited person bills only jobs / visits inside their categories (a job follows its own category, else its customer; a visit its customer). */
 async function scopeTargets(admin: SupabaseClient, orgId: string, scope: CategoryScope, targets: HoursTarget[]): Promise<HoursTarget[]> {
-  if (!scope.limited) return targets
+  if (seesEveryRecord(scope)) return targets
   const okJobs = await inScopeJobIds(admin, orgId, scope, targets.filter((t) => t.kind === 'job').map((t) => ({ id: t.id, customer_id: t.customerId })))
   const visits = await filterByCustomerScope(admin, orgId, scope, targets.filter((t) => t.kind === 'visit'), (t) => t.customerId)
   const okVisits = new Set(visits.map((t) => t.id))

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { categoryScopeOf, invoiceInScope, jobHiddenFrom, recordHiddenFrom } from '@/lib/category-scope'
+import { recordScopeOf, invoiceInScope, jobHiddenFrom, recordHiddenFrom } from '@/lib/category-scope'
 import { billInvoiceToLot, loadBillToLotOptions } from '@/lib/lot-po-billing-db'
 import { lotBillingGate } from '@/lib/lot-work-access'
 
@@ -12,7 +12,7 @@ export async function GET(_req: NextRequest, { params }: { params: { invoiceId: 
   if (!g.ok) return g.res
   const { c } = g
   if (await recordHiddenFrom(c.admin, c.profile, params.invoiceId, invoiceInScope)) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
-  return NextResponse.json(await loadBillToLotOptions(c.admin, c.orgId, params.invoiceId, categoryScopeOf(c.profile)))
+  return NextResponse.json(await loadBillToLotOptions(c.admin, c.orgId, params.invoiceId, recordScopeOf(c.profile)))
 }
 
 /** POST { targetJobId: string | null } — bill this DRAFT invoice on that lot's PO (null = back on its own PO). Never refused on budget. */

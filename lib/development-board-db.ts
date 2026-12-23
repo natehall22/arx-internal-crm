@@ -7,6 +7,7 @@ import { loadLotBudgetsSafe } from '@/lib/lot-budget-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { developmentKey } from '@/lib/properties'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { closerCustomerIds, ownJobIds, type OwnScope } from '@/lib/closer-scope'
 import { buildBoard, type BoardData, type BoardProperty } from '@/lib/development-board'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { ymdInZone } from '@/lib/service-plans'
@@ -38,25 +39,38 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; /** Several builders at once (the Builders list); ignored when customerId is set. */ customerIds?: string[]; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; /** Several builders at once (the Builders list); ignored when customerId is set. */ customerIds?: string[]; development?: string; /** The viewer's own-records scope (`ownScopeOfProfile`): a closer gets only their own builders' lots, without lots that carry another rep's job. */ own?: OwnScope } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean; /** May see builder PO budgets (lotMoneyAccess, like the lot job card). */ budgetMoney?: boolean; /** May set them (jobs:edit + budgetMoney). */ canEditBudget?: boolean; /** Owners and admins: load the development price-list picker. */ canSetPriceList?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
+  const own = filter.own?.scoped ? filter.own : null
+  // Decided BEFORE the cap below, so a closer's own lots are never crowded out by other people's. A failed read = no builders.
+  const ownBuilders = own ? Array.from((await closerCustomerIds(admin, own)) ?? []) : null
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
   else if (filter.customerIds) q = q.in('customer_id', filter.customerIds.length ? filter.customerIds : ['00000000-0000-0000-0000-000000000000'])
+  if (ownBuilders) q = q.in('customer_id', ownBuilders.length ? ownBuilders : ['00000000-0000-0000-0000-000000000000'])
   if (filter.development) q = q.ilike('community', likeExact(filter.development.replace(/\s+/g, ' ').trim()))
   const { data: props, error, count } = await q.order('community', { ascending: true }).order('id', { ascending: true }).limit(BOARD_MAX_LOTS)
   if (error) throw error
   // The same active-lot rule as the builder file's count (lotCountOf): a blank development name is not a lot.
-  const properties = ((props ?? []) as BoardProperty[]).filter((p) => developmentKey(p.community) !== '')
-  const total = count ?? properties.length
+  let properties = ((props ?? []) as BoardProperty[]).filter((p) => developmentKey(p.community) !== '')
+  let total = count ?? properties.length
   const truncated = total > properties.length
 
   const [orgTrades, tz] = await Promise.all([loadOrgTrades(admin, orgId), loadOrgTimeZone(admin, orgId)])
   const trades = activeTrades(orgTrades).map((t) => ({ slug: t.slug, label: t.label }))
-  const propertyIds = properties.map((p) => p.id)
   const today = ymdInZone(new Date(), tz)
   // Every live job and crew on each lot, read by property (a job with no crews yet still counts): the same reader the lot job page uses.
-  const facts = await loadLotFacts(admin, orgId, propertyIds, today, { withMoney: caps.withMoney === true })
+  const facts = await loadLotFacts(admin, orgId, properties.map((p) => p.id), today, { withMoney: caps.withMoney === true })
+  if (own) {
+    // A lot with another rep's job (or a crew on one) is that rep's work: the whole lot is left out, never shown in part.
+    const jobsOn = (id: string) => Array.from(new Set([...(facts.get(id)?.jobs ?? []).map((j) => j.id), ...(facts.get(id)?.crews ?? []).map((c) => c.job_id).filter((x): x is string => !!x)]))
+    const mine = await ownJobIds(admin, own, properties.flatMap((p) => jobsOn(p.id)))
+    const before = properties.length
+    properties = properties.filter((p) => jobsOn(p.id).every((j) => mine.has(j)))
+    total -= before - properties.length
+    const kept = new Set(properties.map((p) => p.id))
+    for (const id of Array.from(facts.keys())) if (!kept.has(id)) facts.delete(id)
+  }
   const customerIds = Array.from(new Set(properties.map((p) => p.customer_id)))
   const customers = await inChunks<{ id: string; name: string | null; pricebook_id?: string | null }>(customerIds, (ids) => db.from('customers').select(caps.canSetPriceList ? 'id, name, pricebook_id' : 'id, name').in('id', ids)).catch(async (e) => {
     // Before the customer price-list column: names only (the picker then shows "the builder's list" without a name).
@@ -90,6 +104,7 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     console.error('[developments] agreements failed', e)
     return new Map()
   })
+  if (ownBuilders) for (const key of Array.from(statuses.keys())) if (!ownBuilders.some((id) => key.startsWith(id))) statuses.delete(key)
   const { stuckDays } = await loadJobCatchUpSettings(admin, orgId)
   const subIds = Array.from(new Set(Array.from(facts.values()).flatMap((f) => [...f.crews.map((c) => c.assigned_sub_id), ...(f.mowingToday ?? []).map((v) => v.assigned_sub_id)].filter((x): x is string => !!x))))
   const subs = await inChunks<{ id: string; company_name: string | null }>(subIds, (ids) => db.from('sub_contractors').select('id, company_name').in('id', ids))

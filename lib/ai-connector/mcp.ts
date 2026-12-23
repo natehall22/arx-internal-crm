@@ -9,8 +9,8 @@ import { writeAudit } from '@/lib/ai-connector/audit'
 import { authenticateMcpRequest, type McpAuthDeps } from '@/lib/ai-connector/authenticate'
 import { AI_WRITES_FEATURE, ALLOWED_BROWSER_ORIGINS, APPROVE_LINK_INSTRUCTION, MAX_TOOL_RESULT_CHARS, MCP_PROTOCOL_VERSIONS, RATE_LIMITS } from '@/lib/ai-connector/config'
 import { MCP_TOOLS, toolByName } from '@/lib/ai-connector/tools'
-import { ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
-import { UNTRUSTED_NOTICE } from '@/lib/ai-connector/untrusted'
+import { NOT_FOUND_MESSAGE, ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
+import { UNTRUSTED_NOTICE, fenceResult, wrapUntrusted } from '@/lib/ai-connector/untrusted'
 import { requestOrigin } from '@/lib/ai-connector/urls'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { WRITE_SCOPE } from '@/lib/ai-connector/config'
@@ -32,9 +32,9 @@ export function originAllowed(request: Request): boolean {
   return origin === requestOrigin(request) || ALLOWED_BROWSER_ORIGINS.includes(origin)
 }
 
-/** Shrinks the longest list in a result until it fits; the AI is told it was cut. */
+/** THE door for tool results: every string is fenced here (`fenceResult`), whatever the tool did. Then shrinks the longest list in a result until it fits; the AI is told it was cut. */
 export function capResult(data: Record<string, unknown>, max = MAX_TOOL_RESULT_CHARS): string {
-  const body: Record<string, unknown> = { notice: UNTRUSTED_NOTICE, ...data }
+  const body: Record<string, unknown> = { notice: UNTRUSTED_NOTICE, ...(fenceResult(data) as Record<string, unknown>) }
   let text = JSON.stringify(body)
   let guard = 0
   while (text.length > max && guard++ < 40) {
@@ -46,6 +46,9 @@ export function capResult(data: Record<string, unknown>, max = MAX_TOOL_RESULT_C
   }
   return text.length > max ? JSON.stringify({ notice: UNTRUSTED_NOTICE, cut: 'Result too large; ask for something narrower.' }) : text
 }
+
+/** Refusals carry item, crew and tier names staff typed: fenced like any other text. The one fixed "not found" line stays plain. */
+export const errorForAi = (e: ToolError): string => (e.message === NOT_FOUND_MESSAGE ? e.message : wrapUntrusted(e.message, 2000) ?? NOT_FOUND_MESSAGE)
 
 const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError })
 
@@ -139,7 +142,7 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
         if (e instanceof ToolError) {
           result = e.code === 'denied' || e.code === 'not_found' ? 'denied' : 'error'
           detail = e.reason ?? e.code
-          reply = toolText(e.message, true)
+          reply = toolText(errorForAi(e), true)
         } else {
           console.error('[ai-connector] tool failed', name, e)
           result = 'error'

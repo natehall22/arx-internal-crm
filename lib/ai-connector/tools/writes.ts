@@ -7,11 +7,12 @@
  * Never here: payments, payroll, sending anything (email, text, invoice, order), deleting, permissions, settings, cancelling.
  * Text typed by the AI is stored as plain text: control characters and anything that looks like an HTML tag are removed.
  */
-import { categoryScopeOf, customerInScope, jobHiddenFrom } from '@/lib/category-scope'
+import { recordScopeOf, customerInScope, jobHiddenFrom } from '@/lib/category-scope'
 import { z } from 'zod'
 
 import { writeTool } from '@/lib/ai-connector/changes'
 import { ID, ToolError, type ChangePreview, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
+import { stripInvisible } from '@/lib/ai-connector/untrusted'
 import { ownCustomerIds } from '@/lib/ai-connector/tools/contact-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { CONTACT_KINDS, CONTACT_KIND_LABELS, CONTACT_OUTCOME_LABELS, OUTCOMES_FOR_KIND, type ContactKind, type ContactOutcome } from '@/lib/customer-contact'
@@ -45,16 +46,12 @@ import { isFieldRole, looksLikePricing, writableAudiences, type Audience } from 
 
 /* ---- shared helpers -------------------------------------------------------------------------------------------------- */
 
-/** Plain text only: control characters and anything shaped like an HTML tag are removed, then length is capped. */
+/** Plain text only: characters a person cannot see (what is previewed is what is saved) and anything shaped like an HTML tag are removed, then length is capped. */
 export function cleanText(s: string): string {
-  return (
-    s
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-      .replace(/<[^>]*>/g, '')
-      .replace(/[<>]/g, '')
-      .trim()
-  )
+  return stripInvisible(s)
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
+    .trim()
 }
 export const plain = (max: number, min = 1) =>
   z
@@ -347,7 +344,7 @@ async function visitGate(ctx: ToolContext, visitId: string, date: string) {
   const access = await resolveServicePlanAccess(ctx.admin, ctx.userId, ctx.profile)
   // Same door as moving a visit on the Visits screen: service plans on and jobs:edit; never a field role.
   if (!access.feature || isFieldRole(viewer) || !access.edit) throw new ToolError('denied', REFUSED, 'no_permission')
-  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [visitId], accessNotes: false, limit: 1, scope: categoryScopeOf(ctx.profile) })
+  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [visitId], accessNotes: false, limit: 1, scope: recordScopeOf(ctx.profile) })
   const visit = page.visits[0]
   if (!visit) throw new ToolError('not_found')
   if (visit.status !== 'scheduled') throw new ToolError('bad_input', 'Only a scheduled visit can be moved.', 'not_scheduled')
@@ -465,7 +462,7 @@ async function invoiceGate(ctx: ToolContext, a: z.infer<typeof invoiceSchema>) {
   const { data: customer } = await db.from('customers').select('id, name').eq('id', a.customer_id).maybeSingle()
   if (!customer) throw new ToolError('not_found')
   // A person limited to some work categories drafts invoices only for customers inside them (same answer as not found).
-  if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), a.customer_id))) throw new ToolError('not_found')
+  if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), a.customer_id))) throw new ToolError('not_found')
   if (a.property_id) {
     const { data: prop } = await db.from('properties').select('id, address_text').eq('id', a.property_id).eq('customer_id', a.customer_id).maybeSingle()
     if (!prop) throw new ToolError('not_found')

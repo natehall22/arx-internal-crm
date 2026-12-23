@@ -14,7 +14,7 @@
  */
 import { z } from 'zod'
 
-import { dealHiddenFrom, categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { dealHiddenFrom, recordScopeOf, customerInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { fastStartQuote, fastStartRefusal } from '@/lib/fast-start'
@@ -97,7 +97,7 @@ async function whoFor(ctx: ToolContext, a: Args) {
   const perms = await resolveEffectivePermissionNames(ctx.admin, ctx.userId, ctx.profile as never)
   if (!canEditCustomerRecordsFromPermissionNames(perms)) throw new ToolError('denied', 'You cannot start a deal for this customer in the app, so the AI cannot either.', 'no_permission')
   const customerId = a.customer_id as string
-  if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile as never), customerId))) throw new ToolError('not_found')
+  if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile as never), customerId))) throw new ToolError('not_found')
   const { data: c } = await db.from('customers').select('*').eq('id', customerId).maybeSingle()
   if (!c) throw new ToolError('not_found')
   return { viewer, dealId: null as string | null, customerId, propertyId: null as string | null, who: quoteCustomerFromOpportunity({ customers: c }) }

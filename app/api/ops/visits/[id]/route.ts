@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { categoryScopeOf, visitInScope } from '@/lib/category-scope'
+import { recordScopeOf, visitInScope } from '@/lib/category-scope'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
 import { PICK_CREW_FOR_DONE, applyVisitAction } from '@/lib/service-plans-db'
 import { isYmd, parseVisitAction } from '@/lib/service-plans'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const ctx = await servicePlanRouteAuth('edit')
   if (ctx instanceof Response) return ctx
-  if (!(await visitInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
+  if (!(await visitInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
   const raw = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const action = parseVisitAction(raw)
   if ('error' in action) return NextResponse.json({ error: action.error }, { status: 400 })
