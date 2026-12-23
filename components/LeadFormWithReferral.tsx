@@ -8,7 +8,6 @@ import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { activeCategories } from '@/lib/categories'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClientBrowser } from '@/lib/supabase/client'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import LeadInspectionScheduleModal from '@/components/leads/LeadInspectionScheduleModal'
 import { MANUAL_LEAD_SOURCES } from '@/lib/lead-sources'
@@ -27,7 +26,8 @@ interface ReferrerResult {
 }
 
 interface LeadFormWithReferralProps {
-  orgId: string
+  /** Kept for callers; the company comes from the session on the server. */
+  orgId?: string
   userId: string
   defaultBonusAmount?: number
   /** Enables post-create “Schedule inspection” when user also has scheduling:create server-side */
@@ -52,7 +52,6 @@ type SchedulingResources = {
 }
 
 export default function LeadFormWithReferral({
-  orgId,
   userId,
   defaultBonusAmount = 100,
   canScheduleInspection = false,
@@ -132,17 +131,12 @@ export default function LeadFormWithReferral({
     }
   }, [canScheduleInspection])
 
+  // The company's default bonus, read on the server (GET /api/referrals/for-new-lead). A failed read keeps the form's default.
   const loadDefaultBonus = async () => {
-    const supabase = createClientBrowser()
-    const { data: org } = await supabase
-      .from('orgs')
-      .select('settings')
-      .eq('id', orgId)
-      .single()
-    
-    if (org?.settings?.referral_bonus) {
-      setBonusAmount(org.settings.referral_bonus.toString())
-    }
+    const res = await fetch('/api/referrals/for-new-lead', { cache: 'no-store' }).catch(() => null)
+    if (!res || !res.ok) return
+    const body = (await res.json().catch(() => null)) as { defaultBonus?: number | null } | null
+    if (body?.defaultBonus) setBonusAmount(String(body.defaultBonus))
   }
 
   // Auto-show referral search when source is 'referral'
