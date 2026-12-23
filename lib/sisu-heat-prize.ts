@@ -41,5 +41,8 @@ export async function awardHeatPrize(admin: SupabaseClient, heat: PrizeHeat, use
     return 'failed'
   }
   await writeSisuAudit(admin, heat.org_id, null, 'heat_prize.won', (data as { id: string }).id, { heat: heat.id, user: userId, prize: name })
+  // The owner hears about it like any other request (dynamic import: the store imports the heats module).
+  const { notifyNewRequest } = await import('@/lib/sisu-store-db')
+  await notifyNewRequest(admin, heat.org_id, userId, name)
   return 'created'
 }

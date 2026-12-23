@@ -249,6 +249,15 @@ const claimScreenMock = async (p: Page) => {
 
 type Screen = { name: string; path: string; ready: string; mock?: (page: Page) => Promise<void>; states?: Array<{ name: string; run: (page: Page) => Promise<void> }> }
 
+/**
+ * Prize store screens: prize photos come from e2e/assets/prizes (fixtures only, never stored data), and counts are drawn at their
+ * final value (reduced motion) so a screenshot never catches a number mid-count.
+ */
+async function prizeStoreMock(p: Page) {
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.route('**/harness-photos/*.jpg', (route) => route.fulfill({ path: `e2e/assets/prizes/${route.request().url().split('/').pop()}`, contentType: 'image/jpeg' }))
+}
+
 const SCREENS: Screen[] = [
   { name: 'force-paid-dialog', path: '/dev-harness/force-paid', ready: 'textarea, input' },
   { name: 'sale-credit-confirm', path: '/dev-harness/sale-credit', ready: 'text=Send Agreement',
@@ -701,7 +710,18 @@ const SCREENS: Screen[] = [
     states: [{ name: 'no-dollars', run: async (p) => { const t = await p.locator('main, body').first().innerText(); if (/\$\d/.test(t)) throw new Error('a rep board must never show dollars') } }] },
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
-  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requests waiting' },
+  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requested', mock: prizeStoreMock,
+    states: [{ name: 'request-confirm', run: async (p) => { await p.getByRole('button', { name: 'Request', exact: true }).first().click(); await p.waitForSelector('text=Request Coffee gift card? >> visible=true'); await p.waitForSelector('text=440 → 40 to spend after this >> visible=true')
+      // Focus starts on Cancel, so Enter never spends points.
+      if ((await p.evaluate(() => document.activeElement?.textContent)) !== 'Cancel') throw new Error('the request sheet must open with focus on Cancel') } }] },
+  { name: 'sisu-store-empty', path: '/dev-harness/sisu-store-empty', ready: 'text=No prizes yet', mock: prizeStoreMock },
+  { name: 'sisu-store-manage', path: '/dev-harness/sisu-store-manage', ready: 'text=To approve (2)', mock: prizeStoreMock,
+    states: [
+      { name: 'decline', run: async (p) => { await p.getByRole('button', { name: 'Decline' }).first().click(); await p.waitForSelector('text=will see this >> visible=true') } },
+      { name: 'prizes', run: async (p) => { await p.getByRole('tab', { name: 'Prizes' }).click(); await p.getByRole('button', { name: 'Retired (1)' }).click(); await p.waitForSelector('text=Old hoodie >> visible=true') } },
+      { name: 'prize-form', run: async (p) => { await p.getByRole('tab', { name: 'Prizes' }).click(); await p.getByRole('button', { name: '+ New prize' }).click(); await p.waitForSelector('text=New prize >> visible=true') } },
+      { name: 'points', run: async (p) => { await p.getByRole('tab', { name: 'Points' }).click(); await p.waitForSelector('text=Adjust points >> visible=true'); await p.getByLabel('Person').selectOption({ label: 'Riley Setter' }); await p.waitForSelector('text=440 free >> visible=true') } },
+    ] },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
     states: [
       // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.

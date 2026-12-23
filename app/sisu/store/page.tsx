@@ -20,9 +20,9 @@ export default async function StorePage() {
   return (
     <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
-      <main className="mx-auto max-w-2xl px-4 py-4">
+      <main className="mx-auto max-w-3xl px-4 py-4">
         <BackLink href="/sisu/contests" label="Contests" className="mb-3" />
-          <StoreClient />
+        <StoreClient />
       </main>
     </div>
   )

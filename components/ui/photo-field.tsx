@@ -26,6 +26,7 @@ export function PhotoField({
   layout = 'card',
   expectedUpdatedAt,
   onChange,
+  hint = 'One photo, shown on this card for customers',
 }: {
   endpoint: string
   name: string
@@ -35,6 +36,8 @@ export function PhotoField({
   /** The row's save version the screen holds (plan templates): sent with the change; a row that moved on answers 409. */
   expectedUpdatedAt?: string | null
   onChange?: (c: PhotoChange) => void
+  /** The empty drop zone's second line (card layout). */
+  hint?: string
 }) {
   const [url, setUrl] = React.useState(imageUrl)
   const [busy, setBusy] = React.useState(false)
@@ -117,7 +120,7 @@ export function PhotoField({
               compact={!!url}
               disabled={busy}
               label={url ? 'Change photo — tap or drop a new one here' : 'Drop a photo here or tap to choose'}
-              hint={url ? undefined : 'One photo, shown on this card for customers'}
+              hint={url ? undefined : hint}
               onFiles={(f) => void upload(f)}
             />
             {!url ? spinner : null}

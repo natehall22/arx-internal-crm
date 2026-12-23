@@ -14,7 +14,7 @@ import { cleanHeatInput, heatCarriesMoney, heatMetricsFor, heatRewardTypesFor, h
 import { awardHeatPrize, heatPrizeKey } from '@/lib/sisu-heat-prize'
 import { computeHeatValues, recordHeatProgress } from '@/lib/sisu-heats'
 import { actOnRedemption } from '@/lib/sisu-store-db'
-import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
 
 const ORG = 'org-a'
 const ZONE = 'America/New_York'
@@ -256,7 +256,7 @@ describe('reward "Prize"', () => {
       sisu_prize_redemptions: [{ id: 'r1', org_id: ORG, user_id: REP, item_name: 'Company hat', points: 0, status: 'approved', requested_at: '2026-12-18T15:00:00.000Z', decided_at: null, handed_out_at: null, source_key: heatPrizeKey('h1', REP) }],
       sisu_points_ledger: [],
       sisu_audit_log: [],
-    })
+    }, { rpc: missingRpc('sisu_deliver_prize') })
     const r = await actOnRedemption(db.client, ORG, owner as never, 'r1', 'hand_out')
     expect(r).toEqual({ ok: true, status: 'handed_out' })
     expect(db.tables.sisu_points_ledger).toHaveLength(0)

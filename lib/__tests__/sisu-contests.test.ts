@@ -33,7 +33,7 @@ import {
 import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, settleEndedContests, contestCashLines } from '@/lib/sisu-contests-db'
 import { actOnRedemption, loadStore, requestRedemption } from '@/lib/sisu-store-db'
 import type { OrgPerson } from '@/lib/dashboard-member-scope'
-import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
 import { heatWinOnPayroll, ON_PAYROLL_LABEL, teamCashCeiling } from '@/lib/sisu-cash'
 import { readPayWeekSchedule, weekCutoffContaining } from '@/lib/payroll-week-schedule'
 
@@ -276,6 +276,8 @@ function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
         sisu_points_ledger: [['org_id', 'source_key']],
       },
       idFactory: () => `bbbbbbbb-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+      // Migration 202612230100 (the store functions) not applied: the app's fallback path.
+      rpc: missingRpc('sisu_request_prize', 'sisu_deliver_prize'),
     }
   )
 }
@@ -471,7 +473,7 @@ describe('prize store: request, owner approves, handed out takes the points off 
       q.insert = (r: Record<string, unknown>) => {
         if ('request_key' in r && first) {
           first = false
-          return { select: () => ({ single: async () => ({ data: null, error: { code: '42703', message: 'column does not exist' } }) }) }
+          return { select: () => ({ single: async () => ({ data: null, error: { code: '42703', message: 'column "request_key" of relation "sisu_prize_redemptions" does not exist' } }) }) }
         }
         return ins(r)
       }

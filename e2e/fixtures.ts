@@ -1548,14 +1548,93 @@ export const HARNESS_SISU_CONTESTS = {
   ],
   form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },
 }
+/** Prize photos for the store screens: served by the phone spec from e2e/assets/prizes (never stored data). */
+const PRIZE_PHOTO = (name: string) => `/harness-photos/${name}.jpg`
+// One rep (Riley Setter, u1), arithmetic that checks: earned 300 + 140 + 100 + 100 = 640; Yeti cup waiting holds 200 → 440 to spend.
+// The declined Company hat was never taken off (declined = points back). Items in the server's order (lib/sisu-store-db.ts storeOrder).
 export const HARNESS_SISU_STORE = {
   available: true,
-  items: [{ id: 'i1', name: 'Yeti cup', points: 200, active: true }, { id: 'i2', name: 'Half day off on a Friday afternoon of your choosing', points: 1200, active: true }],
-  mine: [{ id: 'r1', user_id: 'u1', item_name: 'Yeti cup', points: 200, status: 'requested', requested_at: '2026-12-15T15:00:00Z', decided_at: null, handed_out_at: null }],
-  points: { balance: 640, held: 200, available: 440, history: [{ delta: 300, reason: '1st place — Friday door blitz', created_at: '2026-12-12T00:00:00Z' }, { delta: -150, reason: 'Prize: Hat', created_at: '2026-12-10T00:00:00Z' }] },
-  queue: [{ id: 'r2', user_id: 'u3', who: 'Jordan Canvasser', item_name: 'Yeti cup', points: 200, status: 'approved', requested_at: '2026-12-14T15:00:00Z', decided_at: '2026-12-14T16:00:00Z', handed_out_at: null }],
+  items: [
+    { id: 'i6', name: 'Company hat', points: 100, active: true, image_url: PRIZE_PHOTO('cap'), left: null, short: 0, pct: 100 },
+    { id: 'i1', name: 'Yeti cup', points: 200, active: true, image_url: PRIZE_PHOTO('tumbler'), left: null, short: 0, pct: 100, myOpen: 'requested' },
+    { id: 'i7', name: 'Coffee gift card', points: 400, active: true, image_url: PRIZE_PHOTO('gift-card'), left: 5, short: 0, pct: 100 },
+    { id: 'i3', name: 'Cooler backpack', points: 600, active: true, image_url: PRIZE_PHOTO('cooler-backpack'), left: 2, short: 160, pct: 73 },
+    { id: 'i2', name: 'Half day off on a Friday afternoon of your choosing', points: 1200, active: true, image_url: null, left: null, short: 760, pct: 36 },
+    { id: 'i4', name: 'Grill', points: 1500, active: true, image_url: PRIZE_PHOTO('grill'), left: 0, short: 1060, pct: 29 },
+  ],
+  mine: [
+    { id: 'r1', user_id: 'u1', item_id: 'i1', item_name: 'Yeti cup', points: 200, status: 'requested', requested_at: '2026-12-15T15:00:00Z', decided_at: null, handed_out_at: null, image_url: PRIZE_PHOTO('tumbler') },
+    { id: 'r0', user_id: 'u1', item_id: 'i6', item_name: 'Company hat', points: 100, status: 'declined', reason: 'Out of hats until January', requested_at: '2026-12-01T15:00:00Z', decided_at: '2026-12-02T15:00:00Z', handed_out_at: null, image_url: PRIZE_PHOTO('cap') },
+  ],
+  points: {
+    balance: 640,
+    held: 200,
+    available: 440,
+    history: [
+      { id: 'l2', delta: 300, reason: '1st place — Friday door blitz', created_at: '2026-12-12T17:00:00Z' },
+      { id: 'l1', delta: 140, reason: '2nd place — November door sprint', created_at: '2026-11-28T17:00:00Z' },
+      { id: 'l0', delta: 100, reason: '3rd place — Thanksgiving week blitz', created_at: '2026-11-21T17:00:00Z' },
+      { id: 'lm', delta: 100, reason: 'Adjustment: Welcome bonus', created_at: '2026-11-14T17:00:00Z' },
+    ],
+  },
+  next: { id: 'i3', name: 'Cooler backpack', points: 600, need: 160, pct: 73, image_url: PRIZE_PHOTO('cooler-backpack') },
+  canGet: { id: 'i7', name: 'Coffee gift card', points: 400, image_url: PRIZE_PHOTO('gift-card') },
+  activity: [
+    { id: 'r:r1', at: '2026-12-15T15:00:00Z', kind: 'request', request: { id: 'r1', user_id: 'u1', item_id: 'i1', item_name: 'Yeti cup', points: 200, status: 'requested', requested_at: '2026-12-15T15:00:00Z', decided_at: null, handed_out_at: null, image_url: PRIZE_PHOTO('tumbler') } },
+    { id: 'l:l2', at: '2026-12-12T17:00:00Z', kind: 'points', delta: 300, label: '1st place — Friday door blitz' },
+    { id: 'r:r0', at: '2026-12-02T15:00:00Z', kind: 'request', request: { id: 'r0', user_id: 'u1', item_id: 'i6', item_name: 'Company hat', points: 100, status: 'declined', reason: 'Out of hats until January', requested_at: '2026-12-01T15:00:00Z', decided_at: '2026-12-02T15:00:00Z', handed_out_at: null, image_url: PRIZE_PHOTO('cap') } },
+    { id: 'l:l1', at: '2026-11-28T17:00:00Z', kind: 'points', delta: 140, label: '2nd place — November door sprint' },
+    { id: 'l:l0', at: '2026-11-21T17:00:00Z', kind: 'points', delta: 100, label: '3rd place — Thanksgiving week blitz' },
+    { id: 'l:lm', at: '2026-11-14T17:00:00Z', kind: 'points', delta: 100, label: 'Adjustment: Welcome bonus' },
+  ],
+  earn: [
+    { id: 'c2', name: 'Holiday door blitz', metricLabel: 'Doors', upcoming: false, startsAt: '2026-12-20T13:00:00.000Z', endsAt: '2026-12-31T23:00:00.000Z', places: [{ place: '1st', points: 300 }, { place: '2nd', points: 150 }] },
+    { id: 'c3', name: 'December sales sprint', metricLabel: 'Sales', upcoming: false, startsAt: '2026-12-01T05:00:00.000Z', endsAt: '2027-01-01T04:59:00.000Z', places: [{ place: '1st', points: 500 }, { place: '2nd', points: 250 }] },
+  ],
+  earnTop: 500,
+  timeZone: 'America/New_York',
   canRunStore: true,
   canEditItems: true,
+  // Everything that needs the owner: 2 to approve + 1 to deliver (the Requests tab shows the same 3).
+  waiting: 3,
+}
+// The same company from the owner's side: Riley's Yeti cup is in the queue; balances and free points match the rep page.
+export const HARNESS_SISU_STORE_MANAGE = {
+  available: true,
+  items: [
+    { id: 'i6', name: 'Company hat', points: 100, active: true, image_url: PRIZE_PHOTO('cap'), left: null, cost_cents: 1800 },
+    { id: 'i1', name: 'Yeti cup', points: 200, active: true, image_url: PRIZE_PHOTO('tumbler'), left: null, cost_cents: 3500 },
+    { id: 'i7', name: 'Coffee gift card', points: 400, active: true, image_url: PRIZE_PHOTO('gift-card'), left: 5, cost_cents: 2500 },
+    { id: 'i3', name: 'Cooler backpack', points: 600, active: true, image_url: PRIZE_PHOTO('cooler-backpack'), left: 2, cost_cents: 6000 },
+    { id: 'i2', name: 'Half day off on a Friday afternoon of your choosing', points: 1200, active: true, image_url: null, left: 4, cost_cents: null },
+    { id: 'i4', name: 'Grill', points: 1500, active: true, image_url: PRIZE_PHOTO('grill'), left: 0, cost_cents: 18000 },
+    { id: 'i5', name: 'Old hoodie', points: 300, active: false, image_url: PRIZE_PHOTO('hoodie'), left: null, cost_cents: 2800 },
+  ],
+  toDo: 3,
+  queue: [
+    { id: 'r2', user_id: 'u3', who: 'Jordan Canvasser', item_id: 'i1', item_name: 'Yeti cup', points: 200, status: 'approved', requested_at: '2026-12-14T15:00:00Z', decided_at: '2026-12-14T16:00:00Z', handed_out_at: null, image_url: PRIZE_PHOTO('tumbler') },
+    { id: 'r3', user_id: 'u2', who: 'Bartholomew Featherstonehaugh-Smythe', item_id: 'i2', item_name: 'Half day off on a Friday afternoon of your choosing', points: 1200, status: 'requested', requested_at: '2026-12-15T10:00:00Z', decided_at: null, handed_out_at: null, image_url: null },
+    { id: 'r1', user_id: 'u1', who: 'Riley Setter', item_id: 'i1', item_name: 'Yeti cup', points: 200, status: 'requested', requested_at: '2026-12-15T15:00:00Z', decided_at: null, handed_out_at: null, image_url: PRIZE_PHOTO('tumbler') },
+  ],
+  recent: [{ id: 'r0', user_id: 'u1', who: 'Riley Setter', item_id: 'i6', item_name: 'Company hat', points: 100, status: 'declined', reason: 'Out of hats until January', requested_at: '2026-12-01T15:00:00Z', decided_at: '2026-12-02T15:00:00Z', handed_out_at: null }],
+  people: [
+    { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe', balance: 1500, available: 300 },
+    { id: 'u1', name: 'Riley Setter', balance: 640, available: 440 },
+    { id: 'u3', name: 'Jordan Canvasser', balance: 200, available: 0 },
+  ],
+  history: [
+    { id: 'l2', who: 'Riley Setter', delta: 300, reason: '1st place — Friday door blitz', created_at: '2026-12-12T17:00:00Z' },
+    { id: 'l3', who: 'Jordan Canvasser', delta: 200, reason: '2nd place — Friday door blitz', created_at: '2026-12-12T17:00:00Z' },
+    { id: 'l4', who: 'Bartholomew Featherstonehaugh-Smythe', delta: 1500, reason: '1st place — November sales sprint', created_at: '2026-11-30T17:00:00Z' },
+    { id: 'l1', who: 'Riley Setter', delta: 140, reason: '2nd place — November door sprint', created_at: '2026-11-28T17:00:00Z' },
+    { id: 'l0', who: 'Riley Setter', delta: 100, reason: '3rd place — Thanksgiving week blitz', created_at: '2026-11-21T17:00:00Z' },
+    { id: 'lm', who: 'Riley Setter', delta: 100, reason: 'Adjustment: Welcome bonus', created_at: '2026-11-14T17:00:00Z' },
+  ],
+  // Approved this month: Jordan's Yeti cup ($35). Waiting: Riley's Yeti cup ($35); the half day has no cost.
+  budget: { budgetCents: 50000, approvedCents: 3500, waitingCents: 3500, month: 'December' },
+  timeZone: 'America/New_York',
+  canRunStore: true,
+  extrasReady: true,
 }
 
 /** Job checklists (lib/job-checklist.ts) on the crew day page: lot 14's job, two items ticked, a photo item, the super's sign-off still to do. */
