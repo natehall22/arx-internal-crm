@@ -10,6 +10,8 @@ import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { isJobCancellationReason, jobCancellationReasonLabel } from '@/lib/job-status'
 import { jobStatusWord, recordJobChanges } from '@/lib/job-changes'
 import { JOB_TRADE_COLUMNS, type JobTradeRow } from '@/lib/job-trades'
+import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { voidOpenInvoicesForCancelledJob } from '@/lib/invoices'
 
 const MAX_NOTES_LENGTH = 500
 
@@ -90,7 +92,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { reason, notes: rawNotes } = (body ?? {}) as { reason?: unknown; notes?: unknown }
+  const { reason, notes: rawNotes, void_invoices: voidInvoicesAsked } = (body ?? {}) as { reason?: unknown; notes?: unknown; void_invoices?: unknown }
   if (!isJobCancellationReason(reason)) {
     return NextResponse.json({ error: 'Pick a cancellation reason' }, { status: 400 })
   }
@@ -167,10 +169,29 @@ export async function POST(request: Request, { params }: { params: { id: string 
     if (removal.warning) calendarWarnings.push(removal.warning)
   }
 
+  // "Also void its unpaid invoices" (the cancel sheet asks): through the one void path, and only for someone who may bill
+  // the job. Never undoes the cancel; what could not be voided is listed back.
+  let invoices: { voided: string[]; kept: string[] } | null = null
+  if (voidInvoicesAsked === true) {
+    if (!(await callerCanAccessJobBilling(adminClient, profile))) {
+      invoices = { voided: [], kept: [] }
+    } else {
+      try {
+        invoices = await voidOpenInvoicesForCancelledJob(adminClient, profile.org_id, result.job_id, profile.id, `Job cancelled: ${jobCancellationReasonLabel(reason)}`)
+      } catch (e) {
+        console.error('[jobs cancel] voiding invoices failed:', e)
+        invoices = null
+      }
+    }
+  }
+
   return NextResponse.json({
     jobId: result.job_id,
     contractsVoided: result.contracts_voided,
     calendarWarning: calendarWarnings.length > 0 ? calendarWarnings.join(' · ') : null,
+    invoicesVoided: invoices?.voided ?? [],
+    invoicesKept: invoices?.kept ?? [],
+    invoiceVoidFailed: voidInvoicesAsked === true && invoices === null,
   })
 }
 

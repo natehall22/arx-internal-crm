@@ -12,7 +12,8 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
-import { computeInvoiceBalance, createCustomAmountInvoice } from '@/lib/invoices'
+import { loadInvoiceOwed, type OwedInvoiceRow } from '@/lib/invoice-balance'
+import { createCustomAmountInvoice } from '@/lib/invoices'
 import { isTimeAndMaterialsJob } from '@/lib/job-commission-base'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -149,20 +150,21 @@ export async function loadClaimInvoices(admin: SupabaseClient, orgId: string, jo
   const links = ((data ?? []) as { kind: string; invoice_id: string | null }[]).filter((l) => l.invoice_id)
   if (links.length === 0) return []
   // org-scope-ok: invoice ids come from job_claim_invoices rows loaded company-scoped just above; also pinned to the job
-  const { data: inv } = await admin.from('job_invoices').select('id, invoice_number, status, total_cents').in('id', links.map((l) => l.invoice_id as string)).eq('job_id', jobId)
-  const byId = new Map(((inv ?? []) as { id: string; invoice_number: string; status: string; total_cents: number }[]).map((i) => [i.id, i]))
+  const { data: inv } = await admin.from('job_invoices').select('*').in('id', links.map((l) => l.invoice_id as string)).eq('job_id', jobId)
+  const rows = (inv ?? []) as Array<OwedInvoiceRow & { invoice_number: string }>
+  const byId = new Map(rows.map((i) => [i.id, i]))
+  // THE balance rule (lib/invoice-balance.ts): money on the job counts even when it was never applied to the invoice.
+  let owed = new Map<string, { paidCents: number }>()
+  try {
+    owed = await loadInvoiceOwed(admin, orgId, rows)
+  } catch {
+    owed = new Map()
+  }
   const out: ClaimStepInvoice[] = []
   for (const l of links) {
     const i = byId.get(l.invoice_id as string)
     if (!i || !(CLAIM_INVOICE_KINDS as readonly string[]).includes(l.kind)) continue
-    let paid = 0
-    if (i.status !== 'void') {
-      try {
-        paid = (await computeInvoiceBalance(admin, i.id)).applied_cents
-      } catch {
-        paid = 0
-      }
-    }
+    const paid = i.status === 'void' ? 0 : owed.get(i.id)?.paidCents ?? 0
     out.push({ kind: l.kind as ClaimInvoiceKind, id: i.id, number: i.invoice_number, status: i.status, totalCents: i.total_cents, paidCents: paid })
   }
   return out
@@ -462,7 +464,9 @@ export async function createStageInvoice(
     linkId = ex.id
   }
   try {
-    const invoice = await createCustomAmountInvoice(admin, jobId, userId, amountCents, claimInvoiceLine(kind, job.claim_number))
+    // The claim card keeps its OWN running-total guard above (contract + approved supplements, confirmOver): a supplement
+    // legitimately bills past the signed amount, so the Create-invoice cover check does not apply here.
+    const invoice = await createCustomAmountInvoice(admin, jobId, userId, amountCents, claimInvoiceLine(kind, job.claim_number), { noContractCap: true })
     const link = await db.from('job_claim_invoices').update({ invoice_id: invoice.id }).eq('id', linkId as string).is('invoice_id', null).select('id')
     if (link.error || !link.data || link.data.length === 0) {
       // The invoice exists but the step could not be tied to it: take the unused draft back so a retry cannot bill the step twice.

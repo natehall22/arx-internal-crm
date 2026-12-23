@@ -37,9 +37,9 @@ export const JOB_FIELD_LABELS: Record<string, string> = {
 }
 
 /** Fields that are money: shown only to a viewer who may see the job's money (raw values are stored, filtered on read). */
-export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed'])
+export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided'])
 /** Money-access fields whose values are words, not amounts (lot PO billing, lib/lot-po-billing-db.ts): hidden like money, never shown as $. */
-const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed'])
+const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided'])
 
 const STATUS_WORDS: Record<string, string> = {
   sold: 'Sold',

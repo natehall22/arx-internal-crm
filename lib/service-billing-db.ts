@@ -14,6 +14,7 @@ import { isUsableCustomerEmail } from '@/lib/invoice-document'
 import { sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { createServiceInvoiceFromLines } from '@/lib/invoices'
 import { invoicePaidCents } from '@/lib/invoice-lines'
+import { computeInvoiceOwed, loadAppliedCents, loadInvoiceOwed, oldestDueFirst } from '@/lib/invoice-balance'
 import { jobCollections } from '@/lib/job-collection-db'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
@@ -468,17 +469,8 @@ export async function voidDraftInvoiceForReopen(admin: SupabaseClient, orgId: st
   }
 }
 
-/** Payments applied per invoice (one read shape for the Customer File list and the Today unpaid-invoices card). */
-export async function loadAppliedCents(admin: SupabaseClient, invoiceIds: string[]): Promise<Map<string, number>> {
-  const applied = new Map<string, number>()
-  for (const ids of chunks(invoiceIds)) {
-    // invoice_payments has no org_id: callers pass invoice ids they just loaded company-scoped.
-    const { data: apps, error } = await admin.from('invoice_payments').select('invoice_id, applied_cents').in('invoice_id', ids)
-    if (error) throw new Error(`billing: read invoice payments: ${error.message}`)
-    for (const a of (apps ?? []) as Array<{ invoice_id: string; applied_cents: number }>) applied.set(a.invoice_id, (applied.get(a.invoice_id) ?? 0) + a.applied_cents)
-  }
-  return applied
-}
+/** Payments applied per invoice: THE loader lives with the balance rule (lib/invoice-balance.ts). */
+export { loadAppliedCents }
 
 export type UnpaidServiceInvoice = {
   id: string
@@ -514,6 +506,7 @@ export async function loadUnpaidInvoices(
   // Page through the sent invoices and keep only those still owing, so settled-but-still-"sent" ones can never push a real
   // one past the read cap. Read at most UNPAID_INVOICES_MAX_PAGES pages; `capped` says there may be more.
   const open: Array<{ i: JobInvoice; balance: number }> = []
+  const appliedAll = new Map<string, number>()
   const seen = new Set<string>()
   let capped = false
   // A scope is one customer's own invoices plus their jobs' invoices; the job ids go in chunks so the filter never outgrows the
@@ -542,6 +535,7 @@ export async function loadUnpaidInvoices(
       }
       const invoices = (data ?? []) as JobInvoice[]
       const applied = await loadAppliedCents(admin, invoices.map((i) => i.id))
+      for (const [id, cents] of Array.from(applied)) appliedAll.set(id, cents)
       for (const i of invoices) {
         const balance = i.total_cents - invoicePaidCents(i, applied.get(i.id) ?? 0)
         if (balance > 0 && !seen.has(i.id)) {
@@ -552,24 +546,14 @@ export async function loadUnpaidInvoices(
       if (invoices.length < UNPAID_INVOICES_READ_CAP) break
     }
   }
-  // Oldest due first, no due date last (sorted here so it never depends on the database's null ordering).
-  open.sort((x, y) => (x.i.due_at ?? '9999').localeCompare(y.i.due_at ?? '9999') || x.i.created_at.localeCompare(y.i.created_at))
-  // A job's invoices TOGETHER are never owed more than the JOB still owes by the one rule (lib/job-collection.ts): money recorded
-  // on the job is often never applied to an invoice, so their own balances read too high (or open on a collected job), and two
-  // open invoices on one job must not each claim the job's whole remaining. Paid in full -> gone; otherwise the job's remaining
-  // is shared out oldest due first (the order every collection splits in) and an invoice left with nothing is not owed.
-  // Applies to every user of this list.
+  // Oldest due first, no due date last.
+  open.sort((x, y) => oldestDueFirst(x.i, y.i))
+  // What each owes is THE balance rule (lib/invoice-balance.ts): a job's open invoices together never owe more than the JOB
+  // still owes by the paid-in-full rule (paid in full -> gone; else its remaining shared out oldest due first). `open` holds
+  // every open invoice of each job in scope (a whole company, or every job of one customer), as that rule needs.
   const collections = await jobCollections(admin, orgId, Array.from(new Set(open.map((x) => x.i.job_id).filter((id): id is string => !!id))))
-  const left = new Map<string, number>()
-  for (let k = 0; k < open.length; k++) {
-    const jobId = open[k].i.job_id
-    const c = jobId ? collections.get(jobId) : null
-    if (!jobId || !c || (c.missingSaleAmount && !c.paidInFull)) continue // no sale amount on file: nothing to cap against
-    const budget = c.paidInFull ? 0 : left.get(jobId) ?? Math.max(0, c.remainingCents)
-    const take = Math.min(open[k].balance, budget)
-    left.set(jobId, budget - take)
-    open[k].balance = take
-  }
+  const owed = computeInvoiceOwed(open.map((x) => x.i), appliedAll, collections)
+  for (const x of open) x.balance = owed.get(x.i.id)?.balanceCents ?? 0
   for (let k = open.length - 1; k >= 0; k--) if (open[k].balance <= 0) open.splice(k, 1)
   // A job invoice names its customer through the job (customer_id on the invoice itself is only set without a job).
   const jobFacts = await loadInvoiceJobFacts(admin, orgId, open.map((x) => x.i.job_id))
@@ -636,9 +620,8 @@ export const ALL_INVOICES_CAP = 2000
 
 /**
  * EVERY invoice of the company (a job's and a recurring-service customer's, any status), newest first, for Billing → All
- * invoices, its export and the customer statement. What is OWED is never a second rule: an open job invoice takes the
- * unpaid list's answer (loadUnpaidInvoices, capped by what its job still owes), an open service invoice total − paid
- * (invoicePaidCents). `today` is the company's calendar day (late = a balance owed past the due day).
+ * invoices, its export and the customer statement. What is OWED is never a second rule: THE balance rule
+ * (loadInvoiceOwed, lib/invoice-balance.ts — an open job invoice capped by what its job still owes, a service invoice total − paid). `today` is the company's calendar day (late = a balance owed past the due day).
  */
 export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts: { today: string; customerId?: string | null; cap?: number; scope?: CategoryScope }): Promise<{ rows: InvoiceListRow[]; capped: boolean } | null> {
   const cap = opts.cap ?? ALL_INVOICES_CAP
@@ -668,25 +651,16 @@ export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts
   const capped = invoices.length > cap
   if (capped) invoices = invoices.slice(0, cap)
 
-  const applied = await loadAppliedCents(admin, invoices.map((i) => i.id))
   const isOpen = (i: JobInvoice) => i.status === 'sent' || i.status === 'partially_paid'
-  const openJobInvoices = invoices.filter((i) => isOpen(i) && i.job_id)
-  const owedByJob = new Map<string, number>()
-  // The unpaid list reads at most UNPAID_INVOICES_MAX_PAGES pages: past that an open job invoice missing from it is UNKNOWN, not paid.
-  let unpaidCapped = false
-  if (openJobInvoices.length > 0) {
-    const unpaid = await loadUnpaidInvoices(admin, orgId)
-    unpaidCapped = unpaid?.capped === true
-    for (const r of unpaid?.rows ?? []) owedByJob.set(r.id, r.balanceCents)
-  }
+  // THE balance rule (lib/invoice-balance.ts): the same answer as the unpaid list, read for these invoices only.
+  const owed = await loadInvoiceOwed(admin, orgId, invoices)
   const tz = await loadOrgTimeZone(admin, orgId)
   const batchNumbers = await loadBatchNumbers(admin, orgId, invoices.map((i) => i.batch_id))
   const jobFacts = await loadInvoiceJobFacts(admin, orgId, invoices.map((i) => i.job_id))
   const customerOf = (i: JobInvoice) => (i.job_id ? jobFacts.get(i.job_id)?.customerId : i.customer_id) ?? null
   const names = await loadCustomers(admin, orgId, Array.from(new Set(invoices.map(customerOf).filter((id): id is string => !!id))))
   const rows = invoices.map((i): InvoiceListRow => {
-    const own = i.total_cents - invoicePaidCents(i, applied.get(i.id) ?? 0)
-    const balance = !isOpen(i) ? 0 : i.job_id ? owedByJob.get(i.id) ?? (unpaidCapped ? Math.max(0, own) : 0) : Math.max(0, own)
+    const balance = !isOpen(i) ? 0 : owed.get(i.id)?.balanceCents ?? 0
     const paid = i.status === 'void' || i.status === 'draft' ? 0 : Math.max(0, i.total_cents - balance)
     const dueAt = i.due_at ? String(i.due_at).slice(0, 10) : null
     return {

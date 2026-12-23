@@ -86,6 +86,7 @@ import { loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
 import { formatCents } from '@/lib/format'
 import { findOrgInvoice } from '@/lib/invoices'
 import { loadInvoiceDocument } from '@/lib/invoice-document'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { formatPhone } from '@/lib/format'
 import { loadOrgFeatures } from '@/lib/org-features'
@@ -871,17 +872,23 @@ async function buildInvoiceReminder(ctx: SendContext, row: MessageRow): Promise<
   const { data: full, error: fullError } = await ctx.admin.from('job_invoices').select('*').eq('id', found.id).maybeSingle()
   if (fullError || !full) throw new Error(`invoice: ${fullError?.message ?? 'not found'}`)
   const invoice = full as JobInvoice
+  // A cancelled job's invoice is never dunned (audit M6): the office voids or settles it; the customer hears nothing.
+  let jobCustomerId: string | null = null
+  if (invoice.job_id) {
+    const { data: job, error: jobError } = await orgDb(ctx.admin, ctx.orgId).from('production_jobs').select('customer_id, status').eq('id', invoice.job_id).maybeSingle()
+    if (jobError) throw new Error(`invoice job: ${jobError.message}`)
+    const j = job as { customer_id: string | null; status: string | null } | null
+    if (!j) return { send: false, status: 'cancelled', reason: 'invoice_gone' }
+    if (j.status === CANCELLED_JOB_STATUS) return { send: false, status: 'cancelled', reason: 'job_cancelled' }
+    jobCustomerId = j.customer_id
+  }
   const doc = await loadInvoiceDocument(ctx.admin, ctx.orgId, invoice)
   if (doc.isPaid || doc.balanceCents <= 0) return { send: false, status: 'cancelled', reason: 'paid' }
   const dueDay = invoiceDueDay(invoice, ctx.timeZone)
   if (!dueDay) return { send: false, status: 'cancelled', reason: 'not_sent' }
   // Still this step's turn, inside its late window (a due date moved, or the step taken off the company's list → no).
   if (dueStep(daysBetweenYmd(dueDay, ctx.today), ctx.settings.invoiceReminderDays) !== row.refs.step) return { send: false, status: 'skipped', reason: 'too_late' }
-  let customerId = invoice.customer_id ?? null
-  if (!customerId && invoice.job_id) {
-    const { data: job } = await orgDb(ctx.admin, ctx.orgId).from('production_jobs').select('customer_id').eq('id', invoice.job_id).maybeSingle()
-    customerId = (job as { customer_id: string | null } | null)?.customer_id ?? null
-  }
+  const customerId = invoice.customer_id ?? jobCustomerId
   const customer = await loadCustomer(ctx.admin, ctx.orgId, customerId)
   const to = ctx.channel.addressFor({ email: doc.billTo.email, phone: customer?.phone ?? null })
   const timingCancel = customerTimingCancel(customer, 'invoice_reminder', row.refs.step)
