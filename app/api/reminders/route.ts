@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { noteTaskTarget, resolveNoteWaiting } from '@/lib/note-task'
+import { noteTaskInput, noteTaskTarget, PRIVATE_NOTE_REFUSED, resolveNoteWaiting } from '@/lib/note-task'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { canMakeReminderPrivate, canSeeAllReminders, createReminder, isReminderId, listReminders, reminderTimesReady, taskKeyId } from '@/lib/reminders'
@@ -76,8 +76,8 @@ export async function POST(request: Request) {
   if (fromMessageId !== undefined && fromMessageId !== null) {
     const note = await noteTaskTarget(admin, viewer, fromMessageId, body.assigneeId)
     if (!note.ok) return NextResponse.json({ error: note.error }, { status: note.status })
-    if (note.isPrivate && !mayPrivate) return NextResponse.json({ error: 'Only an admin or owner can make a task from a private note' }, { status: 403 })
-    body = { assigneeId: body.assigneeId, dueOn: body.dueOn, body: body.body, dueTime: body.dueTime, durationMinutes: body.durationMinutes, jobId: note.jobId, customerId: note.customerId, ...(note.isPrivate ? { isPrivate: true, visibleUserIds: note.visibleUserIds } : {}) }
+    if (note.isPrivate && !mayPrivate) return NextResponse.json({ error: PRIVATE_NOTE_REFUSED }, { status: 403 })
+    body = noteTaskInput(body, note)
   }
   const result = await createReminder(admin, profile.org_id, { id: profile.id, name: profile.full_name, viewer, mayPrivate }, body, new Date(), key ? { id: taskKeyId(profile.org_id, profile.id, key), replay: true } : {})
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })

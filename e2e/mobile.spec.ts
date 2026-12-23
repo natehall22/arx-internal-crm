@@ -3299,7 +3299,7 @@ test('daily welcome / centered card fits the screen, Start my day is focused and
 
 // "+ Task" (owner, 2026-12-23): on the job page's first screen on the smallest phone, and beside Send on a note.
 const TASK_FLAGS = { role: 'owner', fullAccess: true, permissions: [], flags: { features: { reminders: true } } }
-async function mockTasks(page: Page, posted: Array<Record<string, unknown>>) {
+async function mockTasks(page: Page, posted: Array<Record<string, unknown>>, listed: string[] = []) {
   await page.route('**/api/me/effective-permissions', (route) => route.fulfill(json(TASK_FLAGS)))
   await page.route('**/api/users', (route) => route.fulfill(json({ users: [{ id: 'u1', full_name: 'Nathan Hall' }] })))
   await page.route('**/api/reminders**', async (route) => {
@@ -3307,6 +3307,7 @@ async function mockTasks(page: Page, posted: Array<Record<string, unknown>>) {
       posted.push(JSON.parse(route.request().postData() || '{}'))
       return route.fulfill(json({ reminder: { id: 'r2' } }, 201))
     }
+    listed.push(route.request().url())
     return route.fulfill(json({ today: '2026-12-22', seesAll: true, meId: 'u1', reminders: [] }))
   })
 }
@@ -3315,11 +3316,16 @@ test('+ Task on the job page: on the first screen, saves for the job, the sheet 
   await mockApi(page)
   await mockJob0037(page)
   const posted: Array<Record<string, unknown>> = []
-  await mockTasks(page, posted)
+  const listed: string[] = []
+  await mockTasks(page, posted, listed)
   await page.goto('/dev-harness/job-page')
   const open = page.getByRole('button', { name: '+ Task' })
   await open.waitFor()
   await expect(open).toHaveCount(1)
+  // One button mounted (not a hidden second one for desktop): one instance reads the job's tasks. `next dev` (strict mode) runs
+  // its effect twice; two instances would read four times.
+  await page.waitForLoadState('networkidle')
+  expect(listed.length).toBeLessThanOrEqual(2)
   await expect(open).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: `test-results/task-job-${test.info().project.name}.png` })
   await open.click()

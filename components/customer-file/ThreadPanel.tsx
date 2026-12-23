@@ -284,7 +284,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
         startRef={taskRef}
         target={customerId ? { customerId } : undefined}
         note={{
-          prepare: async () => (await noteSource.current?.prepare()) ?? { error: 'Nothing to make a task from' },
+          prepare: async (task) => (await noteSource.current?.prepare(task)) ?? { error: 'Nothing to make a task from' },
           onSaved: () => noteSource.current?.onSaved?.(),
           onClose: () => noteSource.current?.onClose?.(),
           get sends() {
@@ -438,12 +438,12 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
   const pricing = looksLikePricing(body) && data.canAllowSetters
 
   /** Post what is typed. The composer is left as it is: `sent` clears it (so a task that fails to save loses nothing). */
-  async function post(): Promise<{ id: string; emailed?: string } | { error: string }> {
+  async function post(task?: Record<string, unknown>): Promise<{ id: string; emailed?: string } | { error: string }> {
     try {
       const res = await fetch(`/api/threads/${dealId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other' }),
+        body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other', ...(task ? { task } : {}) }),
       })
       const out = await res.json().catch(() => ({})) as { error?: string; emailed?: string; message?: { id: string } }
       if (!res.ok) return { error: out.error || 'Not sent — tap to retry' }
@@ -487,10 +487,10 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
     onTask(
       {
         sends: true,
-        prepare: async () => {
+        prepare: async (task) => {
           if (posted) return posted
           if (!(await confirmUrgent())) return { error: 'Not sent' }
-          const out = await post()
+          const out = await post(task)
           if (!('error' in out)) posted = { id: out.id }
           return out
         },

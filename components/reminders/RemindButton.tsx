@@ -31,10 +31,11 @@ type Person = { id: string; full_name: string | null }
 /** What the sheet starts with when something else opens it (a note turned into a task). */
 export type TaskPrefill = { body?: string; assigneeId?: string }
 /**
- * The task comes from a conversation note. `prepare` runs on Save and returns that note's id (the composer posts the note then);
+ * The task comes from a conversation note. `prepare` runs on Save with the task's fields and returns that note's id (the composer posts the note then,
+ * and the server refuses the note if it would refuse the task);
  * the server links the task to the note's customer and job (lib/note-task.ts). `onSaved` runs after the task exists.
  */
-export type NoteSource = { /** Save also sends what is typed in the composer: the sheet says so. */ sends?: boolean; prepare: () => Promise<{ id: string } | { error: string }>; onSaved?: () => void; onClose?: () => void }
+export type NoteSource = { /** Save also sends what is typed in the composer: the sheet says so. */ sends?: boolean; prepare: (task: Record<string, unknown>) => Promise<{ id: string } | { error: string }>; onSaved?: () => void; onClose?: () => void }
 
 /** The PATCH body for an edit: only the fields that changed ('' time = remove it). Pure, exported for tests. */
 export function taskEditBody(before: Pick<Item, 'body' | 'dueOn' | 'assigneeId' | 'dueTime' | 'durationMinutes'>, after: { body: string; dueOn: string; assigneeId: string; dueTime: string; duration: string }): Record<string, unknown> {
@@ -258,9 +259,16 @@ export default function RemindButton({ target, className, refreshPage = false, h
     onClose?.()
   }
 
-  /** Undo = mark it done (nothing is ever deleted). */
-  async function undo(id: string) {
-    if (await patch(id, { done: true })) toast('Task removed')
+  /** Undo removes the task as if never saved (it is not "done"): the server's `cancelReminder`. */
+  async function undo(id: string, fromMessageId?: string) {
+    const res = await fetch(`/api/reminders/${id}${fromMessageId ? `?fromMessageId=${fromMessageId}` : ''}`, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) {
+      const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+      return toast.error(out.error || 'Could not undo')
+    }
+    toast.success('Task removed')
+    await load()
+    if (refreshPage) router.refresh()
   }
 
   async function save() {
@@ -274,16 +282,17 @@ export default function RemindButton({ target, className, refreshPage = false, h
       setSaving(false)
       toast.error(message)
     }
-    let fromMessageId: string | undefined
-    if (note) {
-      const made = await note.prepare()
-      if ('error' in made) return failed(made.error)
-      fromMessageId = made.id
-    }
     const privacy = data?.mayPrivate && isPrivate ? { isPrivate: true, visibleUserIds: viewers.filter((id) => id !== assignee && id !== meId) } : {}
     // No time = an unscheduled task.
     const time = data?.timesReady && dueTime ? { dueTime, ...(duration ? { durationMinutes: Number(duration) } : {}) } : {}
-    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(note ? { fromMessageId } : t), assigneeId: assignee, dueOn: due, body, ...privacy, ...time, ...(clientId.current ? { clientId: clientId.current } : {}) }) }).catch(() => null)
+    const fields = { assigneeId: assignee, dueOn: due, body, ...privacy, ...time }
+    let fromMessageId: string | undefined
+    if (note) {
+      const made = await note.prepare(fields)
+      if ('error' in made) return failed(made.error)
+      fromMessageId = made.id
+    }
+    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(note ? { fromMessageId } : t), ...fields, ...(clientId.current ? { clientId: clientId.current } : {}) }) }).catch(() => null)
     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; reminder?: { id: string } }
     if (!res || !res.ok) return failed(note ? `Note sent. Task not saved: ${out.error || 'try again'}` : out.error || 'Could not save the task')
     inFlight.current = false
@@ -293,7 +302,7 @@ export default function RemindButton({ target, className, refreshPage = false, h
     const id = out.reminder?.id
     reset()
     close()
-    if (id) toast.undo(`Task saved for ${day}`, () => void undo(id), 10_000, onClose || note ? undefined : { label: 'View', onClick: () => openRef.current() })
+    if (id) toast.undo(`Task saved for ${day}`, () => void undo(id, fromMessageId), 10_000, onClose || note ? undefined : { label: 'View', onClick: () => openRef.current() })
     else toast.success(`Task saved for ${day}`)
     await load()
     // Today is server-rendered: show the new task there too.

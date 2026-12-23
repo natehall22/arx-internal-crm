@@ -17,7 +17,19 @@ jest.mock('@/lib/threads/viewer', () => ({
   })),
 }))
 
+jest.mock('@/lib/threads/api', () => ({
+  threadAuth: jest.fn(async () => {
+    const { resolveThreadViewer } = jest.requireMock('@/lib/threads/viewer')
+    return { admin: db.client, profile: me, viewer: await resolveThreadViewer(db.client, me) }
+  }),
+  threadDeal: jest.fn(async () => ({ id: '00000000-0000-4000-8000-000000000006', customer_id: '00000000-0000-4000-8000-000000000004', owner_user_id: '00000000-0000-4000-8000-000000000001', setter_user_id: null, lead_id: null })),
+}))
+jest.mock('@/lib/threads/notify', () => ({ notifyMessage: jest.fn(async () => undefined) }))
+jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: jest.fn(async () => ({ reminders: true })) }))
+
+import { DELETE } from '@/app/api/reminders/[id]/route'
 import { POST } from '@/app/api/reminders/route'
+import { POST as POST_NOTE } from '@/app/api/threads/[dealId]/messages/route'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
@@ -39,7 +51,8 @@ const make = () => {
       { id: NOTE, org_id: ORG, opportunity_id: DEAL, production_job_id: JOB, customer_id: CUST, audience: 'production', restricted_pricing: false, user_id: OWNER, deleted_at: null, visible_user_ids: null },
       { id: PRIVATE_NOTE, org_id: ORG, opportunity_id: DEAL, production_job_id: JOB, customer_id: CUST, audience: 'private', restricted_pricing: false, user_id: OWNER, deleted_at: null, visible_user_ids: [SAM] },
     ],
-    notifications: [{ id: id(20), org_id: ORG, recipient_user_id: OWNER, activity_id: NOTE, resolved_at: null }],
+    notifications: [{ id: id(20), org_id: ORG, recipient_user_id: OWNER, activity_id: NOTE, resolved_at: null, resolution: null }],
+    ai_audit_log: [], threads: [], thread_members: [],
     reminders: [], reminder_changes: [], opportunity_closers: [], referral_partners: [], properties: [],
   }, { idFactory: () => `00000000-0000-4000-8000-${String(seq++).padStart(12, '0')}` })
 }
@@ -97,4 +110,56 @@ test('a private note makes a private task; a listed reader who is not an admin c
   me = profile(SETTER, 'setter')
   expect((await post({ fromMessageId: PRIVATE_NOTE, assigneeId: SETTER, dueOn: due, body: 'x' })).status).toBe(404)
   expect(table('reminders')).toHaveLength(1)
+})
+
+const undo = async (rid: string, q = '') => {
+  const res = await DELETE(new Request(`http://x/api/reminders/${rid}${q}`, { method: 'DELETE' }), { params: { id: rid } })
+  return res.status
+}
+/** The database stamps both on insert; the fake does not. */
+const stamped = (at = new Date()) => Object.assign(table('reminders')[0], { created_at: at.toISOString(), updated_at: at.toISOString(), done_at: null })
+
+test('Undo removes the task (never "done"): audit row, the bell withdrawn, my waiting item open again', async () => {
+  const r = await post({ fromMessageId: NOTE, assigneeId: SAM, dueOn: due, body: 'Get the permit' })
+  stamped()
+  expect(table('notifications').filter((n) => n.type === 'reminder_assigned')).toHaveLength(1)
+  expect(await undo(r.out.reminder.id, `?fromMessageId=${NOTE}`)).toBe(200)
+  expect(table('reminders')).toHaveLength(0)
+  expect(table('notifications').filter((n) => n.type === 'reminder_assigned')).toHaveLength(0)
+  expect(table('notifications').find((n) => n.id === id(20))!.resolved_at).toBeNull()
+  expect(table('ai_audit_log')).toEqual([expect.objectContaining({ tool: 'reminders.cancel', user_id: OWNER, record_ids: [r.out.reminder.id, SAM] })])
+})
+
+test('Undo is refused for someone else, an edited task, a finished one and an old one: the task and its bell stay', async () => {
+  const r = await post({ jobId: JOB, assigneeId: SAM, dueOn: due, body: 'Call the city' })
+  stamped()
+  me = profile(SAM, 'operations')
+  expect(await undo(r.out.reminder.id)).toBe(404)
+  me = profile(OWNER, 'admin')
+  table('reminders')[0].updated_at = new Date(Date.now() + 1000).toISOString()
+  expect(await undo(r.out.reminder.id)).toBe(409)
+  stamped()
+  table('reminders')[0].done_at = new Date().toISOString()
+  expect(await undo(r.out.reminder.id)).toBe(409)
+  stamped(new Date(Date.now() - 120_000))
+  expect(await undo(r.out.reminder.id)).toBe(409)
+  expect(table('reminders')).toHaveLength(1)
+  expect(table('notifications').filter((n) => n.type === 'reminder_assigned')).toHaveLength(1)
+  expect(table('ai_audit_log')).toHaveLength(0)
+})
+
+const sendWithTask = async (assigneeId: string, extra: Record<string, unknown> = {}) => {
+  const res = await POST_NOTE(new Request('http://x/api/threads/d/messages', { method: 'POST', body: JSON.stringify({ body: 'Order the drip edge', audience: 'production', clientId: id(60), task: { assigneeId, dueOn: due, body: 'Order the drip edge', ...extra } }) }), { params: { dealId: DEAL } })
+  return res.status
+}
+
+test('note + task: a task that would be refused stops the note too (nothing half-sent)', async () => {
+  expect(await sendWithTask(SETTER)).toBe(403)
+  expect(await sendWithTask(SAM, { dueOn: '2000-01-01' })).toBe(400)
+  expect(await sendWithTask(id(999))).toBe(400)
+  expect(table('activities')).toHaveLength(2)
+  expect(table('reminders')).toHaveLength(0)
+  expect(table('threads')).toHaveLength(0)
+  expect(await sendWithTask(SAM)).toBe(200)
+  expect(table('activities')).toHaveLength(3)
 })

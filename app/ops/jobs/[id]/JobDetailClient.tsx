@@ -23,6 +23,7 @@ import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
+import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import RemindButton from '@/components/reminders/RemindButton'
 import JobCategory from '@/components/categories/JobCategory'
 import { JobSectionHeader, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
@@ -1648,7 +1649,8 @@ export default function JobDetailClient({
               {/* Phone: + Task sits up here, on the first screen. Desktop has it in the action row beside History. */}
               {(orgFeatures.roofMeasure || orgFeatures.reminders) && (
               <div className={orgFeatures.roofMeasure ? 'mt-3 flex flex-wrap gap-2' : 'mt-3 flex flex-wrap gap-2 lg:hidden'}>
-                <RemindButton target={taskTarget} className="lg:hidden" />
+                {/* One of the two spots is mounted at a time, so the task list is read once. */}
+                {orgFeatures.reminders && <DesktopOnly below><RemindButton target={taskTarget} /></DesktopOnly>}
                 {orgFeatures.roofMeasure && (
                 <Link
                   href={`/ops/jobs/${job.id}/measure`}
@@ -1819,7 +1821,7 @@ export default function JobDetailClient({
                   {!isCancelled && renderWorkflowButton(job, primaryId, true, wfOpts)}
                   {!isCancelled && secondaryIds.map((id) => renderWorkflowButton(job, id, false, wfOpts))}
                   <div className="flex-1 min-w-[8px]" aria-hidden />
-                  <RemindButton target={taskTarget} />
+                  {orgFeatures.reminders && <DesktopOnly><RemindButton target={taskTarget} /></DesktopOnly>}
                   <JobHistoryButton jobId={job.id} />
                   {overflowAllowed && (
                     <details className="relative">

@@ -19,15 +19,18 @@ import RemindButton from '@/components/reminders/RemindButton'
 
 let posted: Array<Record<string, unknown>>
 let fail = false
+let deleted: string[]
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) } as Response)
 
 beforeEach(() => {
   posted = []
   fail = false
+  deleted = []
   mockUndo.mockClear()
   mockError.mockClear()
   Object.defineProperty(global, 'crypto', { configurable: true, value: { randomUUID: () => '00000000-0000-4000-8000-000000000001' } })
   global.fetch = jest.fn((url: unknown, init?: RequestInit) => {
+    if (init?.method === 'DELETE') { deleted.push(String(url)); return json({ ok: true }) }
     if (init?.method === 'POST') {
       posted.push(JSON.parse(String(init.body)))
       return fail ? json({ error: 'Pick someone from your company' }, 400) : json({ reminder: { id: 'r9' } }, 201)
@@ -55,6 +58,15 @@ test('a double tap saves once; the sheet closes and the toast offers Undo and Vi
   expect(posted).toHaveLength(1)
   expect(posted[0]).toMatchObject({ jobId: 'j1', assigneeId: 'me', dueOn: '2026-12-23', body: 'Order drip edge' })
   expect(mockUndo).toHaveBeenCalledWith('Task saved for tomorrow', expect.any(Function), 10_000, expect.objectContaining({ label: 'View' }))
+})
+
+test('Undo asks the server to cancel the task, never to mark it done', async () => {
+  await openAndType()
+  fireEvent.click(screen.getByRole('button', { name: 'Save task' }))
+  await waitFor(() => expect(mockUndo).toHaveBeenCalled())
+  ;(mockUndo.mock.calls[0][1] as () => void)()
+  await waitFor(() => expect(deleted).toEqual(['/api/reminders/r9']))
+  expect(posted).toHaveLength(1)
 })
 
 test('an error keeps the sheet open with the text', async () => {
@@ -91,6 +103,8 @@ test('"+ Task" beside Send: one Save posts the note, then the task from that not
   fireEvent.click(screen.getByRole('button', { name: 'Save task' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(calls.map((c) => c[0])).toEqual(['note', 'task'])
+  // The note carries the task's fields, so the server can refuse both together.
+  expect(calls[0][1].task).toMatchObject({ assigneeId: 'sam', dueOn: '2026-12-22', body: '@Sam Ops order the drip edge' })
   expect(calls[1][1]).toMatchObject({ fromMessageId: 'm9', assigneeId: 'sam', body: '@Sam Ops order the drip edge', dueOn: '2026-12-22' })
   expect(composer).toHaveValue('')
 })
