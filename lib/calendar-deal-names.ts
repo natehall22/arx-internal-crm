@@ -8,7 +8,7 @@
  *   - 'regional' -> deals with someone from their region on them (owner, setter, assigned rep, or an appointment's closer / canvasser);
  *   - 'team'     -> the same, for their team;
  *   - 'none'     -> nothing (deriveCalendarAccess already denies field roles before any grant).
- * Name only: never an amount, status or owner. Every query is pinned to the company. A failed read throws (callers fall back / 500).
+ * A deal has no name column: its label is its address. Label only: never an amount, status or owner. Every query is pinned to the company. A failed read throws (callers fall back / 500).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -43,9 +43,9 @@ export async function readCalendarDealNames(
   const people = await coveredPeople(admin, viewer, access)
   const db = orgDb(admin, viewer.org_id)
   for (const part of chunks(unique)) {
-    const { data, error } = await db.from('opportunities').select('id, name, owner_user_id, setter_user_id, assigned_user_id').in('id', part)
+    const { data, error } = await db.from('opportunities').select('id, address_text, owner_user_id, setter_user_id, assigned_user_id').in('id', part)
     if (error) throw new Error(`calendar deal names: deals: ${error.message}`)
-    const rows = (data ?? []) as Array<{ id: string; name: string | null; owner_user_id: string | null; setter_user_id: string | null; assigned_user_id: string | null }>
+    const rows = (data ?? []) as Array<{ id: string; address_text: string | null; owner_user_id: string | null; setter_user_id: string | null; assigned_user_id: string | null }>
     let viaAppointment = new Set<string>()
     if (people) {
       const { data: appts, error: apptErr } = await db.from('scheduled_appointments').select('opportunity_id, closer_user_id, canvasser_user_id').in('opportunity_id', part)
@@ -61,7 +61,7 @@ export async function readCalendarDealNames(
         !people ||
         viaAppointment.has(o.id) ||
         [o.owner_user_id, o.setter_user_id, o.assigned_user_id].some((u) => !!u && people.has(u))
-      if (covered) names[o.id] = o.name || ''
+      if (covered) names[o.id] = o.address_text || ''
     }
   }
   return names

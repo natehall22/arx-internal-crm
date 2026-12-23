@@ -95,14 +95,18 @@ export async function GET(
       .from('scheduled_appointments')
       .select(`
         *,
-        leads(homeowner_name, phone, email, address_text),
-        opportunities(id, status)
+        leads(homeowner_name, phone, email, address_text)
       `)
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .single()
 
-    if (error || !appointment) {
+    // PGRST116 = no such row; anything else is a broken read, not a missing appointment.
+    if (error && error.code !== 'PGRST116') {
+      console.error('Appointment read:', error)
+      return NextResponse.json({ error: 'Failed to fetch appointment' }, { status: 500 })
+    }
+    if (!appointment) {
       return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
     }
     if (!(await leadInScope2(adminClient, profile, appointment))) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
@@ -138,9 +142,23 @@ export async function GET(
       closer = closerData
     }
 
+    // No foreign key joins an appointment to its deal, so the deal is a second read.
+    let deal: { id: string; status: string | null } | null = null
+    if (appointment.opportunity_id) {
+      const { data: dealData, error: dealError } = await adminClient
+        .from('opportunities')
+        .select('id, status')
+        .eq('id', appointment.opportunity_id)
+        .eq('org_id', profile.org_id)
+        .maybeSingle()
+      if (dealError) console.error('Appointment deal read:', dealError)
+      deal = dealData
+    }
+
     return NextResponse.json({
       appointment: {
         ...appointment,
+        opportunities: deal,
         setter,
         closer,
       }

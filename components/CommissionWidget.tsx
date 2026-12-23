@@ -77,6 +77,7 @@ interface VolumeTier {
 
 export default function CommissionWidget() {
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [summary, setSummary] = useState<CommissionSummary>({
@@ -264,21 +265,24 @@ export default function CommissionWidget() {
     weekEnd.setHours(23, 59, 59, 999)
 
     // Get recent commissions
-    const { data: recentCommissions } = await supabase
+    const { data: recentCommissions, error: recentError } = await supabase
       .from('commissions')
-      .select('*, commissionable_amount, projects(address_text), opportunities(address_text)')
+      .select('*, projects(address_text), opportunities(address_text)')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(5)
 
+    if (recentError) console.error('My commissions:', recentError)
     setCommissions(recentCommissions || [])
 
     // Calculate summaries
-    const { data: allCommissions } = await supabase
+    const { data: allCommissions, error: summaryError } = await supabase
       .from('commissions')
-      .select('total_amount, commissionable_amount, status, commission_period')
+      .select('total_amount, status, commission_period')
       .eq('user_id', user.id)
       .gte('commission_period', yearStart)
+    if (summaryError) console.error('My commissions totals:', summaryError)
+    if (recentError || summaryError) setLoadFailed(true)
 
     if (allCommissions) {
       const thisPeriodTotal = allCommissions
@@ -337,6 +341,11 @@ export default function CommissionWidget() {
         </div>
       </div>
     )
+  }
+
+  // Never show $0 for a read that failed.
+  if (loadFailed) {
+    return <p role="alert" className="bg-white rounded-xl shadow-sm p-6 border border-gray-100 text-gray-900">Could not load your commissions. Refresh to try again.</p>
   }
 
   return (

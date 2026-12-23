@@ -101,19 +101,11 @@ export async function GET(request: NextRequest) {
       .order('category')
       .order('name')
 
-    // Load templates
-    const { data: templates } = await adminClient
-      .from('proposal_templates')
-      .select('*')
-      .eq('org_id', profile.org_id)
-      .order('name')
-
     const canSeeCosts = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })
     return NextResponse.json({
       pricebookItems: stripPricebookCosts(items, canSeeCosts),
       /** reports:financials: the editor shows the cost-side rules (crew hours, kit parts) only to these people. */
       canSeeCosts,
-      templates: templates || [],
       priceLists: await loadPriceLists(adminClient, profile.org_id, { includeRetired: true }),
       /** "Usually ordered from" choices (lib/material-sourcing.ts item default supplier). */
       suppliers: await loadSupplierOptions(adminClient, profile.org_id),
@@ -167,70 +159,6 @@ export async function POST(request: NextRequest) {
       const r = await createPricebookItem(adminClient, profile.org_id, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }, data ?? {})
       if (!r.ok) return NextResponse.json({ error: r.error, ...(r.code ? { code: r.code } : {}) }, { status: r.status })
       return NextResponse.json({ adder: r.item, ...(r.warning ? { warning: r.warning } : {}) })
-    }
-
-    if (type === 'template') {
-      const templateData = {
-        org_id: profile.org_id,
-        name: data.name,
-        description: data.description,
-        accent_color: data.accent_color,
-        default_scope_of_work: data.default_scope_of_work,
-        default_warranty_info: data.default_warranty_info,
-        default_terms_conditions: data.default_terms_conditions,
-        is_default: data.is_default,
-        active: true,
-      }
-
-      if (data.id) {
-        // Update existing
-        const { data: updated, error: updateError } = await adminClient
-          .from('proposal_templates')
-          .update(templateData)
-          .eq('id', data.id)
-          .eq('org_id', profile.org_id)
-          .select()
-          .single()
-
-        if (updateError) {
-          console.error('Error updating template:', updateError)
-          return NextResponse.json({ error: 'Failed to update template' }, { status: 500 })
-        }
-
-        // If setting as default, unset others
-        if (data.is_default) {
-          await adminClient
-            .from('proposal_templates')
-            .update({ is_default: false })
-            .eq('org_id', profile.org_id)
-            .neq('id', data.id)
-        }
-
-        return NextResponse.json({ template: updated })
-      } else {
-        // Create new
-        const { data: newTemplate, error: createError } = await adminClient
-          .from('proposal_templates')
-          .insert(templateData)
-          .select()
-          .single()
-
-        if (createError) {
-          console.error('Error creating template:', createError)
-          return NextResponse.json({ error: 'Failed to create template' }, { status: 500 })
-        }
-
-        // If setting as default, unset others
-        if (data.is_default && newTemplate) {
-          await adminClient
-            .from('proposal_templates')
-            .update({ is_default: false })
-            .eq('org_id', profile.org_id)
-            .neq('id', newTemplate.id)
-        }
-
-        return NextResponse.json({ template: newTemplate })
-      }
     }
 
     return NextResponse.json({ error: 'Invalid type' }, { status: 400 })
@@ -357,21 +285,6 @@ export async function DELETE(request: NextRequest) {
 
       if (deleteError) {
         console.error('Error deleting adder:', deleteError)
-        return NextResponse.json({ error: 'Failed to delete' }, { status: 500 })
-      }
-
-      return NextResponse.json({ success: true })
-    }
-
-    if (type === 'template') {
-      const { error: deleteError } = await adminClient
-        .from('proposal_templates')
-        .delete()
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (deleteError) {
-        console.error('Error deleting template:', deleteError)
         return NextResponse.json({ error: 'Failed to delete' }, { status: 500 })
       }
 

@@ -13,7 +13,6 @@ import { render, waitFor } from '@testing-library/react'
 import JobQuickLinks from '@/components/job/JobQuickLinks'
 import { resetOrgFeaturesCacheForTests } from '@/hooks/useOrgFeatures'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
-import { NEUTRAL_TEMPLATE_HINTS, proposalTemplateHints, ROOFING_TEMPLATE_HINTS } from '@/lib/industry-profiles-proposal'
 import { visibleOutcomeRows, DEFAULT_INSPECTION_OUTCOMES } from '@/lib/inspection-outcomes'
 import { resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
 
@@ -53,16 +52,6 @@ describe('static guard (scripts/roofing-words-ratchet.mjs)', () => {
 })
 
 describe('profile-gated wording', () => {
-  it('proposal template hints: roofing keeps its text, every other profile is free of roofing words', () => {
-    expect(proposalTemplateHints(undefined)).toBe(ROOFING_TEMPLATE_HINTS)
-    expect(proposalTemplateHints('roofing').scope).toBe('Complete tear-off and replacement of existing roofing system...')
-    for (const id of ['lawn_landscape', 'exterior_cleaning', 'home_builder']) {
-      const h = proposalTemplateHints(id)
-      expect(Object.values(h).join(' ')).not.toMatch(TERMS)
-    }
-    expect(proposalTemplateHints('home_builder')).toBe(NEUTRAL_TEMPLATE_HINTS)
-  })
-
   it('roofingOr: roofing and a missing profile keep the roofing text', () => {
     expect(roofingOr(null, 'Roof', 'Neutral')).toBe('Roof')
     expect(roofingOr({ id: 'roofing' }, 'Roof', 'Neutral')).toBe('Roof')
