@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 
-import { collapsibleGroupIds, readMenuOpen, writeMenuOpen, type MenuOpen } from '@/lib/menu-collapse'
+import { readMenuOpen, writeMenuOpen, type MenuOpen } from '@/lib/menu-collapse'
 import { viewerId } from '@/lib/theme-mode'
 import type { MenuGroup, MenuGroupId, MenuItem } from '@/lib/nav-config'
 
@@ -52,20 +52,19 @@ export default function NavGroups({ groups, currentHref, menu, classes, renderIt
   renderItem: (item: MenuItem) => ReactNode
 }) {
   const uid = useId()
-  const collapsible = collapsibleGroupIds(groups)
   const slide = menu.animate ? 'duration-150 motion-reduce:transition-none' : ''
   return (
     <>
       {groups.map((g) => {
-        const can = collapsible.has(g.id)
+        // Every named group collapses; Today / Dashboard have no heading and always show.
+        const can = g.label !== null
         const open = !can || menu.open[g.id] === true
         const listId = `${uid}-${g.id}`
         const rows = g.items.map(renderItem)
         const here = !open && g.items.some((i) => i.href === currentHref)
         return (
           <div key={g.id} role="group" aria-label={g.label ?? 'Start'} className={classes.group}>
-            {g.label && !can && <div aria-hidden className={`${classes.header} pb-1 pt-3`}>{g.label}</div>}
-            {g.label && can && (
+            {can && (
               <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => menu.toggle(g.id)} className={`${classes.header} ${here ? 'font-extrabold' : ''} flex min-h-[44px] w-full items-center justify-between gap-2 text-left`}>
                 <span className="flex items-center gap-2">
                   {open ? g.label : `${g.label} · ${g.items.length}`}

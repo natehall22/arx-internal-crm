@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 
 import NavGroups, { useMenuOpen } from '@/components/NavGroups'
-import { collapsibleGroupIds, menuKey } from '@/lib/menu-collapse'
+import { menuKey } from '@/lib/menu-collapse'
 import type { MenuGroup, MenuGroupId } from '@/lib/nav-config'
 
 const group = (id: MenuGroupId, label: string | null, n: number): MenuGroup => ({ id, label, items: Array.from({ length: n }, (_, i) => ({ key: `${id}${i}`, href: `/${id}/${i}`, label: `${id} page ${i}` })) })
@@ -123,10 +123,12 @@ it('a closed section holding the current page is marked on its header; open or e
   expect(header('Run').className).not.toContain('font-extrabold')
 })
 
-it('small menus never collapse: two or fewer pages, or a single named section', () => {
-  expect(Array.from(collapsibleGroupIds(GROUPS))).toEqual(['sell', 'run'])
-  expect(collapsibleGroupIds([group('top', null, 2), group('run', 'Run', 9)]).size).toBe(0)
-  render(<Menu path="/today" active={null} />)
-  expect(screen.queryByRole('button', { name: /Money/ })).toBeNull()
-  expect(screen.getByText('money page 0').closest('.invisible')).toBeNull()
+it('small menus start closed too: two pages, or the only named group; unnamed rows always show', () => {
+  const view = render(<Menu path="/today" active={null} />)
+  expect(expanded('Money')).toBe('false')
+  expect(screen.getByText('money page 0').closest('.invisible')).not.toBeNull()
+  expect(screen.getByText('top page 0').closest('.invisible')).toBeNull()
+  view.unmount()
+  render(<Menu path="/today" active={null} groups={[group('top', null, 2), group('run', 'Run', 1)]} />)
+  expect(expanded('Run')).toBe('false')
 })
