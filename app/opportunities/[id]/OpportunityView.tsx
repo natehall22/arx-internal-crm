@@ -1,3 +1,4 @@
+import RemindButton from '@/components/reminders/RemindButton'
 import type { ReactNode } from 'react'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
@@ -1016,6 +1017,7 @@ export default async function OpportunityView({
             </div>
 
             <div className="mt-4 pt-3 border-t flex flex-wrap gap-2">
+              {opportunity.customer_id && <RemindButton target={{ customerId: opportunity.customer_id }} />}
               {canJobBoard && measureToolEnabled && (
                 <Link
                   href={`/opportunities/${params.id}/measure`}
