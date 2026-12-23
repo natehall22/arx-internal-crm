@@ -498,6 +498,8 @@ export interface Notification {
   body: string | null
   link_url: string | null
   read_at: string | null
+  /** The person's answer ("done", "not_now" …); null = none yet. */
+  resolution?: string | null
   created_at: string
 }
 

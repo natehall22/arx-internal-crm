@@ -67,6 +67,8 @@ interface Props {
   view?: string
   /** Opened from the Won tile: the list holds only customers whose deal was won in that window (a chip says so and clears it). */
   wonWindow?: 'won_week' | 'won_prev' | null
+  /** Opened from a Gopher suggestion: the list holds only the customers it counted around this place. */
+  areaName?: string | null
   /** Page actions from the server page ("New customer + plan" where service plans are on). */
   headerActions?: ReactNode
 }
@@ -100,7 +102,7 @@ function withCategory(categories: Category[], customers: Customer[]) {
   }
 }
 
-export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, wonWindow = null, headerActions }: Props) {
+export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, wonWindow = null, areaName = null, headerActions }: Props) {
   const withCat = withCategory(categories, customers)
   const columns = [...withCat.columns, ...(showRecurring ? [planKindColumn] : []), ...(showLastContact ? [lastContactColumn] : [])]
   const filters = showRecurring ? [...withCat.filters, planKindFilter] : withCat.filters
@@ -155,10 +157,10 @@ export default function CustomersPageClient({ customers, categories = [], query,
         }
         primary={showLinkTools ? <Button onClick={() => setIsModalOpen(true)}>Link / Create Customer</Button> : undefined}
       />
-      {wonWindow ? (
+      {wonWindow || areaName ? (
         <p className="mb-3 text-sm text-gray-800" data-testid="won-window-chip">
           <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
-            {wonWindow === 'won_week' ? 'Won this week' : 'Won the same days last week'}
+            {areaName ? `Recent work around ${areaName}` : wonWindow === 'won_week' ? 'Won this week' : 'Won the same days last week'}
             <a href={customerViewPath('customers')} aria-label="Remove this filter" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-lg leading-none">×</a>
           </span>
         </p>
