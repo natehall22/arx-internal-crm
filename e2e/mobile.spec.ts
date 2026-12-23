@@ -593,7 +593,23 @@ const SCREENS: Screen[] = [
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
   { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requests waiting' },
-  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
+  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
+    states: [
+      // Opens on Active; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
+      { name: 'trades-and-status', run: async (p) => {
+        const cards = p.locator('[data-testid=project-card]:visible')
+        if ((await cards.count()) !== 2) throw new Error(`default is Active: ${await cards.count()} cards`)
+        const first = await cards.first().innerText()
+        if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
+        await p.getByRole('button', { name: /^All/ }).click()
+        await p.getByLabel('Trade').selectOption('gutters')
+        if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
+        await p.getByRole('button', { name: /^Done/ }).click()
+        await p.reload()
+        await p.waitForSelector('[data-testid=project-card] >> text=Ashley Gaines')
+        if ((await p.getByRole('button', { name: /^Done/ }).getAttribute('aria-pressed')) !== 'true') throw new Error('status not remembered')
+      } },
+    ] },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
       // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.

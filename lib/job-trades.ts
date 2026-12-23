@@ -28,7 +28,7 @@
 
 import { getAppUrl } from '@/lib/app-url'
 import { addDaysToDateOnly } from '@/lib/date-only'
-import type { Trade } from '@/lib/org-trades'
+import { MIXED_JOB_TYPE, detectTradesFromLineItems, sortTradeSlugs, type OrgTrade, type Trade } from '@/lib/org-trades'
 
 /* ------------------------------------------------------------------------ *
  * Crew time on site. Ops picks it by hand for now; the values are what a future
@@ -152,6 +152,29 @@ export function isTradeActive(row: { status: string }): boolean {
 
 export function isTradeComplete(row: { status: string }): boolean {
   return row.status === 'completed'
+}
+
+/* ------------------------------------------------------------------------ *
+ * Which trades are on a job, for lists, chips and filters (pure)
+ * ------------------------------------------------------------------------ */
+
+/**
+ * A job's trades, in the company's order:
+ *   1. its crew rows that are not cancelled (the source);
+ *   2. no such row yet (rows are created lazily): its `job_type`, only if it is one of the company's ACTIVE trades, so the
+ *      column default 'roofing' never shows on a company without roofing;
+ *   3. a `mixed` / unknown type: the company's own keywords over the sold scope text.
+ * Never answers 'mixed'. Empty = nothing known.
+ */
+export function tradesOnJob(
+  job: { crews?: readonly { trade: Trade; status: string }[]; jobType?: string | null; scopeText?: string | null },
+  orgTrades: readonly OrgTrade[]
+): Trade[] {
+  const fromCrews = (job.crews ?? []).filter(isTradeActive).map((c) => c.trade)
+  if (fromCrews.length > 0) return sortTradeSlugs(fromCrews, orgTrades)
+  const type = job.jobType ?? ''
+  if (type !== MIXED_JOB_TYPE && orgTrades.some((t) => t.slug === type && t.active)) return [type]
+  return job.scopeText ? detectTradesFromLineItems([{ name: job.scopeText }], orgTrades) : []
 }
 
 /* ------------------------------------------------------------------------ *

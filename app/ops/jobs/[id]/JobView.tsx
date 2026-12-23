@@ -30,6 +30,8 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { lotLabel } from '@/lib/properties'
 import { loadLotJobInfo, type LotJobInfo } from '@/lib/lot-job-info'
 import { MIXED_JOB_TYPE, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
+import { tradesOnJob } from '@/lib/job-trades'
+import { loadCrewTradesByJob } from '@/lib/job-trades-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
@@ -551,9 +553,14 @@ export default async function JobView({ params, embedded = false, initialTab = n
       return null
     })
   }
-  // The type tag: the original company keeps the raw type. Other industries show the trade's own name, and a job of several trades shows nothing (no raw "mixed").
-  const jobTypeLabel: string | null | undefined =
-    orgProfile.id === 'roofing' ? undefined : (jobRes.data as { job_type?: string | null }).job_type === MIXED_JOB_TYPE ? null : tradeLabel((jobRes.data as { job_type?: string | null }).job_type, await loadOrgTrades(admin, profile.org_id))
+  // The type tag: the original company keeps the raw type, other industries the trade's own name. A job of several trades names each one (never "mixed").
+  const jobType = (jobRes.data as { job_type?: string | null }).job_type
+  let jobTypeLabel: string | null | undefined =
+    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, await loadOrgTrades(admin, profile.org_id))
+  if (jobType === MIXED_JOB_TYPE) {
+    const [orgTrades, crews] = await Promise.all([loadOrgTrades(admin, profile.org_id), loadCrewTradesByJob(admin, profile.org_id, [params.id]).catch(() => null)])
+    jobTypeLabel = tradesOnJob({ crews: crews?.get(params.id), jobType }, orgTrades).map((slug) => tradeLabel(slug, orgTrades)).join(' · ') || null
+  }
 
   return (
     <JobDetailClient

@@ -11,6 +11,7 @@ import {
   JOB_TRADE_COLUMNS,
   deriveJobSchedule,
   newCrewLinkToken,
+  tradesOnJob,
   type DerivedJobSchedule,
   type JobTradeRow,
 } from '@/lib/job-trades'
@@ -22,6 +23,49 @@ import {
   type OrgTrade,
   type Trade,
 } from '@/lib/org-trades'
+
+/** Each job's crew rows (trade + status), for chips and filters ({@link tradesOnJob}). Read-only; throws on a failed read. */
+export async function loadCrewTradesByJob(
+  admin: SupabaseClient,
+  orgId: string,
+  jobIds: string[]
+): Promise<Map<string, { trade: Trade; status: string }[]>> {
+  const ids = Array.from(new Set(jobIds.filter(Boolean)))
+  const byJob = new Map<string, { trade: Trade; status: string }[]>()
+  for (let i = 0; i < ids.length; i += 100) {
+    // One row per trade per job (plus removed ones): 100 jobs stay well under the API's 1,000-row page.
+    const { data, error } = await admin
+      .from('work_orders')
+      .select('job_id, trade, status')
+      .eq('org_id', orgId)
+      .eq('work_order_type', 'install')
+      .in('job_id', ids.slice(i, i + 100))
+      .not('trade', 'is', null)
+    if (error) throw new Error(error.message)
+    for (const row of (data ?? []) as { job_id: string; trade: Trade; status: string }[]) {
+      const list = byJob.get(row.job_id) ?? []
+      list.push({ trade: row.trade, status: row.status })
+      byJob.set(row.job_id, list)
+    }
+  }
+  return byJob
+}
+
+/** Sets `trades` (company labels) on each board job, for the trade filter. A failed read logs and leaves the jobs as they were. */
+export async function enrichJobsWithTrades(admin: SupabaseClient, orgId: string, jobs: unknown[]): Promise<void> {
+  const list = jobs as Array<{ id: string; job_type?: string | null; trades?: { slug: string; label: string }[]; project?: { scope_of_work?: string | null } | { scope_of_work?: string | null }[] | null }>
+  if (list.length === 0) return
+  try {
+    const [orgTrades, crews] = await Promise.all([loadOrgTrades(admin, orgId), loadCrewTradesByJob(admin, orgId, list.map((j) => j.id))])
+    for (const job of list) {
+      const project = Array.isArray(job.project) ? job.project[0] : job.project
+      job.trades = tradesOnJob({ crews: crews.get(job.id), jobType: job.job_type, scopeText: project?.scope_of_work }, orgTrades)
+        .map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
+    }
+  } catch (e) {
+    console.error('[job-trades] board trades failed', e)
+  }
+}
 
 /* ------------------------------------------------------------------------ *
  * ensureJobTrades
