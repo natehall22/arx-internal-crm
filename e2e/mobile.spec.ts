@@ -725,7 +725,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'what-to-do-next', run: async (p) => {
       await p.getByRole('link', { name: 'Finish setup' }).waitFor()
     } }] },
-  { name: 'dashboard-role-owner', path: '/dev-harness/dashboard-role-owner', ready: 'text=Sold this month',
+  { name: 'dashboard-role-owner', path: '/dev-harness/dashboard-role-owner', ready: 'text=Sold this month by rep',
     mock: async (p) => { await p.route('**/api/dashboard/team-stats**', (route) => route.fulfill(json(HARNESS_TEAM_STATS))) },
     states: [{ name: 'owner-preset', run: async (p) => {
       await p.getByRole('heading', { name: 'Monthly goal' }).waitFor()

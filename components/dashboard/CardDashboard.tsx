@@ -4,6 +4,7 @@ import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
 import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { emptyFor } from '@/lib/home-actions'
+import { SHORT_LABELS } from '@/lib/today-cards'
 import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import type { UiTone } from '@/lib/company-look'
 
@@ -38,6 +39,8 @@ export function tickerTile(t: TileData): StatTile {
     // The number counts up from 0 on every open (the text above is what it ends on).
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
     icon: t.display === 'money' ? 'money' : 'count',
+    // The same short names as Today, so half a phone never cuts a label off.
+    ...(SHORT_LABELS[t.key] ? { shortLabel: SHORT_LABELS[t.key] } : {}),
     ...(t.spark ? { spark: t.spark } : {}),
     ...(t.previous !== undefined && t.value !== null ? { compare: { current: t.value, previous: t.previous, vs: t.vs ?? '' } } : {}),
     // "Nothing to measure yet" is said in words, never a lone dash (a failed read has no `unavailable` and stays a dash).
