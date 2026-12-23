@@ -8,6 +8,7 @@ import { Button, Card, PageHeader } from '@/components/ui'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState } from '@/components/ui/empty-state'
+import { alertClass } from '@/lib/color-code'
 
 import { ChangeFacts, Problem } from './ChangeFacts'
 
@@ -131,7 +132,7 @@ export default function BatchClient({ items, writesOn }: { items: BatchItem[]; w
                     <li key={i.id} className="flex items-start">
                       <label className={`flex min-w-0 flex-1 gap-3 py-3 pl-4 ${closed(i.id) ? '' : 'cursor-pointer'}`}>
                         {r?.ok ? (
-                          <CircleCheck aria-label={r.status === 'declined' ? 'Declined' : 'Saved'} strokeWidth={1.75} className="h-6 w-6 shrink-0 text-green-700" />
+                          <CircleCheck aria-label={r.status === 'declined' ? 'Declined' : 'Saved'} strokeWidth={1.75} className={`h-6 w-6 shrink-0 ${alertClass('success').ink}`} />
                         ) : (
                           <Checkbox checked={picked.has(i.id) && !closed(i.id)} disabled={closed(i.id) || !writesOn || busy !== null} onChange={(e) => pick([i.id], e.target.checked)} aria-label={name} />
                         )}
