@@ -141,7 +141,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
                     <p className="break-words text-base font-bold leading-snug text-ink">{it.name}</p>
                     <p className="text-base font-semibold tabular-nums text-ink">{pts(it.points)} pts</p>
                     {!out && it.left != null && it.left <= 5 && <p className="text-sm font-semibold text-amber-900">{it.left} left</p>}
-                    <button type="button" disabled={out || short > 0 || sending !== null} onClick={() => request(it)} className={`${primaryBtn} mt-auto w-full px-2`}>
+                    <button type="button" disabled={out || short > 0 || sending !== null} onClick={() => request(it)} className={`${primaryBtn} mt-auto w-full !px-1`}>
                       {out ? 'Out of stock' : short > 0 ? `Need ${pts(short)} more` : sending === it.id ? 'Sending…' : 'Request'}
                     </button>
                   </div>
