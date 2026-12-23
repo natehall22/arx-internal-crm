@@ -10,6 +10,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { DAY_PASSED } from '@/lib/dispatch-week'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 import { loadTradeWithJob, syncTradeCalendar } from '@/lib/job-trade-calendar'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
@@ -22,7 +24,7 @@ import { refreshMaterialsOrderedFromSuppliers } from '@/lib/supplier-orders'
 import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
 import { heldCrewToken, notifyScheduleChange } from '@/lib/schedule-notices'
 import { orgDb } from '@/lib/supabase/org-db'
-import { recordWorkOrderMoves } from '@/lib/work-order-moves-db'
+import { justMoved, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
 import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 
 export type AssignInput = {
@@ -51,6 +53,8 @@ export type AssignCtx = {
   by?: { userId: string | null; subId: string | null; crewUserId?: string | null }
   /** The clock (tests, the nightly run). */
   now?: Date
+  /** Set by the staff door: no booking onto a past day of the company's calendar (`pastDayRefused`). */
+  refusePastDay?: boolean
 }
 
 export type AssignResult = { status: number; body: Record<string, unknown> }
@@ -83,7 +87,19 @@ export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, act
   const refused = await staffAssignRefusal(adminClient, actor, source)
   if (refused) return refused
   if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
-  return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null } }, input)
+  return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null }, refusePastDay: true }, input)
+}
+
+/**
+ * Would this put the trade on a day that is over (the company's calendar)? Two things stay allowed: work that already sits on a
+ * past day (the job page's scheduler corrects the record), and putting back a move made moments ago (Undo).
+ */
+export async function pastDayRefused(admin: SupabaseClient, orgId: string, trade: { id: string; scheduled_date: string | null }, day: string, now: Date): Promise<boolean> {
+  const today = await orgTodayYmd(admin, orgId, now)
+  if (day >= today) return false
+  const was = trade.scheduled_date
+  if (!was) return true
+  return was >= today && !(await justMoved(admin, orgId, trade.id, day, was, now))
 }
 
 /** 409 for a board move that lost the race: who last changed the job's schedule, when that can be told. */
@@ -128,6 +144,10 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
   const effectiveDate = hasDate ? (input.scheduledDate as string) : trade.scheduled_date
   if (!effectiveDate) {
     return { status: 400, body: { error: 'scheduledDate is required — this trade has no date to reassign against' } }
+  }
+
+  if (ctx.refusePastDay && (await pastDayRefused(adminClient, orgId, trade, effectiveDate, ctx.now ?? new Date()))) {
+    return { status: 400, body: { error: DAY_PASSED, code: 'in_past' } }
   }
 
   const updatePayload: Record<string, unknown> = {

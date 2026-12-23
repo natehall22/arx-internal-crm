@@ -155,6 +155,8 @@ describe.each([
   })
 
   it('assign then unassign: same writes and the same Google invite text', async () => {
+    // The day booked below must still be ahead (the staff door refuses past days).
+    jest.useFakeTimers({ now: new Date('2026-11-09T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
     const { ensureJobTrades } = await import('@/lib/job-trades-db')
     await ensureJobTrades(db.client, ORG, ['j1'])
     const gutters = db.tables.work_orders.find((w) => w.trade === 'gutters')!
@@ -172,5 +174,6 @@ describe.each([
     expect((await unassign(new Request('http://localhost', { method: 'POST', body: JSON.stringify({ workOrderId: gutters.id }) }))).status).toBe(200)
     expect(gutters).toMatchObject({ status: 'pending', assigned_sub_id: null, scheduled_date: null })
     expect(db.tables.production_jobs.find((j) => j.id === 'j1')).toMatchObject({ scheduled_date: null, assigned_sub_id: null, status: 'materials' })
+    jest.useRealTimers()
   })
 })
