@@ -341,7 +341,8 @@ export const scheduleJobCrew = writeTool({
       )
       if (res.status !== 200) throw new ToolError(res.status === 404 ? 'not_found' : res.status === 403 ? 'denied' : 'bad_input', String(res.body.error ?? 'Could not schedule the crew'), `assign_${res.status}`)
       const cal = res.body.calendar
-      const calWords = cal === 'synced' || cal === 'none' ? 'nobody was emailed' : 'the calendar was not updated — check the job'
+      // 'pending' = the crew's calendar is batched (lib/schedule-calendar-batch.ts) and updates after the company's quiet delay.
+      const calWords = cal === 'pending' ? 'their calendar will update in a moment' : cal === 'synced' || cal === 'none' ? 'nobody was emailed' : 'the calendar was not updated — check the job'
       return { summary: `${g.label} scheduled with ${g.crew.name} on ${dayWords(g.day)}; ${calWords}.`, links: [link('Open the job', `/ops/jobs/${g.job.id}`)], recordIds: [g.job.id, g.trade.id, g.crew.id] }
     },
   },

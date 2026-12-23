@@ -32,10 +32,11 @@ import {
   loadSchedule,
   trayItems,
   tradeOfCard,
+  bestForCard,
   useHeld,
   useScheduleMoves,
   weekdayShort,
-  withPending,
+  withPendingQueue,
   ymdFmt,
   type MoveItem,
   type ScheduleData,
@@ -45,7 +46,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekStartOf, type DropPreview } from '@/lib/dispatch-week'
+import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekStartOf, type BestFit, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -136,7 +137,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
   const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
   const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: keepScroll, onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item) })
+  const bestRef = React.useRef<(card: DispatchCard) => BestFit | null>(() => null)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: keepScroll, onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -155,7 +157,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const all = new Map<string, DispatchCard>()
     raw.forEach((cards) => cards.forEach((c) => all.set(c.key, c)))
     // A card being saved shows at its new place (crew and day) until the truth is read back.
-    const cards = withPending(Array.from(all.values()), moves.pending)
+    const cards = withPendingQueue(Array.from(all.values()), trayCards(shown.queue, today, label), moves.pending)
     for (const d of days) {
       const list = cards.filter((c) => c.start !== null && d >= c.start && d < addDaysYmd(c.start, c.kind === 'trade' ? calendarDaySpan(c.installDays) : 1))
       out.set(d, filterWork(list.map(filterRow), filters).map((r) => r.c))
@@ -224,13 +226,25 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     setTarget({ crew: row.id, day, preview: h.resize ? resizePreview(h.cards[0], day) : heldPreview(h, { day, crew: row.id }, cellCardsOn, shown?.crews ?? [], today, dayHours, trades) })
   }
 
+  bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours })
+  const holidays = shown?.holidays ?? {}
+  /** While one card is held: each crew-day's answer (gold good, red full / refused) and the tray's Best crew-day. */
+  const hints = React.useMemo(() => {
+    if (!held || held.resize || held.cards.length !== 1) return null
+    const out = new Map<string, DropPreview>()
+    for (const row of rows) if (row.droppable) for (const d of days) if (d >= today) out.set(`${row.id}|${d}`, heldPreview(held, { day: d, crew: row.id }, cellCardsOn, shown?.crews ?? [], today, dayHours, trades))
+    const best = bestRef.current(held.cards[0])
+    return { at: out, best: best ? `${best.crew}|${best.day}` : null }
+  }, [held, rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  const goodPreview = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
+
   const rangeText = `${ymdFmt(days[0], { month: 'short', day: 'numeric' })} – ${ymdFmt(days[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
   const workdays = days.filter((d) => !isWeekend(d)).length || 7
 
   const cardFor = (card: DispatchCard, fromDay: string, opts: { clippedStart?: boolean; clippedEnd?: boolean; desktop: boolean }) => {
     const sched = shown?.scheduled.find((s) => s.id === card.id)
     const rsvp = availability?.rsvp[card.id] ?? null
-    const movable = canEdit && !card.locked && !moves.pending[card.key]
+    const movable = canEdit && !card.locked && !moves.saving(card.key)
     return (
       <ScheduleCard
         card={card}
@@ -239,7 +253,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         canDrag={opts.desktop && movable}
         canEdit={canEdit}
         lifted={Boolean(held?.cards.some((c) => c.key === card.key))}
-        saving={Boolean(moves.pending[card.key])}
+        saving={moves.saving(card.key)}
         clippedStart={opts.clippedStart}
         clippedEnd={opts.clippedEnd}
         className={settled === card.key ? 'sched-settle' : ''}
@@ -352,10 +366,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
               const withWork = rows.filter((r) => r.byDay[di].length)
               const open = rows.filter((r) => r.droppable && r.id !== UNASSIGNED && !r.byDay[di].length)
               return (
-                <section key={d} aria-label={dayLabel(d)} className={`sched-panel border border-surface-line ${isWeekend(d) ? 'bg-surface-subtle' : 'bg-surface'} ${d === today ? 'sched-today' : ''}`}>
-                  <h3 className="flex items-center gap-2 border-b border-surface-line px-3 py-2 text-ui-base font-bold text-ink">
+                <section key={d} aria-label={dayLabel(d)} className={`sched-panel border border-surface-line bg-surface ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                  <h3 className="flex flex-wrap items-center gap-2 border-b border-surface-line px-3 py-2 text-ui-base font-bold text-ink">
                     {dayLabel(d)}
                     {d === today ? <span /* ui-ok: today marker */ className="rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">Today</span> : null}
+                    {holidays[d] ? <span className="text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
                   </h3>
                   <div className="flex flex-col gap-3 p-3">
                     {withWork.map((r) => {
@@ -384,11 +399,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                 <div className="grid border-b border-surface-line" style={{ gridTemplateColumns: `${LABEL_W}px repeat(${days.length}, minmax(112px, 1fr))` }}>
                   <div className="px-4 py-3 text-ui-sm font-bold uppercase tracking-wide text-ink">Crew</div>
                   {days.map((d) => (
-                    <div key={d} className={`flex flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) ? 'bg-surface-subtle' : ''} ${d === today ? 'sched-today' : ''}`}>
+                    <div key={d} className={`flex flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                       <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
                       <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
                         {ymdFmt(d, { day: 'numeric' })}
                       </span>
+                      {holidays[d] ? <span className="max-w-full truncate px-1 text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
                     </div>
                   ))}
                 </div>
@@ -437,8 +453,9 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       </div>
                       {days.map((d, i) => {
                         const isTarget = target?.crew === row.id && target.day === d
-                        const glow = isTarget ? (target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'sched-cell-target' : 'sched-cell-over') : ''
-                        return <div key={d} aria-hidden="true" className={`border-l border-surface-line ${isWeekend(d) ? 'bg-surface-subtle' : ''} ${d === today ? 'sched-today' : ''} ${glow}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${row.lanes + 2}`, ...(avail?.busy.has(d) ? BUSY_HATCH : {}) }} />
+                        const hint = hints?.at.get(`${row.id}|${d}`)
+                        const glow = isTarget ? (goodPreview(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (goodPreview(hint) ? 'sched-cell-ok' : 'sched-cell-bad') : ''
+                        return <div key={d} aria-hidden="true" className={`border-l border-surface-line ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''} ${glow}`} style={{ gridColumn: i + 2, gridRow: `1 / span ${row.lanes + 2}`, ...(avail?.busy.has(d) ? BUSY_HATCH : {}) }} />
                       })}
                       {row.droppable
                         ? days.map((d, i) => {
@@ -449,6 +466,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                               <div key={`cap-${d}`} className={`relative px-2 pt-2 ${isTarget ? 'z-30' : 'z-10'}`} style={{ gridColumn: i + 2, gridRow: 1 }}>
                                 {isTarget ? (
                                   <span role="status" className={`sched-num block rounded-ui px-2 py-0.5 text-center text-ui-sm font-bold shadow-sm ${target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-danger'}`}>{target.preview.text}</span>
+                                ) : hints?.best === `${row.id}|${d}` ? (
+                                  <span /* ui-ok: best-day tag while dragging */ className="block rounded-full bg-brand-700 px-2 text-center text-ui-sm font-bold text-white">Best</span>
+                                ) : hints?.at.get(`${row.id}|${d}`) && !goodPreview(hints.at.get(`${row.id}|${d}`) as DropPreview) ? (
+                                  <span className="block truncate text-center text-ui-sm font-semibold text-danger">{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
                                 ) : row.byDay[i].length && !lane ? (
                                   <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} />
                                 ) : (
@@ -461,7 +482,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       {row.bars.map((bar) => (
                         <div key={bar.card.key} data-bar={bar.card.key} className="relative z-10 min-w-0 px-1.5 py-1" style={{ gridColumn: `${bar.col + 2} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
                           {cardFor(bar.card, days[bar.col], { clippedStart: bar.clippedStart, clippedEnd: bar.clippedEnd, desktop: true })}
-                          {canEdit && row.droppable && bar.card.kind === 'trade' && !bar.card.locked && !moves.pending[bar.card.key] && !bar.clippedStart && !bar.clippedEnd ? (
+                          {canEdit && row.droppable && bar.card.kind === 'trade' && !bar.card.locked && !moves.saving(bar.card.key) && !bar.clippedStart && !bar.clippedEnd ? (
                             <ResizeHandle
                               card={bar.card}
                               onDragStart={() => pick({ cards: [bar.card], fromDay: days[bar.col], resize: true })}

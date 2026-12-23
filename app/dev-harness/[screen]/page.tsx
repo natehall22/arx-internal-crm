@@ -46,6 +46,7 @@ import TimeWeekClient from '@/components/time/TimeWeekClient'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import CompanyHolidaysCard from '@/components/subs/CompanyHolidaysCard'
 import CrewDayCard from '@/components/subs/CrewDayCard'
 import type { ClockState } from '@/components/time/useClock'
 import type { TimeWeek } from '@/lib/time-tracking-db'
@@ -1544,7 +1545,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'install-account':
-      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /><CrewDayCard /></div>
+      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /><CrewDayCard /><CompanyHolidaysCard /></div>
     case 'crew-time-setup':
       return <div className="mx-auto max-w-lg p-4"><CrewTimeSetup subId="s1" /></div>
     case 'plan-templates':

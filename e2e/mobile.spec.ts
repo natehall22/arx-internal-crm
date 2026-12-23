@@ -5,6 +5,35 @@ import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORI
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
+/** A day N days from now, as the Schedule labels it ("Fri, Dec 25") and as YYYY-MM-DD (local, like the harness's today). */
+const dayIn = (n: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return d
+}
+const ymdIn = (n: number) => { const d = dayIn(n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const dayLabelIn = (n: number) => dayIn(n).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+
+/** The install schedule as a tiny server: assign really books the card, so the board's re-read agrees. `hold` keeps the save out until release(). */
+async function statefulBoard(p: Page, opts: { hold?: boolean; holidays?: Record<string, string> } = {}) {
+  const board = JSON.parse(JSON.stringify(HARNESS_INSTALL_SCHEDULE)) as typeof HARNESS_INSTALL_SCHEDULE & { scheduled: Array<Record<string, unknown>>; unscheduled: Array<Record<string, unknown>>; holidays?: Record<string, string> }
+  board.holidays = opts.holidays ?? {}
+  let release: () => void = () => undefined
+  const held = opts.hold ? new Promise<void>((r) => (release = r)) : Promise.resolve()
+  await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json(board)))
+  await p.route('**/api/ops/install-schedule/assign', async (route) => {
+    const b = route.request().postDataJSON() as { workOrderId: string; subId: string | null; scheduledDate: string; installDays?: number }
+    await held
+    const q = board.unscheduled.find((u) => u.id === b.workOrderId)
+    if (q) {
+      board.unscheduled = board.unscheduled.filter((u) => u !== q)
+      board.scheduled.push({ ...q, scheduled_date: b.scheduledDate, scheduled_time_start: null, install_days: b.installDays ?? 1, assigned_sub_id: b.subId, status: 'scheduled' })
+    }
+    return route.fulfill(json({ calendar: 'pending', quiet: true }))
+  })
+  return { board, release: () => release() }
+}
+
 async function mockApi(page: Page) {
   await page.route('**/api/me/effective-permissions', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ role: 'owner', fullAccess: true, permissions: [], org: { name: 'Summit Lawn Care', logoHref: null, logoDarkHref: null } }) }))
   // Any direct Supabase call from a component (browser client) gets an empty answer.
@@ -582,17 +611,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } },
       // Review 2026-12-23 ("booked Fri 25" not on the 25th): a booking lands on the day it says, after the board reads again.
       { name: 'booked-lands-on-its-day', run: async (p) => {
-        const board = JSON.parse(JSON.stringify(HARNESS_INSTALL_SCHEDULE)) as typeof HARNESS_INSTALL_SCHEDULE & { scheduled: Array<Record<string, unknown>>; unscheduled: Array<Record<string, unknown>> }
-        await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json(board)))
-        await p.route('**/api/ops/install-schedule/assign', (route) => {
-          const b = route.request().postDataJSON() as { workOrderId: string; subId: string | null; scheduledDate: string; installDays?: number }
-          const q = board.unscheduled.find((u) => u.id === b.workOrderId)
-          if (q) {
-            board.unscheduled = board.unscheduled.filter((u) => u !== q)
-            board.scheduled.push({ ...q, scheduled_date: b.scheduledDate, scheduled_time_start: null, install_days: b.installDays ?? 1, assigned_sub_id: b.subId, status: 'scheduled' })
-          }
-          return route.fulfill(json({ calendar: 'synced', quiet: true }))
-        })
+        await statefulBoard(p)
         await p.getByRole('button', { name: 'Next month' }).click()
         await p.getByRole('button', { name: 'Previous month' }).click()
         await p.getByRole('button', { name: /^Not assigned/ }).click()
@@ -606,6 +625,46 @@ const SCREENS: Screen[] = [
         await p.locator('[role=dialog]').getByRole('button', { name: /Hernandez/ }).click()
         await p.waitForSelector('[role=dialog]', { state: 'detached' })
         await p.waitForFunction(([label, n]) => document.querySelector(`button[aria-label^="${label}: ${n} item"]`), [`${wd}, ${md}`, before + 1] as const, { timeout: 10_000 })
+      } },
+      // Critique 1 blocker: a DRAG from Not assigned shows on the day at once (while the save is still out) and leaves the panel;
+      // it stays after the save. Desktop width on the phone device (drag is a desktop gesture).
+      { name: 'drag-drop-shows-at-once', run: async (p) => {
+        const board = await statefulBoard(p, { hold: true })
+        const phone = p.viewportSize()
+        await p.setViewportSize({ width: 1366, height: 900 })
+        await p.waitForSelector('aside[aria-label="Not assigned"] [data-card]')
+        const label = dayLabelIn(3)
+        const cell = p.locator(`button[aria-label^="${label}: "]`).first()
+        const card = p.locator('aside[aria-label="Not assigned"] [data-card]').first()
+        const key = await card.getAttribute('data-card')
+        await card.dragTo(cell)
+        // While the save is still out: on the day, gone from Not assigned, badge counts down.
+        await p.waitForSelector(`[data-bar="${key}"]`, { timeout: 5_000 })
+        if (await p.locator(`aside[aria-label="Not assigned"] [data-card="${key}"]`).count()) throw new Error('still in Not assigned while saving')
+        await p.waitForSelector('text=Everything’s on the schedule')
+        board.release()
+        await p.waitForSelector('text=booked · Hernandez')
+        await p.waitForTimeout(500)
+        if (!(await p.locator(`[data-bar="${key}"]`).count())) throw new Error('bounced back after the save')
+        if (await p.locator(`aside[aria-label="Not assigned"] [data-card="${key}"]`).count()) throw new Error('back in Not assigned after the save')
+        // The page checks below (tap targets, sideways scroll) are the phone standard: back to the phone's size.
+        if (phone) await p.setViewportSize(phone)
+      } },
+      // Critique 1: a drop on a company holiday asks first ("… is Founders Day. Book anyway?"), Book books it.
+      { name: 'holiday-confirm', run: async (p) => {
+        const label = dayLabelIn(3)
+        await statefulBoard(p, { holidays: { [ymdIn(3)]: 'Founders Day' } })
+        await p.getByRole('button', { name: 'Next month' }).click()
+        await p.getByRole('button', { name: 'Previous month' }).click()
+        await p.waitForSelector(`button[aria-label^="${label}: "][aria-label$="Founders Day"]`)
+        await p.getByRole('button', { name: /^Not assigned/ }).click()
+        await p.getByRole('button', { name: /^Move 88 Oak Lane/ }).first().click()
+        const [wd, md] = label.split(', ')
+        await p.locator('[role=dialog] fieldset').first().locator('button', { hasText: md }).filter({ hasText: wd }).click()
+        await p.locator('[role=dialog]').getByRole('button', { name: /Hernandez/ }).click()
+        await p.waitForSelector('text=is Founders Day. Book anyway?')
+        await p.getByRole('button', { name: 'Book', exact: true }).click()
+        await p.waitForSelector(`button[aria-label^="${label}: 1 item"]`, { timeout: 10_000 })
       } }] },
   { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
     states: [{ name: 'ticker', run: async (p) => {

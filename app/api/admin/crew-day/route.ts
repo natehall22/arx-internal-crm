@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { MAX_CREW_LINK_GRACE_HOURS, MAX_NOTICE_DELAY_MINUTES, MAX_NOTICE_WINDOW_DAYS, parseCrewDayHours, parseDailyScheduleHour, parseNoticeWindowDays, parseCrewLinkGraceHours, parseNoticeDelayMinutes, parsePushQuietHour, parseWeekStartDay } from '@/lib/crew-day'
+import { parseHolidaySettings } from '@/lib/company-holidays'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -24,7 +25,7 @@ export async function GET() {
   return NextResponse.json({ ...(await loadCrewDaySettings(createServiceClient(), profile.org_id)), canChange: isSuperAdmin(profile) })
 }
 
-/** PUT { hours?, weekStartDay?, linkGraceHours?, noticeDelayMinutes?, noticeWindowDays?, dailyScheduleHour?, pushQuietStart?, pushQuietEnd? } — owners. Each key is saved only when sent. */
+/** PUT { hours?, weekStartDay?, linkGraceHours?, noticeDelayMinutes?, noticeWindowDays?, dailyScheduleHour?, pushQuietStart?, pushQuietEnd?, holidays? } — owners. Each key is saved only when sent. */
 export async function PUT(request: NextRequest) {
   let profile
   try {
@@ -34,8 +35,8 @@ export async function PUT(request: NextRequest) {
   }
   if (!isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change this.' }, { status: 403 })
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown; linkGraceHours?: unknown; noticeDelayMinutes?: unknown; noticeWindowDays?: unknown; dailyScheduleHour?: unknown; pushQuietStart?: unknown; pushQuietEnd?: unknown }
-  const patch: Record<string, number> = {}
+  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown; linkGraceHours?: unknown; noticeDelayMinutes?: unknown; noticeWindowDays?: unknown; dailyScheduleHour?: unknown; pushQuietStart?: unknown; pushQuietEnd?: unknown; holidays?: unknown }
+  const patch: Record<string, unknown> = {}
   if (body.hours !== undefined) {
     const hours = parseCrewDayHours(body.hours)
     if (hours === null) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
@@ -76,8 +77,13 @@ export async function PUT(request: NextRequest) {
     if (hour === null) return NextResponse.json({ error: 'Pick an hour' }, { status: 400 })
     patch.pushQuietEnd = hour
   }
+  if (body.holidays !== undefined) {
+    const holidays = parseHolidaySettings(body.holidays)
+    if (!holidays) return NextResponse.json({ error: 'Each holiday needs a date and a name' }, { status: 400 })
+    patch.holidays = holidays
+  }
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
   const { error } = await mergeOrgSettings(createServiceClient(), profile.org_id, patch, { path: [SCHEDULING_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}), ...(patch.crewLinkGraceHours !== undefined ? { linkGraceHours: patch.crewLinkGraceHours } : {}), ...(patch.noticeDelayMinutes !== undefined ? { noticeDelayMinutes: patch.noticeDelayMinutes } : {}), ...(patch.noticeWindowDays !== undefined ? { noticeWindowDays: patch.noticeWindowDays } : {}), ...(patch.dailyScheduleHour !== undefined ? { dailyScheduleHour: patch.dailyScheduleHour } : {}), ...(patch.pushQuietStart !== undefined ? { pushQuietStart: patch.pushQuietStart } : {}), ...(patch.pushQuietEnd !== undefined ? { pushQuietEnd: patch.pushQuietEnd } : {}) })
+  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}), ...(patch.crewLinkGraceHours !== undefined ? { linkGraceHours: patch.crewLinkGraceHours } : {}), ...(patch.noticeDelayMinutes !== undefined ? { noticeDelayMinutes: patch.noticeDelayMinutes } : {}), ...(patch.noticeWindowDays !== undefined ? { noticeWindowDays: patch.noticeWindowDays } : {}), ...(patch.dailyScheduleHour !== undefined ? { dailyScheduleHour: patch.dailyScheduleHour } : {}), ...(patch.pushQuietStart !== undefined ? { pushQuietStart: patch.pushQuietStart } : {}), ...(patch.pushQuietEnd !== undefined ? { pushQuietEnd: patch.pushQuietEnd } : {}), ...(patch.holidays !== undefined ? { holidays: patch.holidays } : {}) })
 }

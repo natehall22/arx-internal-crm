@@ -488,3 +488,14 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .home-fill-good { border-radius: 4px; background: var(--home-sage); }
 .home-fill-warn { border-radius: 4px; background: #b45309; }
 .home-target { background: #1a1a18; }
+
+/* Schedule Undo toast (components/ui/toast.tsx `undo`): bottom-center, wide enough for one line, above the phone tab bar. */
+[data-sonner-toaster][data-y-position='bottom'][data-x-position='center'] { --width: min(680px, calc(100vw - 24px)); }
+@media (max-width: 767px) {
+  [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important; }
+}
+/* Schedule: weekends and company holidays (one shade, not mixed with past days); while a card is held, every good day gold,
+   every full / refused day red. */
+.sched-cell-off { background-image: repeating-linear-gradient(135deg, rgba(31, 41, 55, 0.045) 0 6px, transparent 6px 12px); }
+.sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-image: linear-gradient(rgba(176, 141, 46, 0.08), rgba(176, 141, 46, 0.08)); }
+.sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.55); background-image: linear-gradient(rgba(180, 35, 24, 0.05), rgba(180, 35, 24, 0.05)); }

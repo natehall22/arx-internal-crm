@@ -1,3 +1,5 @@
+import { companyHolidays } from '@/lib/company-holidays'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
@@ -261,5 +263,8 @@ export async function GET(request: Request) {
     ]
   })
 
-  return NextResponse.json({ subs: subsRes.data ?? [], scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled })
+  // Company holidays in the window (shaded on the boards; a drop on one asks first). Settings unreadable = the federal defaults.
+  const { holidays: holidaySettings } = await loadCrewDaySettings(adminClient, orgId)
+  const holidays = companyHolidays(holidaySettings, start, end)
+  return NextResponse.json({ subs: subsRes.data ?? [], scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled, holidays })
 }

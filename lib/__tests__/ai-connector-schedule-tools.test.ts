@@ -197,6 +197,11 @@ describe('schedule_job_crew → assignInstallTradeAsStaff (/ops/schedule)', () =
     expect(input).toEqual({ workOrderId: WO, subId: CREW, scheduledDate: null, installDays: null, scheduledTimeStart: null })
     expect(out.summary).toMatch(/nobody was emailed/)
   })
+  it('while the quiet delay runs it says the calendar will update in a moment', async () => {
+    mockAssign.mockResolvedValueOnce({ status: 200, body: { calendar: 'pending', quiet: true } } as never)
+    const out = await scheduleJobCrew.write.apply(mkCtx(), { work_order_id: WO, crew_id: CREW }, 'chg')
+    expect(out.summary).toMatch(/their calendar will update in a moment/)
+  })
   it('a moved trade changes the preview, so an approval after someone else moved it is refused (changed_since_preview)', async () => {
     const before = previewHash(await scheduleJobCrew.write.prepare(mkCtx(), { work_order_id: WO, crew_id: CREW, date: '2027-03-21' }))
     ;(mockTrade!.trade as Record<string, unknown>).scheduled_date = '2027-03-19'

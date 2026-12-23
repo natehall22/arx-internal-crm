@@ -27,15 +27,16 @@ import {
   trayItems,
   useHeld,
   useScheduleMoves,
-  withPending,
+  withPendingQueue,
   type MoveItem,
   type ScheduleData,
+  bestForCard,
 } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard, type DispatchTone } from '@/lib/dispatch'
-import { dropPreview, trayCards, type DropPreview } from '@/lib/dispatch-week'
+import { dropPreview, trayCards, type BestFit, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
@@ -94,7 +95,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
   const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item) })
+  const bestRef = React.useRef<(card: DispatchCard) => BestFit | null>(() => null)
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
 
   const go = (next: string) => {
     setDay(next)
@@ -109,7 +111,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const cards = React.useMemo(() => {
     if (!shown) return []
     // Undated work (the queue) lives in Not assigned, so it is not read into the crew columns.
-    return withPending(dispatchCards({ day, today, scheduled: shown.scheduled, queue: [], visits: shown.visits, tradeLabel: label, dayHours }), moves.pending)
+    // A Not assigned card dropped on this day shows here at once (the save reconciles it).
+    const dropped = trayCards(shown.queue, today, label).filter((c) => moves.pending[c.key]?.start === day)
+    return withPendingQueue(dispatchCards({ day, today, scheduled: shown.scheduled, queue: [], visits: shown.visits, tradeLabel: label, dayHours }), dropped, moves.pending)
   }, [shown, day, today, label, dayHours, moves.pending])
   // "No crew yet" comes first: work with a day and no crew.
   const columns = React.useMemo(() => {
@@ -122,6 +126,16 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     () => (shown ? trayItems(trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key]), shown.queue) : []),
     [shown, today, label, moves.pending]
   )
+
+  bestRef.current = (card: DispatchCard) => (shown ? bestForCard(card, { crews: shown.crews, trades: shown.trades, days: [day], today, cellCardsOn, dayHours }) : null)
+  const holiday = shown?.holidays[day] ?? null
+  /** While one card is held: each crew's answer (gold good, red full / refused) and the tray's Best crew for this day. */
+  const hints = React.useMemo(() => {
+    if (!held || held.resize || held.cards.length !== 1 || !shown || day < today) return null
+    const out = new Map<string, DropPreview>()
+    for (const col of columns) if (col.id === UNASSIGNED || shown.crews.some((x) => x.id === col.id)) out.set(col.id, heldPreview(held, { day, crew: col.id }, cellCardsOn, shown.crews, today, dayHours, shown.trades))
+    return { at: out, best: bestRef.current(held.cards[0])?.crew ?? null }
+  }, [held, columns]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Every move on the day, by drop or by "Move to crew…": the shared kit, onto the day on screen. */
   const move = (card: DispatchCard, crewId: string) => {
@@ -143,7 +157,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const jobId = panel.id && !panel.id.startsWith('visit:') ? panel.id : null
 
   const cardView = (c: DispatchCard) => {
-    const movable = canEdit && !c.locked && !moves.pending[c.key]
+    const movable = canEdit && !c.locked && !moves.saving(c.key)
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
     const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule'
     return (
@@ -163,7 +177,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           setTarget(null)
         }}
         data-lifted={held?.cards.some((x) => x.key === c.key) ? '' : undefined}
-        aria-busy={moves.pending[c.key] ? true : undefined}
+        aria-busy={moves.saving(c.key) ? true : undefined}
         className={`sched-card border border-surface-line bg-surface p-3 text-ink ${movable ? 'sm:cursor-grab' : ''}`}
       >
         <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
@@ -176,7 +190,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           <span className="block break-words text-ui-sm">{c.what}</span>
           {c.customerName && c.customerName !== c.where ? <span className="block break-words text-ui-sm">{c.customerName}</span> : null}
         </Link>
-        <span className={`mt-2 inline-block rounded-full px-2.5 py-1 text-ui-sm font-semibold ${PILL[c.tone]}`}>{moves.pending[c.key] ? 'Saving…' : c.status}</span>
+        <span className={`mt-2 inline-block rounded-full px-2.5 py-1 text-ui-sm font-semibold ${PILL[c.tone]}`}>{moves.saving(c.key) ? 'Saving…' : c.status}</span>
         {c.note ? <p className="mt-1 text-ui-sm">{c.note}</p> : null}
         {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
@@ -204,7 +218,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       <PageHeader
         className="pb-0"
         title="Schedule"
-        meta={[formatDateWeekday(day), summary].filter(Boolean).join(' · ')}
+        meta={[formatDateWeekday(day), holiday, summary].filter(Boolean).join(' · ')}
         actions={
           <>
             <Button variant="secondary" size="icon" aria-label="Previous day" onClick={() => go(addDaysYmd(day, -1))}>
@@ -243,7 +257,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                 const droppable = lane || shown.crews.some((x) => x.id === col.id)
                 const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
                 const isTarget = target?.crew === col.id
-                const glow = isTarget ? (target.preview.ok && target.preview.over === 0 && !target.preview.warn ? 'sched-cell-target' : 'sched-cell-over') : ''
+                const good = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
+                const hint = hints?.at.get(col.id)
+                const glow = isTarget ? (good(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (good(hint) ? 'sched-cell-ok' : 'sched-cell-bad') : ''
                 return (
                   <section
                     key={col.id}
@@ -270,7 +286,11 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     }}
                     className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 ${glow}`}
                   >
-                    <h2 className="break-words text-ui-base font-bold text-ink">{col.name}</h2>
+                    <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-base font-bold text-ink">
+                      {col.name}
+                      {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
+                    </h2>
+                    {hint && !good(hint) && !isTarget && hint.text ? <p className="text-ui-sm font-semibold text-danger">{hint.text}</p> : null}
                     <FleetDownChip names={fleetDown[col.id]} />
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
