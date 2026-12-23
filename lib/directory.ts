@@ -25,6 +25,8 @@ export type DirectoryEntry = {
 }
 
 export const KIND_LABELS: Record<DirectoryKind, string> = { staff: 'Staff', crew: 'Crews', sub: 'Subs', supplier: 'Suppliers', builder: 'Builders', partner: 'Referral partners' }
+/** One card's own label (the chips name the lists). */
+export const KIND_ONE: Record<DirectoryKind, string> = { staff: 'Staff', crew: 'Crew', sub: 'Sub', supplier: 'Supplier', builder: 'Builder', partner: 'Referral partner' }
 
 const digitsOf = (v: string) => v.replace(/\D/g, '')
 

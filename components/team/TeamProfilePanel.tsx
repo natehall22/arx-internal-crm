@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/field'
 import { SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
-import { KIND_LABELS, type DirectoryEntry } from '@/lib/directory'
+import { KIND_ONE, type DirectoryEntry } from '@/lib/directory'
 import { formatPhoneDashed } from '@/lib/format'
 import type { createPanelGuard } from '@/lib/side-panel'
 import type { TeamProfile } from '@/lib/team-profile'
@@ -100,7 +100,7 @@ function Details({ data, reload, onDeactivated }: { data: TeamProfile; reload: (
         <Avatar name={entry.name} online={data.presence?.online ?? false} size="md" />
         <div className="min-w-0">
           <p className="break-words text-ui-base font-semibold text-ink">{entry.detail}</p>
-          <p className="text-ui-sm text-ink-muted">{[KIND_LABELS[entry.kind], entry.team].filter(Boolean).join(' · ')}</p>
+          <p className="text-ui-sm text-ink-muted">{[KIND_ONE[entry.kind], entry.team].filter(Boolean).join(' · ')}</p>
           {entry.phone ? <p className="text-ui-base text-ink">{formatPhoneDashed(entry.phone)}</p> : null}
           {entry.email ? <p className="break-all text-ui-sm text-ink">{entry.email}</p> : null}
         </div>
