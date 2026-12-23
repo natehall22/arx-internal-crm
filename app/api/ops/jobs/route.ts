@@ -17,6 +17,7 @@ import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { projectHiddenFrom } from '@/lib/category-scope'
 import { enrichJobsWithCategory } from '@/lib/categories-db'
+import { enrichJobsWithTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
@@ -28,6 +29,7 @@ import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { resolveProductionJobFinancials } from '@/lib/resolve-production-job-sale-from-project'
 import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
 import { filterJobsForPerson } from '@/lib/closer-scope'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 function roundMoney(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100
@@ -212,7 +214,7 @@ export async function POST(request: Request) {
         lng: project.lng,
         accepted_proposal_id: acceptedProposalId,
         salesperson_id: project.owner_user_id,
-        sale_date: new Date().toISOString().split('T')[0],
+        sale_date: await orgTodayYmd(adminClient, profile.org_id),
         sale_amount: finalSaleAmount,
         dealer_fee_amount: resolvedFinancials.dealer_fee_amount,
         dealer_fee_percent: resolvedFinancials.dealer_fee_percent,
@@ -340,6 +342,7 @@ export async function GET(request: Request) {
     await enrichOpsJobsWithSoldSquares(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)
     await enrichJobsWithCategory(adminClient, profile.org_id, jobList)
+    await enrichJobsWithTrades(adminClient, profile.org_id, jobList)
     await enrichJobsWithDevelopment(adminClient, profile.org_id, jobList)
     // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
     await enrichJobsWithMaterialsNeed(adminClient, profile.org_id, jobList)

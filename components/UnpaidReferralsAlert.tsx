@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { parseDateValue } from '@/lib/timezone'
 
 interface UnpaidReferral {
   id: string
@@ -14,11 +14,8 @@ interface UnpaidReferral {
   referrer_customer_id: string
 }
 
-/** Matches the `p_days_threshold` default on `get_unpaid_referrals()`. */
-const UNPAID_ALERT_DAYS = 7
-
 function daysSince(installDate: string): number {
-  const diffMs = Date.now() - new Date(installDate).getTime()
+  const diffMs = Date.now() - parseDateValue(installDate).getTime()
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)))
 }
 
@@ -31,46 +28,20 @@ export default function UnpaidReferralsAlert() {
     loadUnpaidReferrals()
   }, [])
 
+  // Read on the server (GET /api/referrals/unpaid: owner / admin / managers / operations; everyone else gets an empty list).
+  // A failed read shows nothing: this is a nudge, and a false "nothing owed" banner would be worse than none.
   const loadUnpaidReferrals = async () => {
-    const supabase = createClientBrowser()
-    
-    // Get current user's org
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const { data: profile } = await supabase
-      .from('users')
-      .select('org_id, role')
-      .eq('id', user.id)
-      .single()
-
-    if (!profile) return
-
-    // Only show to admins and managers
-    if (!['admin', 'regional_manager', 'sales_manager', 'operations'].includes(profile.role)) {
-      setLoading(false)
-      return
-    }
-
-    // `days_since_install` is computed, not stored — selecting and filtering on it as
-    // a column made every request fail, which the `!error` guard below swallowed, so
-    // this alert never fired. Filter on install_date and derive the age here.
-    const cutoff = new Date()
-    cutoff.setDate(cutoff.getDate() - UNPAID_ALERT_DAYS)
-    const cutoffDate = cutoff.toISOString().split('T')[0]
-
-    const { data, error } = await supabase
-      .from('referrals')
-      .select('id, referrer_name, referred_name, bonus_amount, install_date, referrer_customer_id')
-      .eq('org_id', profile.org_id)
-      .eq('status', 'installed')
-      .is('paid_at', null)
-      .not('install_date', 'is', null)
-      .lte('install_date', cutoffDate)
-      .order('install_date', { ascending: true })
-
-    if (error) {
-      console.error('Error loading unpaid referrals:', error)
+    let data: Array<Omit<UnpaidReferral, 'days_since_install'>> = []
+    try {
+      const res = await fetch('/api/referrals/unpaid', { cache: 'no-store' })
+      const body = (await res.json().catch(() => ({}))) as { referrals?: typeof data }
+      if (!res.ok || !Array.isArray(body.referrals)) {
+        console.warn('Unpaid referrals alert: could not load', res.status)
+        setLoading(false)
+        return
+      }
+      data = body.referrals
+    } catch {
       setLoading(false)
       return
     }

@@ -1,5 +1,6 @@
 'use client'
 
+import { MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   formatEasternHourLabel,
@@ -1187,10 +1188,12 @@ export default function CalendarView() {
                 <p className="text-sm text-gray-700">Address</p>
                 <p className="font-semibold text-gray-900">{selectedJob.address_text}</p>
               </div>
+              {selectedJob.job_type !== MIXED_JOB_TYPE && (
               <div>
                 <p className="text-sm text-gray-700">Job Type</p>
                 <p className="font-semibold text-gray-900 capitalize">{selectedJob.job_type}</p>
               </div>
+              )}
               {selectedJob.crew_name && (
                 <div>
                   <p className="text-sm text-gray-700">Assigned Crew</p>

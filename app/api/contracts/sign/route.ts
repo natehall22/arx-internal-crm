@@ -27,6 +27,7 @@ import {
   contractInitialsProblem,
   signingEvidence,
 } from '@/lib/signing-input'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 type EmbeddedLeadRow = { owner_user_id?: string | null; closer_user_id?: string | null }
 type AdminSupabaseClient = ReturnType<typeof createServiceClient>
@@ -533,7 +534,7 @@ async function finishSignedContract(
                   address_text: contract.project_address || '',
                   accepted_proposal_id: contract.proposal_id || null,
                   salesperson_id: opportunity?.owner_user_id ?? contract.created_by,
-                  sale_date: new Date().toISOString().split('T')[0],
+                  sale_date: await orgTodayYmd(supabase, contract.org_id),
                   sale_amount: contract.project_cost || null,
                   deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                   created_by: contract.created_by,
@@ -737,7 +738,7 @@ async function finishSignedContract(
                 address_text: contract.project_address || '',
                 accepted_proposal_id: contract.proposal_id || null,
                 salesperson_id: projectData?.owner_user_id || contract.created_by,
-                sale_date: new Date().toISOString().split('T')[0],
+                sale_date: await orgTodayYmd(supabase, contract.org_id),
                 sale_amount: contract.project_cost || null,
                 deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                 created_by: contract.created_by,

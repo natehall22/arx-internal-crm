@@ -129,12 +129,16 @@ export async function GET(request: NextRequest) {
   }
 
   // Get users with their individual permissions
-  const { data: usersData } = await adminClient
+  const { data: usersData, error: usersError } = await adminClient
     .from('users')
-    .select('id, full_name, email, role, custom_role_id, user_permissions(permission_id, permissions(*))')
+    .select('id, full_name, email, role, custom_role_id, user_permissions!user_permissions_user_id_fkey(permission_id, permissions(*))')
     .eq('org_id', profile.org_id)
     .eq('active', true)
     .order('full_name')
+  if (usersError) {
+    console.error('Roles: people read:', usersError)
+    return NextResponse.json({ error: 'Could not load people. Try again.' }, { status: 500 })
+  }
 
   return NextResponse.json({
     permissions: permissions || [],

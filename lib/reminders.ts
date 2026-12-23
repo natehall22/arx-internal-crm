@@ -15,7 +15,8 @@
  *    changes privacy / viewers, and only an admin or owner may turn privacy ON (`canMakeReminderPrivate`, owner 2026-12-19);
  *    anyone who made a private one may still turn it off. Before the migration the columns are missing: every reader falls back to "not private".
  *    Its bell and push say only that a private reminder is due, never the text (lock screens).
- *  - Nothing is deleted: done sets `done_at` (and can be undone).
+ *  - Nothing is deleted: done sets `done_at` (and can be undone). ONE exception: `cancelReminder`, the sheet's Undo, removes a task its
+ *    maker saved moments ago and nobody has touched (audited in `ai_audit_log`, which outlives the row), with its bell.
  *  - Each bell rings once: the notification is inserted FIRST (a unique index on reminder id + type makes a second insert a no-op),
  *    then `assigned_notified_at` / `due_notified_at` is set. A failed insert leaves the claim empty, so the next run retries.
  *  - The person who makes a reminder must be able to open the record it is about (`viewerMaySee`); ids must be real UUIDs. A task
@@ -27,6 +28,7 @@
  *    A timed open task is written to the ASSIGNEE's connected Google / Outlook calendar (lib/reminder-calendar.ts) and kept in
  *    step on done / reopen / privacy changes. Before the migration every reader falls back without the columns (= untimed).
  */
+import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -499,21 +501,35 @@ async function pinOfFollowUp(admin: SupabaseClient, orgId: string, reminderId: s
   return ids.find((x) => x !== reminderId) ?? '00000000-0000-0000-0000-000000000000'
 }
 
-/** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
-export async function createReminder(
+const CREATE_LABELS: Record<string, string> = { created_at: 'Created', assignee_user_id: 'For', due_on: 'Day', job_id: 'Job', customer_id: 'Customer' }
+
+/**
+ * The row id for a task a person composed once: their company, themselves and the sheet's own key, hashed. So a repeat of the same
+ * save lands on the same row, and nobody can choose (or squat on) another row's id.
+ */
+export function taskKeyId(orgId: string, actorId: string, key: string): string {
+  const h = createHash('sha256').update(`task:${orgId}:${actorId}:${key}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+type ReminderActor = { id: string; name: string | null; viewer: ThreadViewer; mayPrivate?: boolean }
+
+/**
+ * Every refusal `createReminder` can give before it writes, with nothing written. Also asked on its own when something else must
+ * not happen unless the task can be saved (a note sent together with its task, lib/note-task.ts).
+ */
+export async function checkReminder(
   admin: SupabaseClient,
   orgId: string,
-  actor: { id: string; name: string | null; viewer: ThreadViewer; mayPrivate?: boolean },
+  actor: ReminderActor,
   input: ReminderInput,
   now = new Date(),
-  // Trusted extras from server tools only (never from a request body): a pre-made id, and the canvass pin a follow-up is about.
-  extra: { id?: string; leadId?: string } = {}
-): Promise<{ ok: true; reminder: ReminderRow } | Fail> {
+  leadId?: string
+): Promise<{ ok: true; today: string; input: ReminderInput; viewers: string[] } | Fail> {
   const today = await orgTodayYmd(admin, orgId, now)
   const parsed = parseReminderInput(input, today)
   if (!parsed.ok) return parsed
-  const i: ReminderInput = { ...parsed.input, leadId: extra.leadId && isReminderId(extra.leadId) ? extra.leadId : null }
-  if (extra.id !== undefined && !isReminderId(extra.id)) return { ok: false, status: 400, error: 'Not a valid reminder' }
+  const i: ReminderInput = { ...parsed.input, leadId: leadId && isReminderId(leadId) ? leadId : null }
   if (i.isPrivate && actor.mayPrivate !== true) return ONLY_ADMINS_PRIVATE
   // A time the company's clock skips (2:30 AM on the spring-forward day) does not exist: refuse it rather than guess.
   if (i.dueTime && !wallClockExists(i.dueOn, i.dueTime, await loadOrgTimeZone(admin, orgId))) return { ok: false, status: 400, error: 'That time doesn’t exist that day (the clocks change). Pick another time.' }
@@ -527,6 +543,24 @@ export async function createReminder(
   if (!(await targetsExist(admin, orgId, i))) return { ok: false, status: 404, error: 'Not found' }
   // Same answer as a missing record, so existence is not leaked.
   if (!(await viewerMaySee(admin, actor.viewer, i))) return { ok: false, status: 404, error: 'Not found' }
+  return { ok: true, today, input: i, viewers }
+}
+
+/** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
+export async function createReminder(
+  admin: SupabaseClient,
+  orgId: string,
+  actor: ReminderActor,
+  input: ReminderInput,
+  now = new Date(),
+  // Trusted extras from server code only (never passed through from a request body): a pre-made id, and the canvass pin a follow-up
+  // is about. `replay`: that id names one composed task (`taskKeyId`), so finding it already saved answers with it.
+  extra: { id?: string; leadId?: string; replay?: boolean } = {}
+): Promise<{ ok: true; reminder: ReminderRow } | Fail> {
+  if (extra.id !== undefined && !isReminderId(extra.id)) return { ok: false, status: 400, error: 'Not a valid reminder' }
+  const checked = await checkReminder(admin, orgId, actor, input, now, extra.leadId)
+  if (!checked.ok) return checked
+  const { today, input: i, viewers } = checked
   const row: Record<string, unknown> = {
     ...(extra.id ? { id: extra.id } : {}),
     created_by: actor.id,
@@ -554,6 +588,11 @@ export async function createReminder(
     delete row.lead_id
     ;({ data, error } = await insert())
   }
+  if (error?.code === '23505' && extra.replay && extra.id) {
+    // A double tap or a retry: the first request saved it (and rang, synced and audited). Only the maker's own row comes back.
+    const { data: had } = await withOptionalCols((o) => orgDb(admin, orgId).from('reminders').select(withCols(COLUMNS, o)).eq('id', extra.id!).eq('created_by', actor.id).maybeSingle())
+    if (had) return { ok: true, reminder: toRow(had as Record<string, unknown>, await namesFor(admin, orgId, [i.assigneeId, actor.id])) }
+  }
   if (error || !data) {
     if (privacyMissing(error)) return NOT_READY
     if (timesMissing(error)) return TIMES_NOT_READY
@@ -562,6 +601,8 @@ export async function createReminder(
   }
   const names = await namesFor(admin, orgId, [i.assigneeId, actor.id, ...viewers])
   const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}), ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}), lead_id: row.lead_id ?? null }, names)
+  // Who made it, for whom, for when, on what. Never the text.
+  await logReminderChange(admin, orgId, reminder.id, actor.id, diffFields({}, { created_at: now.toISOString(), assignee_user_id: i.assigneeId, due_on: i.dueOn, job_id: i.jobId ?? null, customer_id: i.customerId ?? null }, CREATE_LABELS))
   if (i.assigneeId !== actor.id) await ring(admin, orgId, reminder, 'assigned', actor, today).catch((e) => console.error('[reminders] assign bell failed', e))
   if (reminder.dueTime) await syncCalendar(admin, orgId, reminder.id)
   return { ok: true, reminder }
@@ -594,6 +635,66 @@ async function syncCalendar(admin: SupabaseClient, orgId: string, reminderId: st
   const first = await Promise.race([run.then(() => 'done' as const), late])
   if (timer) clearTimeout(timer)
   if (first === 'late') console.warn('[reminders] calendar sync still running after the save answered', { reminderId })
+}
+
+/** How long after saving the sheet's Undo may still remove a task (the toast shows for 10 seconds; the rest is slow signal). */
+export const UNDO_WINDOW_MS = 60_000
+export const CANCEL_AUDIT_TOOL = 'reminders.cancel'
+
+/**
+ * Undo of a just-saved task: it never happened. NOT "done" (that would count as completed work). Only its maker, only while it is
+ * open, unedited and under `UNDO_WINDOW_MS` old. Audit row first (no audit, no removal), then: calendar event off, row removed,
+ * the assignee's bell withdrawn, and the maker's "Waiting on you" item for `fromMessageId` (the note it came from) open again.
+ * A push already on a lock screen cannot be taken back.
+ */
+export async function cancelReminder(
+  admin: SupabaseClient,
+  orgId: string,
+  actor: { id: string },
+  reminderId: string,
+  o: { fromMessageId?: string | null } = {},
+  now = new Date()
+): Promise<{ ok: true } | Fail> {
+  if (!isReminderId(reminderId)) return { ok: false, status: 400, error: 'Not a valid reminder' }
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('reminders').select('id, assignee_user_id, created_by, done_at, created_at, updated_at').eq('id', reminderId).maybeSingle()
+  if (error) return { ok: false, status: 500, error: 'Could not undo' }
+  const row = data as { assignee_user_id: string; created_by: string | null; done_at: string | null; created_at: string; updated_at: string } | null
+  if (!row || row.created_by !== actor.id) return { ok: false, status: 404, error: 'Not found' }
+  const tooLate: Fail = { ok: false, status: 409, error: 'Too late to undo. Open the task to change it.' }
+  const age = now.getTime() - Date.parse(row.created_at)
+  if (row.done_at || Date.parse(row.updated_at) !== Date.parse(row.created_at) || !(age <= UNDO_WINDOW_MS)) return tooLate
+  try {
+    const { writeAudit } = await import('@/lib/ai-connector/audit')
+    await writeAudit(admin, { orgId, userId: actor.id, clientId: null, tool: CANCEL_AUDIT_TOOL, recordIds: [reminderId, row.assignee_user_id], result: 'ok', detail: 'Task removed with Undo' })
+  } catch (e) {
+    console.error('[reminders] cancel not audited, task kept', { reminderId, message: e instanceof Error ? e.message : String(e) })
+    return { ok: false, status: 503, error: 'Could not undo. Try again.' }
+  }
+  // Claim it (conditional on still untouched): done for a moment, so the calendar sync takes the event off and no bell job picks it up.
+  const stamp = now.toISOString()
+  const { data: claimed, error: claimError } = await db.from('reminders').update({ done_at: stamp }).eq('id', reminderId).is('done_at', null).eq('updated_at', row.updated_at).select('id')
+  if (claimError) return { ok: false, status: 500, error: 'Could not undo' }
+  if (!claimed || (claimed as unknown[]).length === 0) return tooLate
+  await syncCalendar(admin, orgId, reminderId)
+  const { error: removeError } = await db.from('reminders').delete().eq('id', reminderId).eq('done_at', stamp)
+  if (removeError) {
+    console.error('[reminders] cancel failed', { reminderId, message: removeError.message })
+    await db.from('reminders').update({ done_at: null }).eq('id', reminderId).eq('done_at', stamp)
+    await syncCalendar(admin, orgId, reminderId)
+    return { ok: false, status: 500, error: 'Could not undo' }
+  }
+  if (row.assignee_user_id !== actor.id) {
+    const { error: bellError } = await db.from('notifications').delete().eq('recipient_user_id', row.assignee_user_id).contains('data', { reminder_id: reminderId })
+    if (bellError) console.error('[reminders] bell not withdrawn', { reminderId, message: bellError.message })
+  }
+  if (isReminderId(o.fromMessageId)) {
+    // Only MY item for that note, and only if it was cleared after this task was saved (a reply / Done sets `resolution`).
+    const since = new Date(Date.parse(row.created_at) - 5000).toISOString()
+    const { error: waitError } = await db.from('notifications').update({ resolved_at: null }).eq('recipient_user_id', actor.id).eq('activity_id', o.fromMessageId).is('resolution', null).gte('resolved_at', since)
+    if (waitError) console.error('[reminders] waiting item not restored', { reminderId, message: waitError.message })
+  }
+  return { ok: true }
 }
 
 /** Mark done / reopen. The assignee, the one who made it, or the office. */

@@ -8,6 +8,7 @@ import { loadRecentJobCostLines } from '@/lib/job-cost-ledger'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
@@ -110,10 +111,11 @@ export async function GET() {
     }
 
     // Get jobs needing attention
+    const today = await orgTodayYmd(supabase, profile.org_id)
     const threeDaysAgo = new Date()
     threeDaysAgo.setDate(threeDaysAgo.getDate() - 3)
 
-    const { data: jobsWithIssues } = await supabase
+    const { data: jobsWithIssues, error: attentionError } = await supabase
       .from('production_jobs')
       .select(`
         id,
@@ -122,8 +124,7 @@ export async function GET() {
         sale_amount,
         materials_status,
         materials_ordered_at,
-        customer:customers(name),
-        assigned_pm:users!production_jobs_assigned_pm_fkey(full_name)
+        customer:customers(name)
       `)
       .eq('org_id', profile.org_id)
       .in('status', ['sold', 'materials', 'scheduled', 'in_progress'])
@@ -132,11 +133,12 @@ export async function GET() {
     // Get work orders for these jobs
     const jobIds = jobsWithIssues?.map(j => j.id) || []
     
-    const { data: workOrders } = await supabase
+    const { data: workOrders, error: workOrderError } = await supabase
       .from('work_orders')
-      .select('job_id, status, due_date')
+      .select('job_id, status, scheduled_date')
       .in('job_id', jobIds)
       .not('status', 'in', '("completed","cancelled")')
+    if (attentionError || workOrderError) throw new Error(`jobs needing attention: ${(attentionError || workOrderError)!.message}`)
 
     // Materials ordered 3+ days ago and still not delivered (job-level delivery status).
     const resolvedOldOrders = (materialsPolicy === 'off' ? [] : jobsWithIssues || [])
@@ -170,13 +172,11 @@ export async function GET() {
       .map(job => {
         const issues: string[] = []
         const customer = Array.isArray(job.customer) ? job.customer[0] : job.customer
-        const pm = Array.isArray(job.assigned_pm) ? job.assigned_pm[0] : job.assigned_pm
 
         // Check for overdue work orders
         const jobWOs = workOrdersByJob[job.id] || []
-        const hasOverdueWO = jobWOs.some(wo => 
-          wo.due_date && new Date(wo.due_date) < new Date()
-        )
+        // A work order's due date is the day it is scheduled (as in the open list below), by the company's calendar.
+        const hasOverdueWO = jobWOs.some(wo => wo.scheduled_date && wo.scheduled_date < today)
         if (hasOverdueWO) issues.push('Overdue work order')
         else if (jobWOs.length > 0) issues.push('Open work order')
 
@@ -197,7 +197,6 @@ export async function GET() {
           job_number: job.job_number,
           address_text: job.address_text,
           customer_name: customer?.name || 'Unknown',
-          assigned_pm: pm?.full_name || null,
           issues,
         }
       })
@@ -247,7 +246,8 @@ export async function GET() {
         sub_name: sub?.company_name || null,
         work_type: wo.work_type || 'Work Order',
         assigned_at: wo.assigned_at,
-        is_overdue: wo.due_date ? new Date(wo.due_date) < new Date() : false,
+        // Same rule as the job issues above: past the company's today.
+        is_overdue: wo.due_date ? wo.due_date < today : false,
       }
     })
 

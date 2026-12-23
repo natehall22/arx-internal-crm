@@ -90,8 +90,10 @@ describe('every app read/update of notifications filters by recipient', () => {
 
   it('finds the known readers (scanner sanity check)', () => {
     // /api/notifications GET x2 + PATCH x2, stream x3, setter x2, lib/threads/waiting.ts x3, end-of-day bell dedupe (lib/schedule-nightly-db.ts) x1,
-    // crew lead heads-up coalescing (lib/schedule-crew-alerts.ts: read + 2 updates) x3
-    expect(readers).toBe(16)
+    // crew lead heads-up coalescing (lib/schedule-crew-alerts.ts: read + 2 updates) x3,
+    // "Make task" clearing my own waiting item (lib/note-task.ts) x1,
+    // Undo of a task (lib/reminders.ts cancelReminder): withdraw the assignee's bell + reopen my waiting item x2
+    expect(readers).toBe(19)
   })
 
   it('has no reader without a recipient_user_id filter', () => {

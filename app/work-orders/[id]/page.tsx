@@ -58,8 +58,6 @@ export default async function WorkOrderDetailPage({ params }: PageProps) {
       initialWorkOrder={workOrder}
       initialComments={comments || []}
       initialStatusHistory={statusHistory || []}
-      userId={profile.id}
-      orgId={profile.org_id}
       userRole={profile.role}
     />
   )

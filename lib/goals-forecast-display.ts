@@ -11,7 +11,7 @@ export const FORECAST_METRIC_LABELS: Record<ForecastMetricKey, string> = {
   sets: 'Sets',
   sits: 'Sits',
   sales: 'Sales',
-  revenueSigned: 'Revenue (signed)',
+  revenueSigned: 'Sold',
   revenueCollected: 'Revenue (collected)',
 }
 

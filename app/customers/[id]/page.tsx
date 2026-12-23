@@ -1,3 +1,4 @@
+import { MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { requireAuth } from '@/lib/auth'
 import BackLink from '@/components/BackLink'
 import { createClient } from '@/lib/supabase/server'
@@ -6,6 +7,7 @@ import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
+import RemindButton from '@/components/reminders/RemindButton'
 import ReferralsSection from '@/components/ReferralsSection'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import LinkProjectToCustomerButton from '@/components/customers/LinkProjectToCustomerButton'
@@ -203,6 +205,7 @@ export default async function CustomerDetailPage({
               <h1 className="text-2xl font-bold text-gray-900">Customer File</h1>
               <p className="text-sm text-gray-700">Use the tabs to review this account.</p>
             </div>
+            <RemindButton target={{ customerId: params.id }} />
           </div>
         </div>
 
@@ -368,7 +371,7 @@ export default async function CustomerDetailPage({
                   <div className="flex items-center justify-between">
                     <div>
                       <h2 className="text-lg font-semibold text-gray-900">
-                        {project.project_type}
+                        {project.project_type === MIXED_JOB_TYPE ? 'Project' : project.project_type}
                       </h2>
                       <p className="text-sm text-gray-700 capitalize">
                         {resolveProjectDisplayStatus(project)}

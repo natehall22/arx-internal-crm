@@ -186,13 +186,6 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    // Load templates
-    const { data: templates } = await adminClient
-      .from('proposal_templates')
-      .select('*')
-      .eq('org_id', profile.org_id)
-      .eq('active', true)
-
     // Load org pricing settings (for default pricing)
     const { data: org } = await adminClient
       .from('orgs')
@@ -339,7 +332,6 @@ export async function GET(request: NextRequest) {
       priceLists: priceList.lists,
       priceListId: priceList.id,
       adders: visibleItems.filter((i: any) => i.is_adder),
-      templates: templates || [],
       roofingTypes: roofingTypes || [],
       financingPrograms: financingPrograms || [],
       opportunity,

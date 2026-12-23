@@ -11,7 +11,6 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { defaultShowToCustomer, roofingOr, t } from '@/lib/org-profile'
-import { proposalTemplateHints } from '@/lib/industry-profiles-proposal'
 import { readPriceOptions, unitLabelForDisplay, type PriceOption } from '@/lib/price-list'
 import { canEditPriceLists, canEditProposalSettings, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
 import { COMPUTED_ORDER_LINES } from '@/lib/materials-order-lines'
@@ -37,16 +36,7 @@ interface PricebookItem {
   description?: string | null
 }
 
-interface ProposalTemplate {
-  id: string
-  name: string
-  description: string
-  is_default: boolean
-  accent_color: string
-  active: boolean
-}
-
-type Tab = 'pricing' | 'adders' | 'templates'
+type Tab = 'pricing' | 'adders'
 
 const visibilityOptions = [
   { value: 'admin_only', label: 'Admin Only', description: 'Only admins can see pricing' },
@@ -108,11 +98,9 @@ export default function AdminProposalsPage() {
   const isRoofing = roofingOr(orgProfile, true, false)
   const addOnLc = addOn.toLowerCase()
   const addOnsLc = addOns.toLowerCase()
-  const templateHints = proposalTemplateHints(orgProfile.id)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<Tab>('pricing')
   const [pricebookItems, setPricebookItems] = useState<PricebookItem[]>([])
-  const [templates, setTemplates] = useState<ProposalTemplate[]>([])
   /** Price lists (e.g. Standard, Builder). Items belong to one; the page shows the chosen list's items. */
   const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }>>([])
   const [listId, setListId] = useState<string | null>(null)
@@ -124,8 +112,6 @@ export default function AdminProposalsPage() {
   
   // Modal states
   const [showAddAdder, setShowAddAdder] = useState(false)
-  const [showAddTemplate, setShowAddTemplate] = useState(false)
-  const [editingTemplate, setEditingTemplate] = useState<ProposalTemplate | null>(null)
   const [editingAdder, setEditingAdder] = useState<PricebookItem | null>(null)
   
   // Form states
@@ -138,15 +124,6 @@ export default function AdminProposalsPage() {
   const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([])
   const [addOnReplaces, setAddOnReplaces] = useState<Record<string, string>>({})
   
-  const [templateForm, setTemplateForm] = useState({
-    name: '',
-    description: '',
-    accent_color: '#4f46e5',
-    default_scope_of_work: '',
-    default_warranty_info: '',
-    default_terms_conditions: '',
-    is_default: false,
-  })
 
   useEffect(() => {
     loadData()
@@ -178,7 +155,6 @@ export default function AdminProposalsPage() {
       setCanSeeCosts(data.canSeeCosts === true)
       setSupplierOptions(Array.isArray(data.suppliers) ? data.suppliers : [])
       setAddOnReplaces(data.addOnReplaces && typeof data.addOnReplaces === 'object' ? data.addOnReplaces : {})
-      setTemplates(data.templates || [])
       setMyRole(data.role || '')
       const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
       setPriceLists(lists)
@@ -325,40 +301,6 @@ export default function AdminProposalsPage() {
     setSaving(false)
   }
 
-  const saveTemplate = async () => {
-    setSaving(true)
-    try {
-      const response = await fetch('/api/admin/proposals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          type: 'template', 
-          data: {
-            ...templateForm,
-            id: editingTemplate?.id,
-          }
-        }),
-      })
-      
-      if (response.ok) {
-        setShowAddTemplate(false)
-        setEditingTemplate(null)
-        setTemplateForm({
-          name: '',
-          description: '',
-          accent_color: '#4f46e5',
-          default_scope_of_work: '',
-          default_warranty_info: '',
-          default_terms_conditions: '',
-          is_default: false,
-        })
-        await loadData()
-      }
-    } catch (err) {
-      console.error('Error saving template:', err)
-    }
-    setSaving(false)
-  }
 
   const deleteAdder = async (id: string) => {
     if (!(await confirmDialog({ title: `Delete this ${addOnLc}?`, destructive: true }))) return
@@ -416,35 +358,6 @@ export default function AdminProposalsPage() {
     setShowAddAdder(true)
   }
 
-  const deleteTemplate = async (id: string) => {
-    if (!(await confirmDialog({ title: 'Delete this template?', destructive: true }))) return
-    
-    try {
-      const response = await fetch(`/api/admin/proposals?type=template&id=${id}`, {
-        method: 'DELETE',
-      })
-      
-      if (response.ok) {
-        setTemplates(prev => prev.filter(t => t.id !== id))
-      }
-    } catch (err) {
-      console.error('Error deleting template:', err)
-    }
-  }
-
-  const openEditTemplate = (template: ProposalTemplate) => {
-    setEditingTemplate(template)
-    setTemplateForm({
-      name: template.name,
-      description: template.description || '',
-      accent_color: template.accent_color || '#4f46e5',
-      default_scope_of_work: '',
-      default_warranty_info: '',
-      default_terms_conditions: '',
-      is_default: template.is_default,
-    })
-    setShowAddTemplate(true)
-  }
 
   if (loading) {
     return (
@@ -528,77 +441,74 @@ export default function AdminProposalsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">{t(orgProfile, 'proposalSettings')}</h1>
-            <p className="text-gray-700 mt-1">Manage pricing visibility, {addOnsLc}, and templates</p>
+            <p className="text-gray-700 mt-1">Manage pricing visibility and {addOnsLc}</p>
           </div>
         </div>
 
         {/* Price list: one dropdown (+ add). Shown once a company has, or wants, more than one. */}
-        {activeTab !== 'templates' && (
-          <div className="mb-6 flex flex-wrap items-end gap-3">
-            {priceLists.length > 1 && (
-              <div>
-                <label htmlFor="price-list" className="block text-sm font-medium text-gray-900 mb-1">Price list</label>
-                <select
-                  id="price-list"
-                  value={listId ?? ''}
-                  onChange={(e) => setListId(e.target.value)}
-                  className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base text-gray-900"
-                >
-                  {priceLists.filter((l) => !l.retired_at).map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (standard)' : ''}</option>
-                  ))}
-                  {priceLists.some((l) => l.retired_at) && (
-                    <optgroup label="Retired">
-                      {priceLists.filter((l) => l.retired_at).map((l) => (
-                        <option key={l.id} value={l.id}>{l.name} (retired)</option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </div>
-            )}
-            {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
-              <>
-                {selectedList.retired_at ? (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
-                    Restore
-                  </button>
-                ) : (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
-                    Retire
-                  </button>
+        <div className="mb-6 flex flex-wrap items-end gap-3">
+          {priceLists.length > 1 && (
+            <div>
+              <label htmlFor="price-list" className="block text-sm font-medium text-gray-900 mb-1">Price list</label>
+              <select
+                id="price-list"
+                value={listId ?? ''}
+                onChange={(e) => setListId(e.target.value)}
+                className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base text-gray-900"
+              >
+                {priceLists.filter((l) => !l.retired_at).map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (standard)' : ''}</option>
+                ))}
+                {priceLists.some((l) => l.retired_at) && (
+                  <optgroup label="Retired">
+                    {priceLists.filter((l) => l.retired_at).map((l) => (
+                      <option key={l.id} value={l.id}>{l.name} (retired)</option>
+                    ))}
+                  </optgroup>
                 )}
-                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
-                  Delete
+              </select>
+            </div>
+          )}
+          {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
+            <>
+              {selectedList.retired_at ? (
+                <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                  Restore
                 </button>
-              </>
-            )}
-            {selectedList?.retired_at && (
-              <p className="basis-full text-sm text-gray-900">This list is retired: it is hidden from new quotes. Customers and quotes already using it keep it. Restore it to add items.</p>
-            )}
-            {!canEditPriceLists(myRole) ? null : newListName === null ? (
-              <button type="button" onClick={() => setNewListName('')} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50">
-                + New price list
+              ) : (
+                <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                  Retire
+                </button>
+              )}
+              <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                Delete
               </button>
-            ) : (
-              <div className="flex flex-wrap items-end gap-2">
-                <div>
-                  <label htmlFor="new-price-list" className="block text-sm font-medium text-gray-900 mb-1">Name (e.g. Builder)</label>
-                  <input id="new-price-list" autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)} maxLength={PRICE_LIST_NAME_MAX} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base" />
-                </div>
-                <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">Add</button>
-                <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-gray-900">Cancel</button>
+            </>
+          )}
+          {selectedList?.retired_at && (
+            <p className="basis-full text-sm text-gray-900">This list is retired: it is hidden from new quotes. Customers and quotes already using it keep it. Restore it to add items.</p>
+          )}
+          {!canEditPriceLists(myRole) ? null : newListName === null ? (
+            <button type="button" onClick={() => setNewListName('')} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50">
+              + New price list
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label htmlFor="new-price-list" className="block text-sm font-medium text-gray-900 mb-1">Name (e.g. Builder)</label>
+                <input id="new-price-list" autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)} maxLength={PRICE_LIST_NAME_MAX} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base" />
               </div>
-            )}
-          </div>
-        )}
+              <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">Add</button>
+              <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-gray-900">Cancel</button>
+            </div>
+          )}
+        </div>
 
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b">
           {[
             { id: 'pricing', label: 'Pricing Visibility' },
             { id: 'adders', label: addOns },
-            { id: 'templates', label: 'PDF Templates' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -811,82 +721,6 @@ export default function AdminProposalsPage() {
                       )}
                     </div>
                   ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Templates Tab */}
-        {activeTab === 'templates' && (
-          <div>
-            {canWrite && <div className="flex justify-end mb-4">
-              <button
-                onClick={() => {
-                  setEditingTemplate(null)
-                  setTemplateForm({
-                    name: '',
-                    description: '',
-                    accent_color: '#4f46e5',
-                    default_scope_of_work: '',
-                    default_warranty_info: '',
-                    default_terms_conditions: '',
-                    is_default: false,
-                  })
-                  setShowAddTemplate(true)
-                }}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
-              >
-                + Create Template
-              </button>
-            </div>}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {templates.map((template) => (
-                <div key={template.id} className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                  <div 
-                    className="h-24 flex items-center justify-center text-white font-bold text-xl"
-                    style={{ backgroundColor: template.accent_color || '#4f46e5' }}
-                  >
-                    {template.name}
-                  </div>
-                  <div className="p-4">
-                    <div className="flex items-center gap-2 mb-2">
-                      <h3 className="font-semibold text-gray-900">{template.name}</h3>
-                      {template.is_default && (
-                        <span className="px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded-full">Default</span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-700 mb-4">{template.description || 'No description'}</p>
-                    {canWrite && <div className="flex gap-2">
-                      <button
-                        onClick={() => openEditTemplate(template)}
-                        className="flex-1 px-3 py-2 text-sm font-medium text-brand-700 border border-brand-200 rounded-lg hover:bg-brand-50"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => deleteTemplate(template.id)}
-                        className="px-3 py-2 text-sm font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
-                    </div>}
-                  </div>
-                </div>
-              ))}
-
-              {templates.length === 0 && (
-                <div className="col-span-full bg-white rounded-xl shadow-sm border p-12 text-center">
-                  <p className="text-gray-700 mb-4">No templates created yet</p>
-                  {canWrite && (
-                  <button
-                    onClick={() => setShowAddTemplate(true)}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
-                  >
-                    Create First Template
-                  </button>
-                  )}
                 </div>
               )}
             </div>
@@ -1567,100 +1401,6 @@ export default function AdminProposalsPage() {
           </div>
         )}
 
-        {/* Add/Edit Template Modal */}
-        {showAddTemplate && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-              <div className="p-6 border-b">
-                <h2 className="text-xl font-bold text-gray-900">
-                  {editingTemplate ? 'Edit Template' : 'Create Template'}
-                </h2>
-              </div>
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Template Name</label>
-                  <input
-                    type="text"
-                    value={templateForm.name}
-                    onChange={(e) => setTemplateForm(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                    placeholder="Standard Proposal"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
-                  <input
-                    type="text"
-                    value={templateForm.description}
-                    onChange={(e) => setTemplateForm(prev => ({ ...prev, description: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                    placeholder={templateHints.description}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Accent Color</label>
-                  <div className="flex gap-3">
-                    {['#4f46e5', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#ea580c', '#000000'].map((color) => (
-                      <button
-                        key={color}
-                        onClick={() => setTemplateForm(prev => ({ ...prev, accent_color: color }))}
-                        className={`w-10 h-10 rounded-full border-2 ${templateForm.accent_color === color ? 'border-gray-900 scale-110' : 'border-transparent'}`}
-                        style={{ backgroundColor: color }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Default Scope of Work</label>
-                  <textarea
-                    value={templateForm.default_scope_of_work}
-                    onChange={(e) => setTemplateForm(prev => ({ ...prev, default_scope_of_work: e.target.value }))}
-                    rows={3}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                    placeholder={templateHints.scope}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Default Warranty Info</label>
-                  <textarea
-                    value={templateForm.default_warranty_info}
-                    onChange={(e) => setTemplateForm(prev => ({ ...prev, default_warranty_info: e.target.value }))}
-                    rows={3}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                    placeholder={templateHints.warranty}
-                  />
-                </div>
-                <label className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={templateForm.is_default}
-                    onChange={(e) => setTemplateForm(prev => ({ ...prev, is_default: e.target.checked }))}
-                    className="w-4 h-4 rounded border-gray-300 text-brand-700"
-                  />
-                  <span className="text-sm text-gray-700">Set as default template</span>
-                </label>
-              </div>
-              <div className="p-6 border-t flex justify-end gap-3">
-                <button
-                  onClick={() => {
-                    setShowAddTemplate(false)
-                    setEditingTemplate(null)
-                  }}
-                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={saveTemplate}
-                  disabled={saving || !templateForm.name}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                >
-                  {saving ? 'Saving...' : editingTemplate ? 'Update' : 'Create'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )

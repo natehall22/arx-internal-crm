@@ -5,18 +5,19 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 // The finished PDF can approach 25MB — far over Vercel's 4.5MB body cap — so the browser
 // generates it, registers here for a signed-upload token, uploads straight to storage,
 // then finalizes here. Same register → uploadToSignedUrl → finalize flow as ops job files.
 
 /** `fallbackPrefix` is the company short name (org brand). */
-function sanitizeSlug(raw: unknown, fallbackPrefix: string): string {
+function sanitizeSlug(raw: unknown, fallbackPrefix: string, today: string): string {
   const s = String(raw || '')
     .replace(/[^a-zA-Z0-9._-]/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80)
-  return s || `${fallbackPrefix}-Roof-Report-${new Date().toISOString().slice(0, 10)}`
+  return s || `${fallbackPrefix}-Roof-Report-${today}`
 }
 
 // GET — short-lived signed URL for viewing/downloading the stored PDF.
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const stage = body?.stage
 
     if (stage === 'register') {
-      const slug = sanitizeSlug(body?.slug, (await getOrgBrand(admin, profile.org_id)).shortName)
+      const slug = sanitizeSlug(body?.slug, (await getOrgBrand(admin, profile.org_id)).shortName, await orgTodayYmd(admin, profile.org_id))
       // Unique object per generation: signed-upload tokens can't upsert an existing object,
       // and the old PDF must stay live until the new one fully lands.
       const path = `${profile.org_id}/${report.id}/pdf/${crypto.randomUUID().slice(0, 8)}_${slug}.pdf`

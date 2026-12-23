@@ -184,7 +184,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'offseason-unpaid', label: 'Unpaid balances', description: 'What customers still owe, shown while the weekly work is quiet.', group: 'Off-season', audience: ['owner', 'office'], money: 'books', season: 'off', display: 'money', loader: 'unpaidInvoices', measure: 'owed' }),
 
   // ── Role dashboards (2026-12-15, lib/dashboard-roles.ts presets). Same sources as above, a different window or shape. ─────────
-  { key: 'dollars-sold-month', label: 'Sold this month', description: 'Signed sales this calendar month. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
+  { key: 'dollars-sold-month', label: 'Sold this month', description: 'Signed sales this calendar month, signed change orders included (on the day each was signed). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
   L({ key: 'open-pipeline', label: 'Quotes out (not signed)', description: 'The dollars on sent quotes still waiting on a customer: the same quotes and total as “Quotes waiting on a customer”. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money', loader: 'sales', measure: 'quotesTotal' }),
   // The field-sales week (the numbers Today showed owners and closers before 2026-12-22), kept as cards so no role loses them: the
@@ -220,7 +220,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'operations-pulse', label: 'Operations pulse', description: 'Today’s work by status (in progress, scheduled, needs a crew, done) and each crew’s booking: time, place, trade, crew.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', todayOnly: true, todayPanel: true, loader: 'pulse', measure: 'today' }),
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
-  { key: 'sold-by-rep-month', label: 'Sold this month by rep', description: 'Signed sales this calendar month for each salesperson, biggest first. A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
+  { key: 'sold-by-rep-month', label: 'Sold this month by rep', description: 'Signed sales this calendar month for each salesperson (signed change orders included), biggest first. A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
     source: { kind: 'report', read: 'groups', range: 'month', spec: base('sales', { groupBy: 'closer_user_id', metric: { kind: 'sum', column: 'amount' } }) } },
 
   // ── Leaderboards ─────────────────────────────────────────────────────────────────────────────────────────────

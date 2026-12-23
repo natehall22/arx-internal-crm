@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import ContractListItem from '@/components/contracts/ContractListItem'
 import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
+import RemindButton from '@/components/reminders/RemindButton'
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
@@ -132,6 +133,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
             <dt className="text-ink-muted">{inspWord}</dt>
             <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ')) : visited ? 'Done' : 'Not done yet'}</dd>
           </dl>
+          <div className="mt-3"><RemindButton target={{ customerId }} /></div>
           {showReferredBy && (
             <div className="mt-3">
               <ReferredByPicker opportunityId={dealId} current={referredBy} canEdit={canSetReferredBy(profile.role, await getPartnerAccess(admin, authUser.id, profile))} />

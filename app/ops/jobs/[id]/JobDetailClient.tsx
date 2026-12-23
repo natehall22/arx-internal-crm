@@ -23,6 +23,8 @@ import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
+import DesktopOnly from '@/components/customer-file/DesktopOnly'
+import RemindButton from '@/components/reminders/RemindButton'
 import JobCategory from '@/components/categories/JobCategory'
 import { JobSectionHeader, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
 import JobRunSheetRow from '@/components/job/JobRunSheetRow'
@@ -40,7 +42,7 @@ import JobLaborCard from '@/components/ops/JobLaborCard'
 import LotJobCard from '@/components/ops/LotJobCard'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import { LOT_STAGE_LABELS, LOT_STAGE_STEPS } from '@/lib/lot-stage'
-import SoldScopeCard from '@/components/ops/SoldScopeCard'
+import SoldScopeCard, { type SoldProposalMeta } from '@/components/ops/SoldScopeCard'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
@@ -171,6 +173,8 @@ interface Job {
   installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
+  /** Sold scope card extras read with the job (total null without job financials). */
+  sold_proposal_meta?: SoldProposalMeta | null
   /** This job gets the computed roof list (`loadJobRoofWork`). */
   roof_work?: boolean
 }
@@ -1038,6 +1042,7 @@ export default function JobDetailClient({
           opportunity_id: job.opportunity_id,
           roof_report: job.roof_report,
           sold_scope: job.sold_scope,
+          sold_proposal_meta: job.sold_proposal_meta,
           roof_work: job.roof_work,
         }
         setJob(transformedJob)
@@ -1420,6 +1425,7 @@ export default function JobDetailClient({
   }
 
   const status = jobStatusConfig(job.status)
+  const taskTarget = { jobId: job.id, ...(job.customer?.id ? { customerId: job.customer.id } : {}) }
   // Every job cost comes from the one ledger (job_cost_lines) — Materials "+ Add a cost" and
   // Photos & files "+ Add a cost" write the same list. The old production_jobs.labor_cost /
   // material_cost columns are no longer read anywhere (Known Redundancy #11, closed 2026-10-21).
@@ -1666,14 +1672,19 @@ export default function JobDetailClient({
                 <p className="text-gray-700 mt-1 text-sm">No address</p>
               )}
 
-              {orgFeatures.roofMeasure && (
-              <div className="mt-3 flex flex-wrap gap-2">
+              {/* Phone: + Task sits up here, on the first screen. Desktop has it in the action row beside History. */}
+              {(orgFeatures.roofMeasure || orgFeatures.reminders) && (
+              <div className={orgFeatures.roofMeasure ? 'mt-3 flex flex-wrap gap-2' : 'mt-3 flex flex-wrap gap-2 lg:hidden'}>
+                {/* One of the two spots is mounted at a time, so the task list is read once. */}
+                {orgFeatures.reminders && <DesktopOnly below><RemindButton target={taskTarget} /></DesktopOnly>}
+                {orgFeatures.roofMeasure && (
                 <Link
                   href={`/ops/jobs/${job.id}/measure`}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
                 >
                   Exterior Measure
                 </Link>
+                )}
               </div>
               )}
 
@@ -1836,6 +1847,7 @@ export default function JobDetailClient({
                   {!isCancelled && renderWorkflowButton(job, primaryId, true, wfOpts)}
                   {!isCancelled && secondaryIds.map((id) => renderWorkflowButton(job, id, false, wfOpts))}
                   <div className="flex-1 min-w-[8px]" aria-hidden />
+                  {orgFeatures.reminders && <DesktopOnly><RemindButton target={taskTarget} /></DesktopOnly>}
                   <JobHistoryButton jobId={job.id} />
                   {overflowAllowed && (
                     <details className="relative">
@@ -2140,6 +2152,7 @@ export default function JobDetailClient({
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
               <SoldScopeCard
                 scope={job.sold_scope ?? null}
+                proposalMeta={job.sold_proposal_meta ?? null}
                 jobId={job.id}
                 orgId={job.org_id}
                 showJobPacketButton={true}

@@ -33,6 +33,7 @@ import {
   REPAIR_TERMS,
 } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
+import { DEFAULT_TIMEZONE as TZ } from '@/lib/timezone'
 
 const DOC = brandDocument(
   resolveOrgBrand({
@@ -79,7 +80,7 @@ function pdfBetween(buf: Buffer, from: string, to: (run: string) => boolean): st
 const contract = (t: string) =>
   ({ ...pdfGolden.contractBase, agreement_type: t, rep_signature_data: '', rep_name: 'Sam Rep' }) as never
 
-const notice = noticeOfCancellation(pdfGolden.contractBase.customer_signed_at, DOC)
+const notice = noticeOfCancellation(pdfGolden.contractBase.customer_signed_at, DOC, TZ)
 
 function screenTerms(t: string): string {
   render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} cancellationNotice={notice} />)
@@ -89,22 +90,22 @@ function screenTerms(t: string): string {
 
 describe('signing screen shows exactly the PDF terms', () => {
   it('installation', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC), 'Terms And Conditions', (r) => r === 'Customer Acknowledgements')
+    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC, TZ), 'Terms And Conditions', (r) => r === 'Customer Acknowledgements')
     expect(screenTerms('installation')).toBe(pdf)
   })
 
   it('contingency', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('contingency'), DOC), 'Terms', (r) => r.startsWith('Customer Initials:'))
+    const pdf = pdfBetween(await generateContractPdf(contract('contingency'), DOC, TZ), 'Terms', (r) => r.startsWith('Customer Initials:'))
     expect(screenTerms('contingency')).toBe(pdf)
   })
 
   it('repair', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('repair'), DOC), 'Terms', (r) => r.startsWith('Initials:'))
+    const pdf = pdfBetween(await generateContractPdf(contract('repair'), DOC, TZ), 'Terms', (r) => r.startsWith('Initials:'))
     expect(screenTerms('repair')).toBe(pdf)
   })
 
   it('installation Notice of Cancellation (collapsed until tapped)', async () => {
-    const buf = await generateContractPdf(contract('installation'), DOC)
+    const buf = await generateContractPdf(contract('installation'), DOC, TZ)
     const runs = pdfTextRuns(buf)
     const start = runs.lastIndexOf('Notice of Cancellation')
     const end = runs.indexOf('I HEREBY CANCEL THIS TRANSACTION.')
@@ -123,7 +124,7 @@ describe('signing screen shows exactly the PDF terms', () => {
   })
 
   it('installation signing statement: screen shows the PDF sentence; repair/contingency show none (their PDFs print none)', async () => {
-    const pdfText = (await generateContractPdf(contract('installation'), DOC)).toString('latin1')
+    const pdfText = (await generateContractPdf(contract('installation'), DOC, TZ)).toString('latin1')
     expect(pdfText).toContain('have read the above Order Form'.replace('have', 'has'))
     const { unmount } = render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
     expect(screen.getByText(INSTALLATION_SIGNING_STATEMENT)).toBeTruthy()
@@ -164,7 +165,7 @@ const ackScreen = () => blockText(screen.getByText('Customer Acknowledgements').
 
 describe('installation acknowledgements: color replaces landscaping (Nathan, 2026-11-12)', () => {
   it('the screen and the PDF show the same lines, with the typed color', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC), 'Customer Acknowledgements', (r) => r.startsWith('Insurance Funds'))
+    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC, TZ), 'Customer Acknowledgements', (r) => r.startsWith('Insurance Funds'))
     expect(pdf).toContain('Color: I confirm the color I selected is Granite Black.')
     render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
     const text = ackScreen()
@@ -175,7 +176,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
   })
 
   it('the PDF no longer asks for landscaping initials on a new contract, and prints the color in Project Details', async () => {
-    const text = pdfTextRuns(await generateContractPdf(contract('installation'), DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(contract('installation'), DOC, TZ)).join('\n')
     expect(text).not.toMatch(/Landscaping\/Cosmetic/)
     expect(text).toContain('Shingle & color: Granite Black')
     expect(text).not.toMatch(/Primary Roofing System/)
@@ -197,7 +198,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
 
   it('an old signed contract (landscaping initials, no color) still renders its landscaping line; an old unsigned one shows two lines', async () => {
     const legacy = { ...(contract('installation') as object), roof_color: null, customer_initials_color: null, customer_initials_landscaping: 'JQH' } as never
-    const text = pdfTextRuns(await generateContractPdf(legacy, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(legacy, DOC, TZ)).join('\n')
     expect(text).toContain('Landscaping/Cosmetic Impacts:')
     expect(text).not.toMatch(/I confirm the color/)
     expect(installationAcknowledgements({ roof_color: null }).map((a) => a.key)).toEqual(['changeOrders', 'propertyCondition'])
@@ -229,7 +230,7 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
 
   it('the screen and the PDF both say the same single line, and neither prints the old labels', async () => {
     const row = { ...(contract('installation') as object), roofing_material: 'Architectural Shingles', roof_color: 'IKO Dynasty — Blackstone' } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TZ)).join('\n')
     expect(text).toContain('Shingle & color: IKO Dynasty — Blackstone')
     expect(text).not.toMatch(/Architectural Shingles|Primary Roofing System|Material:/)
     const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
@@ -239,7 +240,7 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
 
   it('a legacy row (product only, no color) shows the product on both and asks for no color initials', async () => {
     const row = { ...(contract('installation') as object), roofing_material: 'IKO Cambridge Dual Black', roof_color: null, customer_initials_color: null } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TZ)).join('\n')
     expect(text).toContain('Shingle & color: IKO Cambridge Dual Black')
     const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
     expect(norm(container.textContent ?? '')).toContain('Shingle & color:IKO Cambridge Dual Black')
@@ -248,7 +249,7 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
 
   it('no shingle at all (installation row, both fields null): no empty line on the PDF', async () => {
     const row = { ...(contract('installation') as object), roofing_material: null, roof_color: null, customer_initials_color: null } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TZ)).join('\n')
     expect(text).not.toMatch(/Shingle & color|Product & color|Primary Roofing System/)
     const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
     expect(container.textContent).not.toMatch(/Shingle & color|Product & color/)
@@ -264,7 +265,7 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
       scope_roof_replacement: false, scope_roof_repair: false, scope_gutters: true, scope_other: null,
       roofing_material: null, roof_color: 'Musket Brown Aluminum Gutters',
     } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TZ)).join('\n')
     expect(text).toContain('Product & color: Musket Brown Aluminum Gutters')
     expect(text).not.toMatch(/Shingle & color/)
     expect(text).toContain('I confirm the product and color I selected is Musket Brown Aluminum Gutters.')

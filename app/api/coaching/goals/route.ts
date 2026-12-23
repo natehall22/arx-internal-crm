@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,10 +32,10 @@ export async function GET(request: NextRequest) {
       .maybeSingle()
 
     // Also fetch the user's comp plan for commission rate pre-fill
-    const todayStr = new Date().toISOString().split('T')[0]
-    const { data: userCompPlan } = await supabase
+    const todayStr = await orgTodayYmd(supabase, profile.org_id)
+    const { data: userCompPlan, error: planError } = await supabase
       .from('user_comp_plans')
-      .select('override_percentage, comp_plans(plan_type, base_percentage, flat_amount, flat_rate, is_active)')
+      .select('override_percentage, comp_plans(plan_type, base_percentage, flat_amount, is_active)')
       .eq('user_id', userId)
       .eq('org_id', profile.org_id)
       .lte('effective_from', todayStr)
@@ -42,6 +43,8 @@ export async function GET(request: NextRequest) {
       .order('effective_from', { ascending: false })
       .limit(1)
       .maybeSingle()
+    // The goals still load; only the pre-filled rate is missing.
+    if (planError) console.error('[coaching/goals GET] comp plan', planError)
 
     const plan = Array.isArray(userCompPlan?.comp_plans)
       ? (userCompPlan!.comp_plans as any[])[0]

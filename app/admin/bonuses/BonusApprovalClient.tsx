@@ -8,6 +8,7 @@ import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { bonusIntro } from '@/lib/bonus-programs'
 import type { OrgFeatures } from '@/lib/org-features'
+import { formatDateShort } from '@/lib/format'
 
 type BonusUser = { id: string; full_name: string; role: string }
 type BonusPeriod = {
@@ -153,13 +154,6 @@ function normalizeBonusLine(value: unknown): BonusLine | null {
   }
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '—'
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-    new Date(iso),
-  )
-}
-
 function formatAmount(amount: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -284,7 +278,7 @@ function BonusLineCard({
       <p className="mt-2 text-sm text-gray-800">
         {line.period.period_label}
         {line.period.scheduled_pay_date
-          ? ` · pays ${formatDate(line.period.scheduled_pay_date)}`
+          ? ` · pays ${formatDateShort(line.period.scheduled_pay_date)}`
           : ''}
       </p>
 
@@ -296,7 +290,7 @@ function BonusLineCard({
         <p className="mt-3 text-sm text-gray-800">
           {line.reviewer?.full_name ? `Reviewed by ${line.reviewer.full_name}` : 'Reviewed'}
           {' · '}
-          {formatDate(line.reviewed_at)}
+          {formatDateShort(line.reviewed_at)}
         </p>
       )}
 
