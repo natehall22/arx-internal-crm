@@ -35,6 +35,8 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
   private again = false
   private failures = 0
   private lastAt: number | null = null
+  /** A 401 that renewing the token did not cure: no more requests from this signed-in page. */
+  private dead = false
 
   constructor(private doc: Doc, private win: Win, private fetcher: typeof fetch = (...a) => fetch(...a)) {}
 
@@ -53,13 +55,16 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
         this.doc.removeEventListener('visibilitychange', this.wake)
         this.win.removeEventListener('focus', this.wake)
         this.clear()
+        // Nothing listens only once the person is off the signed-in app (e.g. at /login). Signing in from there does not
+        // reload the page, so start clean or the bell would stay silent until a reload.
+        this.dead = false
       }
     }
   }
 
   /** The tab was shown or focused, or the person changed page: poll now unless one just ran. */
   wake = (): void => {
-    if (this.listeners.size === 0) return
+    if (this.listeners.size === 0 || this.dead) return
     if (this.hidden()) return this.clear()
     const since = this.lastAt === null ? Infinity : Date.now() - this.lastAt
     if (since >= MIN_GAP_MS) void this.poll()
@@ -74,6 +79,7 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
 
   /** The bell's 10 newest, read when it is opened. */
   loadList = async (): Promise<void> => {
+    if (this.dead) return
     try {
       const res = await this.fetcher('/api/notifications?limit=10', { cache: 'no-store' })
       if (!res.ok) return
@@ -95,7 +101,7 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
 
   private schedule(ms: number) {
     this.clear()
-    if (this.listeners.size === 0 || this.hidden()) return
+    if (this.listeners.size === 0 || this.dead || this.hidden()) return
     this.timer = setTimeout(() => void this.poll(), ms)
   }
 
@@ -105,18 +111,20 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
   }
 
   private async poll(): Promise<void> {
-    if (this.inFlight || this.listeners.size === 0 || this.hidden()) return
+    if (this.inFlight || this.dead || this.listeners.size === 0 || this.hidden()) return
     this.clear()
     this.inFlight = true
     this.lastAt = Date.now()
-    let signedOut = false
     try {
       let res = await this.fetcher('/api/notifications/poll', { cache: 'no-store' })
       if (res.status === 401) {
-        // Middleware does not refresh /api/*, so a long-open page renews its own token. A 401 here means no session is left.
+        // Middleware does not refresh /api/*, so a long-open page renews its own token once.
         const renewed = await this.fetcher('/api/auth/refresh', { method: 'POST' })
-        if (renewed.status === 401) signedOut = true
-        else res = await this.fetcher('/api/notifications/poll', { cache: 'no-store' })
+        if (renewed.status === 401) this.dead = true
+        else if (renewed.ok) {
+          res = await this.fetcher('/api/notifications/poll', { cache: 'no-store' })
+          if (res.status === 401) this.dead = true
+        }
       }
       if (!res.ok) throw new Error(`poll ${res.status}`)
       const data = await res.json()
@@ -131,11 +139,10 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
       this.failures++
     } finally {
       this.inFlight = false
-      // Signed out: no timer. Coming back to the tab (after signing in elsewhere) tries again.
-      if (this.again && !signedOut) {
+      if (this.again) {
         this.again = false
         void this.poll()
-      } else if (!signedOut) {
+      } else {
         this.schedule(pollDelay(this.failures))
       }
     }

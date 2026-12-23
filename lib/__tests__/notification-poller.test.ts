@@ -1,5 +1,8 @@
 /** @jest-environment node */
+import fs from 'fs'
+import path from 'path'
 import { MAX_POLL_MS, MIN_GAP_MS, NotificationPoller, POLL_MS, pollDelay } from '@/lib/notification-poller'
+import { isPublicPath } from '@/lib/public-paths'
 
 function setup(answers: Array<{ status: number; body?: unknown }> = []) {
   const handlers: Record<string, () => void> = {}
@@ -88,11 +91,53 @@ it('renews an expired token and retries', async () => {
   expect(t.last().unreadCount).toBe(2)
 })
 
-it('stops when there is no session left', async () => {
-  const t = setup([{ status: 401 }, { status: 401 }])
+it.each([
+  ['the token cannot be renewed', [{ status: 401 }, { status: 401 }], 2],
+  ['the renewed token is still refused', [{ status: 401 }, { status: 200 }, { status: 401 }], 3],
+])('stops for good when %s', async (_name, answers, requests) => {
+  const t = setup(answers)
   await run(100)
   await run(60 * 60_000)
-  expect(t.calls).toEqual(['/api/notifications/poll', '/api/auth/refresh'])
+  t.show('hidden')
+  t.show('visible')
+  t.handlers.focus()
+  t.poller.refresh()
+  await t.poller.loadList()
+  await run(60 * 60_000)
+  expect(t.calls).toHaveLength(requests)
+})
+
+it('starts clean after the person has been off the signed-in app (signed in again)', async () => {
+  const t = setup([{ status: 401 }, { status: 401 }])
+  await run(100)
+  t.stop()
+  t.poller.subscribe(() => undefined)
+  await run(100)
+  expect(t.calls).toHaveLength(3)
+})
+
+// Pages with no sign-in must never start the poller: the popups sit inside SessionOnly, and no public page draws the bell.
+it('nothing that starts the poller is on a page without sign-in', () => {
+  const root = path.resolve(__dirname, '../..')
+  const layout = fs.readFileSync(path.join(root, 'app/layout.tsx'), 'utf8')
+  const inside = layout.slice(layout.indexOf('<SessionOnly>'), layout.indexOf('</SessionOnly>'))
+  expect(inside).toContain('<AppointmentFeedbackPrompt />')
+  expect(inside).toContain('<SetterFeedbackPrompt />')
+  const offenders: string[] = []
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, e.name)
+      if (e.isDirectory()) walk(file)
+      else if (/\.tsx?$/.test(e.name)) {
+        const route = '/' + path.relative(path.join(root, 'app'), path.dirname(file)).replace(/\[[^\]]+\]/g, 'x')
+        const open = isPublicPath(route) || (route !== '/' && isPublicPath(route + '/x'))
+        if (!open) continue
+        if (/components\/Nav['"]|NotificationBell|useRealtimeUpdates/.test(fs.readFileSync(file, 'utf8'))) offenders.push(path.relative(root, file))
+      }
+    }
+  }
+  walk(path.join(root, 'app'))
+  expect(offenders).toEqual([])
 })
 
 it('keeps the last values for anything the server could not read', async () => {
