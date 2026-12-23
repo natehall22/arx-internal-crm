@@ -12,6 +12,10 @@ import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgr
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Input } from '@/components/ui/field'
+import { filterUsers } from '@/lib/users-filter'
+import { Search } from 'lucide-react'
 import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
 import { activeCategories, type Category } from '@/lib/categories'
@@ -112,6 +116,7 @@ export default function UsersPage() {
   const [error, setError] = useState<string | null>(null)
   const [filterRole, setFilterRole] = useState<string>('')
   const [filterTeam, setFilterTeam] = useState<string>('')
+  const [search, setSearch] = useState('')
   const [viewMode, setViewMode] = useState<'list' | 'hierarchy'>('list')
 
   useEffect(() => {
@@ -496,24 +501,23 @@ export default function UsersPage() {
     }
   }
 
-  const filteredUsers = users.filter(u => {
-    if (filterRole) {
-      if (filterRole.startsWith('custom:')) {
-        const customRoleId = filterRole.replace('custom:', '')
-        if (u.custom_role_id !== customRoleId) return false
-      } else {
-        if (u.role !== filterRole) return false
-      }
-    }
-    if (filterTeam && u.team_id !== filterTeam) return false
-    return true
-  })
+  const filteredUsers = filterUsers(users, { role: filterRole, team: filterTeam, query: search })
+  const searching = search.trim() !== ''
+  const filtered = searching || filterRole !== '' || filterTeam !== ''
+  // A search shows its matches as a list (the org chart would hide people under a manager who does not match).
+  const shownView = searching ? 'list' : viewMode
+  const userWord = (n: number) => (n === 1 ? 'user' : 'users')
+  const clearFilters = () => {
+    setSearch('')
+    setFilterRole('')
+    setFilterTeam('')
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-8">
+        <div className="flex items-end sm:items-center justify-between gap-3 mb-3 sm:mb-6">
           <div>
             <SettingsBackLink />
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
@@ -521,7 +525,7 @@ export default function UsersPage() {
           </div>
           <button
             onClick={openCreateModal}
-            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
+            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex shrink-0 items-center justify-center gap-2"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -531,12 +535,27 @@ export default function UsersPage() {
         </div>
 
         {/* Filters */}
-        <div className="bg-white rounded-xl shadow-sm border p-4 mb-6">
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-            <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4 flex-1">
-              <div className="flex-1 sm:flex-initial">
-                <label className="block text-xs font-medium text-gray-700 mb-1">Role</label>
+        <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-4 mb-3 sm:mb-6">
+          <div className="flex flex-col lg:flex-row lg:items-end gap-2 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4 lg:flex-1">
+              <div role="search" className="col-span-2 sm:col-span-1 min-w-0">
+                <label htmlFor="user-search" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Search</label>
+                <Input
+                  id="user-search"
+                  type="search"
+                  autoComplete="off"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onClear={() => setSearch('')}
+                  icon={<Search className="h-5 w-5" />}
+                  placeholder="Search name, email, phone"
+                  className="placeholder:!text-ink-muted"
+                />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="user-role" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Role</label>
                 <select
+                  id="user-role"
                   value={filterRole}
                   onChange={(e) => setFilterRole(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
@@ -560,9 +579,10 @@ export default function UsersPage() {
                   )}
                 </select>
               </div>
-              <div className="flex-1 sm:flex-initial">
-                <label className="block text-xs font-medium text-gray-700 mb-1">Team</label>
+              <div className="min-w-0">
+                <label htmlFor="user-team" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Team</label>
                 <select
+                  id="user-team"
                   value={filterTeam}
                   onChange={(e) => setFilterTeam(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
@@ -576,20 +596,25 @@ export default function UsersPage() {
                 </select>
               </div>
             </div>
-            <div className="flex items-end justify-between sm:justify-end gap-3 sm:gap-4">
-              <span className="text-sm text-gray-700 whitespace-nowrap">
-                {filteredUsers.length} user{filteredUsers.length !== 1 ? 's' : ''}
+            <div className="flex items-center justify-between lg:justify-end gap-3 sm:gap-4">
+              <span className="text-sm font-medium text-ink whitespace-nowrap">
+                {filtered ? `${filteredUsers.length} of ${users.length} ${userWord(users.length)}` : `${users.length} ${userWord(users.length)}`}
               </span>
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  aria-pressed={shownView === 'list'}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   List
                 </button>
                 <button
-                  onClick={() => setViewMode('hierarchy')}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  onClick={() => {
+                    setSearch('')
+                    setViewMode('hierarchy')
+                  }}
+                  aria-pressed={shownView === 'hierarchy'}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   Org
                 </button>
@@ -608,9 +633,16 @@ export default function UsersPage() {
           <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
             Loading users...
           </div>
-        ) : viewMode === 'hierarchy' ? (
+        ) : filteredUsers.length === 0 && filtered ? (
+          <EmptyState
+            className="bg-white border-gray-400 py-6 sm:py-10 [&_p]:[text-wrap:balance]"
+            title={searching ? `No users match “${search.trim()}”` : 'No users match these filters'}
+            body={[searching ? 'Check the spelling, or try an email or phone number.' : 'Try another role or team.', searching && (filterRole || filterTeam) ? 'Role or Team filters are also on.' : ''].filter(Boolean).join(' ')}
+            action={<Button variant="secondary" onClick={clearFilters}>Clear search &amp; filters</Button>}
+          />
+        ) : shownView === 'hierarchy' ? (
           /* Org Chart View */
-          <div className="bg-white rounded-xl shadow-sm border p-6">
+          <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
             <div className="space-y-6">
               {/* Top-level managers (no manager assigned) */}
               {filteredUsers
@@ -618,7 +650,7 @@ export default function UsersPage() {
                 .map(topManager => {
                   const directReports = filteredUsers.filter(u => u.manager_user_id === topManager.id && u.active)
                   return (
-                    <div key={topManager.id} className="border rounded-xl p-4">
+                    <div key={topManager.id} className="border rounded-xl p-3 sm:p-4">
                       {/* Top Manager Card */}
                       <div className="flex items-center gap-3 mb-4">
                         <div className="w-12 h-12 rounded-full bg-brand-700 text-white flex items-center justify-center font-bold text-lg">
@@ -641,7 +673,7 @@ export default function UsersPage() {
                       
                       {/* Direct Reports */}
                       {directReports.length > 0 && (
-                        <div className="ml-8 border-l-2 border-gray-200 pl-6 space-y-3">
+                        <div className="ml-2 border-l-2 border-gray-200 pl-3 sm:ml-8 sm:pl-6 space-y-3">
                           {directReports.map(report => {
                             const subReports = filteredUsers.filter(u => u.manager_user_id === report.id && u.active)
                             return (
@@ -650,11 +682,11 @@ export default function UsersPage() {
                                   <div className="w-10 h-10 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center font-medium">
                                     {report.full_name?.charAt(0) || '?'}
                                   </div>
-                                  <div className="flex-1">
-                                    <p className="font-medium text-gray-900">{report.full_name || 'Unknown'}</p>
-                                    <p className="text-xs text-gray-700">{getUserRoleDisplay(report)}</p>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-medium text-gray-900 break-words">{report.full_name || 'Unknown'}</p>
+                                    <p className="text-xs text-gray-700">{getUserRoleDisplay(report)}{report.team?.name && <span className="sm:hidden"> · {report.team.name}</span>}</p>
                                   </div>
-                                  <span className="text-xs text-gray-600">{report.team?.name || ''}</span>
+                                  <span className="hidden sm:inline text-xs text-gray-600">{report.team?.name || ''}</span>
                                   <button
                                     onClick={() => handleEdit(report)}
                                     className="p-1.5 text-gray-600 hover:text-gray-900 rounded hover:bg-gray-200"
@@ -667,14 +699,14 @@ export default function UsersPage() {
                                 
                                 {/* Sub-reports (third level) */}
                                 {subReports.length > 0 && (
-                                  <div className="ml-6 mt-2 border-l border-gray-200 pl-4 space-y-2">
+                                  <div className="ml-3 pl-2 sm:ml-6 sm:pl-4 mt-2 border-l border-gray-200 space-y-2">
                                     {subReports.map(sub => (
                                       <div key={sub.id} className="flex items-center gap-2 p-2 rounded hover:bg-gray-50">
-                                        <div className="w-8 h-8 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-sm">
+                                        <div className="w-8 h-8 rounded-full bg-gray-100 text-gray-700 hidden sm:flex items-center justify-center text-sm">
                                           {sub.full_name?.charAt(0) || '?'}
                                         </div>
-                                        <div className="flex-1">
-                                          <p className="text-sm text-gray-700">{sub.full_name || 'Unknown'}</p>
+                                        <div className="flex-1 min-w-0">
+                                          <p className="text-sm text-gray-700 break-words">{sub.full_name || 'Unknown'}</p>
                                           <p className="text-xs text-gray-600">{getUserRoleDisplay(sub)}</p>
                                         </div>
                                         <button
@@ -700,9 +732,9 @@ export default function UsersPage() {
               
               {/* Unassigned users section */}
               {filteredUsers.filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role))).length > 0 && (
-                <div className="border border-dashed border-gray-300 rounded-xl p-4">
+                <div className="border border-dashed border-gray-300 rounded-xl p-3 sm:p-4">
                   <h3 className="text-sm font-medium text-gray-700 mb-3">Unassigned (No Manager)</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                     {filteredUsers
                       .filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role)))
                       .map(user => (
@@ -715,7 +747,7 @@ export default function UsersPage() {
                             {user.full_name?.charAt(0) || '?'}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-gray-700 truncate">{user.full_name || 'Unknown'}</p>
+                            <p className="text-sm text-gray-700 break-words">{user.full_name || 'Unknown'}</p>
                             <p className="text-xs text-gray-600">{getUserRoleDisplay(user)}</p>
                           </div>
                         </button>
@@ -728,6 +760,9 @@ export default function UsersPage() {
         ) : (
           /* List View - Cards on mobile, table on desktop */
           <>
+            {searching && viewMode === 'hierarchy' && (
+              <p role="status" className="mb-3 text-sm text-ink">Showing matches as a list.</p>
+            )}
             {/* Mobile Card View */}
             <div className="lg:hidden space-y-3">
               {filteredUsers.map((user) => (

@@ -5,9 +5,47 @@ import { cn } from '@/lib/cn'
 const control =
   'min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 aria-[invalid=true]:border-danger'
 
-export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
-  <input ref={ref} className={cn(control, className)} {...p} />
-))
+type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
+  /** Shows a 44px clear (×) button inside the box while it has a value. Controlled inputs only. */
+  onClear?: () => void
+  /** A decorative icon inside the left edge (e.g. a magnifier). */
+  icon?: React.ReactNode
+}
+
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, onClear, icon, ...p }, ref) => {
+  if (!onClear && !icon) return <input ref={ref} className={cn(control, className)} {...p} />
+  return (
+    <div className="relative w-full">
+      <input ref={ref} className={cn(control, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)}
+        {...p}
+        onKeyDown={(e) => {
+          p.onKeyDown?.(e)
+          // Not every browser clears a search box on Escape by itself.
+          if (onClear && p.value && e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation() // only when it clears: a second Esc still closes a surrounding dialog
+            onClear()
+          }
+        }}
+      />
+      {onClear && p.value ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={(e) => {
+            ;(e.currentTarget.previousElementSibling as HTMLInputElement | null)?.focus()
+            onClear()
+          }}
+          className="absolute inset-y-0 right-0 flex min-h-tap w-11 items-center justify-center rounded-ui text-xl leading-none text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        >
+          ×
+        </button>
+      ) : null}
+      {/* After the button, so the input stays the button's previous sibling. */}
+      {icon ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink">{icon}</span> : null}
+    </div>
+  )
+})
 Input.displayName = 'Input'
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
