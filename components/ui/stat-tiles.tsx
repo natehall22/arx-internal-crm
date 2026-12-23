@@ -127,7 +127,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         ) : (
           <div className={cn('look-stat', compact ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm font-medium text-ink-muted">{t.label}</p>
-            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 break-words text-ui-value tabular-nums', t.money && String(t.value).length > 8 && 'max-sm:text-ui-xl', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
+            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 break-words text-ui-value tabular-nums', t.money && String(t.value).length > 8 && 'max-sm:text-ui-lg', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
             {changeLine}
             {extras}
           </div>

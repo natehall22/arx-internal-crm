@@ -392,7 +392,7 @@ export default function OpsClient({
             search={searchQuery}
             onSearch={setSearchQuery}
             searchId="ops-job-search"
-            searchPlaceholder="Search number, address or customer"
+            searchPlaceholder="Number, address or customer"
             className="contents sm:flex"
             searchClassName="sticky top-0 z-20 -my-2 bg-[var(--theme-page,#f6f5f2)] py-2 sm:static sm:my-0 sm:max-w-sm sm:bg-transparent sm:py-0"
           >
