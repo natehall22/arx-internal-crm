@@ -185,7 +185,7 @@ export function parseColorPatch(data: unknown): { set: Record<string, Hue>; remo
 }
 
 /** The palette color a trade / category gets until someone picks one: by its place in the company's list. */
-export function defaultCategoryHue(slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>): Hue {
+export function defaultCategoryHue(slug: string | null | undefined, list: ReadonlyArray<{ slug: string }> = []): Hue {
   const i = slug ? list.findIndex((x) => x.slug === slug) : -1
   return i < 0 ? 'gray' : CATEGORY_HUES[i % CATEGORY_HUES.length]
 }
@@ -201,7 +201,7 @@ const categoryVar = (kind: CategoryKind, slug: string, part: Part) => `--cc-${ki
  * A trade's or category's colors for inline styles. The company's own pick arrives as CSS variables on <html>
  * ({@link categoryColorVars}, set by the root layout), so no screen has to load or pass the setting.
  */
-export function categoryColor(kind: CategoryKind, slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>): Swatch {
+export function categoryColor(kind: CategoryKind, slug: string | null | undefined, list: ReadonlyArray<{ slug: string }> = []): Swatch {
   const fallback = defaultCategoryHue(slug, list)
   const listed = !!slug && SLUG_RE.test(slug) && list.some((x) => x.slug === slug)
   const part = (p: Part) => (listed ? `rgb(var(${categoryVar(kind, slug, p)}, ${ref(fallback, p)}))` : `rgb(${ref('gray', p)})`)
