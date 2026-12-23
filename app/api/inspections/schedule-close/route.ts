@@ -189,11 +189,15 @@ export async function POST(request: NextRequest) {
     }
 
     // Service role: same as /api/inspections/status — RLS + missing public.users rows caused "Profile not found".
-    const { data: profile } = await admin
+    const { data: profile, error: profileError } = await admin
       .from('users')
-      .select('org_id, full_name, google_calendar_id, google_refresh_token')
+      .select('org_id, full_name')
       .eq('id', user.id)
       .maybeSingle()
+    if (profileError) {
+      console.error('Schedule close profile read:', profileError)
+      return NextResponse.json({ error: 'Could not load your profile. Try again.' }, { status: 500 })
+    }
 
     // No profile row = no company. The old "self-heal" here took the company from whatever appointment/lead id the
     // request named and acted (and tried to create a user) inside THAT company — a cross-company hole on a shared

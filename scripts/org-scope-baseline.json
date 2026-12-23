@@ -14,7 +14,7 @@
   "app/api/cron/weather-refresh/route.ts": 1,
   "app/api/cron/weather-swaths-ingest/route.ts": 1,
   "app/api/inspections/reschedule/route.ts": 2,
-  "app/api/inspections/schedule-close/route.ts": 7,
+  "app/api/inspections/schedule-close/route.ts": 6,
   "app/api/inspections/status/route.ts": 9,
   "app/api/opportunities/[id]/inside-sales-follow-up/route.ts": 7,
   "app/api/opportunities/[id]/inspection-result/route.ts": 1,

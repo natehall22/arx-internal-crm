@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
     // Filter achievements that qualified within this cycle's window
     const { data: achievements, error } = await admin
       .from('spiff_achievements')
-      .select('*, users(full_name, role)')
+      .select('*, users!spiff_achievements_user_id_fkey(full_name, role)')
       .eq('org_id', orgId)
       .eq('qualified', true)
       .gte('qualified_at', cycle.starts_at)

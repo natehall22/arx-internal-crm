@@ -1232,7 +1232,18 @@ const SCREENS: Screen[] = [
   { name: 'crew-day-clocked-in', path: '/dev-harness/crew-day-clocked-in', ready: '[data-testid=job-timer]',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
-      await p.route('**/api/crew/day/*/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_IN) : json({ ok: true, done: 3 })))
+      // Stateful like the server: the re-read after a Pause tap drains must show the crew paused, or it wipes the optimistic
+      // "Back from pause" before the check sees it (a race a fast runner loses).
+      let paused: boolean | null = null
+      await p.route('**/api/crew/day/*/clock', (route) => {
+        if (route.request().method() !== 'GET') {
+          const action = (route.request().postDataJSON() as { action?: string } | null)?.action
+          if (action === 'break_start') paused = true
+          if (action === 'break_end') paused = false
+          return route.fulfill(json({ ok: true, done: 3 }))
+        }
+        return route.fulfill(json(paused ? { ...HARNESS_CLOCK_STATE_IN, people: HARNESS_CLOCK_STATE_IN.people.map((x) => (x.open ? { ...x, onBreak: true } : x)) } : HARNESS_CLOCK_STATE_IN))
+      })
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
