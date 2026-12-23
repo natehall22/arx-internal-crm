@@ -6,7 +6,7 @@ import type { Notification } from '@/lib/types/database'
 import { useNotifications } from '@/hooks/useRealtimeUpdates'
 
 export default function NotificationBell() {
-  const { notifications, unreadCount, refresh } = useNotifications()
+  const { notifications, listLoaded, unreadCount, refresh, loadList } = useNotifications()
   const [isOpen, setIsOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -14,6 +14,11 @@ export default function NotificationBell() {
   useEffect(() => {
     setMounted(true)
   }, [])
+
+  // The list is read when the bell opens, and again if the count moves while it is open.
+  useEffect(() => {
+    if (isOpen) loadList()
+  }, [isOpen, unreadCount, loadList])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -32,6 +37,7 @@ export default function NotificationBell() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(ids ? { notification_ids: ids } : { mark_all: true }),
       })
+      loadList()
       refresh()
     } catch (error) {
       console.error('Failed to mark as read:', error)
@@ -131,7 +137,7 @@ export default function NotificationBell() {
                 <svg className="w-12 h-12 mx-auto mb-2 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
-                <p>No notifications yet</p>
+                <p>{listLoaded ? 'No notifications yet' : 'Loading…'}</p>
               </div>
             ) : (
               notifications.map((notification) => {
