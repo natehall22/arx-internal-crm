@@ -59,11 +59,20 @@ export default function SendSchedule() {
       </p>
     )
   if (!crews.length) return null
+  // Counted from the same lines the list shows (one per change), never the number of crews.
+  const changes = crews.reduce((a, c) => a + c.lines.length, 0)
+  const sendable = crews.filter((c) => c.channel)
   return (
     <section className="mb-3 rounded-ui border border-surface-line bg-surface p-3 text-ink">
-      <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); void load() }} className="min-h-tap w-full text-left text-ui-base font-semibold text-ink">
-        Send schedule ({crews.length} changed)
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); void load() }} className="flex min-h-tap min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-left text-ui-base font-semibold text-ink">
+          <span aria-hidden="true" className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+          Send schedule
+          <span /* ui-ok: count badge */ className="sched-num whitespace-nowrap rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes} change{changes === 1 ? '' : 's'}</span>
+          <span className="hidden text-ui-sm font-normal text-ink sm:inline">for {crews.length} crew{crews.length === 1 ? '' : 's'} without the app</span>
+        </button>
+        {sendable.length ? <Button onClick={() => void send(sendable.length === 1 ? sendable[0].subId : null)} disabled={busy}>Send</Button> : null}
+      </div>
       {open && (
         <div className="mt-2 space-y-3">
           {crews.map((c) => (

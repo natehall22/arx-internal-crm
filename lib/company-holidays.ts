@@ -12,7 +12,6 @@ export type CompanyHolidaySettings = { off: string[]; extra: Array<{ date: strin
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 export const FEDERAL_HOLIDAY_KEYS = federalHolidayList(2000).map((h) => ({ key: h.key, name: h.name }))
 const FEDERAL_KEY_SET = new Set(FEDERAL_HOLIDAY_KEYS.map((h) => h.key))
-const FIXED = new Set(['new_year', 'juneteenth', 'independence', 'veterans', 'christmas'])
 export const MAX_EXTRA_HOLIDAYS = 60
 
 /** Tolerant read of what is stored (bad entries dropped). */
@@ -48,7 +47,7 @@ export function companyHolidays(settings: CompanyHolidaySettings, from: string, 
     for (const h of federalHolidayList(y)) {
       if (off.has(h.key)) continue
       if (h.date >= from && h.date <= to) out[h.date] = h.name
-      const obs = FIXED.has(h.key) ? observedDay(h.date) : null
+      const obs = h.fixed ? observedDay(h.date) : null
       if (obs && obs >= from && obs <= to && !out[obs]) out[obs] = `${h.name} (observed)`
     }
   }

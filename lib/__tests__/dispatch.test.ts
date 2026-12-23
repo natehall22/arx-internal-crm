@@ -100,3 +100,17 @@ describe('company crew day', () => {
     expect(crewLoad([8], 6)).toMatchObject({ freeLabel: '2h over' })
   })
 })
+
+describe('Day / Week / Month open on the company today (orgTodayYmd)', () => {
+  it.each([
+    ['2027-03-14T04:59:00Z', '2027-03-13'],
+    ['2027-03-14T05:00:00Z', '2027-03-14'],
+    ['2027-11-07T03:59:00Z', '2027-11-06'],
+    ['2027-11-08T05:00:00Z', '2027-11-08'],
+    ['2026-12-24T04:30:00Z', '2026-12-23'],
+  ])('no ?day at %s opens on %s', async (at, day) => {
+    const { orgTodayYmd } = await import('@/lib/project-tools/org-today')
+    const admin = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { timezone: 'America/New_York' }, error: null }) }) }) }) }
+    expect(await orgTodayYmd(admin as never, 'org-1', new Date(at))).toBe(day)
+  })
+})

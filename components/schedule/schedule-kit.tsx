@@ -21,7 +21,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
-import { assignOutcomeMessage, busyDatesInRange, lockLabel, UNASSIGNED, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
+import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
   customerNotices,
@@ -276,11 +276,28 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           work.map((w) => ({ card: w.card, reqs: w.reqs })),
           async (req) => (lastBody = await send(req))
         )
-        landedKeys = r.done.map((d) => d.card.key)
+        // Saved = every write for that card saved. A partial save (the day saved, the crew refused) is drawn as what really saved
+        // (the new day, the old crew) until the fresh read below replaces it; it never keeps the unsaved crew.
+        const reqsOf = (key: string) => work.find((w) => w.card.key === key)?.reqs.length ?? 0
+        landedKeys = r.done.filter((d) => d.applied.length === reqsOf(d.card.key)).map((d) => d.card.key)
+        const partial = r.done.filter((d) => d.applied.length < reqsOf(d.card.key))
+        if (partial.length) {
+          setPending((p) => {
+            const next = { ...p }
+            for (const d of partial) {
+              const w = work.find((x) => x.card.key === d.card.key)
+              const dayApplied = d.applied.some((req) => 'scheduledDate' in req.body || (req.body as { action?: unknown }).action === 'move')
+              if (w && dayApplied) next[d.card.key] = { crew: w.card.column === UNASSIGNED ? null : w.card.column, start: startOf(w), installDays: lengthOf(w) }
+              else delete next[d.card.key]
+            }
+            return next
+          })
+        }
         if (r.done.length) {
           const first = work[0]
           const t = first.target
-          const crew = t.crew ?? null
+          // A partial save never names the crew it did not get.
+          const crew = partial.some((d) => d.card.key === first.card.key) ? null : (t.crew ?? null)
           const scheduling = r.done.every((d) => !d.card.start)
           const needsCrew = r.done.some((d) => d.card.kind === 'trade' && d.card.column === UNASSIGNED && !work.find((w) => w.card.key === d.card.key)?.target.crew)
           const where = [dayLabel(startOf(first)), crew ? crewName(crew) : null].filter(Boolean).join(' · ')
@@ -291,11 +308,17 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
               ? `${scheduling ? 'Scheduled' : 'Moved'} ${r.done.length} to ${where}`
               : scheduling
                 ? crew
-                  ? `${cardName(first.card)} booked · ${crewName(crew)} · ${dayLabel(startOf(first))}`
-                  : `${cardName(first.card)} · ${where} · needs crew`
+                  ? `${dayLabel(startOf(first))} · ${crewName(crew)} · ${cardName(first.card)}`
+                  : `${dayLabel(startOf(first))} · ${cardName(first.card)} · needs crew`
                 : `Moved to ${where}`
-          const message = [said, needsCrew && !said.endsWith('needs crew') ? 'Needs crew' : null, ...warnings].filter(Boolean).join(' · ')
-          const done = r.done.map((d) => ({ ...d, target: work.find((w) => w.card.key === d.card.key)?.target ?? t }))
+          // The day and crew lead (never cut off); warnings and the Best note go on a smaller second line.
+          const message = [said, needsCrew && !said.endsWith('needs crew') ? 'Needs crew' : null].filter(Boolean).join(' · ')
+          const note = warnings.length ? warnings.join(' · ') : null
+          // Undo puts back only what saved; a partial save kept its crew, so its Undo expects the old crew.
+          const done = r.done.map((d) => {
+            const target = work.find((w) => w.card.key === d.card.key)?.target ?? t
+            return { ...d, target: partial.includes(d) ? { ...target, crew: null } : target }
+          })
           const undo = async () => {
             if (last.current?.toastId != null) toast.dismiss(last.current.toastId)
             last.current = null
@@ -303,11 +326,11 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
           }
           const notices = latest.current.onNotice ? customerNotices(done) : []
           const also = notices.length ? { label: notices.length === 1 ? `Let ${notices[0].firstName} know?` : `Let ${notices.length} customers know?`, onClick: () => latest.current.onNotice?.(notices) } : undefined
-          // The crew was picked for them: "Change" opens the sheet on the card where it now is.
-          const change = r.done.length === 1 && first.auto && crew && latest.current.onChange ? { label: 'Change', onClick: () => latest.current.onChange?.({ ...first.card, column: crew, start: startOf(first), installDays: lengthOf(first), status: 'Scheduled', tone: 'scheduled' }) } : undefined
-          // Shown first so the Undo toast lands on top of it.
-          if (change && also) toast.action(`Day set for ${notices[0].customerName}`, also.label, also.onClick)
-          const toastId = toast.undo(message, () => void undo(), UNDO_MS, change ?? also)
+          // "Change" opens the sheet on the card where it now is (every board, phone included); "Let Pat know?" rides in the same
+          // toast, so there is never a second toast behind it.
+          const landedCrew = crew ?? (first.card.column === UNASSIGNED ? null : first.card.column)
+          const change = r.done.length === 1 && latest.current.onChange ? { label: 'Change', onClick: () => latest.current.onChange?.({ ...first.card, column: landedCrew ?? UNASSIGNED, start: startOf(first), installDays: lengthOf(first), status: landedCrew ? 'Scheduled' : first.card.status, tone: first.card.tone === 'waiting' ? 'scheduled' : first.card.tone }) } : undefined
+          const toastId = toast.undo(message, () => void undo(), UNDO_MS, change ?? also, { note, extra: change ? also : null })
           last.current = { undo, until: Date.now() + UNDO_MS, toastId }
           const lb = lastBody as PostResult | null
           void busyNote.then((note) => note && toast(note))
@@ -318,7 +341,7 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
         }
         const refused = lastBody as PostResult | null
         const why = r.error === 'Already moved' && refused?.body?.code === 'changed_since' ? 'Someone just moved this' : r.error
-        if (why) toast.error(r.done.length ? `${r.done.length} moved, then: ${why}` : why)
+        if (why) toast.error(partial.length === 1 && r.done.length === 1 ? `The day saved, but the crew didn’t change: ${why}` : r.done.length ? `${r.done.length} moved, then: ${why}` : why)
         return !r.error
       } finally {
         await Promise.resolve(latest.current.onChanged()).catch(() => undefined)
@@ -408,7 +431,7 @@ export function withPending(cards: readonly DispatchCard[], pending: Record<stri
   return cards.map((c) => {
     const p = pending[c.key]
     if (!p) return c
-    return { ...c, column: p.crew ?? c.column, start: p.start, installDays: p.installDays ?? c.installDays, status: c.tone === 'waiting' ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
+    return { ...c, column: p.crew ?? c.column, start: p.start, installDays: p.installDays ?? c.installDays, status: c.tone === 'waiting' || (c.status === NEEDS_CREW && p.crew) ? 'Scheduled' : c.status, tone: c.tone === 'waiting' ? ('scheduled' as const) : c.tone }
   })
 }
 
@@ -596,7 +619,7 @@ export function ScheduleCard({
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
   const when = time ?? (card.needsTime ? 'Set a time' : card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
   const lock = canEdit ? card.locked : null
-  const needsCrew = card.kind === 'trade' && card.column === UNASSIGNED && Boolean(card.start)
+  const needsCrew = isNeedsCrew(card)
   const needsCrewChip = needsCrew ? <Badge tone="warning" className="whitespace-nowrap px-2 py-0 font-semibold">Needs crew</Badge> : null
   return (
     <LockableArticle
@@ -627,16 +650,18 @@ export function ScheduleCard({
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
             <>
-              <span className="block truncate text-ui-sm leading-5 text-ink">
-                {card.emergency ? <span className="font-bold text-red-900">Emergency · </span> : null}
-                {time ? <span className="sched-num font-semibold">{time} </span> : null}
-                <span className="font-semibold">{title}</span>
-              </span>
+              {time || card.emergency ? (
+                <span className="sched-num block truncate text-ui-sm leading-5 text-ink">
+                  {card.emergency ? <span className="font-bold text-red-900">Emergency </span> : null}
+                  {time ? <span className="font-semibold">{time}</span> : null}
+                </span>
+              ) : null}
+              <span className="block truncate text-ui-sm font-semibold leading-5 text-ink">{title}</span>
               {/* Month detail: what and who, under the name (the bar's width is its length); no crew = the chip there. */}
               <span className="block truncate text-ui-sm leading-5 text-ink">
-                {needsCrewChip ? <>{needsCrewChip} </> : null}
                 {[card.what.split(' · ')[0], crewName || null, dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null].filter(Boolean).join(' · ')}
               </span>
+              {needsCrewChip ? <span className="mt-0.5 block">{needsCrewChip}</span> : null}
             </>
           ) : (
             <>
@@ -680,7 +705,7 @@ export function ScheduleCard({
             onClick={onMove}
             aria-label={`Move ${card.where}…`}
             title="Move…"
-            className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-ui text-ui-lg font-bold leading-none text-ink opacity-0 transition-opacity hover:bg-surface-subtle focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 group-hover:opacity-100 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap [@media(hover:none)]:opacity-100"
+            className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-ui text-ui-lg font-bold leading-none text-gray-800 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap"
           >
             ⋯
           </button>
@@ -728,6 +753,7 @@ export function MoveSheet({
   onRoll,
   onOpenRecord,
   onClose,
+  holidays = {},
 }: {
   card: DispatchCard | null
   fromDay: string | null
@@ -746,17 +772,22 @@ export function MoveSheet({
   /** Phone: the tap opened this sheet, so the record is one more tap. */
   onOpenRecord?: (card: DispatchCard) => void
   onClose: () => void
+  /** Company holidays (day → name): marked on the day chips. */
+  holidays?: Record<string, string>
 }) {
   const open = Boolean(card)
   const choices = days.filter((d) => d >= today)
   const [day, setDay] = React.useState<string | null>(null)
   const [length, setLength] = React.useState<InstallDays>(1)
   const [rolling, setRolling] = React.useState(false)
+  /** The crew picked (a row is a choice; Book commits). UNASSIGNED = "No crew yet"; null = nothing picked. */
+  const [crewPick, setCrewPick] = React.useState<string | null>(null)
   React.useEffect(() => {
     if (!card) return
     setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : choices[0] ?? null)
     setLength(installDaysOrDefault(card.installDays))
     setRolling(false)
+    setCrewPick(card.column && card.column !== UNASSIGNED && !card.column.startsWith('person:') ? card.column : null)
   }, [card?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!card) return null
   const trade = card.kind === 'trade'
@@ -776,13 +807,18 @@ export function MoveSheet({
       <DialogContent title={`${card.start ? 'Move' : 'Schedule'} ${card.where}`} description={card.what} showClose>
         <fieldset>
           <legend className="text-ui-sm font-semibold text-ink">Day</legend>
-          <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1">
-            {choices.map((d) => (
-              <button key={d} type="button" aria-pressed={day === d} onClick={() => setDay(d)} className={`flex min-h-tap min-w-[64px] shrink-0 flex-col items-center justify-center rounded-ui border px-2 text-ui-sm font-semibold ${day === d ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink'}`}>
-                <span>{weekdayShort(d)}</span>
-                <span className="sched-num">{ymdFmt(d, { month: 'short', day: 'numeric' })}</span>
-              </button>
-            ))}
+          {/* Scrolls sideways: a fade and an arrow say there is more. Holidays and weekends are marked in the chip. */}
+          <div className="relative">
+            <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1 pr-8">
+              {choices.map((d) => (
+                <button key={d} type="button" aria-pressed={day === d} aria-label={`${dayLabel(d)}${holidays[d] ? `, ${holidays[d]}` : isWeekend(d) ? ', weekend' : ''}`} onClick={() => setDay(d)} className={`flex min-h-tap min-w-[64px] shrink-0 flex-col items-center justify-center rounded-ui border px-2 py-1 text-ui-sm font-semibold ${day === d ? 'border-brand-700 bg-brand-700 text-white' : holidays[d] || isWeekend(d) ? 'sched-cell-off border-surface-line bg-surface text-ink' : 'border-surface-line bg-surface text-ink'}`}>
+                  <span>{weekdayShort(d)}</span>
+                  <span className="sched-num">{ymdFmt(d, { month: 'short', day: 'numeric' })}</span>
+                  {holidays[d] ? <span className="text-ui-sm font-bold">Holiday</span> : null}
+                </button>
+              ))}
+            </div>
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-white to-transparent pb-1 text-ui-lg font-bold text-ink">›</span>
           </div>
           {days.length === 1 ? (
             <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
@@ -805,24 +841,50 @@ export function MoveSheet({
         ) : null}
         <fieldset>
           <legend className="text-ui-sm font-semibold text-ink">Crew</legend>
-          <ul className="mt-1 flex flex-col gap-1.5">
+          {/* A row is a choice (Book commits). Over the crew day still picks, with a red chip, and asks on Book. */}
+          <ul className="mt-1 flex flex-col gap-1.5" role="radiogroup" aria-label="Crew">
             {crews.map((c) => {
               const p = preview(c.id)
+              const picked = crewPick === c.id
               return (
                 <li key={c.id}>
-                  <button type="button" disabled={!p?.ok} onClick={() => day && onMove(item(c.id))} className="flex min-h-tap w-full items-center gap-3 rounded-ui border border-surface-line bg-surface px-3 py-2 text-left text-ink hover:bg-surface-subtle disabled:bg-surface-subtle">
+                  <button type="button" role="radio" aria-checked={picked} disabled={!p?.ok} onClick={() => setCrewPick(c.id)} className={`flex min-h-tap w-full items-center gap-3 rounded-ui border bg-white px-3 py-2 text-left text-ink ${picked ? 'border-brand-700 ring-2 ring-brand-700' : 'border-surface-line'} disabled:opacity-60`}>
                     <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(c.name)}</span>
                     <span className="min-w-0 flex-1 truncate text-ui-base font-semibold">{c.name}</span>
-                    <span className={`whitespace-nowrap text-ui-sm font-semibold ${p && p.over > 0 ? 'text-danger' : 'text-ink'}`}>{p?.text ?? ''}</span>
+                    {p && p.over > 0 ? (
+                      <span /* ui-ok: over-capacity chip */ className="whitespace-nowrap rounded-full bg-red-50 px-2 text-ui-sm font-bold text-danger">{p.text}</span>
+                    ) : (
+                      <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{p?.text ?? ''}</span>
+                    )}
                   </button>
                 </li>
               )
             })}
+            {card.column === UNASSIGNED ? (
+              <li>
+                <button type="button" role="radio" aria-checked={crewPick === UNASSIGNED} disabled={!noCrew?.ok} onClick={() => setCrewPick(UNASSIGNED)} className={`flex min-h-tap w-full items-center justify-center rounded-ui border bg-white px-3 text-ui-base font-semibold text-ink ${crewPick === UNASSIGNED ? 'border-brand-700 ring-2 ring-brand-700' : 'border-surface-line'} disabled:opacity-60`}>
+                  No crew yet
+                </button>
+              </li>
+            ) : null}
           </ul>
-          {card.column === UNASSIGNED ? (
-            <Button variant="secondary" className="mt-1.5 w-full" disabled={!noCrew?.ok} onClick={() => day && onMove(item(null))}>No crew yet</Button>
-          ) : null}
         </fieldset>
+        {/* The one clear commit, pinned to the bottom of the sheet. */}
+        <div className="sticky bottom-0 -mx-1 bg-white px-1 pb-1 pt-2">
+          <Button
+            className="w-full"
+            disabled={!day || crewPick === null || !preview(crewPick === UNASSIGNED ? null : crewPick)?.ok}
+            onClick={async () => {
+              if (!day || crewPick === null) return
+              const chosen = crewPick === UNASSIGNED ? null : crewPick
+              const p = preview(chosen)
+              if (p && p.over > 0 && !(await confirmDialog({ title: `${crews.find((c) => c.id === chosen)?.name ?? 'That crew'} is ${p.text.toLowerCase()} that day. Book anyway?`, confirmLabel: 'Book', cancelLabel: 'Cancel' }))) return
+              onMove(item(chosen))
+            }}
+          >
+            {day && crewPick !== null ? `Book ${dayLabel(day)}` : 'Pick a day and a crew'}
+          </Button>
+        </div>
         {onOpenRecord ? <Button variant="secondary" onClick={() => onOpenRecord(card)}>{card.kind === 'visit' ? 'Open visit' : 'Open job'}</Button> : null}
         {card.kind === 'trade' && card.start && (onUnschedule || (rollEnabled && onRoll)) ? (
           <div className="flex flex-col gap-2 border-t border-surface-line pt-3">
@@ -861,6 +923,7 @@ export function trayItems(trayCardsList: readonly DispatchCard[], queue: readonl
 }
 
 export function NotAssignedTray({
+  inSheet = false,
   items,
   today,
   trades,
@@ -892,6 +955,8 @@ export function NotAssignedTray({
   onMoveOpen: (card: DispatchCard) => void
   onPlace: (items: MoveItem[]) => void
   pending: Record<string, unknown>
+  /** In the phone sheet, whose title already says "Not assigned (n)": no second heading. */
+  inSheet?: boolean
   className?: string
 }) {
   const [q, setQ] = React.useState('')
@@ -945,8 +1010,12 @@ export function NotAssignedTray({
   return (
     <aside aria-label="Not assigned" className={`sched-panel flex min-h-0 flex-col border border-surface-line bg-surface text-ink ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-surface-line px-3 py-3">
-        <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
-        <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
+        {inSheet ? <span className="mr-auto" /> : (
+          <>
+            <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
+            <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
+          </>
+        )}
         {canEdit && items.length > 1 ? (
           <button
             type="button"
@@ -1045,7 +1114,7 @@ export function NotAssignedTray({
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>
-                          <span className="min-w-0 truncate">Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
+                          <span className="min-w-0 line-clamp-2 break-words">Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
                         </button>
                       ) : null}
                     </li>

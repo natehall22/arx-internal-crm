@@ -227,7 +227,7 @@ export function dropPreview(card: DispatchCard, t: DropTarget, cellCardsOn: (day
   const w = worst as CrewLoad
   if (w.over > 0) return { ok: true, over: w.over, text: `Over by ${fmt(w.over)}` }
   if (moved.kind === 'visit' && moved.hours === null) return { ok: true, over: 0, text: `No hours set · ${fmt(w.free)} spare` }
-  return { ok: true, over: 0, text: w.unknown ? `Fits · up to ${fmt(w.free)} spare` : w.free === 0 ? 'Fits · day full' : `Fits · ${fmt(w.free)} spare` }
+  return { ok: true, over: 0, text: w.unknown ? `Fits · up to ${fmt(w.free)} spare` : w.free === 0 ? 'Fits · fills day' : `Fits · ${fmt(w.free)} spare` }
 }
 
 export type MoveRequest = { url: string; body: Record<string, unknown> }

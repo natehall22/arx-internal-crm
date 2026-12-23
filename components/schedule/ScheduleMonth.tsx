@@ -194,12 +194,23 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   /** While a card is held: every day's answer (good = gold, full or refused = red with the reason) and the best day. */
   const hints = React.useMemo(() => {
     if (!held || held.resize || held.cards.length !== 1) return null
-    const out = new Map<string, DropPreview>()
-    for (const d of days) if (d >= today) out.set(d, previewFor(d, held))
-    return { byDay: out, best: bestRef.current(held.cards[0])?.day ?? null }
+    const out = new Map<string, DropPreview & { tone: 'ok' | 'warn' | 'bad' }>()
+    const card = held.cards[0]
+    for (const d of days) {
+      if (d < today) continue
+      const p = previewFor(d, held)
+      // A waiting trade nobody listed for it can take that day: red, "all crews full" (it would land with no crew).
+      const full = !card.start && card.kind === 'trade' && p.ok && itemsFor([card], d, null)[0]?.target.crew === null
+      const tone = !p.ok || p.over > 0 || p.warn || full ? 'bad' : holidays[d] || isWeekend(d) ? 'warn' : 'ok'
+      const text = full ? `${label(tradeOfCard(card, trades) ?? '')} crews full` : tone === 'warn' ? (holidays[d] ? 'Holiday · will ask' : 'Weekend') : p.text
+      out.set(d, { ...p, text, tone })
+    }
+    const best = bestRef.current(card)
+    return { byDay: out, best: best?.day ?? null, bestCrew: best ? best.crewName.split(/\s+/)[0] : null }
   }, [held, byDay]) // eslint-disable-line react-hooks/exhaustive-deps
-  const trayEl = (className: string) => (
+  const trayEl = (className: string, inSheet = false) => (
     <NotAssignedTray
+      inSheet={inSheet}
       items={tray}
       today={today}
       trades={trades}
@@ -295,7 +306,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const hint = hints?.byDay.get(d)
                       const good = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
                       // Held: every good day gold, every full / refused day red; the one under the pointer is stronger.
-                      const glow = isTarget ? (good(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (good(hint) ? 'sched-cell-ok' : 'sched-cell-bad') : ''
+                      const glow = isTarget ? (good(target.preview) && hint?.tone !== 'bad' ? 'sched-cell-target' : 'sched-cell-over') : hint ? `sched-cell-${hint.tone}` : ''
                       const holiday = holidays[d]
                       const off = Boolean(holiday) || isWeekend(d)
                       const dim = d.slice(0, 7) !== month || d < today
@@ -313,12 +324,17 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             <span className="flex items-center justify-between gap-1">
                               {/* The one today marker: the gold circle. */}
                               <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : dim ? 'text-ink-muted' : 'text-ink'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
-                              {hints?.best === d ? <span /* ui-ok: best-day tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
-                              {cards.length ? <span aria-hidden="true" className="sched-num text-ui-sm font-semibold text-ink lg:hidden">{cards.length}</span> : null}
+                              {hints?.best === d ? <span /* ui-ok: best-day tag while dragging */ className="truncate rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best · {hints.bestCrew}</span> : null}
                             </span>
                             {holiday ? <span className="hidden truncate text-ui-sm font-semibold text-ink lg:block">{holiday}</span> : null}
-                            {hint && !good(hint) && !isTarget && hint.text ? <span className="hidden truncate text-ui-sm font-semibold text-danger lg:block">{hint.text}</span> : null}
+                            {hint && hint.tone !== 'ok' && !isTarget && hint.text ? <span className={`hidden truncate text-ui-sm font-semibold lg:block ${hint.tone === 'bad' ? 'text-danger' : 'text-amber-900'}`}>{hint.text}</span> : null}
                           </button>
+                          {cards.length ? (
+                            // Phone: how many jobs, as a filled badge at the foot of the cell (never read as part of the date).
+                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num relative z-10 mb-3.5 mr-1 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-end rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                              {cards.length}
+                            </span>
+                          ) : null}
                           {tone.tone !== 'empty' ? (
                             // How full the day is, at the foot of the cell (never under the date, where it read as a second today marker).
                             <span aria-hidden="true" title={`${Math.round(tone.planned * 10) / 10} of ${tone.capacity}h planned`} className="relative z-10 mx-2 mb-1.5 block h-1 self-end overflow-hidden rounded-full bg-surface-line" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
@@ -402,12 +418,13 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       ) : null}
 
       <Dialog open={trayOpen} onOpenChange={setTrayOpen}>
-        <DialogContent title="Not assigned" showClose>
-          {trayEl('max-h-[70dvh]')}
+        <DialogContent title={`Not assigned (${tray.length})`} showClose>
+          {trayEl('max-h-[70dvh]', true)}
         </DialogContent>
       </Dialog>
 
       <MoveSheet
+        holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}
         fromDay={sheet?.fromDay ?? null}
         onOpenRecord={

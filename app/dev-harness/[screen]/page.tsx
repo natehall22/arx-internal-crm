@@ -1704,6 +1704,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-3xl p-4"><h1 className="text-ui-xl font-bold text-ink">Job setup</h1><JobSetupClient /></div>
     case 'dispatch':
       return <DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+    case 'dispatch-today': {
+      // Like the real page: opens on today (the harness's own clock).
+      const d = new Date()
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      return <DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+    }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
     case 'moved-host-pending':

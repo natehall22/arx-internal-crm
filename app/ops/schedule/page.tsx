@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import Link from 'next/link'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
@@ -55,9 +56,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
     const fleetOnP = isOrgFeatureOn(profile.org_id, 'equipment').then((on) => (on ? resolveStockActor(admin, profile as never).then((a) => a.manage, () => false) : false))
     const [timeZone, moneyGates, crewDay, fleetOn] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), resolveJobMoneyGates(admin, profile, access), loadCrewDaySettings(admin, profile.org_id), fleetOnP])
     const now = new Date()
+    // Day, Week and Month open on the company's today (orgTodayYmd, its own time zone); a ?day= that is a real date wins.
+    const today = await orgTodayYmd(admin, profile.org_id, now)
     board = {
-      today: dispatchDay(null, now, timeZone),
-      initialDay: dispatchDay(searchParams?.day, now, timeZone),
+      today,
+      initialDay: searchParams?.day ? dispatchDay(searchParams.day, now, timeZone) : today,
       dayHours: crewDay.hours,
       weekStartDay: crewDay.weekStartDay,
       canEdit: access.canEditJobs,

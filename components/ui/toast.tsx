@@ -7,10 +7,11 @@ import { Toaster as Sonner, toast as sonnerToast } from 'sonner'
  * Errors stay up until dismissed (the same message shows once); everything else clears itself.
  */
 const UNDO_CLASSES = {
-  toast: 'sched-undo-toast !w-auto !max-w-[calc(100vw-1.5rem)] !gap-3 !px-4 !py-2 !shadow-lg',
-  // One line from a tablet up; a 375px phone may use two rather than cut the job's name.
-  title: '!line-clamp-2 !text-ui-base !font-semibold !leading-5 !text-ink sm:!line-clamp-none sm:!truncate sm:!whitespace-nowrap',
+  toast: 'sched-undo-toast !w-full !max-w-[calc(100vw-1.5rem)] !gap-3 !px-4 !py-2 !shadow-lg',
+  // Day · crew · job: up to two lines rather than cutting off the crew or the name.
+  title: '!line-clamp-2 !text-ui-base !font-semibold !leading-5 !text-ink',
   content: '!min-w-0 !flex-1',
+  description: '!text-ink !opacity-100',
   actionButton: '!min-h-tap !rounded-ui !bg-gray-900 !px-4 !text-ui-base !font-bold !text-white',
   cancelButton: '!min-h-tap !rounded-ui !border !border-gray-900 !bg-white !px-3 !text-ui-base !font-semibold !text-gray-900',
 }
@@ -24,8 +25,31 @@ export const toast = Object.assign((message: unknown) => sonnerToast(String(mess
   /** A change that can be taken back: an Undo button for `ms` (default 10 s). Returns the toast id (dismiss it when undone another way). */
   // At the bottom (never over a board's day headers), one line of dark text, two readable 44px buttons (Undo solid, the other
   // outlined); sonner pauses it on hover.
-  undo: (message: unknown, onUndo: () => void, ms = 8_000, also?: { label: string; onClick: () => void }) =>
-    sonnerToast(String(message ?? ''), { duration: ms, position: 'bottom-center', classNames: UNDO_CLASSES, ...UNDO_BUTTON_STYLES, action: { label: 'Undo', onClick: onUndo }, ...(also ? { cancel: { label: also.label, onClick: also.onClick } } : {}) }),
+  // `opts.note`: a smaller second line (warnings, "Best was Wed · Hernandez"); `opts.extra`: one more outlined button under it
+  // ("Let Pat know?"), so a move is always ONE toast (no second toast stacked behind it).
+  undo: (message: unknown, onUndo: () => void, ms = 8_000, also?: { label: string; onClick: () => void }, opts: { note?: string | null; extra?: { label: string; onClick: () => void } | null } = {}) =>
+    sonnerToast(String(message ?? ''), {
+      duration: ms,
+      position: 'bottom-center',
+      classNames: UNDO_CLASSES,
+      ...UNDO_BUTTON_STYLES,
+      action: { label: 'Undo', onClick: onUndo },
+      ...(also ? { cancel: { label: also.label, onClick: also.onClick } } : {}),
+      ...(opts.note || opts.extra
+        ? {
+            description: (
+              <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
+                {opts.note ? <span className="min-w-0 break-words">{opts.note}</span> : null}
+                {opts.extra ? (
+                  <button type="button" onClick={opts.extra.onClick} className="min-h-tap rounded-ui border border-gray-900 bg-white px-3 text-ui-sm font-semibold text-gray-900">
+                    {opts.extra.label}
+                  </button>
+                ) : null}
+              </span>
+            ),
+          }
+        : {}),
+    }),
   /** A short message with one button. */
   action: (message: unknown, label: string, onClick: () => void, ms = 10_000) => sonnerToast(String(message ?? ''), { duration: ms, position: 'bottom-center', classNames: UNDO_CLASSES, ...UNDO_BUTTON_STYLES, action: { label, onClick } }),
   dismiss: (id?: string | number) => sonnerToast.dismiss(id),

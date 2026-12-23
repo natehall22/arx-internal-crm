@@ -155,6 +155,12 @@ const LOCK_LABELS: Record<string, string> = {
 }
 export const lockLabel = (reason: string) => LOCK_LABELS[reason] ?? reason
 
+export const NEEDS_CREW = 'Needs crew'
+/** A trade with a day and no crew, not finished or started: every view shows the amber "Needs crew" chip for it. */
+export function needsCrew(card: Pick<DispatchCard, 'kind' | 'column' | 'start' | 'tone'>): boolean {
+  return card.kind === 'trade' && card.column === UNASSIGNED && Boolean(card.start) && card.tone !== 'done' && card.tone !== 'on_site'
+}
+
 export function dispatchCards(input: {
   day: string
   today: string
@@ -176,7 +182,8 @@ export function dispatchCards(input: {
       time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
-      status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : 'Scheduled', tone,
+      // ONE status rule for every view (Week, Month, Day, Not assigned): a dated trade with no crew is "Needs crew" (`needsCrew`).
+      status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : t.assigned_sub_id ? 'Scheduled' : NEEDS_CREW, tone,
       locked: tone === 'done' ? DONE : tone === 'on_site' ? STARTED : null,
       note: span > 1 ? `Day ${daysBetweenDateOnly(t.scheduled_date, day) + 1} of ${span} · moving it moves both days` : null,
       start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null, rawStatus: t.status,

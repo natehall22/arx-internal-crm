@@ -7,13 +7,13 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/ops/schedule',
   useSearchParams: () => new URLSearchParams(),
 }))
-const undoToasts: Array<{ message: string; onUndo: () => void; also?: { label: string; onClick: () => void } }> = []
+const undoToasts: Array<{ message: string; onUndo: () => void; also?: { label: string; onClick: () => void }; note?: string | null }> = []
 jest.mock('@/components/ui/toast', () => ({
   toast: Object.assign(jest.fn(), {
     success: jest.fn(),
     error: jest.fn(),
     dismiss: jest.fn(),
-    undo: jest.fn((message: string, onUndo: () => void, _ms?: number, also?: { label: string; onClick: () => void }) => (undoToasts.push({ message, onUndo, also }), 'toast-1')),
+    undo: jest.fn((message: string, onUndo: () => void, _ms?: number, also?: { label: string; onClick: () => void }, opts?: { note?: string | null }) => (undoToasts.push({ message, onUndo, also, note: opts?.note }), 'toast-1')),
   }),
 }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: jest.fn(async () => true) }))
@@ -169,7 +169,7 @@ describe('critique 1: optimistic drop, holidays, Best', () => {
     // The board reads again; a slow or cached read must not bounce it back to Not assigned.
     expect(result.current.pending[card.key]).toMatchObject({ start: '2027-03-18', crew: 'c1' })
     expect(LANDED_MS).toBeGreaterThanOrEqual(5000)
-    expect(undoToasts[0].message).toBe('Pat Lee booked · Site Crew A · Thu, Mar 18')
+    expect(undoToasts[0].message).toBe('Thu, Mar 18 · Site Crew A · Pat Lee')
   })
 
   it('a refused drop goes straight back (rollback) with the reason', async () => {
@@ -178,6 +178,30 @@ describe('critique 1: optimistic drop, holidays, Best', () => {
     await act(async () => void (await result.current.move([{ card, target: { fromDay: null, day: '2027-03-18', crew: 'c1' } }])))
     expect(result.current.pending[card.key]).toBeUndefined()
     expect(toast.error).toHaveBeenCalled()
+  })
+
+  it('a visit whose day saves but whose crew is refused: drawn on the new day with the OLD crew, read again at once, never shown as fully saved', async () => {
+    const visit = dispatchCards({ day: '2027-03-15', today: '2027-03-15', scheduled: [], queue: [], visits: [{ id: 'v1', workOrderNumber: 'V-1', planName: 'Lawn', stepLabel: null, step: 'service', status: 'scheduled', scheduledDate: '2027-03-15', customerName: 'Pat Lee', address: '2 Oak', subId: 'c1', subName: 'Site Crew A', userId: null, userName: null, estimatedHours: 2 }] as never, tradeLabel: () => 'Lawn' }).find((c) => c.kind === 'visit') as DispatchCard
+    const posts: MoveRequest[] = []
+    let readDone: () => void = () => undefined
+    const onChanged = jest.fn(() => new Promise<void>((r) => (readDone = r)))
+    const { result } = renderHook(() =>
+      useScheduleMoves({ crews, canEdit: true, onChanged, postFn: async (r) => (posts.push(r), (r.body as { action?: string }).action === 'assign' ? { ok: false, status: 403, body: { error: 'Landscape Crew B is not on this plan' } } : ok()) })
+    )
+    let done: Promise<boolean> = Promise.resolve(false)
+    act(() => void (done = result.current.move([{ card: visit, target: { fromDay: '2027-03-15', day: '2027-03-17', crew: 'c2' } }])))
+    // While it reads again (right away): the new day with the OLD crew, what really saved.
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.pending[visit.key]).toMatchObject({ start: '2027-03-17', crew: 'c1' }))
+    await act(async () => {
+      readDone()
+      await done
+    })
+    expect(posts.map((p) => (p.body as { action: string }).action)).toEqual(['move', 'assign'])
+    // After the read: nothing kept over the server's answer.
+    expect(result.current.pending[visit.key]).toBeUndefined()
+    expect(toast.error).toHaveBeenCalledWith('The day saved, but the crew didn’t change: Landscape Crew B is not on this plan')
+    expect(undoToasts[0].message).toBe('Moved to Wed, Mar 17')
   })
 
   it('a drop on a company holiday asks first; Cancel writes nothing', async () => {
@@ -196,7 +220,7 @@ describe('critique 1: optimistic drop, holidays, Best', () => {
   it('dropped on another day than the Best hint: the toast says so', async () => {
     const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), bestOf: () => ({ crew: 'c1', crewName: 'Site Crew A', day: '2027-03-16', free: 8 }), postFn: async () => ok() }))
     await act(async () => void (await result.current.move([{ card: queueCard(), target: { fromDay: null, day: '2027-03-19', crew: 'c1' } }])))
-    expect(undoToasts[0].message).toContain('Best was Tue · Site Crew A')
+    expect(undoToasts[0].note).toContain('Best was Tue · Site Crew A')
   })
 })
 

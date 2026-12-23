@@ -41,23 +41,22 @@ function shiftYmd(ymd: string, days: number): string {
 }
 
 /** The legal public holidays of 5 U.S.C. 6103(a) for one year, named, on their calendar date (`key` stays the same every year). */
-export function federalHolidayList(year: number): Array<{ key: string; name: string; date: string }> {
+/** `fixed` = a set calendar date (moves to its observed weekday when it falls on a weekend); the others are a weekday rule. */
+export function federalHolidayList(year: number): Array<{ key: string; name: string; date: string; fixed: boolean }> {
   return [
-    { key: 'new_year', name: "New Year's Day", date: ymdOf(year, 1, 1) },
-    { key: 'mlk', name: 'Martin Luther King Jr. Day', date: nthWeekday(year, 1, 1, 3) }, // third Monday of January
-    { key: 'presidents', name: "Presidents' Day", date: nthWeekday(year, 2, 1, 3) }, // third Monday of February
-    { key: 'memorial', name: 'Memorial Day', date: nthWeekday(year, 5, 1, -1) }, // last Monday of May
-    { key: 'juneteenth', name: 'Juneteenth', date: ymdOf(year, 6, 19) },
-    { key: 'independence', name: 'Independence Day', date: ymdOf(year, 7, 4) },
-    { key: 'labor', name: 'Labor Day', date: nthWeekday(year, 9, 1, 1) }, // first Monday of September
-    { key: 'columbus', name: 'Columbus Day', date: nthWeekday(year, 10, 1, 2) }, // second Monday of October
-    { key: 'veterans', name: 'Veterans Day', date: ymdOf(year, 11, 11) },
-    { key: 'thanksgiving', name: 'Thanksgiving Day', date: nthWeekday(year, 11, 4, 4) }, // fourth Thursday of November
-    { key: 'christmas', name: 'Christmas Day', date: ymdOf(year, 12, 25) },
+    { key: 'new_year', name: "New Year's Day", date: ymdOf(year, 1, 1), fixed: true },
+    { key: 'mlk', name: 'Martin Luther King Jr. Day', date: nthWeekday(year, 1, 1, 3), fixed: false }, // third Monday of January
+    { key: 'presidents', name: "Presidents' Day", date: nthWeekday(year, 2, 1, 3), fixed: false }, // third Monday of February
+    { key: 'memorial', name: 'Memorial Day', date: nthWeekday(year, 5, 1, -1), fixed: false }, // last Monday of May
+    { key: 'juneteenth', name: 'Juneteenth', date: ymdOf(year, 6, 19), fixed: true },
+    { key: 'independence', name: 'Independence Day', date: ymdOf(year, 7, 4), fixed: true },
+    { key: 'labor', name: 'Labor Day', date: nthWeekday(year, 9, 1, 1), fixed: false }, // first Monday of September
+    { key: 'columbus', name: 'Columbus Day', date: nthWeekday(year, 10, 1, 2), fixed: false }, // second Monday of October
+    { key: 'veterans', name: 'Veterans Day', date: ymdOf(year, 11, 11), fixed: true },
+    { key: 'thanksgiving', name: 'Thanksgiving Day', date: nthWeekday(year, 11, 4, 4), fixed: false }, // fourth Thursday of November
+    { key: 'christmas', name: 'Christmas Day', date: ymdOf(year, 12, 25), fixed: true },
   ]
 }
-
-const FIXED_KEYS = new Set(['new_year', 'juneteenth', 'independence', 'veterans', 'christmas'])
 
 /** A fixed-date holiday's observed day when it falls on a weekend (Sat → Fri before, Sun → Mon after), else null. */
 export function observedDay(date: string): string | null {
@@ -71,7 +70,7 @@ export function federalHolidays(year: number): Set<string> {
   const out = new Set<string>()
   for (const h of federalHolidayList(year)) {
     out.add(h.date)
-    const obs = FIXED_KEYS.has(h.key) ? observedDay(h.date) : null
+    const obs = h.fixed ? observedDay(h.date) : null
     if (obs) out.add(obs)
   }
   return out

@@ -497,5 +497,7 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 /* Schedule: weekends and company holidays (one shade, not mixed with past days); while a card is held, every good day gold,
    every full / refused day red. */
 .sched-cell-off { background-image: repeating-linear-gradient(135deg, rgba(31, 41, 55, 0.045) 0 6px, transparent 6px 12px); }
-.sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-image: linear-gradient(rgba(176, 141, 46, 0.08), rgba(176, 141, 46, 0.08)); }
-.sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.55); background-image: linear-gradient(rgba(180, 35, 24, 0.05), rgba(180, 35, 24, 0.05)); }
+/* Tints use background-color so a weekend / holiday hatch (a background-image) stays visible under them. */
+.sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-color: rgba(176, 141, 46, 0.08); }
+.sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.7); background-color: rgba(180, 35, 24, 0.07); }
+.sched-cell-warn { box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0.75); background-color: rgba(217, 119, 6, 0.08); }

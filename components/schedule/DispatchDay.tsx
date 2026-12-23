@@ -31,11 +31,13 @@ import {
   type MoveItem,
   type ScheduleData,
   bestForCard,
+  isWeekend,
 } from '@/components/schedule/schedule-kit'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
-import { canMoveTo, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard, type DispatchTone } from '@/lib/dispatch'
+import { canMoveTo, crewLoad, dispatchCards, dispatchColumns, NEEDS_CREW, needsCrew, UNASSIGNED, type DispatchCard, type DispatchTone } from '@/lib/dispatch'
 import { dropPreview, trayCards, type BestFit, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
@@ -96,7 +98,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const [notices, setNotices] = React.useState<CustomerNotice[] | null>(null)
   const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
   const bestRef = React.useRef<(card: DispatchCard) => BestFit | null>(() => null)
-  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
+  const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => setTick((t) => t + 1)), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), holidays: data?.holidays, bestOf: (card) => bestRef.current(card), onChange: (card) => setSheet({ card }) })
 
   const go = (next: string) => {
     setDay(next)
@@ -190,7 +192,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           <span className="block break-words text-ui-sm">{c.what}</span>
           {c.customerName && c.customerName !== c.where ? <span className="block break-words text-ui-sm">{c.customerName}</span> : null}
         </Link>
-        <span className={`mt-2 inline-block rounded-full px-2.5 py-1 text-ui-sm font-semibold ${PILL[c.tone]}`}>{moves.saving(c.key) ? 'Saving…' : c.status}</span>
+        {/* The same status rule as Week / Month (lib/dispatch.ts `needsCrew`): no crew on a day = the amber chip. */}
+        {needsCrew(c) && !moves.saving(c.key) ? (
+          <Badge tone="warning" className="mt-2 px-2.5 py-1 font-semibold">{NEEDS_CREW}</Badge>
+        ) : (
+          <span className={`mt-2 inline-block rounded-full px-2.5 py-1 text-ui-sm font-semibold ${PILL[c.tone]}`}>{moves.saving(c.key) ? 'Saving…' : c.status}</span>
+        )}
         {c.note ? <p className="mt-1 text-ui-sm">{c.note}</p> : null}
         {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
@@ -259,7 +266,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                 const isTarget = target?.crew === col.id
                 const good = (p: DropPreview) => p.ok && p.over === 0 && !p.warn
                 const hint = hints?.at.get(col.id)
-                const glow = isTarget ? (good(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (good(hint) ? 'sched-cell-ok' : 'sched-cell-bad') : ''
+                const offDay = Boolean(holiday) || isWeekend(day)
+                const glow = isTarget ? (good(target.preview) ? 'sched-cell-target' : 'sched-cell-over') : hint ? (!good(hint) ? 'sched-cell-bad' : offDay ? 'sched-cell-warn' : 'sched-cell-ok') : ''
                 return (
                   <section
                     key={col.id}
@@ -290,6 +298,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       {col.name}
                       {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </h2>
+                    {lane ? <p className="text-ui-sm text-ink">Has a day, needs a crew</p> : null}
                     {hint && !good(hint) && !isTarget && hint.text ? <p className="text-ui-sm font-semibold text-danger">{hint.text}</p> : null}
                     <FleetDownChip names={fleetDown[col.id]} />
                     <div className={lane ? 'hidden' : ''}>
@@ -333,6 +342,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       ) : null}
 
       <MoveSheet
+        holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}
         fromDay={sheet?.card.start ?? null}
         onOpenRecord={

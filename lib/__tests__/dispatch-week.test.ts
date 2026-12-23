@@ -99,14 +99,14 @@ describe('drop preview against the company crew day', () => {
     expect(dropPreview(v, { fromDay: '2027-03-15', day: '2027-03-15', crew: 'c1' }, on(b), crews, '2027-03-15')).toEqual({ ok: true, over: 2, text: 'Over by 2h' })
     const t = trayCards([{ id: 'q', job_id: 'j', job_number: '26-9', trade: 'grading', customer_name: 'B', address_text: null, job_status: 'sold' }], '2027-03-15', (s) => s)[0]
     expect(dropPreview(v, { fromDay: '2027-03-15', day: '2027-03-16', crew: 'c1' }, on(b), crews, '2027-03-15').text).toBe('Fits · 2h spare')
-    expect(dropPreview(t, { fromDay: null, day: '2027-03-16', crew: 'c1' }, on(b), crews, '2027-03-15', 10).text).toBe('Fits · day full')
+    expect(dropPreview(t, { fromDay: null, day: '2027-03-16', crew: 'c1' }, on(b), crews, '2027-03-15', 10).text).toBe('Fits · fills day')
     expect(dropPreview(t, { fromDay: null, day: '2027-03-15', crew: 'c2' }, on(b), crews, '2027-03-15', 10).text).toBe('Over by 6h')
   })
   it('uses the worst day of a multi-day job and never counts the card twice in its own cell', () => {
     const b = byDayOf([trade({ install_days: 2 }), trade({ id: 'x', assigned_sub_id: 'c2', scheduled_date: '2027-03-17', install_days: 1 })])
     const t = card([trade({ install_days: 2 })], 'wo:t1')
     expect(dropPreview(t, { fromDay: '2027-03-15', day: '2027-03-16', crew: 'c2' }, on(b), crews, '2027-03-15').text).toBe('Over by 8h')
-    expect(dropPreview(t, { fromDay: '2027-03-15', day: '2027-03-16', crew: 'c1' }, on(b), crews, '2027-03-15').text).toBe('Fits · day full')
+    expect(dropPreview(t, { fromDay: '2027-03-15', day: '2027-03-16', crew: 'c1' }, on(b), crews, '2027-03-15').text).toBe('Fits · fills day')
   })
   it('refuses the past, a non-crew, locked work, and calls the same place "Already here"', () => {
     const t = card([trade()], 'wo:t1')
