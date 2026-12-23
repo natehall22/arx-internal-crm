@@ -35,6 +35,20 @@ function seed(claim: Record<string, unknown> = {}, settings: Record<string, unkn
 const actor = { id: 'u1', full_name: 'Sam' }
 beforeEach(() => { mails.length = 0; sendFails = false })
 
+describe('package photos', () => {
+  it('keeps the roof shots when 40+ older siding photos are on a mixed claim', async () => {
+    const db = seed()
+    const photo = (id: string, photo_tag: string, created_at: string) => ({ id, org_id: ORG, job_id: 'j1', photo_tag, filename: id, storage_path: id, mime_type: 'image/jpeg', deleted_at: null, created_at })
+    ;(db.tables.photos as unknown[]).push(
+      ...Array.from({ length: 45 }, (_, i) => photo(`siding-${i}`, 'final_siding_trim', `2026-01-01T00:${String(i).padStart(2, '0')}:00Z`)),
+      photo('roof-slope', 'final_slope_1', '2026-02-01T00:00:00Z'),
+      photo('roof-boots', 'pipe_boots', '2026-02-01T00:01:00Z'),
+    )
+    const p = (await previewPackage(db.client as never, ORG, 'j1', 'Sam'))!
+    expect(p.attachments.filter((a) => a.kind === 'photo').map((a) => a.name).slice(0, 3)).toEqual(['roof-slope', 'roof-boots', 'siding-0'])
+  })
+})
+
 describe('sendPackage', () => {
   it('is refused while the owner switch is off', async () => {
     const db = seed({}, {})

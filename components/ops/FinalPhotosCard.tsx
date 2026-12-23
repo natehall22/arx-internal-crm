@@ -32,8 +32,8 @@ interface FinalPhotosCardProps {
   claimEvidence?: boolean
   /** The company is priced by the roof: only then is a roofing crew offered roof tags. */
   roofing: boolean
-  /** `production_jobs.job_type`: the trade while the job has no crew rows. */
-  jobType?: string | null
+  /** The job has roof work (`loadJobRoofWork`): decides the list while the job has no crew rows. */
+  roofWork: boolean
 }
 
 /** Photos not tied to a crew (uploaded before trades existed, or by ops without picking one). */
@@ -44,7 +44,7 @@ const JOB_LEVEL = 'job'
  * their calendar invite; ops can add or fill gaps here. The 4 required angles
  * are required for each trade — the siding crew shows the siding.
  */
-export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, jobType }: FinalPhotosCardProps) {
+export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [required, setRequired] = useState(true)
@@ -56,7 +56,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
   const [lightboxIndex, setLightboxIndex] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // The list follows the picked crew's trade; a tag the next crew doesn't have falls back to Front.
-  const tagTrade = trades.length > 0 ? (trades.find((t) => t.id === selectedTradeId) ?? trades[0]).trade : jobType
+  const tagTrade = trades.length > 0 ? (trades.find((t) => t.id === selectedTradeId) ?? trades[0]).trade : roofWork ? 'roofing' : null
   const tagOptions = finalPhotoTagsFor(tagTrade, { roofing })
   const uploadTag = tagOptions.some((t) => t.value === selectedTag) ? selectedTag : 'final_front'
 
