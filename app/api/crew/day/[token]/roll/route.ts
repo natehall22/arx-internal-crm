@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
     // Finished work is closed to the crew (lib/crew-link.ts crewAccessClosed): nothing to roll; settled, so the clock stop behind it still goes.
     if (stop.finished) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, alreadyMoved: true }, { status: 409 })
   }
-  const res = await rollWorkOrder(admin, crew.orgId, id, { reason, by: { userId: null, subId: crew.subId }, schedulingUserId: '', onlySubId: crew.subId, expectFrom: from })
+  const res = await rollWorkOrder(admin, crew.orgId, id, { reason, by: { userId: null, subId: crew.subId, crewUserId: crew.userId ?? null }, schedulingUserId: '', onlySubId: crew.subId, expectFrom: from })
   if (!res.ok) return (res.status === 409 ? await replay() : null) ?? NextResponse.json({ error: res.error, ...(res.status === 409 && (await settled()) ? { alreadyMoved: true } : {}) }, { status: res.status })
   if (problem) {
     // Office-only words: the lot / job for a job stop; the customer and address for a visit (read for this crew and the day it was on).

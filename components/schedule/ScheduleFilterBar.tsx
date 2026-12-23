@@ -37,6 +37,8 @@ const chipClass = (on: boolean) =>
  * person's last filter and offers named saved views — both stored in `table_views` (/api/table-views), the same store the
  * DataTable lists use. The rule that applies it is `filterWork` (lib/schedule-filters.ts).
  */
+const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '!', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
+
 export default function ScheduleFilterBar({
   value,
   onChange,
@@ -220,7 +222,8 @@ export default function ScheduleFilterBar({
             const on = value.statuses.includes(st)
             return (
               <button key={st} type="button" aria-pressed={on} aria-label={`Status filter: ${WORK_STATUS_LABELS[st]}`} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
-                <span aria-hidden="true" className="h-3 w-3 rounded-full border border-white/70" style={{ backgroundColor: WORK_STATUS_COLORS[st] }} />
+                {/* A status is a mark, not a color dot (dots are the trades' colors, and Roofing and Scheduled were both blue). */}
+                <span aria-hidden="true" className="w-3 text-center text-ui-sm font-bold" style={{ color: WORK_STATUS_COLORS[st] }}>{STATUS_MARK[st]}</span>
                 {WORK_STATUS_LABELS[st]}
               </button>
             )

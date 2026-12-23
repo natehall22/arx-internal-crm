@@ -2114,7 +2114,7 @@ export async function applyVisitAction(
   orgId: string,
   visitId: string,
   a: VisitAction,
-  by: { userId: string | null; subId: string | null },
+  by: { userId: string | null; subId: string | null; /** The signed-in crew member behind a crew's own change (not pushed about it). */ crewUserId?: string | null },
   opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string; /** The Schedule's Undo: only while the visit is still on this crew (null = no crew), else 409 "Already moved". */ expectSubId?: string | null; /** When Done / Skip was TAPPED (a crew phone tap sent late from its offline queue; already clamped by `resolveTapTime`). Stamps completed_at / skipped_at only. */ tappedAt?: Date } = {}
 ): Promise<VisitActResult> {
   const db = orgDb(admin, orgId)
@@ -2253,11 +2253,11 @@ export async function applyVisitAction(
       console.error('[service-plans] soft wash done step failed', visitId, e)
     }
   }
-  // The crew leads whose today / tomorrow this changed (a person's change only; a crew's own tap or the nightly run has no user).
-  if ((a.action === 'move' || a.action === 'assign') && by.userId) {
+  // Every move / crew change goes through the one notify path, whoever made it (a person, a crew's own roll, the nightly run).
+  if (a.action === 'move' || a.action === 'assign') {
     try {
-      const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-      await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date })
+      const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+      await notifyScheduleChange(admin, orgId, by.userId ?? by.crewUserId ?? null, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date, bySubId: by.userId ? null : (by.subId ?? null) }, opts.now ?? new Date())
     } catch (e) {
       console.error('[service-plans] crew alert failed', visitId, e)
     }
@@ -2267,8 +2267,8 @@ export async function applyVisitAction(
     // Emergency booked for TODAY on a crew: its lead hears now (the crew-lead alert writer, coalesced). Only when the flag turns on.
     if (a.emergency && !timeBefore.emergency && r.scheduled_date === timeToday && r.assigned_sub_id && by.userId) {
       try {
-        const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-        await notifyCrewLeads(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id, fromDay: r.scheduled_date, toCrew: r.assigned_sub_id, toDay: r.scheduled_date, emergency: true }, opts.now ?? new Date())
+        const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+        await notifyScheduleChange(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id, fromDay: r.scheduled_date, toCrew: r.assigned_sub_id, toDay: r.scheduled_date, emergency: true }, opts.now ?? new Date())
       } catch (e) {
         console.error('[service-plans] emergency alert failed', visitId, e)
       }
@@ -2486,9 +2486,14 @@ export async function bulkShiftVisits(
         .in('id', ids.slice(i, i + 200))
         .eq('status', 'scheduled')
         .eq('scheduled_date', day)
-        .select('id')
+        .select('id, assigned_sub_id')
       if (uErr) throw uErr
       moved += (done ?? []).length
+      // A rain shift is a schedule change too: the one notify path, per visit that really moved.
+      const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+      for (const d of (done ?? []) as Array<{ id: string; assigned_sub_id?: string | null }>) {
+        await notifyScheduleChange(admin, orgId, opts.userId ?? null, { workOrderId: d.id, fromCrew: d.assigned_sub_id ?? null, fromDay: day, toCrew: d.assigned_sub_id ?? null, toDay: to }, now)
+      }
       await recordWorkOrderMoves(
         admin,
         orgId,
@@ -2513,7 +2518,7 @@ export function newCrewDayToken(): string {
   return Buffer.from(bytes).toString('base64url')
 }
 
-export type CrewDay = { orgId: string; subId: string; crewName: string }
+export type CrewDay = { orgId: string; subId: string; crewName: string; /** The signed-in crew lead (`me.` link only); a shared crew link has no person. */ userId?: string }
 
 /** `me.<crew uuid>` (MY_DAY_TOKEN_PREFIX, lib/service-plans.ts). */
 const MY_DAY_TOKEN_RE = /^me\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
@@ -2543,7 +2548,7 @@ async function resolveMyDayCrew(admin: SupabaseClient, subId: string): Promise<C
   const { data: sub } = await db.from('sub_contractors').select('id, company_name, active').eq('id', subId).maybeSingle()
   const s = sub as { id: string; company_name: string | null; active: boolean | null } | null
   if (!s || s.active === false) return null
-  return { orgId, subId: s.id, crewName: s.company_name ?? 'Crew' }
+  return { orgId, subId: s.id, crewName: s.company_name ?? 'Crew', userId }
 }
 
 /** Who a crew phone link belongs to, or null (bad or rotated token, or a crew that was turned off). */

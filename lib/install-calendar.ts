@@ -78,6 +78,23 @@ import { DEFAULT_ORG_TRADES, loadOrgTrades, tradeLabel, type Trade } from '@/lib
  */
 export const INSTALL_SEND_UPDATES = 'all' as const
 
+/**
+ * A quiet schedule change (2026-12-23, owner: the crew's CALENDAR always moves; only our own texts / emails wait for
+ * "Send schedule"). The least noise each calendar allows while still moving the guest's copy:
+ *   - Google: `externalOnly`. A Google-calendar guest's event moves with no email; a guest on any other calendar (Outlook,
+ *     iCloud, Yahoo) gets Google's standard updated invite (.ics), which is the only way their copy can move.
+ *   - Outlook (Graph): Microsoft has no "don't notify" on an organizer's change, so the guest gets Outlook's standard
+ *     meeting update / cancellation. Anything but 'none' makes the Outlook client PATCH (never skip), so no stale day.
+ * A demo company or a support session still sends 'none' (calendarSendUpdates): there an Outlook guest event is not moved
+ * and the trade records the sync failure, as before.
+ */
+export const INSTALL_QUIET_SEND_UPDATES = 'externalOnly' as const
+
+/** The sendUpdates for an install write: quiet = INSTALL_QUIET_SEND_UPDATES, else every guest is told. */
+async function installSendUpdates(adminClient: SupabaseClient, orgId: string, quiet: boolean | undefined) {
+  return calendarSendUpdates(adminClient, orgId, quiet ? INSTALL_QUIET_SEND_UPDATES : INSTALL_SEND_UPDATES)
+}
+
 export function installJobPageUrl(jobId: string, appUrl?: string | null): string {
   return `${getAppUrl({ appUrl })}/ops/jobs/${jobId}`
 }
@@ -351,6 +368,8 @@ export type SyncInstallToCalendarParams = {
   orgPhone?: string | null
   orgShortName?: string | null
   appUrl?: string | null
+  /** Schedule changes once crews are told by the batched notices: least-noise update (INSTALL_QUIET_SEND_UPDATES); the guest's calendar still moves. */
+  quiet?: boolean
 }
 
 export type InstallCalendarSyncOutcome = 'synced' | 'no_token' | 'failed'
@@ -452,9 +471,9 @@ export async function syncInstallToCalendar(
         // A PATCH that switches an all-day event to a timed one (1 day → ½ day)
         // is accepted by Google as long as start and end change together, which
         // `buildInstallEvent` always sends.
-        const updated = await client.updateEvent(eventId, event, calendarId, await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
+        const updated = await client.updateEvent(eventId, event, calendarId, await installSendUpdates(adminClient, trade.org_id, params.quiet))
         if (updated?.skipped) {
-          // Outlook cannot update a guest's event without mailing them, and this session must not notify anyone.
+          // Only a demo company / support session ('none'): Outlook cannot update a guest's event without mailing them.
           const message = 'Outlook event not updated: it has guests and invites are turned off here. Update it with invites on.'
           await recordInstallSyncFailure(adminClient, trade, message)
           return { outcome: 'failed', eventId, calendarId: trade.install_calendar_id, error: message }
@@ -474,7 +493,7 @@ export async function syncInstallToCalendar(
       }
     }
     if (!eventId) {
-      const created = await client.createEvent(withoutClearedTimeFields(event), calendarId, await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES))
+      const created = await client.createEvent(withoutClearedTimeFields(event), calendarId, await installSendUpdates(adminClient, trade.org_id, params.quiet))
       eventId = created?.id ?? null
       if (!eventId) {
         const message = 'The calendar accepted the event but returned no id.'
@@ -520,6 +539,7 @@ export async function removeInstallFromCalendar(
   params: {
     trade: Pick<InstallSyncTradeRow, 'id' | 'org_id' | 'install_google_event_id' | 'install_calendar_id'>
     schedulingUserId: string
+    quiet?: boolean
   }
 ): Promise<{ ok: boolean; warning?: string | null; /** The stored event ids were cleared (the event is gone). */ cleared: boolean }> {
   const { trade } = params
@@ -545,8 +565,8 @@ export async function removeInstallFromCalendar(
         trade.install_google_event_id,
         trade.install_calendar_id || defaultCalendarId,
         // The sub is an attendee — cancelling without telling them means a crew
-        // drives to a job that is no longer theirs.
-        await calendarSendUpdates(adminClient, trade.org_id, INSTALL_SEND_UPDATES)
+        // drives to a job that is no longer theirs. Quiet = INSTALL_QUIET_SEND_UPDATES (their copy is still removed).
+        await installSendUpdates(adminClient, trade.org_id, params.quiet)
       )
       if (result && 'skipped' in result) {
         warning = 'The Outlook event has guests and invites are turned off here, so it was not removed from the calendar.'

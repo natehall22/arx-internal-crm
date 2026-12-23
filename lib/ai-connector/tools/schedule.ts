@@ -292,7 +292,7 @@ async function jobCrewGate(ctx: ToolContext, a: JobCrewArgs) {
 export const scheduleJobCrew = writeTool({
   name: 'schedule_job_crew',
   title: 'Schedule a crew for a job',
-  description: 'Puts one crew work item of a job (one per trade — ids are the "crews" of get_job_summary) on a crew\'s day: sets or moves its day, changes its crew, or its length (0.5, 1, 1.5 or 2 days). Same as Jobs → Schedule in the CRM. The crew gets a calendar invite email from the company calendar, and the preview says so. Leave date out to change only the crew.',
+  description: 'Puts one crew work item of a job (one per trade — ids are the "crews" of get_job_summary) on a crew\'s day: sets or moves its day, changes its crew, or its length (0.5, 1, 1.5 or 2 days). Same as Jobs → Schedule in the CRM. Nobody is emailed or texted: crews with the app get one push after a few minutes, others are told when someone taps Send schedule on the Schedule. Leave date out to change only the crew.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -311,12 +311,8 @@ export const scheduleJobCrew = writeTool({
     async prepare(ctx, a): Promise<ChangePreview> {
       const g = await jobCrewGate(ctx, a)
       const warnings: string[] = []
-      warnings.push(
-        g.crew.schedulingEmail
-          ? `${g.crew.name} WILL get a calendar invite email from the company's install calendar (when that calendar is connected).`
-          : `${g.crew.name} has no scheduling email on file, so no invite is emailed; the event still goes on the company's install calendar when it is connected.`
-      )
-      if (g.crewChanged && g.oldCrew) warnings.push(`${g.oldCrew} is taken off this work and its calendar invite (the calendar tells them if they were invited), and their crew photo link stops working.`)
+      warnings.push(`Nobody is emailed or texted now. If ${g.crew.name} uses the app they get a push in a few minutes; if not, tap Send schedule on the Schedule to tell them.`)
+      if (g.crewChanged && g.oldCrew) warnings.push(`${g.oldCrew} is taken off this work and its calendar invite (no email goes out), and their crew photo link stops working.`)
       if (g.crewChanged || !g.trade.crew_link_token) warnings.push(`A new crew photo link is made for ${g.crew.name}.`)
       warnings.push('The job\'s install date and status follow its crew schedule (a sold job moves to Scheduled).')
       if (g.dayChanged && g.trade.scheduled_date) warnings.push('The move is kept in the job\'s change history.')
@@ -345,7 +341,8 @@ export const scheduleJobCrew = writeTool({
       )
       if (res.status !== 200) throw new ToolError(res.status === 404 ? 'not_found' : res.status === 403 ? 'denied' : 'bad_input', String(res.body.error ?? 'Could not schedule the crew'), `assign_${res.status}`)
       const cal = res.body.calendar
-      const calWords = cal === 'synced' ? (res.body.subNotified ? 'calendar invite sent to the crew' : 'calendar event updated (no crew email on file)') : 'the calendar was not updated — check the job'
+      // 'pending' = the crew's calendar is batched (lib/schedule-calendar-batch.ts) and updates after the company's quiet delay.
+      const calWords = cal === 'pending' ? 'their calendar will update in a moment' : cal === 'synced' || cal === 'none' ? 'nobody was emailed' : 'the calendar was not updated — check the job'
       return { summary: `${g.label} scheduled with ${g.crew.name} on ${dayWords(g.day)}; ${calWords}.`, links: [link('Open the job', `/ops/jobs/${g.job.id}`)], recordIds: [g.job.id, g.trade.id, g.crew.id] }
     },
   },

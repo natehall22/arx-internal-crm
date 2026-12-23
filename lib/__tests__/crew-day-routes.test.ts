@@ -123,7 +123,7 @@ describe('resolveCrewDay: me.<crew> for a signed-in lead', () => {
 
   it("the lead resolves their own crew, in their own company, without touching crew links", async () => {
     signedIn(LEAD)
-    expect(await resolveCrewDay(fake() as never, me(CREW))).toEqual({ orgId: ORG, subId: CREW, crewName: 'Crew One' })
+    expect(await resolveCrewDay(fake() as never, me(CREW))).toEqual({ orgId: ORG, subId: CREW, crewName: 'Crew One', userId: LEAD })
     expect(touched).not.toContain('crew_day_links')
   })
   it('a member who is not lead, a lead of another crew, and a lead in another company are refused', async () => {

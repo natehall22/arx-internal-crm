@@ -30,13 +30,15 @@ type Props = {
   canViewBilling: boolean
   /** Job checklists on (decided on the server): a Checklist tab between Overview and Money. */
   checklists?: boolean
+  /** The Schedule's "Change day, length or crew", above the job's facts. */
+  schedule?: React.ReactNode
 }
 
-export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling, checklists = false }: Props) {
+export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling, checklists = false, schedule }: Props) {
   const status = job ? JOB_STATUS_CONFIG[job.status] : null
   const tabs = job
     ? [
-        { value: 'overview', label: 'Overview', content: <Overview job={job} ownerName={ownerName} /> },
+        { value: 'overview', label: 'Overview', content: <Overview job={job} ownerName={ownerName} schedule={schedule} /> },
         ...(checklists ? [{ value: 'checklist', label: 'Checklist', content: <JobChecklistTab key={job.id} jobId={job.id} /> }] : []),
         ...(canViewCosts || canViewBilling ? [{ value: 'money', label: 'Money', content: <Money key={job.id} job={job} canViewCosts={canViewCosts} canViewBilling={canViewBilling} /> }] : []),
         { value: 'history', label: 'History', content: <JobHistoryList key={job.id} jobId={job.id} /> },
@@ -65,10 +67,11 @@ export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard,
 /** The id comes from the address: keep it from breaking the selector. */
 const CSS_ESCAPE = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, '')
 
-function Overview({ job, ownerName }: { job: OpsBoardJob; ownerName?: string | null }) {
+function Overview({ job, ownerName, schedule }: { job: OpsBoardJob; ownerName?: string | null; schedule?: React.ReactNode }) {
   const scope = handoffPreviewForJobBoard(job.project ?? null)
   return (
     <div className="flex flex-col gap-3">
+      {schedule}
       <div className="grid grid-cols-2 gap-3">
         <PanelFact label="Crew">{job.assigned_crew?.name || job.assigned_sub?.company_name || 'Not assigned'}</PanelFact>
         <PanelFact label="Scheduled">{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>

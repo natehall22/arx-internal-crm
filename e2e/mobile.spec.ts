@@ -6,6 +6,35 @@ import { harnessProfile } from './team-fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
+/** A day N days from now, as the Schedule labels it ("Fri, Dec 25") and as YYYY-MM-DD (local, like the harness's today). */
+const dayIn = (n: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return d
+}
+const ymdIn = (n: number) => { const d = dayIn(n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const dayLabelIn = (n: number) => dayIn(n).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+
+/** The install schedule as a tiny server: assign really books the card, so the board's re-read agrees. `hold` keeps the save out until release(). */
+async function statefulBoard(p: Page, opts: { hold?: boolean; holidays?: Record<string, string> } = {}) {
+  const board = JSON.parse(JSON.stringify(HARNESS_INSTALL_SCHEDULE)) as typeof HARNESS_INSTALL_SCHEDULE & { scheduled: Array<Record<string, unknown>>; unscheduled: Array<Record<string, unknown>>; holidays?: Record<string, string> }
+  board.holidays = opts.holidays ?? {}
+  let release: () => void = () => undefined
+  const held = opts.hold ? new Promise<void>((r) => (release = r)) : Promise.resolve()
+  await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json(board)))
+  await p.route('**/api/ops/install-schedule/assign', async (route) => {
+    const b = route.request().postDataJSON() as { workOrderId: string; subId: string | null; scheduledDate: string; installDays?: number }
+    await held
+    const q = board.unscheduled.find((u) => u.id === b.workOrderId)
+    if (q) {
+      board.unscheduled = board.unscheduled.filter((u) => u !== q)
+      board.scheduled.push({ ...q, scheduled_date: b.scheduledDate, scheduled_time_start: null, install_days: b.installDays ?? 1, assigned_sub_id: b.subId, status: 'scheduled' })
+    }
+    return route.fulfill(json({ calendar: 'pending', quiet: true }))
+  })
+  return { board, release: () => release() }
+}
+
 async function mockApi(page: Page) {
   await page.route('**/api/me/effective-permissions', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ role: 'owner', fullAccess: true, permissions: [], org: { name: 'Summit Lawn Care', logoHref: null, logoDarkHref: null } }) }))
   // Any direct Supabase call from a component (browser client) gets an empty answer.
@@ -585,8 +614,11 @@ const SCREENS: Screen[] = [
       }
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
-  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned',
+  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned', mock: async (p) => {
+      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12' }] }] })))
+    },
     states: [
+      { name: 'send-schedule', run: async (p) => { await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('text=Moved: Golden · Lot 18') } },
       // Phone: no drag. Not assigned opens as a sheet; "Move…" opens the day + crew sheet with each crew's room that day.
       { name: 'tray-sheet', run: async (p) => { await p.getByRole('button', { name: /^Not assigned/ }).click(); await p.waitForSelector('[role=dialog] >> text=26-0044') } },
       { name: 'move-sheet', run: async (p) => { await p.getByRole('button', { name: /^Move .*…$/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Crew') } },
@@ -594,7 +626,66 @@ const SCREENS: Screen[] = [
   { name: 'ops-schedule-readonly', path: '/dev-harness/ops-schedule-readonly', ready: 'text=Not assigned',
     states: [{ name: 'no-moves', run: async (p) => { if ((await p.getByRole('button', { name: /^Move .*…$/ }).count()) !== 0) throw new Error('read-only must not move') } }] },
   { name: 'schedule-month', path: '/dev-harness/schedule-month', ready: 'text=Not assigned',
-    states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } }] },
+    states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } },
+      // Review 2026-12-23 ("booked Fri 25" not on the 25th): a booking lands on the day it says, after the board reads again.
+      { name: 'booked-lands-on-its-day', run: async (p) => {
+        await statefulBoard(p)
+        await p.getByRole('button', { name: 'Next month' }).click()
+        await p.getByRole('button', { name: 'Previous month' }).click()
+        await p.getByRole('button', { name: /^Not assigned/ }).click()
+        await p.getByRole('button', { name: /^Move 88 Oak Lane/ }).first().click()
+        const dayBtn = p.locator('[role=dialog] fieldset').first().locator('button').nth(2)
+        const [wd, md] = (await dayBtn.locator('span').allInnerTexts()).map((t) => t.trim())
+        const cell = p.locator(`button[aria-label^="${wd}, ${md}: "]`).first()
+        const count = async () => Number(/: (\d+) item/.exec((await cell.getAttribute('aria-label')) ?? '')?.[1] ?? NaN)
+        const before = await count()
+        await dayBtn.click()
+        await p.locator('[role=dialog]').getByRole('radio', { name: /Hernandez/ }).click()
+        await p.locator('[role=dialog]').getByRole('button', { name: /^Book / }).click()
+        await p.waitForSelector('[role=dialog]', { state: 'detached' })
+        await p.waitForFunction(([label, n]) => document.querySelector(`button[aria-label^="${label}: ${n} item"]`), [`${wd}, ${md}`, before + 1] as const, { timeout: 10_000 })
+      } },
+      // Critique 1 blocker: a DRAG from Not assigned shows on the day at once (while the save is still out) and leaves the panel;
+      // it stays after the save. Desktop width on the phone device (drag is a desktop gesture).
+      { name: 'drag-drop-shows-at-once', run: async (p) => {
+        const board = await statefulBoard(p, { hold: true })
+        const phone = p.viewportSize()
+        await p.setViewportSize({ width: 1366, height: 900 })
+        await p.waitForSelector('aside[aria-label="Not assigned"] [data-card]')
+        const label = dayLabelIn(3)
+        const cell = p.locator(`button[aria-label^="${label}: "]`).first()
+        const card = p.locator('aside[aria-label="Not assigned"] [data-card]').first()
+        const key = await card.getAttribute('data-card')
+        await card.dragTo(cell)
+        // While the save is still out: on the day, gone from Not assigned, badge counts down.
+        await p.waitForSelector(`[data-bar="${key}"]`, { timeout: 5_000 })
+        if (await p.locator(`aside[aria-label="Not assigned"] [data-card="${key}"]`).count()) throw new Error('still in Not assigned while saving')
+        await p.waitForSelector('text=Everything’s on the schedule')
+        board.release()
+        await p.waitForSelector('text=Hernandez Roofing and Exteriors LLC · Bill Cox')
+        await p.waitForTimeout(500)
+        if (!(await p.locator(`[data-bar="${key}"]`).count())) throw new Error('bounced back after the save')
+        if (await p.locator(`aside[aria-label="Not assigned"] [data-card="${key}"]`).count()) throw new Error('back in Not assigned after the save')
+        // The page checks below (tap targets, sideways scroll) are the phone standard: back to the phone's size.
+        if (phone) await p.setViewportSize(phone)
+      } },
+      // Critique 1: a drop on a company holiday asks first ("Book Bill Cox on Founders Day?"), Book books it.
+      { name: 'holiday-confirm', run: async (p) => {
+        const label = dayLabelIn(3)
+        await statefulBoard(p, { holidays: { [ymdIn(3)]: 'Founders Day' } })
+        await p.getByRole('button', { name: 'Next month' }).click()
+        await p.getByRole('button', { name: 'Previous month' }).click()
+        await p.waitForSelector(`button[aria-label^="${label}: "][aria-label$="Founders Day"]`)
+        await p.getByRole('button', { name: /^Not assigned/ }).click()
+        await p.getByRole('button', { name: /^Move 88 Oak Lane/ }).first().click()
+        const [wd, md] = label.split(', ')
+        await p.locator('[role=dialog] fieldset').first().locator('button', { hasText: md }).filter({ hasText: wd }).click()
+        await p.locator('[role=dialog]').getByRole('radio', { name: /Hernandez/ }).click()
+        await p.locator('[role=dialog]').getByRole('button', { name: /^Book / }).click()
+        await p.waitForSelector('text=on Founders Day?')
+        await p.getByRole('button', { name: 'Book', exact: true }).click()
+        await p.waitForSelector(`button[aria-label^="${label}: 1 item"]`, { timeout: 10_000 })
+      } }] },
   { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
     states: [{ name: 'ticker', run: async (p) => {
       // Four tiles; the three partner counts open a list scope, and the scope buttons (now with Opening soon) wrap instead of scrolling sideways.
@@ -983,7 +1074,9 @@ const SCREENS: Screen[] = [
   },
     states: [
       { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: 'Move to crew…' }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
-      { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
+      // Phone: a tap on a card opens the "Move to…" sheet; the job itself is one more tap.
+      { name: 'move-sheet', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=Landscape Crew B') } },
+      { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.getByRole('button', { name: 'Open job' }).click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
     ] },
   { name: 'all-work', path: '/dev-harness/all-work', ready: 'button[aria-label^="Tue, Nov 10: 3 items"]', mock: async (p) => {
     await p.route('**/api/ops/all-work*', (route) => route.fulfill(json(HARNESS_ALL_WORK)))
@@ -3404,3 +3497,22 @@ test('+ Task beside Send on a note: full-size, fits, opens the same sheet with t
   await page.screenshot({ path: `test-results/task-from-note-${test.info().project.name}.png` })
   await expectNoSidewaysScroll(page)
 })
+
+for (const width of [1280, 1440])
+  for (const count of [5, 8])
+    test(`dispatch day at ${width}px shows all ${count} crews beside Not assigned`, async ({ page }) => {
+      await mockApi(page)
+      const subs = Array.from({ length: count }, (_, i) => ({ id: `s${i}`, company_name: `Carolina Siding Crew ${i + 1}` }))
+      await page.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json({ subs, scheduled: [], unscheduled: [{ id: 'q', job_id: 'j-q', job_number: '26-0022', trade: 'siding', customer_name: 'Pat Lee', address_text: null, job_status: 'sold' }], orgTrades: [] })))
+      await page.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [] })))
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/dev-harness/dispatch')
+      const columns = page.locator('section[data-column]')
+      await expect(columns).toHaveCount(count + 1)
+      const tray = (await page.getByPlaceholder('Search trade, builder, town').boundingBox())!
+      for (const box of await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number; width: number }))) {
+        expect(box.left).toBeGreaterThanOrEqual(0)
+        expect(box.right).toBeLessThan(tray.x)
+        expect(box.width).toBeGreaterThanOrEqual(200)
+      }
+    })

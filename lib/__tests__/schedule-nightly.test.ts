@@ -204,6 +204,9 @@ describe('auto-roll', () => {
       const db = seed({ work_orders: [trade('w1', { install_google_event_id: 'ev-old' })] })
       expect(await run(db)).toMatchObject({ rolled: 1, failed: 0 })
       expect(db.tables.work_orders[0].scheduled_date).toBe('2026-11-16')
+      // The calendar write is batched (lib/schedule-calendar-batch.ts); a failure there leaves the same note.
+      getCalendarClient.mockRejectedValueOnce(new Error('calendar down'))
+      await (await import('@/lib/schedule-calendar-batch')).flushScheduleCalendars(db.client, ORG, new Date(SAT_1AM.getTime() + 3 * 60_000))
       expect(JSON.stringify(db.tables)).toContain('Calendar invite still shows the old day')
     })
 

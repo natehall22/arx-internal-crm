@@ -39,7 +39,7 @@ it('Move to crew posts once to the assign route', async () => {
   fireEvent.click(target)
   fireEvent.click(target)
   await waitFor(() => expect(calls.filter((c) => c.url === '/api/ops/install-schedule/assign')).toHaveLength(1))
-  expect(JSON.parse(calls.find((c) => c.url.endsWith('/assign'))!.body!)).toEqual({ workOrderId: 't1', subId: 'c2' })
+  expect(JSON.parse(calls.find((c) => c.url.endsWith('/assign'))!.body!)).toEqual({ workOrderId: 't1', subId: 'c2', expect: { scheduledDate: '2027-03-13', subId: 'c1' } })
 })
 
 it('a refused move puts the card back', async () => {
@@ -92,7 +92,7 @@ it('moving a visit posts the assign action to the visit route', async () => {
   fireEvent.dragStart(document.querySelector('[data-card="visit:v1"]')!, { dataTransfer: { setData: () => {} } })
   fireEvent.drop(column('Crew Two'))
   await waitFor(() => expect(calls.some((c) => c.url === '/api/ops/visits/v1')).toBe(true))
-  expect(JSON.parse(calls.find((c) => c.url === '/api/ops/visits/v1')!.body!)).toEqual({ action: 'assign', subId: 'c2' })
+  expect(JSON.parse(calls.find((c) => c.url === '/api/ops/visits/v1')!.body!)).toEqual({ action: 'assign', subId: 'c2', expect: { date: '2027-03-13', subId: 'c1' } })
 })
 
 it('a failed visits read still shows the job crews, with a notice; free time follows the company crew day', async () => {

@@ -24,7 +24,7 @@ export async function rollWorkOrder(
   workOrderId: string,
   o: {
     reason: RollReason | null
-    by: { userId: string | null; subId: string | null }
+    by: { userId: string | null; subId: string | null; crewUserId?: string | null }
     /** Staff user whose calendar connection the trade invite falls back to ('' = rely on the company's nominated account). */
     schedulingUserId: string
     onlySubId?: string
@@ -62,7 +62,7 @@ export async function rollWorkOrder(
     if (!res.ok) return { ok: false, status: res.status === 503 ? 500 : res.status, error: res.error }
   } else {
     if (!wo.assigned_sub_id) return { ok: false, status: 409, error: 'Only scheduled work can be rolled' }
-    const res = await assignInstallTrade(admin, { orgId, schedulingUserId: o.schedulingUserId, by: o.by }, { workOrderId: wo.id, subId: wo.assigned_sub_id, scheduledDate: to, reason: o.reason, kind: moveKind, expect: { scheduledDate: from } })
+    const res = await assignInstallTrade(admin, { orgId, schedulingUserId: o.schedulingUserId, by: o.by, now }, { workOrderId: wo.id, subId: wo.assigned_sub_id, scheduledDate: to, reason: o.reason, kind: moveKind, expect: { scheduledDate: from } })
     if (res.status !== 200) return { ok: false, status: res.status === 404 ? 404 : res.status === 400 ? 400 : res.status === 409 ? 409 : 500, error: String(res.body.error ?? 'Could not roll') }
   }
   const rolls = (await loadWorkOrderRollCounts(admin, orgId, [wo.id])).get(wo.id) ?? 0

@@ -1,3 +1,6 @@
+import { companyHolidays } from '@/lib/company-holidays'
+import { crewSendEmail } from '@/lib/email-address'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
@@ -6,7 +9,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { parseScheduleWindow } from '@/lib/schedule-window'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
-import { installDaysOrDefault } from '@/lib/job-trades'
+import { installDaysOrDefault, parseInstallDays } from '@/lib/job-trades'
 import { loadOrgTrades, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
 import { ensureJobTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
@@ -147,7 +150,7 @@ export async function GET(request: Request) {
   const [subsRes, scheduledRes, openTradesRes] = await Promise.all([
     adminClient
       .from('sub_contractors')
-      .select('id, company_name, services, scheduling_email, phone')
+      .select('id, company_name, services, scheduling_email, email, phone')
       .eq('org_id', orgId)
       .eq('active', true)
       .order('company_name'),
@@ -256,9 +259,15 @@ export async function GET(request: Request) {
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         sold_at: job.sale_date ?? job.created_at,
+        install_days: parseInstallDays(t.install_days),
       },
     ]
   })
 
-  return NextResponse.json({ subs: subsRes.data ?? [], scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled })
+  // Company holidays in the window (shaded on the boards; a drop on one asks first). Settings unreadable = the federal defaults.
+  const { holidays: holidaySettings } = await loadCrewDaySettings(adminClient, orgId)
+  const holidays = companyHolidays(holidaySettings, start, end)
+  // `can_email` = "Send schedule" has an address (its own rule, `crewSendEmail`); the general address itself is not sent.
+  const subs = ((subsRes.data ?? []) as Array<{ email?: string | null; scheduling_email?: string | null }>).map(({ email, ...s }) => ({ ...s, can_email: crewSendEmail({ ...s, email }) !== null }))
+  return NextResponse.json({ subs, scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled, holidays })
 }

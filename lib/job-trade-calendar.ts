@@ -89,7 +89,7 @@ function toSyncRow(trade: JobTradeRow, job: TradeJobRow): InstallSyncTradeRow {
 /** Create/patch the trade's Google event. Returns whether the sub is actually a guest on it. */
 export async function syncTradeCalendar(
   admin: SupabaseClient,
-  params: { trade: JobTradeRow; job: TradeJobRow; schedulingUserId: string }
+  params: { trade: JobTradeRow; job: TradeJobRow; schedulingUserId: string; /** Update the event without emailing anyone. */ quiet?: boolean }
 ): Promise<InstallCalendarSyncResult & { subNotified: boolean; subHasSchedulingEmail: boolean }> {
   const { trade, job } = params
   const orgId = trade.org_id
@@ -131,6 +131,7 @@ export async function syncTradeCalendar(
     orgPhone: brand.phone,
     orgShortName: brand.shortName,
     schedulingUserId: params.schedulingUserId,
+    quiet: params.quiet,
   })
 
   return {
@@ -140,7 +141,7 @@ export async function syncTradeCalendar(
      * notifies nobody — Google only emails guests, and a sub with no
      * `scheduling_email` on file is not a guest.
      */
-    subNotified: result.outcome === 'synced' && Boolean(schedulingEmail),
+    subNotified: !params.quiet && result.outcome === 'synced' && Boolean(schedulingEmail),
     subHasSchedulingEmail: Boolean(schedulingEmail),
   }
 }
