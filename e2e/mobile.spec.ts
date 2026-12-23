@@ -278,7 +278,31 @@ const SCREENS: Screen[] = [
     mock: async (p) => {
       const u = (id: string, name: string, email: string, extra: object = {}) => ({ id, full_name: name, email, role: 'sales_rep', active: true, custom_role: null, manager: { full_name: 'Morgan Reyes', email: 'morgan@example.com' }, team: { name: 'Fl Team' }, region: { name: 'Charlotte' }, dashboard_view: 'sales', ...extra })
       await p.route('**/api/admin/users', (route) => route.fulfill(json({ users: [u('u1', 'Long Name Teammate', 'a.very.long.email.address.for.testing@arxroofingandexteriors.example.com'), u('u2', 'Alex Setter', 'alex@example.com', { active: false, team: null, region: null, manager: null })], teams: [], regions: [], customRoles: [], permissions: [], permissionPresets: [], categories: [], canLimitCategories: false })))
-    } },
+    },
+    states: [
+      { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('alex@'); await p.getByText('1 of 2 users', { exact: true }).waitFor() } },
+      { name: 'clear-returns-to-org', run: async (p) => {
+        const org = p.getByRole('button', { name: 'Org', exact: true })
+        const box = p.getByRole('searchbox')
+        await org.click()
+        for (const clear of [() => p.getByRole('button', { name: 'Clear search', exact: true }).click(), () => box.press('Escape')]) {
+          await box.fill('alex')
+          await p.getByText('Showing matches as a list.').waitFor()
+          if (await org.getAttribute('aria-pressed') !== 'false') throw new Error('List must be the selected view while searching')
+          const x = await p.getByRole('button', { name: 'Clear search', exact: true }).boundingBox()
+          if (!x || x.width < 44 || x.height < 44) throw new Error(`clear button must be 44px, got ${x?.width}x${x?.height}`)
+          await clear()
+          await p.getByText('Showing matches as a list.').waitFor({ state: 'detached' })
+          if (await box.inputValue() !== '') throw new Error('the search must be empty')
+          if (!await box.evaluate((el) => el === document.activeElement)) throw new Error('focus must stay in the search box')
+          if (await org.getAttribute('aria-pressed') !== 'true') throw new Error('clearing the search must return to Org')
+        }
+        await box.fill('alex')
+        await org.click()
+        if (await box.inputValue() !== '' || await org.getAttribute('aria-pressed') !== 'true') throw new Error('Org clears the search and opens Org')
+      } },
+      { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No users match'); await p.getByRole('button', { name: 'Clear search & filters' }).click(); await p.getByText('2 users', { exact: true }).waitFor() } },
+      ] },
   // Print tasks: a dropdown change applies at once (no Show button), and the address, title and rows follow it.
   { name: 'print-tasks', path: '/dev-harness/print-tasks?who=all', ready: 'text=Tasks — Everyone',
     states: [
