@@ -179,8 +179,8 @@ function BarList({ lb }: { lb: LeaderboardData }) {
       ) : (
         <ul className="mt-3 space-y-3">
           {lb.rows.map((r) => (
-            <li key={r.id} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3">
-              <span className="text-sm font-medium text-ink truncate">{r.name}</span>
+            <li key={r.id} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3">
+              <span className="text-sm font-medium text-ink">{r.name}</span>
               <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} className="h-2" />
               <span className="text-sm font-semibold text-ink tabular-nums text-right min-w-[2.5rem]"><CountTo value={r.values[0] ?? null} format={format} /></span>
             </li>

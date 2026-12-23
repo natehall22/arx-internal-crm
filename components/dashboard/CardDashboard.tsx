@@ -44,7 +44,8 @@ export function tickerTile(t: TileData): StatTile {
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
     icon: t.display === 'money' ? 'money' : 'count',
     // The same short names as Today, so half a phone never cuts a label off.
-    ...(SHORT_LABELS[t.key] ? { shortLabel: SHORT_LABELS[t.key] } : {}),
+    // Not the ones that name a period ("Sold · mo") once the page's dates replaced it (the label then has no period words).
+    ...(SHORT_LABELS[t.key] && (!SHORT_LABELS[t.key].includes(' · ') || /this (week|month)|7 days/i.test(t.label)) ? { shortLabel: SHORT_LABELS[t.key] } : {}),
     ...(t.spark ? { spark: t.spark } : {}),
     ...(t.previous !== undefined && t.value !== null ? { compare: { current: t.value, previous: t.previous, vs: t.vs ?? '' } } : {}),
     // "Nothing to measure yet" is said in words, never a lone dash (a failed read has no `unavailable` and stays a dash).
