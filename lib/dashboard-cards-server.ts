@@ -51,6 +51,7 @@ import {
   type DashboardRole,
   type DashboardRoleSettings,
 } from '@/lib/dashboard-roles'
+import { readTodaySettings } from '@/lib/today-cards'
 import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { setUserPref } from '@/lib/user-prefs'
 import { categoryScopeOf } from '@/lib/category-scope'
@@ -271,7 +272,7 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
 
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean; /** Only these tiles read a trend line (Today's four); left out = every one that can. */ sparks?: ReadonlySet<string> }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
@@ -336,7 +337,7 @@ export async function loadDashboardCardData(
     runSpec: async (spec) => runReport(admin, await reportCtx(), spec),
     roleSettings: args.roleSettings,
     lastWeekSoFar: () => previousSpan(now, win.timeZone, 'sales', 'week'),
-    compare: args.compare, charts: args.charts,
+    compare: args.compare, charts: args.charts, sparks: args.sparks,
   }
   // The books cards (collected this week): money:record is enough, so the report runs with the money fence open for THIS card
   // only (it reads one collected total, never cost, profit or pay) and over the company, not the viewer's own deals.
@@ -356,7 +357,7 @@ export async function loadDashboardCardData(
         const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
         const prevP = span ? runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null }) : null
         // The sparkline: the same spec, scope and money fence by the company's day over the last eight weeks, read alongside.
-        const sparkP = args.compare && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        const sparkP = args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
           ? weeklySpark(ctx, src.spec).catch((e) => { console.error('dashboard card: weekly line failed', card.key, e); return undefined })
           : null
         const r = await runCard(ctx, src)
@@ -586,7 +587,7 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
     const def = dashboardCardByKey(k)
     if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard' })
     else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section })
-    else { const c = byKey.get(k); if (c) cards.push(c) }
+    else { const c = byKey.get(k); if (c) cards.push(c.kind === 'tile' && c.history ? { ...c, target: readTodaySettings(orgSettings).marginTarget } : c) }
   }
   const classicSections = cards.flatMap((c) => (c.kind === 'classic' ? [c.section] : []))
   const offered = DASHBOARD_CARDS.filter((c) => allowed.has(c.key)).map((c) => ({ key: c.key, label: c.label, description: c.description }))

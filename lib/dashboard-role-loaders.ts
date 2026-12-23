@@ -73,6 +73,8 @@ export type RoleCtx = {
   /** Also draw trend lines (home screens) / the dashboard's deeper charts. */
   compare?: boolean
   charts?: boolean
+  /** The tiles that draw a trend line (Today's four); left out = every one that can. */
+  sparks?: ReadonlySet<string>
   /** Visits sitting on today in the company's zone, no access notes, narrowed to the viewer's crews unless they are owner / office. */
   visitsToday: () => Promise<VisitView[]>
   plans: () => Promise<PlansLoad>
@@ -435,14 +437,16 @@ function unsignedQuotes(ctx: RoleCtx): ReturnType<typeof listUnsignedProposals> 
 /** This week's and the same days last week's period rows, read once per page (several week cards share them). */
 const weekRowsRead = new WeakMap<RoleCtx, Promise<{ cur: Awaited<ReturnType<typeof fetchPeriodMetricRows>>; prev: Awaited<ReturnType<typeof fetchPeriodMetricRows>> | null }>>()
 const NO_ROWS: PeriodMetricRows = { doors: [], sets: [], sits: [], sales: [], calendar: [] }
-const eightWeekRead = new WeakMap<RoleCtx, Promise<PeriodMetricRows>>()
-/** The last eight weeks of the board's rows, read once, only for a week card that draws a line. */
-function eightWeekRows(ctx: RoleCtx) {
-  let p = eightWeekRead.get(ctx)
+const eightWeekRead = new WeakMap<RoleCtx, Map<keyof PeriodMetricRows, Promise<PeriodMetricRows>>>()
+/** The last eight weeks of ONE of the board's lists (never the doors: no week card counts them), read once, only for a card that draws a line. */
+function eightWeekRows(ctx: RoleCtx, list: keyof PeriodMetricRows) {
+  const reads = eightWeekRead.get(ctx) ?? new Map<keyof PeriodMetricRows, Promise<PeriodMetricRows>>()
+  eightWeekRead.set(ctx, reads)
+  let p = reads.get(list)
   if (!p) {
     const from = zonedInstant(addDaysYmd(ctx.win.today, -(SPARK_WEEKS * 7 - 1)), '00:00', ctx.win.timeZone).toISOString()
-    p = fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: from, endIso: ctx.win.todayToIso })
-    eightWeekRead.set(ctx, p)
+    p = fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: from, endIso: ctx.win.todayToIso, only: [list] })
+    reads.set(list, p)
   }
   return p
 }
@@ -509,8 +513,8 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     const value = summarizePeriodRows(cur, scope, opts)[metric]
     const previous = prev ? summarizePeriodRows(prev, scope, opts)[metric] : null
     // Today's line: the same count for each of the last eight weeks (the dashboard's grid tiles draw none, so it reads none).
-    const spark = ctx.compare && !ctx.charts
-      ? await eightWeekRows(ctx).then((rows) => weeklySeries(Array.from({ length: SPARK_WEEKS }, (_, ago) => {
+    const spark = ctx.compare && !ctx.charts && (!ctx.sparks || ctx.sparks.has(card.key))
+      ? await eightWeekRows(ctx, metric === 'inspectionsSet' ? 'sets' : metric).then((rows) => weeklySeries(Array.from({ length: SPARK_WEEKS }, (_, ago) => {
           const day = addDaysYmd(ctx.win.today, -7 * ago)
           return { day, value: summarizePeriodRows(rowsBetween(rows, addDaysYmd(day, -6), day, ctx.win.timeZone), scope, opts)[metric] }
         }), ctx.win.today), (e) => { console.error('dashboard: eight weeks failed', e); return undefined })

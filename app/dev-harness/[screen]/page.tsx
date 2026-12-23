@@ -350,7 +350,7 @@ const HARNESS_PORTAL_HOME = {
   messages: [{ id: 'm1', fromCustomer: false, body: 'See you Tuesday!', date: '2026-11-09T12:00:00Z' }],
 }
 
-const HARNESS_LOGO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96"><rect width="360" height="96" fill="#ffffff"/><path d="M12 8l32 12v28c0 20-14 34-32 40C-6 82-20 68-20 48V20z" transform="translate(20 0) scale(.8)" fill="#b8892b"/><text x="80" y="42" font-family="Arial" font-weight="700" font-size="28" fill="#2c2c2a">PRECISION</text><text x="80" y="72" font-family="Arial" font-size="18" fill="#2c2c2a">MAINTENANCE</text></svg>')}`
+const HARNESS_LOGO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="96" viewBox="0 0 300 96"><rect width="300" height="96" fill="#ffffff"/><path d="M12 8l32 12v28c0 20-14 34-32 40C-6 82-20 68-20 48V20z" transform="translate(20 0) scale(.8)" fill="#b8892b"/><text x="80" y="42" font-family="Arial" font-weight="700" font-size="28" fill="#2c2c2a">PRECISION</text><text x="80" y="72" font-family="Arial" font-size="18" fill="#2c2c2a">MAINTENANCE</text></svg>')}`
 /** A roofing customer: job with progress, two crews (one close, one a week out), a balance, a checkup, a signed change order. */
 type PortalHomeJobs = import('@/lib/portal/job-progress').PortalJob[]
 const HARNESS_PORTAL_ROOFING_HOME = {

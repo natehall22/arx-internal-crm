@@ -51,6 +51,13 @@ describe('period metrics from the reporting views', () => {
     expect(rows.calendar.map((r) => r.closer_user_id)).toEqual(['c1'])
     expect(countContacts(rows.doors, new Set(['talked']))).toBe(1)
   })
+  it('`only` reads that one view (a trend line never pages the doors)', async () => {
+    const { admin, seen } = fakeAdmin({ orgs: [{ settings: {} }], rpt_sits: [{ opportunity_id: 'o1', closer_user_id: 'c1' }] })
+    const rows = await fetchPeriodMetricRows(admin, { orgId: 'org-1', startIso: '2026-10-18T04:00:00Z', endIso: '2026-10-25T04:00:00Z', only: ['sits'] })
+    expect(seen.map((s) => s.split(':')[0]).filter((v) => v.startsWith('rpt_') || v === 'canvass_knocks')).toEqual(['rpt_sits'])
+    expect(rows.sits).toHaveLength(1)
+    expect(rows.doors).toEqual([])
+  })
 })
 
 describe('summarizePeriodRows', () => {

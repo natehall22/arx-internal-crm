@@ -44,7 +44,7 @@ export function TodayTop({ eyebrow, greeting, summary, actions, tiles, tilesLabe
     <>
       <div className="home-band home-card px-4 pt-4 sm:px-6 sm:pt-5">
         {/* eslint-disable-next-line @next/next/no-img-element -- the company's own uploaded logo, any size */}
-        {logoHref ? <img src={logoHref} alt="" data-testid="home-logo" className="mb-2 h-8 w-auto max-w-[160px] object-contain" /> : null}
+        {logoHref ? <img src={logoHref} alt="" data-testid="home-logo" className="mb-2 h-12 w-auto max-w-[260px] object-contain object-left" /> : null}
         <PageHeader eyebrow={eyebrow} title={greeting} subtitle={summary || undefined} actions={actions} primary={quickCreate ? <QuickCreate data={quickCreate} /> : undefined} className="look-header-flat home-band-header" />
       </div>
       {setup}

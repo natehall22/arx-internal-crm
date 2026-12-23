@@ -108,11 +108,11 @@ describe('one loaded card → one Today tile', () => {
 
   it('Profit and margin is drawn as the margin against the owner’s target', () => {
     const c: CardData = { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 4000, goal: null, dialShare: 0.324 }
-    expect(todayTile(c, { marginTarget: 35 })).toMatchObject({ label: 'Gross margin', value: '32.4%', hint: 'Target 35% · under target', tone: 'warn' })
-    expect(todayTile(c, { marginTarget: 30 })).toMatchObject({ hint: 'Target 30% · on target', tone: 'neutral' })
+    expect(todayTile(c, { marginTarget: 35 })).toMatchObject({ label: 'Gross margin', value: '32.4%', hint: 'Goal 35%', tone: 'warn' })
+    expect(todayTile(c, { marginTarget: 30 })).toMatchObject({ hint: 'Goal 30%', tone: 'neutral' })
     expect(todayTile(c, { marginTarget: null })).toMatchObject({ hint: 'No target set' })
     expect(todayTile({ ...c, dialShare: null } as CardData, { marginTarget: 35 })).toMatchObject({ value: null })
-    expect(marginTargetLine(null, 35).text).toBe('Target 35%')
+    expect(marginTargetLine(null, 35).text).toBe('Goal 35%')
   })
 
   it('a table is its first column added up; a list is its count', () => {

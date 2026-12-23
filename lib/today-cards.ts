@@ -190,8 +190,8 @@ export function formatPercent(share: number): string {
  */
 export function marginTargetLine(share: number | null | undefined, target: number | null): { text: string; tone: 'good' | 'warn' | 'neutral' } {
   if (target === null) return { text: 'No target set', tone: 'neutral' }
-  if (share === null || share === undefined) return { text: `Target ${target}%`, tone: 'neutral' }
-  return share * 100 >= target ? { text: `Target ${target}% · on target`, tone: 'good' } : { text: `Target ${target}% · under target`, tone: 'warn' }
+  // "Goal 35%" fits one line on a phone; under or over is the colour and the bar.
+  return { text: `Goal ${target}%`, tone: share === null || share === undefined ? 'neutral' : share * 100 >= target ? 'good' : 'warn' }
 }
 
 /**

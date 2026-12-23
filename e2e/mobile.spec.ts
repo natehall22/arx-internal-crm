@@ -1532,7 +1532,21 @@ const SCREENS: Screen[] = [
   { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Needs doing' },
   // The home screens' top: greeting, Quick create, number tiles with the month's line, shortcut tiles; and a company with nothing yet.
   { name: 'today-home', path: '/dev-harness/today-owner', ready: 'text=Quick create',
-    states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }] },
+    states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }, { name: 'bottom-nav-clears-numbers', run: async (p) => {
+      // The real viewport, not a full-page picture: every number tile can be scrolled clear of the fixed bottom bar.
+      const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
+      if (!bar) throw new Error('no bottom bar')
+      const covered = await p.locator('section[aria-label="Your numbers"] .home-card').evaluateAll((els) => els.filter((el) => {
+        el.scrollIntoView({ block: 'center' })
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)
+        return !hit || !el.contains(hit)
+      }).length)
+      if (covered) throw new Error(`${covered} number tiles stay under something`)
+      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      const last = await p.locator('section[aria-label="Your numbers"] .home-card').last().boundingBox()
+      if (last && last.y + last.height > bar.y) throw new Error('the bottom bar covers the numbers at the end of the page')
+    } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
   { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',

@@ -54,6 +54,12 @@ describe('loadTodayKpis', () => {
     await loadTodayKpis({} as never, profile, null, features)
     expect(askedFor()).toEqual(['revenue-month', 'profit-month', 'open-pipeline', 'projects-active', 'inspections-set-week', 'financial-performance', 'operations-pulse'])
   })
+  it('only the four hero numbers read a trend line', async () => {
+    viewer.audiences = new Set(['owner'])
+    viewer.financials = true
+    await loadTodayKpis({} as never, profile, null, features)
+    expect(Array.from((loadDashboardCardData.mock.calls[0][1] as { sparks: Set<string> }).sparks)).toEqual(['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'])
+  })
   it('the owner’s saved list for the role wins over the preset (still cut to what the viewer may see)', async () => {
     viewer.audiences = new Set(['sales'])
     viewer.financials = false

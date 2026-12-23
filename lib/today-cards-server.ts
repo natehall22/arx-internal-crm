@@ -68,7 +68,9 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
     const elsewhere = new Set(earlier.length ? await roleDashboardKeys(admin, profile, orgSettings, features, viewer).catch(() => []) : [])
     list = [...hero, ...earlier.filter((c) => !elsewhere.has(c.card.key)), ...panels]
   }
-  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, perms: opts.perms, timeZone: opts.timeZone })
+  // Only the four hero numbers draw a trend line; the tiles after them read no history.
+  const sparks = new Set(list.filter((c) => !c.card.todayPanel).slice(0, TODAY_HERO_COUNT).map((c) => c.card.key))
+  const loaded = await loadDashboardCardData(admin, { profile, viewer, cards: list, features, now, compare: true, sparks, perms: opts.perms, timeZone: opts.timeZone })
   // In the company's own words ("Project" for a builder): the same rule as the dashboard and Today's My day.
   const byKey = new Map<string, CardData>((opts.terms ? applyDashboardWords(loaded, opts.terms) : loaded).map((c) => [c.key, c]))
   const tiles = list.flatMap(({ card }) => {

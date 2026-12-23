@@ -71,8 +71,13 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
 export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; }) {
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
-  const grid = home
-    ? 'grid grid-cols-2 gap-3 lg:grid-cols-4 max-lg:[&>*:last-child:nth-child(odd)]:col-span-2'
+  // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.
+  const trio = home && tiles.length === 3
+  const tight = trio && tiles.every((t) => !!t.empty)
+  const grid = tight
+    ? 'grid grid-cols-3 gap-2 sm:gap-3'
+    : home
+    ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
     : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4'
   return (
     <div className={cn(grid, className)}>
@@ -94,7 +99,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
           </>
         )
         const body = home ? (
-          <div className={cn('look-stat look-plain home-card flex h-full flex-col p-3 sm:p-4', t.href && 'home-card-link')} title={t.value === null ? 'Couldn’t load' : undefined}>
+          <div className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
               <p className="home-label min-w-0 truncate">{label}</p>
               {t.icon ? <HomeIcon name={t.icon} /> : null}

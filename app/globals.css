@@ -463,9 +463,10 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 .home-label { font-size: 0.75rem; line-height: 1rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--theme-heading, #1a1a18); }
 .home-value { font-size: clamp(1.375rem, 6.4vw, 1.75rem); line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
 @media (min-width: 640px) { .home-value { font-size: 2rem; } }
-.home-value.text-amber-900 { color: #78350f; }
-.home-value.text-red-800 { color: #991b1b; }
-.home-value.text-green-800 { color: #166534; }
+/* The tone colors again (.home-value sets its own color), through the theme variables so dark mode gets its light twin. */
+.home-value.text-amber-900 { color: rgb(var(--p-t-amber-900, 120 53 15)); }
+.home-value.text-red-800 { color: rgb(var(--p-t-red-800, 153 27 27)); }
+.home-value.text-green-800 { color: rgb(var(--p-t-green-800, 22 101 52)); }
 .home-chip { border-radius: 14px; }
 .home-chip-gold { background: color-mix(in srgb, var(--home-gold) 32%, #ffffff); color: #5c3d0e; }
 .home-chip-sage { background: color-mix(in srgb, var(--home-sage) 20%, #ffffff); color: #24402d; }

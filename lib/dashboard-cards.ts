@@ -380,6 +380,8 @@ export type TileData = {
   spark?: number[]
   /** Dashboard Profit card: margin (share of 1) for each of the last months; null = no costed job that month. */
   history?: Array<{ label: string; margin: number | null }>
+  /** The company's margin target (percent), drawn as a line on that chart. Absent = none set. */
+  target?: number | null
   /** Only people with reports:financials see this card: said on the card ("Owners only"). */
   ownersOnly?: boolean
   /**

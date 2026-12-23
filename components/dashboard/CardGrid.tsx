@@ -65,7 +65,7 @@ function Tile({ t, tone }: { t: TileData; tone: UiTone }) {
           ))}
         </div>
       ) : null}
-      {t.history ? <MarginHistory months={t.history} /> : null}
+      {t.history ? <MarginHistory months={t.history} target={t.target ?? null} /> : null}
       {t.goal !== null && t.value !== null ? (
         <div className="mt-3">
           <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} />
@@ -175,17 +175,30 @@ function StackedAging({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
   )
 }
 
-/** Profit card: the margin for each of the last months, one bar each. */
-function MarginHistory({ months }: { months: NonNullable<TileData['history']> }) {
-  const max = Math.max(0.01, ...months.map((m) => m.margin ?? 0))
+/**
+ * Profit card: the margin for each of the last months, one bar each, with the company's target as a dashed line. The axis starts
+ * at 25% (lower when a month or the target is under it) so months can be told apart, and says so.
+ */
+function MarginHistory({ months, target }: { months: NonNullable<TileData['history']>; target: number | null }) {
+  const values = months.flatMap((m) => (m.margin === null ? [] : [m.margin * 100]))
+  const lowest = Math.min(...values, target ?? 100)
+  const floor = lowest >= 27 ? 25 : Math.floor((lowest - 5) / 5) * 5
+  const top = Math.max(floor + 5, ...values, target ?? 0)
+  const px = (pct: number) => Math.max(0, ((pct - floor) / (top - floor)) * 80)
   return (
     <div className="mt-4" data-testid="margin-history">
       <p className="text-sm font-semibold text-gray-900">Margin, last 6 months</p>
-      <ol className="mt-2 flex h-28 items-end gap-2">
+      <p className="text-xs text-gray-800">{target === null ? '' : `Dashed line: ${target}% goal · `}chart starts at {floor}%</p>
+      <div className="relative mt-2 h-20">
+        <div aria-hidden="true" className="flex h-full items-end gap-2">
+          {months.map((m) => <span key={m.label} className="home-fill-good min-w-0 flex-1" style={{ height: `${m.margin === null ? 0 : px(m.margin * 100)}px` }} />)}
+        </div>
+        {target === null ? null : <span aria-hidden="true" data-testid="margin-target" className="absolute inset-x-0 border-t-2 border-dashed border-gray-900" style={{ bottom: `${px(target)}px` }} />}
+      </div>
+      <ol className="mt-1 flex gap-2">
         {months.map((m) => (
-          <li key={m.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+          <li key={m.label} className="flex min-w-0 flex-1 flex-col items-center">
             <span className="text-xs font-semibold tabular-nums text-gray-900">{m.margin === null ? '—' : `${Math.round(m.margin * 100)}%`}</span>
-            <span aria-hidden="true" className="home-fill-good w-full" style={{ height: `${Math.max(0, (m.margin ?? 0) / max) * 64}px` }} />
             <span className="text-xs text-gray-800">{m.label}</span>
           </li>
         ))}
