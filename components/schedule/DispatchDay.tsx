@@ -390,7 +390,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         onClose={() => setSheet(null)}
       />
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={allCards.filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={allCards.filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card })} /> : null} />
       <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && openCard ? <ScheduleEdit cards={[openCard]} onEdit={(card) => setSheet({ card })} /> : null} />
     </div>
   )
