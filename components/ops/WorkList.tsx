@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -93,7 +93,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   // No owner shows a dash under the "Owner" title (the title already says what is missing; aria-label says it in words).
   const shown = id ? label : '—'
   return (
-    <div className="flex w-14 flex-col items-center gap-1">
+    <div className={cn('flex flex-col items-center gap-1', long ? 'w-14' : 'w-11 sm:w-14')}>
       <span className="text-ui-sm leading-none text-ink" aria-hidden="true">Owner</span>
       {owners.canEdit ? (
         <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cn(cls, 'hover:ring-1 hover:ring-accent')}>{shown}</button>
@@ -133,7 +133,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
   const inPanel = ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined
   const action =
     job.status === 'on_hold' ? (
-      <button type="button" onClick={() => ctx.onResume(job)} className={BUTTON}>Resume → {JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}</button>
+      <button type="button" onClick={() => ctx.onResume(job)} className={BUTTON}>Resume<ArrowRight aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />{JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}</button>
     ) : needsSchedule(job, group) ? (
       <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
     ) : group === 'to_collect' && !paid ? (
@@ -171,7 +171,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
         ) : null
       }
     >
-      <p className="line-clamp-2 break-words">{job.address_text}</p>
+      <p className="truncate">{job.address_text}</p>
       {/* Date, schedule link and pill share one line on a wide screen. */}
       <div className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
         {job.scheduled_date ? (
@@ -234,6 +234,7 @@ export function WorkList({
   onDoneToggle,
   doneOlder,
   showEmpty = true,
+  onClearFilters,
 }: {
   groups: Array<WorkGroup<OpsBoardJob>>
   ctx: WorkListContext
@@ -242,13 +243,15 @@ export function WorkList({
   doneOlder: number
   /** Say "No jobs match." when nothing is listed. */
   showEmpty?: boolean
+  /** A search or filter is on: the no-match card offers to clear it. */
+  onClearFilters?: () => void
 }) {
   const router = useRouter()
   const open = groups.filter((g) => g.key !== 'done' && g.jobs.length > 0)
   const done = groups.find((g) => g.key === 'done')?.jobs ?? []
   return (
     <div className="space-y-6">
-      {showEmpty && open.length === 0 && done.length === 0 ? <EmptyState title="No jobs match." /> : null}
+      {showEmpty && open.length === 0 && done.length === 0 ? <EmptyState title="No jobs match." action={onClearFilters ? <Button variant="secondary" onClick={onClearFilters}>Clear filters</Button> : undefined} /> : null}
       {open.map((g) => (
         <section key={g.key} id={`work-group-${g.key}`} aria-labelledby={`work-group-h-${g.key}`} data-group={g.key} className="scroll-mt-20">
           <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-center gap-2 text-ui-lg font-semibold text-ink">
@@ -298,7 +301,7 @@ export function WorkList({
                     </>
                   }
                 >
-                  <p className="line-clamp-2 break-words">{job.address_text}</p>
+                  <p className="truncate">{job.address_text}</p>
                 </ListRow>
               )
             })}
