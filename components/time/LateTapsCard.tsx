@@ -47,9 +47,9 @@ export default function LateTapsCard() {
     setMsg(null)
     try {
       const r = await fetch('/api/admin/time/late-taps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, decision }) }).catch(() => null)
-      const out = (r ? await r.json().catch(() => ({})) : {}) as { error?: string }
+      const out = (r ? await r.json().catch(() => ({})) : {}) as { error?: string; note?: string }
       if (!r?.ok) setMsg(out.error || 'Couldn’t save that')
-      else setMsg(decision === 'apply' ? 'Applied. Refresh to see it in the week, marked “check this time”.' : 'Dismissed.')
+      else setMsg(decision === 'apply' ? ['Applied. Refresh to see it in the week, marked “check this time”.', out.note].filter(Boolean).join(' ') : 'Dismissed.')
       await load()
     } finally {
       busy.current = false

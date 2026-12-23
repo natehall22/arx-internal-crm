@@ -559,6 +559,22 @@ describe('backdated taps (security audit M1)', () => {
     expect(work.find((e) => e.user_id === U1)).toMatchObject({ id: 'done-larry', ended_at: T('15:45').toISOString() }) // never rewritten
   })
 
+  it("a person whose pair entry the office removed is not re-created on Apply again, and is named back", async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    const inTapId = String((db.tables.time_tap_holds[0].tap as { tapId: string }).tapId)
+    // An earlier try added Carla, then the office removed her entry (soft delete keeps the row, and the tap-once index sees it).
+    db.tables.time_entries.push({ id: 'carla-removed', org_id: 'org1', user_id: U2, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString(), removed_at: T('10:00', '2026-06-12').toISOString(), client_tap_id: inTapId, work_order_id: WO1 })
+    const r = await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)
+    expect(r).toEqual({ ok: true, note: 'Not added again (removed on the Time page): Crew Carla' })
+    const carla = db.tables.time_entries.filter((e) => e.user_id === U2)
+    expect(carla.map((e) => e.id)).toEqual(['carla-removed']) // never a second row (the live index would refuse it with a 500)
+    expect(db.tables.time_entries.filter((e) => e.user_id === U1 && !e.removed_at)).toHaveLength(1)
+  })
+
   it('a held tap from an approved week: marked on the list, left out of the Pay this week count, never applied', async () => {
     const db = seed()
     db.tables.time_tap_holds = []

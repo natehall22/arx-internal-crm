@@ -2234,7 +2234,7 @@ export async function decideLateTap(
   decision: 'apply' | 'dismiss',
   actorUserId: string,
   now = new Date()
-): Promise<{ ok: true } | Fail> {
+): Promise<{ ok: true; /** Said to the office (people whose entry for this pair was removed are not re-added). */ note?: string } | Fail> {
   const db = orgDb(admin, orgId)
   const claim = async (id: string, status: 'applied' | 'dismissed') => {
     const { data, error } = await db
@@ -2282,11 +2282,18 @@ export async function decideLateTap(
       // entry exactly this pair made) is skipped, so a retry after a failure part-way finishes only the rest.
       if (!(await weekIsOpen(admin, orgId, [startIso, endIso]))) return await refuse(409, LATE_WEEK_APPROVED)
       const todo: string[] = []
+      const removedBefore: string[] = []
       for (const userId of people) {
         // This person's own entry for this pair (an earlier try, marked with the clock-in's tap id, whatever the office has
         // since edited on it) is done, and is never counted as an overlap against itself.
-        const { data: mine } = await db.from('time_entries').select('id').eq('user_id', userId).eq('kind', kind).is('removed_at', null).eq('client_tap_id', tap.tapId).limit(1)
-        if (((mine ?? []) as unknown[]).length > 0) continue
+        // A removed one (soft delete) was the office's decision: never re-created (the tap-once index would refuse it anyway); named back.
+        const { data: mine } = await db.from('time_entries').select('id, removed_at').eq('user_id', userId).eq('kind', kind).eq('client_tap_id', tap.tapId).limit(5)
+        const own = (mine ?? []) as Array<{ id: string; removed_at: string | null }>
+        if (own.some((e) => !e.removed_at)) continue
+        if (own.length > 0) {
+          removedBefore.push(userId)
+          continue
+        }
         const overlap = await overlapRefusal(admin, orgId, { userId, kind, startedAt: startIso, endedAt: endIso, timeZone: config.timeZone })
         if (overlap) return await refuse(409, `${(await loadAnyNames(admin, orgId, [userId])).get(userId) ?? 'Someone'}: ${overlap}`)
         todo.push(userId)
@@ -2294,6 +2301,10 @@ export async function decideLateTap(
       for (const userId of todo) {
         const r = await addTimeEntry(admin, orgId, actorUserId, { userId, kind, startedAt: startIso, endedAt: endIso, workOrderId: kind === 'work' ? tap.workOrderId ?? null : null, jobId: kind === 'work' ? tap.jobId ?? null : null, needsReview: true, reviewNote: LATE_NOTE, clientTapId: tap.tapId }, LATE_REASON)
         if (!r.ok) return await refuse(r.status === 500 ? 500 : 409, `${r.error} (people already added stay added; Apply again finishes the rest)`)
+      }
+      if (removedBefore.length) {
+        const names = await loadAnyNames(admin, orgId, removedBefore)
+        return { ok: true, note: `Not added again (removed on the Time page): ${removedBefore.map((u) => names.get(u) ?? 'Someone').join(', ')}` }
       }
       return { ok: true }
     }
