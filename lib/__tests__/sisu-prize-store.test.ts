@@ -416,3 +416,32 @@ describe('what the rep sees first (design pass 2026-12-23)', () => {
     expect(v.earnTop).toBe(300)
   })
 })
+
+describe('review lows (2026-12-23, round 3)', () => {
+  it('a take-away that a request in flight overdrew is undone by one keyed row; a retry of the tap also answers "not enough"', async () => {
+    const db = world()
+    const base = db.client as unknown as FakeClient
+    let raced = false
+    const racing = {
+      ...base,
+      from: (t: string) => {
+        const b = base.from(t)
+        return t !== 'sisu_points_ledger' ? b : new Proxy(b as object, { get: (target, prop) => (prop === 'insert' ? (row: Row) => {
+          // A prize request (80 held) lands between the check and this write.
+          if (!raced) { raced = true; db.tables.sisu_prize_redemptions.push({ id: 'r-race', org_id: ORG, user_id: REP, item_id: CUP, item_name: 'Cup', points: 80, status: 'requested', requested_at: '2026-12-23T00:00:00Z' }) }
+          return (target as unknown as { insert: (r: Row) => unknown }).insert(row)
+        } : (target as Record<string | symbol, unknown>)[prop]) })
+      },
+    } as never
+    const body = { userId: REP, delta: -30, reason: 'Cancelled sale', requestKey: 'key-aaaa-0030' }
+    expect(await adjustPoints(racing, ORG, owner, body)).toMatchObject({ ok: false, status: 409 })
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.sisu_points_ledger.filter((l) => l.source === 'adjustment').map((l) => l.delta)).toEqual([-30, 30])
+    expect((await view(db)).points).toMatchObject({ balance: 100, held: 80, available: 20 })
+  })
+  it('the month counts every approved request, past 1000 rows', async () => {
+    const rows = Array.from({ length: 1003 }, (_, i) => ({ id: `r-${i}`, org_id: ORG, user_id: REP, item_id: CUP, item_name: 'Cup', points: 80, status: 'handed_out', requested_at: '2026-12-10T12:00:00Z', decided_at: '2026-12-10T12:00:00Z' }))
+    const db = world({ sisu_prize_redemptions: rows, sisu_prize_costs: rows.map((r) => ({ org_id: ORG, ref_id: r.id, cost_cents: 1 })) })
+    expect(await loadStoreManage(db.client, ORG, owner, { money: true }, new Date('2026-12-23T12:00:00Z'))).toMatchObject({ budget: { approvedCents: 1003 } })
+  })
+})

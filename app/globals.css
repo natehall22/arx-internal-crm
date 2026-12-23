@@ -460,6 +460,8 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 .home-card-link:hover { filter: brightness(0.97); }
 .home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
 [data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
+/* A plain page title (no banner) where a screen asks for it, e.g. the prize store: the content leads, not the header. */
+[data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
 /* A logo saved on a white box sits flat on the pale band; dark mode gives it a white plate so dark ink still reads. */
 .home-logo { mix-blend-mode: multiply; }
 html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff; border-radius: 8px; padding: 4px; }

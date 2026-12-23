@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { accentFill, card, linkBtn, newRequestKey, postStore, primaryBtn, primaryFill, PrizeImage, pts, redemptionCostLabel, shortDate, StatusChip } from '@/components/sisu/store-shared'
+import { accentFill, card, linkBtn, newRequestKey, plainHeader, postStore, primaryBtn, primaryFill, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -65,11 +65,12 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
       const after = data.points.available - item.points
       const ok = await confirmDialog({
         title: `Request ${item.name}?`,
-        description: `${pts(data.points.available)} → ${pts(after)} to spend after this. The points are held until it is delivered, and come back if it is declined.`,
+        emphasis: `${pts(data.points.available)} → ${pts(after)} to spend after this`,
+        description: 'The points are held until it is delivered, and come back if it is declined.',
         confirmLabel: `Request for ${pts(item.points)} pts`,
         stacked: true,
         confirmClassName: primaryFill,
-        media: item.image_url ? <PrizeImage url={item.image_url} name={item.name} className="aspect-[4/3] w-full max-w-[240px] rounded-ui" /> : undefined,
+        media: item.image_url ? <PrizeImage url={item.image_url} name={item.name} className="mx-auto aspect-video w-full rounded-ui" /> : undefined,
       })
       if (!ok) return
       setSending(item.id)
@@ -112,7 +113,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
   return (
     <div className="space-y-4">
       <PageHeader
-        className="pb-0"
+        className={plainHeader}
         title="Prize store"
         actions={
           data.canEditItems ? (
@@ -127,9 +128,10 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
 
       <section aria-label="Your points" className="look-plain rounded-ui border border-surface-line border-l-4 border-l-theme-accent-fill bg-white p-5 shadow-sm">
         <p className="text-sm font-bold text-ink">Your points</p>
-        <p className="mt-1 flex items-end gap-2 text-ink">
-          <span className="text-6xl font-black leading-none tabular-nums"><CountTo value={points.available} /></span>
-          <span className="pb-[0.2rem] text-lg font-semibold">to spend</span>
+        {/* One line box: the big number and "to spend" share a text baseline (no flex, so nothing re-aligns them). */}
+        <p className="mt-1 text-ink">
+          <span className="align-baseline text-6xl font-black leading-none tabular-nums"><CountTo value={points.available} /></span>
+          <span className="ml-2 align-baseline text-lg font-semibold">to spend</span>
         </p>
         {points.held > 0 && <p className="mt-2 text-base text-ink">{pts(points.held)} held on open requests · {pts(points.balance)} total</p>}
         {canGet && (
@@ -161,7 +163,9 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           <span className="block text-base">
             {earn.length === 0
               ? 'No live contest is paying points right now. See all contests.'
-              : `${earn.length === 1 ? earn[0].name : `${earn.length} contests paying points`} · up to ${pts(data.earnTop ?? 0)} pts · ends ${shortDate(earn[0].endsAt, timeZone)}`}
+              : earn.length === 1
+                ? `${earn[0].name} · up to ${pts(data.earnTop ?? 0)} pts · ends ${shortDate(earn[0].endsAt, timeZone)}`
+                : `${earn.length} contests paying points · up to ${pts(data.earnTop ?? 0)} pts · next ends ${shortDate(earn[0].endsAt, timeZone)}`}
           </span>
         </span>
         <span aria-hidden="true" className="text-2xl">›</span>
@@ -224,51 +228,33 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
 }
 
 /**
- * One prize. With a photo: a 4:3 tile. Without one: a compact full-width row (never a big empty square).
- * Can get = "You can get this" tag + Request; short = a thin bar and "N to go" (no button-shaped pill); out of stock = dimmed.
+ * One prize, one card shape: a 4:3 picture area (the photo, or the company's flat tint with a gift mark), name, points, then the
+ * action slot: Request when they can get it, a thin bar and "N to go" when short, an "Out of stock" chip (dimmed photo) when gone.
  */
 function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string | null; onRequest: (it: StoreItem) => void }) {
   const out = it.left === 0
   const short = it.short ?? 0
-  const can = !out && short === 0
-  const status = out ? (
-    <p className="text-base font-bold text-ink">Out of stock</p>
-  ) : can ? (
-    <button type="button" disabled={sending !== null} onClick={() => onRequest(it)} className={`${primaryBtn} w-full`}>{sending === it.id ? 'Sending…' : 'Request'}</button>
-  ) : (
-    <div>
-      <p className="text-base font-semibold tabular-nums text-ink">{pts(short)} to go</p>
-      <FillBar share={(it.pct ?? 0) / 100} className="mt-1 h-1.5" barClassName="bg-theme-accent-fill" />
-    </div>
-  )
-  const tag = can ? <span className={`rounded-ui px-2 py-0.5 text-sm font-bold ${accentFill}`}>You can get this</span> : null /* ui-ok: one accent tag, not a status pill */
-  const meta = (
-    <p className="text-base font-semibold tabular-nums text-ink">
-      {pts(it.points)} pts
-      {!out && it.left != null && it.left <= 5 ? <span className="font-bold"> · {it.left} left</span> : null}
-    </p>
-  )
-  if (!it.image_url) {
-    return (
-      <li className={`${card} col-span-2 flex items-center gap-3 self-start !p-3 sm:col-span-1`}>
-        <PrizeImage name={it.name} className="h-[72px] w-[72px] shrink-0 rounded-ui" />
-        <div className="min-w-0 flex-1 space-y-1">
-          {tag}
-          <p className="break-words text-base font-bold leading-snug text-ink">{it.name}</p>
-          {meta}
-          {status}
-        </div>
-      </li>
-    )
-  }
   return (
-    <li className="look-card look-plain relative flex min-w-0 flex-col overflow-hidden rounded-ui border border-surface-line bg-white shadow-sm">
+    <li className="look-card look-plain flex min-w-0 flex-col overflow-hidden rounded-ui border border-surface-line bg-white shadow-sm">
       <PrizeImage url={it.image_url} name={it.name} dim={out} className="aspect-[4/3] w-full" />
-      {tag && <span className="absolute left-2 top-2">{tag}</span>}
       <div className="flex flex-1 flex-col gap-1 p-3">
         <p className="break-words text-base font-bold leading-snug text-ink">{it.name}</p>
-        {meta}
-        <div className="mt-auto pt-1">{status}</div>
+        <p className="text-base font-semibold tabular-nums text-ink">
+          {pts(it.points)} pts
+          {!out && it.left != null && it.left <= 5 ? <span className="font-bold"> · {it.left} left</span> : null}
+        </p>
+        <div className="mt-auto pt-1">
+          {out ? (
+            <p className={slotChip}>Out of stock</p>
+          ) : short === 0 ? (
+            <button type="button" disabled={sending !== null} onClick={() => onRequest(it)} className={`${primaryBtn} w-full`}>{sending === it.id ? 'Sending…' : 'Request'}</button>
+          ) : (
+            <div className="flex min-h-[44px] flex-col justify-center">
+              <p className="text-base font-semibold tabular-nums text-ink">{pts(short)} to go</p>
+              <FillBar share={(it.pct ?? 0) / 100} className="mt-1 h-1.5" barClassName="bg-theme-accent-fill" />
+            </div>
+          )}
+        </div>
       </div>
     </li>
   )

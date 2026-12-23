@@ -310,9 +310,11 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
   let budget: { budgetCents: number | null; approvedCents: number; waitingCents: number; month: string } | null = null
   if (opts.money && extrasReady) {
     const monthStart = zonedInstant(`${ymdInZone(now, zone).slice(0, 7)}-01`, '00:00', zone).toISOString()
-    const { data: monthRows } = await db.from('sisu_prize_redemptions').select('id, status, decided_at').in('status', ['approved', 'handed_out']).gte('decided_at', monthStart).limit(1000)
-    const approved = (monthRows ?? []) as Array<{ id: string }>
-    const waiting = open.filter((r) => r.status === 'requested')
+    // Both paged: the month's totals count every row (the queue list above is capped for display only).
+    const [approved, waiting] = await Promise.all([
+      fetchSupabaseAllPages<{ id: string }>((from, to) => db.from('sisu_prize_redemptions').select('id').in('status', ['approved', 'handed_out']).gte('decided_at', monthStart).order('id', { ascending: true }).range(from, to)),
+      fetchSupabaseAllPages<{ id: string }>((from, to) => db.from('sisu_prize_redemptions').select('id').eq('status', 'requested').order('id', { ascending: true }).range(from, to)),
+    ])
     const costs = await loadCosts(admin, orgId, [orgId, ...items.map((i) => i.id), ...approved.map((r) => r.id), ...waiting.map((r) => r.id)])
     if (costs) {
       const sum = (rows: Array<{ id: string }>) => rows.reduce((s, r) => s + (costs.get(r.id) ?? 0), 0)
@@ -422,21 +424,33 @@ export async function adjustPoints(admin: SupabaseClient, orgId: string, actor: 
   const sourceKey = `adjust:${key}`
   // The same tap again (the answer was lost) = already done. The same key with another person, amount or reason is stale:
   // never answer "updated" for something that was not written.
+  const undoKey = `${sourceKey}:undone`
+  const NOT_ENOUGH: Fail = { ok: false, status: 409, error: 'They do not have that many free points.' }
   const sameTap = async () => {
-    const { data: prior } = await db.from('sisu_points_ledger').select('id, user_id, delta, reason').eq('source_key', sourceKey).maybeSingle()
-    if (!prior) return null
-    const p = prior as { user_id: string; delta: number; reason: string }
+    const { data: rows } = await db.from('sisu_points_ledger').select('id, user_id, delta, reason, source_key').in('source_key', [sourceKey, undoKey])
+    const list = (rows ?? []) as Array<{ user_id: string; delta: number; reason: string; source_key: string }>
+    const p = list.find((r) => r.source_key === sourceKey)
+    if (!p) return null
+    if (list.some((r) => r.source_key === undoKey)) return NOT_ENOUGH
     return p.user_id === userId && Number(p.delta) === delta && p.reason === `Adjustment: ${reason}` ? ({ ok: true } as const) : ({ ok: false, status: 409, error: 'Reload the page and try again.' } as Fail)
   }
   const prior = await sameTap()
   if (prior) return prior
-  if (delta < 0 && (await loadPoints(admin, orgId, userId)).available + delta < 0) return { ok: false, status: 409, error: 'They do not have that many free points.' }
+  if (delta < 0 && (await loadPoints(admin, orgId, userId)).available + delta < 0) return NOT_ENOUGH
   const { error } = await db.from('sisu_points_ledger').insert({ user_id: userId, delta, reason: `Adjustment: ${reason}`, source: 'adjustment', source_key: sourceKey, created_by: actor.id })
   if (error) {
     const code = (error as { code?: string }).code
     if (code === '23505') return (await sameTap()) ?? { ok: false, status: 500, error: 'Not saved. Try again.' }
     // 23514: the ledger's source check does not allow 'adjustment' until the migration is applied.
     return { ok: false, status: code === '23514' ? 409 : 500, error: code === '23514' ? EXTRAS_NOT_READY : 'Not saved. Try again.' }
+  }
+  // Re-check after writing, as a request does: a prize request in flight may have used the same free points. The ledger is
+  // append-only, so an overdraw is undone by ONE keyed reversing row (a retry of the same tap then answers "not enough").
+  if (delta < 0 && (await loadPoints(admin, orgId, userId)).available < 0) {
+    const { error: undoError } = await db.from('sisu_points_ledger').insert({ user_id: userId, delta: -delta, reason: `Adjustment undone (not enough free points): ${reason}`, source: 'adjustment', source_key: undoKey, created_by: actor.id })
+    if (undoError && (undoError as { code?: string }).code !== '23505') console.error('[sisu-store] adjustment not undone:', undoError.message)
+    await writeSisuAudit(admin, orgId, actor.id, 'points.adjust_undone', userId, { delta, reason })
+    return NOT_ENOUGH
   }
   await writeSisuAudit(admin, orgId, actor.id, 'points.adjusted', userId, { delta, reason })
   return { ok: true }

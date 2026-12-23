@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { card, input, keyFor, linkBtn, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, StatusChip } from '@/components/sisu/store-shared'
+import { card, input, keyFor, linkBtn, plainHeader, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { PhotoField } from '@/components/ui/photo-field'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/cn'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import type { Redemption, StoreItem } from '@/lib/sisu-store-db'
 
@@ -72,7 +73,7 @@ export default function StoreManageClient({ initial, initialTab = 'requests' }: 
   const toDo = data.queue.length
   return (
     <div className="space-y-4">
-      <PageHeader className="pb-0" title="Manage store" />
+      <PageHeader className={plainHeader} title="Manage store" />
       <Tabs defaultValue={initialTab}>
         <TabsList>
           <TabsTrigger value="requests" className={TAB}>Requests{toDo ? ` (${toDo})` : ''}</TabsTrigger>
@@ -100,18 +101,27 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
   const [reason, setReason] = useState('')
   // Free points after their own holds (from the server's one balance reader), so the approver sees context.
   const free = new Map(data.people.map((p) => [p.id, p.available]))
+  // What needs doing, in order: approve the waiting ones (oldest first), then hand out the approved ones.
+  const groups = [
+    { title: 'To approve', rows: data.queue.filter((r) => r.status === 'requested') },
+    { title: 'To deliver', rows: data.queue.filter((r) => r.status === 'approved') },
+  ]
   return (
     <>
-      <section className={card} aria-label="Requests waiting">
-        <h2 className="text-lg font-bold text-ink">Requests waiting</h2>
-        {!data.canRunStore && <p className="mt-1 text-sm text-ink">The owner approves and delivers requests.</p>}
-        {data.queue.length === 0 ? (
+      {data.queue.length === 0 && (
+        <section className={card} aria-label="Requests waiting">
+          <h2 className="text-lg font-bold text-ink">Requests</h2>
           <p className="mt-2 text-base text-ink">All caught up.</p>
-        ) : (
+        </section>
+      )}
+      {groups.map((g) => g.rows.length > 0 && (
+        <section key={g.title} className={card} aria-label={g.title}>
+          <h2 className="text-lg font-bold text-ink">{g.title} ({g.rows.length})</h2>
+          {!data.canRunStore && <p className="mt-1 text-sm text-ink">The owner approves and delivers requests.</p>}
           <ul className="mt-2 divide-y divide-surface-line">
-            {data.queue.map((r) => (
+            {g.rows.map((r) => (
               <li key={r.id} className="space-y-3 py-3">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 break-words text-base font-bold text-ink">{r.who} <StatusChip status={r.status} /></p>
+                <p className="break-words text-base font-bold text-ink">{r.who}</p>
                 <div className="flex items-center gap-3">
                   <PrizeImage url={r.image_url} name={r.item_name} className="h-14 w-14 shrink-0 rounded-ui" />
                   <div className="min-w-0 flex-1">
@@ -150,8 +160,8 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      ))}
       {data.recent.length > 0 && (
         <section className={card} aria-label="Recent requests">
           <h2 className="text-lg font-bold text-ink">Recent</h2>
@@ -177,6 +187,24 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
   const active = data.items.filter((i) => i.active)
   const retired = data.items.filter((i) => !i.active)
   const money = data.budget !== null
+  const row = (it: StoreItem) => (
+    <li key={it.id} className="py-3">
+      <div className="flex items-center gap-3">
+        <PrizeImage url={it.image_url} name={it.name} dim={it.active && it.left === 0} className="h-14 w-14 shrink-0 rounded-ui" />
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-base font-bold text-ink">{it.name}</p>
+          <p className="text-sm text-ink">
+            {pts(it.points)} pts
+            {it.left != null && it.left > 0 ? ` · ${it.left} left` : ''}
+            {it.cost_cents != null ? ` · ${dollars(it.cost_cents)}` : ''}
+          </p>
+          {it.active && it.left === 0 && <p className={cn(slotChip, 'mt-1 inline-flex min-h-0 w-auto border py-0.5 text-sm')}>Out of stock</p>}
+        </div>
+        <button type="button" aria-label={`Edit ${it.name}`} onClick={() => setOpen(open === it.id ? null : it.id)} className={secondaryBtn}>{open === it.id ? 'Close' : 'Edit'}</button>
+      </div>
+      {open === it.id && <PrizeForm item={it} extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />}
+    </li>
+  )
   return (
     <>
       {!data.extrasReady && <p className="rounded-ui border border-surface-line bg-white p-3 text-base text-ink">Photos, stock limits, costs and point adjustments turn on after one database update that is waiting for the owner to approve.</p>}
@@ -184,32 +212,19 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
       {open === 'new' ? (
         <PrizeForm extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />
       ) : (
-        <button type="button" onClick={() => setOpen('new')} className={`${primaryBtn} w-full`}>Add a prize</button>
+        <button type="button" onClick={() => setOpen('new')} className={`${primaryBtn} w-full`}>+ New prize</button>
       )}
       <section className={card} aria-label="Prizes in the store">
-        <h2 className="text-lg font-bold text-ink">In the store</h2>
+        <h2 className="text-lg font-bold text-ink">In the store ({active.length})</h2>
         {active.length === 0 && <p className="mt-2 text-base text-ink">No prizes yet. Add one and your reps see it right away.</p>}
-        <ul className="mt-2 divide-y divide-surface-line">
-          {[...active, ...retired].map((it) => (
-            <li key={it.id} className="py-3">
-              <div className="flex items-center gap-3">
-                <PrizeImage url={it.image_url} name={it.name} className="h-14 w-14 shrink-0 rounded-ui" />
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-base font-bold text-ink">{it.name}</p>
-                  <p className="text-sm text-ink">
-                    {pts(it.points)} pts
-                    {it.left != null ? ` · ${it.left} left` : ''}
-                    {it.cost_cents != null ? ` · ${dollars(it.cost_cents)}` : ''}
-                    {!it.active ? ' · Retired' : ''}
-                  </p>
-                </div>
-                <button type="button" aria-label={`Edit ${it.name}`} onClick={() => setOpen(open === it.id ? null : it.id)} className={secondaryBtn}>{open === it.id ? 'Close' : 'Edit'}</button>
-              </div>
-              {open === it.id && <PrizeForm item={it} extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />}
-            </li>
-          ))}
-        </ul>
+        <ul className="mt-2 divide-y divide-surface-line">{active.map(row)}</ul>
       </section>
+      {retired.length > 0 && (
+        <details className={card} aria-label="Retired prizes">
+          <summary className="flex min-h-[44px] cursor-pointer items-center text-lg font-bold text-ink">Retired ({retired.length})</summary>
+          <ul className="mt-2 divide-y divide-surface-line">{retired.map(row)}</ul>
+        </details>
+      )}
     </>
   )
 }

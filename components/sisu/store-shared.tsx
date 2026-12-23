@@ -22,6 +22,10 @@ export const primaryBtn = `min-h-[44px] rounded-ui px-4 text-base font-semibold 
 export const secondaryBtn = 'min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink'
 /** The one accent (progress, "You can get this"): the company's accent token. */
 export const accentFill = 'bg-theme-accent-fill text-theme-on-accent'
+/** The page title row: plain (no banner), actions on the same line at every width. Pass to PageHeader's className. */
+export const plainHeader = 'look-header-plain !flex-row items-center justify-between gap-2 pb-0'
+/** A bordered state chip that fills the action slot, so a card's bottom lines up with its neighbours (Out of stock). */
+export const slotChip = 'flex min-h-[44px] w-full items-center justify-center rounded-ui border-2 border-surface-line bg-white px-2 text-base font-bold text-ink'
 /** A text button (low-risk secondary steps: Decline, Cancel). */
 export const linkBtn = 'min-h-[44px] px-1 text-base font-semibold text-ink underline underline-offset-4'
 
@@ -37,12 +41,12 @@ export function StatusChip({ status }: { status: string }) {
   return <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-sm font-semibold ${STATUS_TONE[status] ?? STATUS_TONE.cancelled}`}>{STATUS_WORDS[status] ?? status}</span>
 }
 
-/** A prize's photo (4:3, cover, white behind it), or a small gift mark for a row without one. `className` sets the size. */
+/** A prize's photo (cover, white behind it), or the company's flat tint with a gift mark when there is none. `className` sets the size. */
 export function PrizeImage({ url, name, className, dim }: { url?: string | null; name: string; className: string; dim?: boolean }) {
   if (url) return <img src={url} alt="" loading="lazy" className={`${className} bg-white object-cover ${dim ? 'opacity-50 grayscale' : ''}`} />
   return (
-    <div aria-hidden="true" className={`${className} flex items-center justify-center border border-surface-line bg-surface-subtle text-ink`}>
-      <svg className="h-1/2 max-h-10 w-1/2 max-w-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div aria-hidden="true" className={`${className} flex items-center justify-center bg-theme-page text-ink`}>
+      <svg className="h-1/2 max-h-14 w-1/2 max-w-14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <title>{name}</title>
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
       </svg>

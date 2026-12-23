@@ -17,6 +17,8 @@ export type ConfirmOptions = {
   media?: React.ReactNode
   /** Full-width confirm with Cancel as a plain text button under it (shorter sheet on small phones). */
   stacked?: boolean
+  /** One bold line above the description (the number that matters, e.g. "440 → 40 to spend after this"). */
+  emphasis?: string
   /** With `stacked`: the confirm button's own classes (a screen that draws its primary in the company's main color). */
   confirmClassName?: string
 }
@@ -50,6 +52,7 @@ export function ConfirmHost() {
   }, [])
   const [head, ...tail] = (pending?.title ?? '').split('\n')
   const body = [...(tail.length ? [tail.join('\n').trim()] : []), pending?.description ?? ''].filter(Boolean).join('\n')
+  const cancelRef = React.useRef<HTMLButtonElement>(null)
   const finish = (ok: boolean) => {
     pending?.resolve(ok)
     setPending(null)
@@ -58,18 +61,22 @@ export function ConfirmHost() {
     <AlertDialog.Root open={!!pending} onOpenChange={(o) => !o && finish(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-[60] bg-black/50" />
-        <AlertDialog.Content className="fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-3 rounded-t-2xl bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-ink shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-ui sm:pb-5">
+        <AlertDialog.Content
+          // Focus starts on Cancel in both layouts, so Enter or a stray key press never confirms (the stacked confirm comes first in the DOM).
+          onOpenAutoFocus={(e) => { e.preventDefault(); cancelRef.current?.focus() }}
+          className="fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-3 rounded-t-2xl bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-ink shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-ui sm:pb-5">
           {pending?.media}
           <AlertDialog.Title className="text-ui-lg font-semibold">{head}</AlertDialog.Title>
+          {pending?.emphasis && <p className="text-ui-lg font-bold tabular-nums">{pending.emphasis}</p>}
           <AlertDialog.Description className="whitespace-pre-line text-ui-base text-ink">{body}</AlertDialog.Description>
           {pending?.stacked ? (
             <div className="mt-1 flex flex-col gap-1">
               <Button size="lg" className={cn('w-full', pending.confirmClassName)} variant={pending.destructive ? 'danger' : pending.confirmClassName ? 'ghost' : 'primary'} onClick={() => finish(true)}>{pending.confirmLabel ?? 'Confirm'}</Button>
-              <Button variant="ghost" className="w-full underline" onClick={() => finish(false)}>{pending.cancelLabel ?? 'Cancel'}</Button>
+              <Button ref={cancelRef} variant="ghost" className="w-full underline" onClick={() => finish(false)}>{pending.cancelLabel ?? 'Cancel'}</Button>
             </div>
           ) : (
             <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button variant="secondary" onClick={() => finish(false)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
+              <Button ref={cancelRef} variant="secondary" onClick={() => finish(false)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
               <Button variant={pending?.destructive ? 'danger' : 'primary'} onClick={() => finish(true)}>{pending?.confirmLabel ?? 'Confirm'}</Button>
             </div>
           )}
