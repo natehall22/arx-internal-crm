@@ -14,7 +14,8 @@ import {
 } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { activeTrades, loadOrgTrades, sortTradeSlugs, tradeLabel } from '@/lib/org-trades'
-import { loadCrewTradesByJob } from '@/lib/job-trades-db'
+import { loadJobTradeFacts } from '@/lib/job-trades-db'
+import type { JobTradeFacts } from '@/lib/job-trades'
 import { projectState, projectTradeChips, type ProjectListRow } from '@/lib/projects-list'
 
 export default async function ProjectsPage() {
@@ -150,14 +151,12 @@ export default async function ProjectsPage() {
 
   const jobIds = (projects || []).flatMap((p) => (([] as { id: string }[]).concat((p.production_jobs as { id: string }[] | null) ?? [])).map((j) => j.id))
   let crewError: string | null = null
-  const [orgTrades, crewsByJob] = await Promise.all([
-    loadOrgTrades(supabase, profile.org_id),
-    loadCrewTradesByJob(supabase, profile.org_id, jobIds).catch((e: Error) => {
-      console.error('[Projects] crew trades failed:', e.message)
-      crewError = 'Trades could not be checked against the crews. Reload to try again.'
-      return new Map<string, { trade: string; status: string }[]>()
-    }),
-  ])
+  const orgTrades = await loadOrgTrades(supabase, profile.org_id)
+  const factsByJob = await loadJobTradeFacts(supabase, profile.org_id, jobIds, orgTrades).catch((e: Error) => {
+    console.error('[Projects] trades failed:', e.message)
+    crewError = 'Trades could not be checked against the crews. Reload to try again.'
+    return new Map<string, JobTradeFacts>()
+  })
 
   const rows: ProjectListRow[] = (projects || []).map((project: any) => {
     const lead = Array.isArray(project.leads) ? project.leads[0] : project.leads
@@ -167,7 +166,7 @@ export default async function ProjectsPage() {
       address: project.address_text,
       closer: closerLabel(project),
       ...projectState(project),
-      trades: projectTradeChips(project, crewsByJob, orgTrades),
+      trades: projectTradeChips(project, factsByJob, orgTrades),
     }
   })
   // The filter offers the company's own trades: the ones that are on, plus any already on a listed project.

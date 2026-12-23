@@ -41,7 +41,7 @@ export type ProjectsViewProps = {
 
 /** The Projects list screen. Presentational only: the page loads the data, the phone check renders it with fixtures. */
 export default function ProjectsView({ rows, trades, projectsError, userId }: ProjectsViewProps) {
-  const [filter, setFilter] = useState<ProjectFilter>('active')
+  const [filter, setFilter] = useState<ProjectFilter>('all')
   const [trade, setTrade] = useState('')
   const storageKey = `capitol-projects-status:${userId}`
 

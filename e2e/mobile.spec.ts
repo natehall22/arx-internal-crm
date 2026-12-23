@@ -595,19 +595,18 @@ const SCREENS: Screen[] = [
   { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requests waiting' },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
     states: [
-      // Opens on Active; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
+      // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
       { name: 'trades-and-status', run: async (p) => {
         const cards = p.locator('[data-testid=project-card]:visible')
-        if ((await cards.count()) !== 2) throw new Error(`default is Active: ${await cards.count()} cards`)
+        if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
-        await p.getByRole('button', { name: /^All/ }).click()
         await p.getByLabel('Trade').selectOption('gutters')
         if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
         await p.getByRole('button', { name: /^Done/ }).click()
         await p.reload()
-        await p.waitForSelector('[data-testid=project-card] >> text=Ashley Gaines')
-        if ((await p.getByRole('button', { name: /^Done/ }).getAttribute('aria-pressed')) !== 'true') throw new Error('status not remembered')
+        // The saved choice is applied after hydration, over the All default.
+        await p.locator('button[aria-pressed=true]', { hasText: 'Done' }).waitFor()
       } },
     ] },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',

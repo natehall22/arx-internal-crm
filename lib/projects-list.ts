@@ -2,7 +2,7 @@
  * The /projects list rules (pure, client-safe): which status filter a project falls under, and which trades are on it.
  */
 import { CANCELLED_JOB_STATUS, projectStatusLabelForJobStatus } from '@/lib/job-status'
-import { tradesOnJob } from '@/lib/job-trades'
+import { tradesOnJob, type JobTradeFacts } from '@/lib/job-trades'
 import { sortTradeSlugs, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 
 export const PROJECT_FILTERS = ['all', 'active', 'done', 'cancelled'] as const
@@ -59,7 +59,7 @@ export function projectState(project: ProjectTradeSource & { status?: string | n
 /** Every trade on the project's jobs (cancelled jobs count only when there is no other), as the company's own labels. */
 export function projectTradeChips(
   project: ProjectTradeSource,
-  crewsByJob: ReadonlyMap<string, readonly { trade: string; status: string }[]>,
+  factsByJob: ReadonlyMap<string, JobTradeFacts>,
   orgTrades: readonly OrgTrade[]
 ): TradeChip[] {
   const jobs = jobsOf(project)
@@ -68,7 +68,7 @@ export function projectTradeChips(
   const scopeText = project.scope_of_work
   const slugs =
     counted.length > 0
-      ? counted.flatMap((j) => tradesOnJob({ crews: crewsByJob.get(j.id), jobType: j.job_type, scopeText }, orgTrades))
+      ? counted.flatMap((j) => tradesOnJob({ ...factsByJob.get(j.id), jobType: j.job_type, scopeText }, orgTrades))
       : tradesOnJob({ jobType: project.project_type, scopeText }, orgTrades)
   return sortTradeSlugs(slugs, orgTrades).map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
 }
