@@ -153,8 +153,9 @@ export async function GET(request: NextRequest) {
         hybrid_components: plan.hybrid_components || null,
         volume_bonuses: plan.volume_bonuses || [],
         is_manager_plan: plan.is_manager_plan || false,
-        // Blank = on, the same rule as the plan version copy (lib/comp-plan-version.ts); `|| false` turned 4 blank plans off.
-        personal_sales_enabled: plan.personal_sales_enabled !== false,
+        // Blank reads as OFF here (unchanged reading; pinned by comp-plan-personal-sales.test.ts). lib/comp-plan-version.ts reads blank
+        // as ON: the mismatch is KR-134 and waits for the owner's decision (it can change pay).
+        personal_sales_enabled: plan.personal_sales_enabled || false,
         tiers: plan.tiers ?? null,
         // Legacy plan-tier overrides are not payroll-backed. Keep the response shape
         // temporarily for older clients, but make the fields explicitly inert.
