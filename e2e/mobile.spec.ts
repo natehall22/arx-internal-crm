@@ -1547,6 +1547,16 @@ const SCREENS: Screen[] = [
       const last = await p.locator('section[aria-label="Your numbers"] .home-card').last().boundingBox()
       if (last && last.y + last.height > bar.y) throw new Error('the bottom bar covers the numbers at the end of the page')
     } }] },
+  { name: 'today-first-screen', path: '/dev-harness/today-owner', ready: 'text=Quick create',
+    states: [{ name: 'numbers-on-first-screen', run: async (p) => {
+      await p.evaluate(() => window.scrollTo(0, 0))
+      const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
+      const tile = await p.locator('section[aria-label="Your numbers"] .home-card').first().boundingBox()
+      const create = await p.getByRole('button', { name: '+ Quick create' }).boundingBox()
+      if (!bar || !tile || !create) throw new Error('bar, tile or Quick create missing')
+      if (tile.y > bar.y - 24) throw new Error(`no number on the first screen (tile at ${tile.y}, bar at ${bar.y})`)
+      if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
+    } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
   { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',

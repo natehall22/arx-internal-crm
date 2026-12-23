@@ -208,7 +208,7 @@ export function todayTile(card: CardData, opts: { marginTarget: number | null; h
   const nothing = card.kind === 'tile' && card.dialShare === undefined && card.value === null && card.unavailable ? { text: card.unavailable } : undefined
   const empty = nothing ?? emptyFor(card.key, count, card.kind === 'tile' ? card.previous : undefined)
   const icon = TILE_ICON[card.key] ?? (t.money ? 'money' : 'count')
-  return { ...t, ...(TODAY_LABELS[card.key] ? { label: TODAY_LABELS[card.key] } : {}), icon, ...(SHORT_LABELS[card.key] ? { shortLabel: SHORT_LABELS[card.key] } : {}), ...(card.kind === 'tile' && card.spark ? { spark: card.spark } : {}), ...(empty ? { empty } : {}) }
+  return { ...t, ...(TODAY_LABELS[card.key] ? { label: TODAY_LABELS[card.key] } : {}), icon, ...(SHORT_LABELS[card.key] ? { shortLabel: SHORT_LABELS[card.key] } : {}), ...(card.key === 'open-pipeline' && t.hint?.includes(' out, not signed') ? { shortHint: t.hint.replace(/ quotes? out, not signed/, ' not signed') } : {}), ...(card.kind === 'tile' && card.spark ? { spark: card.spark } : {}), ...(empty ? { empty } : {}) }
 }
 
 function plainTile(card: CardData, opts: { marginTarget: number | null; href?: string }): StatTile | null {

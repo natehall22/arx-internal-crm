@@ -17,6 +17,8 @@ type StatTileBase = {
   /** Makes the whole tile a tap target to the list behind the number. */
   href?: string
   hint?: string
+  /** The hint in fewer words for a phone (home tiles). */
+  shortHint?: string
   tone?: StatTone
   /** Home screens: a tinted icon chip beside the label (components/home/HomeIcon.tsx). */
   icon?: string
@@ -95,7 +97,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const extras = (
           <>
             {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden">{t.shortHint}</span><span className="hidden sm:inline">{t.hint}</span></> : t.hint}</p> : null}
           </>
         )
         const body = home ? (

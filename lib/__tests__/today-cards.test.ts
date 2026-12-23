@@ -122,3 +122,11 @@ describe('one loaded card → one Today tile', () => {
     expect(todayTile({ kind: 'list', key: 'my-quotes-out', label: 'Quotes', count: 5, rows: [], empty: '', failed: false }, { marginTarget: null })!.value).toBe(5)
   })
 })
+
+describe('phone wording', () => {
+  it('quotes out says "N not signed" on a phone, the full line elsewhere', () => {
+    const card = (sub: string) => todayTile({ kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub }, { marginTarget: null })
+    expect(card('7 quotes out, not signed')).toMatchObject({ hint: '7 quotes out, not signed', shortHint: '7 not signed' })
+    expect(card('1 quote out, not signed')).toMatchObject({ shortHint: '1 not signed' })
+  })
+})
