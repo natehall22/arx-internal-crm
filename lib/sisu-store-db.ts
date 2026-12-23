@@ -379,7 +379,7 @@ export async function adjustPoints(admin: SupabaseClient, orgId: string, actor: 
 }
 
 /** The owners (or, with none, the admins) hear about a new request. Never fails the request. */
-async function notifyNewRequest(admin: SupabaseClient, orgId: string, requesterId: string, itemName: string): Promise<void> {
+export async function notifyNewRequest(admin: SupabaseClient, orgId: string, requesterId: string, itemName: string): Promise<void> {
   try {
     const { data } = await orgDb(admin, orgId).from('users').select('id, full_name, role, is_super_admin, active')
     const people = (data ?? []) as Array<{ id: string; full_name: string | null; role: string | null; is_super_admin?: boolean | null; active?: boolean | null }>
@@ -436,7 +436,7 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
       if (row) return answerFor(row as { id: string; status: RedemptionStatus })
     }
   }
-  const { items } = await loadItems(admin, orgId)
+  const { items, extrasReady } = await loadItems(admin, orgId)
   const it = items.find((i) => i.id === itemId)
   if (!it || !it.active) return { ok: false, status: 404, error: 'That prize is not in the store.' }
   const before = await loadPoints(admin, orgId, actor.id)
@@ -468,17 +468,19 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
     await cancel()
     return { ok: false, status: 409, error: 'Not enough points for that (another request just used them).' }
   }
-  if (it.stock !== null && it.stock !== undefined) {
+  if (typeof it.stock === 'number') {
     // First come, first served: only requests past the limit give up, so two people never both lose the last one.
-    const { data: live } = await db.from('sisu_prize_redemptions').select('id').eq('item_id', it.id).in('status', USES_STOCK).order('requested_at', { ascending: true }).order('id', { ascending: true }).limit(it.stock)
-    if (!((live ?? []) as Array<{ id: string }>).some((r) => r.id === id)) {
+    const live = await fetchSupabaseAllPages<{ id: string }>((from, to) =>
+      db.from('sisu_prize_redemptions').select('id').eq('item_id', it.id).in('status', USES_STOCK).order('requested_at', { ascending: true }).order('id', { ascending: true }).range(from, to)
+    )
+    if (!live.slice(0, it.stock).some((r) => r.id === id)) {
       await cancel()
       return { ok: false, status: 409, error: 'Someone just took the last one.' }
     }
   }
   await writeSisuAudit(admin, orgId, actor.id, 'redemption.requested', id, { item: it.name, points: it.points, status, ...(requestKey ? { requestKey } : {}) })
   // What it cost when asked for, so a later price change never restates a month (no-op before the migration).
-  if (it.stock !== undefined) {
+  if (extrasReady) {
     const cost = (await loadCosts(admin, orgId, [it.id]))?.get(it.id)
     if (cost !== undefined) await saveCost(admin, orgId, actor.id, id, cost)
   }
