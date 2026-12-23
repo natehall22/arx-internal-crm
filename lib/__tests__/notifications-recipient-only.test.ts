@@ -93,8 +93,8 @@ describe('every app read/update of notifications filters by recipient', () => {
     // crew lead heads-up coalescing (lib/schedule-crew-alerts.ts: read + 2 updates) x3,
     // "Make task" clearing my own waiting item (lib/note-task.ts) x1,
     // Undo of a task (lib/reminders.ts cancelReminder): withdraw the assignee's bell + reopen my waiting item x2,
-    // Gopher suggestions (lib/gopher/suggestions.ts): told before, my own one, its data + the answer x4
-    expect(readers).toBe(23)
+    // Gopher suggestions (lib/gopher/suggestions.ts): told before, my own one, the answer x3
+    expect(readers).toBe(22)
   })
 
   it('has no reader without a recipient_user_id filter', () => {

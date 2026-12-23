@@ -242,7 +242,7 @@ describe('what is read', () => {
       leads: [{ id: 'l5', org_id: 'org-a', ...p }],
       work_orders: [{ id: 'cx', org_id: 'org-a', status: 'completed', scheduled_date: '2026-12-18', job_id: '7' }, { id: 'c17', org_id: 'org-a', status: 'completed', scheduled_date: '2026-12-10', job_id: '17' }],
     })
-    const w = await loadCompanyWork(db.client as never, 'org-a', NOW, { canvassing: true, projectTools: true })
+    const w = await loadCompanyWork(db.client as never, 'org-a', NOW, { projectTools: true })
     const jobs = w.stops.filter((s) => s.kind === 'job')
     expect(jobs.map((s) => [s.address.split(' ')[0], s.locatedFrom, s.day, s.builderLot])).toEqual([
       ['1', 'job', '2026-12-18', false], ['10', 'job', '2026-10-05', false], ['2', 'property', '2026-12-18', false], ['3', 'project', '2026-12-18', false], ['4', 'deal', '2026-12-18', false], ['5', 'lead', '2026-12-18', false], ['6', null, '2026-12-18', false], ['Lot', 'job', '2026-12-18', true],
