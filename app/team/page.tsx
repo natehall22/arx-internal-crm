@@ -2,33 +2,45 @@ export const dynamic = 'force-dynamic'
 
 import { notFound } from 'next/navigation'
 
-import { TeamList } from '@/components/team/TeamList'
+import TeamDirectory, { type CardStatus } from '@/components/team/TeamDirectory'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { cn } from '@/lib/cn'
+import { loadDirectory } from '@/lib/directory-db'
 import { createServiceClient } from '@/lib/supabase/service'
+import { teamAccessOf } from '@/lib/team-access'
+import { loadTeamPresence } from '@/lib/team-presence'
 import { teamSummary, type TeamStatusTone } from '@/lib/team-status'
-import { canSeeTeamHours, canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { resolveThreadViewer } from '@/lib/threads/viewer'
+import { isFieldRole } from '@/lib/threads/visibility'
 
 const DOT: Record<TeamStatusTone, string> = { green: 'bg-green-600', amber: 'bg-amber-600', blue: 'bg-blue-600', red: 'bg-red-600', muted: 'bg-stone-500' }
 
-/** Team — who's where (lib/team-status.ts). Owners and office only, company setting on; everyone else gets a plain 404. */
+/**
+ * Team — who's where and the company directory. Every signed-in staff member; lib/directory-db.ts decides which cards they get,
+ * lib/team-access.ts what a status may say. A subcontractor's own login gets a plain 404.
+ */
 export default async function TeamPage() {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
-  const [perms, org] = await Promise.all([
-    resolveEffectivePermissionNames(admin, authUser.id, profile),
-    admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle().then((r) => (r.data as { settings?: unknown } | null)?.settings, () => undefined),
-  ])
-  if (org === undefined || !(await canViewTeamStatus(admin, profile as never, perms, org))) notFound()
-  // Hours this week: only the people who may open Time (payroll admins, money not switched off); everyone else sees status only.
-  const withHours = await canSeeTeamHours(admin, profile, await isOrgFeatureOn(profile.org_id, 'timeTracking').catch(() => false))
-  const team = await loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited, withHours })
-  const summary = teamSummary(team.people)
+  const directory = await loadDirectory(admin, profile, authUser.id)
+  if (!directory) notFound()
+  const viewer = await resolveThreadViewer(admin, profile)
+  const access = teamAccessOf({ viewer, role: profile.role, field: viewer.fieldRoleLike === true || isFieldRole(viewer), limited: categoryScopeOf(profile).limited })
+  // A status read that fails leaves the phone numbers standing.
+  const presence = await loadTeamPresence(admin, profile, authUser.id, { places: access.places, clockAlerts: access.clockAlerts }).catch((e) => {
+    console.error('team: status failed', e)
+    return null
+  })
+
+  const statuses: CardStatus = Object.fromEntries((presence?.people ?? []).map((p) => [`staff:${p.userId}`, { status: p.status, hours: p.hours }]))
+  // Staff in "who's where" order (alerts, on a job, ..., offline); everything else keeps its list order, after staff.
+  const rank = new Map((presence?.people ?? []).map((p, i) => [`staff:${p.userId}`, i]))
+  const entries = [...directory.entries].sort((a, b) => (a.kind === 'staff' && b.kind === 'staff' ? (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || 0 : 0))
+  const summary = teamSummary((presence?.people ?? []).filter((p) => entries.some((e) => e.id === `staff:${p.userId}`)))
+
   return (
     <PageShell width="detail">
       <PageHeader title="Team" />
@@ -42,8 +54,7 @@ export default async function TeamPage() {
           ))}
         </ul>
       ) : null}
-      {!team.heartbeatReady ? <p className="text-ui-sm text-ink-muted">Online and last-seen times start once the database update for them is applied.</p> : null}
-      <TeamList people={team.people} variant="grid" />
+      <TeamDirectory directory={{ ...directory, entries }} statuses={statuses} />
     </PageShell>
   )
 }

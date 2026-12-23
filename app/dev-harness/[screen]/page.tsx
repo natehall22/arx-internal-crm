@@ -56,7 +56,8 @@ import { quickCreateFor, shortcutsFor } from '@/lib/home-actions'
 import { navContextFor } from '@/lib/nav-context'
 import { menuGroups } from '@/lib/nav-config'
 import { visibleNav } from '@/lib/nav-config'
-import { TeamList } from '@/components/team/TeamList'
+import TeamDirectory from '@/components/team/TeamDirectory'
+import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
@@ -527,7 +528,7 @@ const HARNESS_HOME_EMPTY: TodayCardData[] = [
   { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 0, goal: null },
 ]
 
-function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', teamPage = false, empty = false) {
+function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', empty = false) {
   const now = new Date('2026-12-21T19:00:00Z')
   const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
   const tz = DEFAULT_TIMEZONE
@@ -576,7 +577,6 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     person('6', 'Morgan Lee', 'Operations', { lastSeenAt: ago(2) }, 38 * 3600),
     person('7', 'Jordan Blake', 'Field Tech', { lastSeenAt: ago(60 * 20) }, 35.5 * 3600),
   ]) : null
-  if (teamPage && team) return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Team" /><TeamList people={team} variant="grid" /></main></div>
   const crews = !empty && (lead || role === 'office') ? { total: 5, rows: sortCrewRows([
     { id: 'a', time: wallTime('07:00:00'), where: 'Golden Lot 18', crew: 'Site Crew A', pill: 'on_site' as const, href: '#' },
     { id: 'b', time: wallTime('08:00:00'), where: 'Pafford Lot 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '#' },
@@ -1082,11 +1082,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'today-service-owner':
       return harnessToday('service-owner')
     case 'today-empty':
-      return harnessToday('service-owner', false, true)
+      return harnessToday('service-owner', true)
     case 'dashboard-home-empty':
       return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" cards={HARNESS_EMPTY_ROLE} layout={HARNESS_EMPTY_ROLE.map((c) => c.key)} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
-      return harnessToday('owner', true)
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Team" /><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
     case 'dashboard-empty':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_EMPTY_DASHBOARD} canEdit emptyStart /></div>
     case 'dashboard-role-owner':

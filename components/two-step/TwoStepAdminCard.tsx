@@ -1,5 +1,6 @@
 'use client'
 
+import { twoStepResetConfirm } from '@/lib/two-step-reset-confirm'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, confirmDialog, toast } from '@/components/ui'
@@ -44,12 +45,7 @@ export default function TwoStepAdminCard() {
   }
 
   async function reset(p: Person) {
-    const ok = await confirmDialog({
-      title: `Reset two-step sign-in for ${p.name}?`,
-      description: 'Their authenticator app and backup codes stop working, they are signed out everywhere and emailed. Next time they sign in they set up their phone again. You need your own two-step sign-in to do this.',
-      confirmLabel: 'Reset',
-      destructive: true,
-    })
+    const ok = await confirmDialog(twoStepResetConfirm(p.name))
     if (ok) await send(`reset:${p.id}`, 'POST', { action: 'reset', userId: p.id }, 'Reset. They will set it up again at their next sign-in.')
   }
 

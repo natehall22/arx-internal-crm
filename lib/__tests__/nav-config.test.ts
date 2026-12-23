@@ -12,7 +12,7 @@ const pages = (c: NavContext) => visibleNav(c).sections.flatMap((s) => (s.childr
 describe('nav config', () => {
   it('full access sees every section and Admin/Canvass', () => {
     const c = ctx({ role: 'owner', fullAccess: true, flags: { canSeeOpsDashboard: true, canSeeJobBoard: true, canSeeInsideSales: true, isPayrollAdmin: true } })
-    expect(ids(c)).toEqual(['today', 'dashboard', 'pipeline', 'jobs', 'customers', 'money', 'reports', 'sisu'])
+    expect(ids(c)).toEqual(['today', 'dashboard', 'pipeline', 'jobs', 'customers', 'money', 'reports', 'sisu', 'team'])
     const n = visibleNav(c)
     expect(n.admin && n.canvass).toBe(true)
   })
@@ -24,8 +24,8 @@ describe('nav config', () => {
   })
   it('a setter sees Today, Dashboard, Pipeline→Leads (never Opportunities), Sisu, Canvass — nothing about money or jobs', () => {
     const c = ctx({ role: 'setter', permissionNames: new Set(['leads:view', 'leads:create', 'canvass:view', 'opportunities:view']) })
-    expect(pages(c)).toEqual(['/today', '/dashboard', '/leads', '/sisu'])
-    expect(ids(c)).toEqual(['today', 'dashboard', 'pipeline', 'sisu'])
+    expect(pages(c)).toEqual(['/today', '/dashboard', '/leads', '/sisu', '/team'])
+    expect(ids(c)).toEqual(['today', 'dashboard', 'pipeline', 'sisu', 'team'])
     expect(visibleNav(c).canvass).toBe(true)
   })
   it('an ops-only user lands on the job pages and has no sales dashboard', () => {
@@ -85,7 +85,7 @@ describe('nav config', () => {
     })
     it('top-level order: Today, Dashboard, Pipeline, Jobs, Customers, Money, Reports, Sisu (then Canvass)', () => {
       const n = visibleNav(ctx({ role: 'owner', fullAccess: true, flags: { canSeeOpsDashboard: true, canSeeJobBoard: true, canSeeInsideSales: true, isPayrollAdmin: true } }))
-      expect(n.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu'])
+      expect(n.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Team'])
       expect(n.canvass).toBe(true)
     })
     it('Dashboard keeps its rule (not for ops-only); Reports keeps its rule (report permission or role helper)', () => {
@@ -99,7 +99,7 @@ describe('nav config', () => {
     it('phone: Dashboard, Reports and Sisu never take a bottom tab (they are More-only)', () => {
       const n = visibleNav(ctx({ role: 'owner', fullAccess: true, flags: { canSeeOpsDashboard: true, canSeeJobBoard: true, isPayrollAdmin: true } }))
       const moreOnly = n.sections.filter((s) => s.moreOnly).map((s) => s.id)
-      expect(moreOnly).toEqual(['dashboard', 'reports', 'sisu'])
+      expect(moreOnly).toEqual(['dashboard', 'reports', 'sisu', 'team'])
       expect(n.sections.filter((s) => !s.moreOnly).slice(0, 4).map((s) => s.id)).toEqual(['today', 'pipeline', 'jobs', 'customers'])
     })
     it('Money → Bonuses: payroll admins and regional bonus approvers; nobody else; independent of the incentives switch', () => {
@@ -157,7 +157,7 @@ describe('nav config', () => {
     const base = { permissionNames: perms, features: { quoteApproval: true } }
     it('lawn: Quotes sits between Pipeline and Customers, not under Pipeline, and lights up on /proposals and the builder', () => {
       const n = visibleNav(ctx({ ...base, profile: lawn }))
-      expect(n.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'sisu'])
+      expect(n.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'sisu', 'team'])
       const q = n.sections.find((s) => s.id === 'quotes')!
       expect([q.label, q.href]).toEqual(['Quotes', '/proposals'])
       expect(n.sections.find((s) => s.id === 'pipeline')!.children.map((l) => l.href)).not.toContain('/proposals')

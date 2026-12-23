@@ -44,8 +44,6 @@ export type NavContext = {
      * the one case where "Dashboard" appears for them. Missing = false (the menu as it always was).
      */
     roleDashboard?: boolean
-    /** Team status on and this person may see it (owners / office; /api/me/effective-permissions `flags.teamStatus`). Missing = false. */
-    teamStatus?: boolean
   }
 }
 
@@ -126,8 +124,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/ops/developments', label: 'Developments', show: (c) => c.features?.projectTools === true && c.flags.canSeeJobBoard && gated('jobs:view', 'jobs:edit')(c) },
       { href: '/ops/checkups', label: 'Checkups', show: (c) => c.flags.canSeeJobBoard && gated('jobs:view', 'jobs:edit')(c) },
       { href: '/ops/dashboard', label: 'Needs you', show: (c) => c.flags.canSeeOpsDashboard && gated('ops:dashboard:view', 'jobs:view', 'jobs:edit')(c) },
-      // Who's where (2026-12-22): owners and office only, company setting on (mayViewTeamStatus, computed on the server).
-      { href: '/team', label: 'Team', show: (c) => c.flags.teamStatus === true },
       { href: '/projects', label: 'Projects', show: (c) => !c.flags.projectsBarred && gated('projects:view', 'projects:edit')(c) },
       // Equipment / Inventory (2026-12-22): default-OFF switches (explicit true only), managers only (owner / admin / operations).
       // Everyone else may still open /equipment for what is assigned to them; the pages and APIs keep their own gates.
@@ -173,6 +169,9 @@ export const NAV_SECTIONS: NavSection[] = [
   // "My equipment" (2026-12-22): everyone who does NOT manage equipment (field roles included) reaches the pieces assigned to them.
   // Same page as the managers' Equipment row; only one of the two ever shows. Switch on only; More-only (never a phone tab).
   { id: 'equipment', label: 'My fleet & equipment', href: '/equipment', children: [], moreOnly: true, show: (c) => c.features?.equipment === true && c.permsReady && !STOCK_MANAGER(c) },
+  // Team (who's where + the company directory): every signed-in staff member, field roles included; never a subcontractor's own
+  // login. What each person sees inside is decided on the server (lib/directory-db.ts, lib/team-profile.ts). More-only: no phone tab.
+  { id: 'team', label: 'Team', href: '/team', children: [], moreOnly: true, show: (c) => c.permsReady && c.role !== 'sub' },
   // TODO(feat/crew-incentives, not merged): add { id: 'crew-bonuses', label: 'Crew bonuses', href: '/crew-bonuses', children: [],
   //   moreOnly: true, show: crewIncentives feature on AND the user is a crew member } here, after Sisu. Do not add until that
   //   branch lands (the page and the 'crewIncentives' feature key do not exist yet).

@@ -10,8 +10,8 @@
  *   5. Active X min ago — heartbeat under an hour
  *   6. Offline     — "Last seen <day time>" (company time zone), or just "Offline" when nothing is known
  * Clocked in longer than the company's auto-close hours (timeTracking.autoCloseHours, default 12) = red "Clocked in 11h — forgot to clock out?".
- * Who may see it: owners and office (the job board) only, never field roles, and only while the company setting is on
- * (`mayViewTeamStatus`). Rules: docs/rules/time-clock.md → "Team status (2026-12-22)".
+ * Today's "Team right now": owners and office (the job board) only, never field roles, while the company setting is on
+ * (`mayViewTeamStatus`). The /team page is everyone's, cut per viewer (lib/team-presence.ts). Rules: docs/rules/time-clock.md → "Team status (2026-12-22)".
  */
 import { formatInTimeZone } from 'date-fns-tz'
 
@@ -122,7 +122,7 @@ export function hoursLabel(seconds: number | null | undefined): string {
 }
 
 /**
- * Who may see team status (Today's "Team right now" and the Team page): owners / admins (or the owner) and office staff (the job
+ * Who may see Today's "Team right now": owners / admins (or the owner) and office staff (the job
  * board), and only while the company setting is on. Field roles never: their job-board permissions are stripped before any
  * grant (lib/effective-permissions.ts), so `canJobBoard` is false for them. Pure; the page, the API and the menu all use it.
  */

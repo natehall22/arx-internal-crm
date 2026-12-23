@@ -106,13 +106,12 @@ describe('menu B', () => {
     expect(bar(owner, ['today', 'customers', 'jobs'])).toEqual(['Today', 'Customers', 'Jobs', 'Pipeline'])
   })
 
-  it('Team (who’s where) shows under Operations only when the server says this person may see it (owners / office, setting on)', () => {
-    expect(rows(owner)).not.toContain('/team')
-    const withTeam = ctx({ ...owner, flags: { ...owner.flags, teamStatus: true } })
-    const run = menuGroups(visibleNav(withTeam)).find((g) => g.id === 'run')!
-    expect(run.items.map((i) => i.label)).toContain('Team')
-    // Field roles never get the flag (canViewTeamStatus: no job board, field-role deny), so their menu has no Team row.
-    expect(rows(setter)).not.toContain('/team')
-    expect(rows(crew)).not.toContain('/team')
+  it('Team (who’s where + company directory) shows under Operations for every staff member, never a sub’s own login or a bottom tab', () => {
+    for (const who of [owner, closer, setter, crew]) {
+      const run = menuGroups(visibleNav(who)).find((g) => g.id === 'run')!
+      expect(run.items.map((i) => i.label)).toContain('Team')
+      expect(bar(who)).not.toContain('Team')
+    }
+    expect(rows(ctx({ role: 'sub', flags: { customerRecords: false } }))).not.toContain('/team')
   })
 })

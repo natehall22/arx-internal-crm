@@ -31,7 +31,6 @@ export type NavContextInput = {
   profile?: NavContext['profile']
   payWeek?: boolean
   roleDashboard?: boolean
-  teamStatus?: boolean
 }
 
 export function navContextFor(i: NavContextInput): NavContext {
@@ -60,7 +59,6 @@ export function navContextFor(i: NavContextInput): NavContext {
       earnsPay: COMMISSION_ROLES.has(i.role ?? ''),
       payWeek: i.payWeek === true,
       roleDashboard: i.roleDashboard === true,
-      teamStatus: i.teamStatus === true,
     },
   }
 }
