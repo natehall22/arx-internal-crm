@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { parseDateValue, todayYmd } from '@/lib/timezone'
 import { addDaysYmd } from '@/lib/service-plans'
+import { fetchEffectivePermissions, timeZoneFromEffectivePermissions } from '@/hooks/useOrgFeatures'
 
 interface UnpaidReferral {
   id: string
@@ -57,7 +58,7 @@ export default function UnpaidReferralsAlert() {
     // `days_since_install` is computed, not stored — selecting and filtering on it as
     // a column made every request fail, which the `!error` guard below swallowed, so
     // this alert never fired. Filter on install_date and derive the age here.
-    const cutoffDate = addDaysYmd(todayYmd(), -UNPAID_ALERT_DAYS)
+    const cutoffDate = addDaysYmd(todayYmd(timeZoneFromEffectivePermissions((await fetchEffectivePermissions()).data)), -UNPAID_ALERT_DAYS)
 
     const { data, error } = await supabase
       .from('referrals')

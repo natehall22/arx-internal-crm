@@ -14,6 +14,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { opsHasRoleDashboard } from '@/lib/dashboard-cards-server'
 import { canViewTeamStatus } from '@/lib/team-status-server'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,6 +74,7 @@ export async function GET() {
 
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)
+    const timeZone = await loadOrgTimeZone(admin, profile.org_id as string)
 
     return NextResponse.json({
       role: profile.role,
@@ -84,7 +86,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { roleDashboard, teamStatus, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
+      flags: { timeZone, roleDashboard, teamStatus, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

@@ -1,7 +1,7 @@
 import { longDayLabel } from '@/lib/door-sale-cancel'
 import type { DocumentBrand } from '@/lib/org-brand'
 import { formatDateLong } from '@/lib/format'
-import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
 
 /**
  * Contract terms — the ONE source (Nathan, 2026-11-06: the PDF wording wins). The signing screens
@@ -340,7 +340,7 @@ export function noticeOfCancellation(
   brand: Pick<DocumentBrand, 'legalName' | 'addressLines'>,
 ): CancellationNotice {
   // Counted from the company's calendar day of signing: an 8pm signature is that day, though UTC already reads tomorrow.
-  const signingDay = parseDateValue(todayYmd(undefined, signedAt ? new Date(signedAt) : new Date()))
+  const signingDay = parseDateValue(todayYmd(DEFAULT_TIMEZONE, signedAt ? new Date(signedAt) : new Date()))
   const deadline = formatContractDate(ymdOfLocalDate(addBusinessDays(signingDay, 3)))
   const body = `${FTC_NOTICE_PARAGRAPHS.join('\n\n')}
 

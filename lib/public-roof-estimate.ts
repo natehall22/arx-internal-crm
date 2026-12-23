@@ -35,7 +35,7 @@ import {
 import { fetchStaticSatelliteMapBase64 } from '@/lib/static-satellite-map'
 import { LOW_SLOPE_DEGREES, pitchMultiplierFromDegrees } from '@/lib/public-estimate-pitch'
 import { googleMapsServerKey } from '@/lib/google-server-key'
-import { todayYmd } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, todayYmd } from '@/lib/timezone'
 
 export { isPublicEstimateManualMeasureRequired } from '@/lib/public-estimate-manual-measure'
 
@@ -338,7 +338,8 @@ export async function measurePublicRoofEstimate(
     const queryLat = solar.anchor?.lat ?? coords.lat
     const queryLng = solar.anchor?.lng ?? coords.lng
 
-    const today = todayYmd()
+    // Only used for the imagery's age in years, and a public request may have no company: the app default zone.
+    const today = todayYmd(DEFAULT_TIMEZONE)
     const imageryOld =
       solar.imageryDate != null && yearsBetween(solar.imageryDate, today) > PUBLIC_ESTIMATE_MAX_IMAGERY_AGE_YEARS
     if (imageryOld) flags.push('imagery_old')

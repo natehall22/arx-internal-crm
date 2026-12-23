@@ -14,7 +14,7 @@ describe('business dates', () => {
     ['evening before the November change', '2026-11-01T03:30:00Z', '2026-10-31'],
     ['evening of the November change', '2026-11-02T04:30:00Z', '2026-11-01'],
   ])('today is the Eastern day: %s', (_n, instant, day) => {
-    expect(todayYmd(undefined, new Date(instant))).toBe(day)
+    expect(todayYmd('America/New_York', new Date(instant))).toBe(day)
     expect(formatContractDate(instant)).toBe(formatContractDate(day))
   })
 

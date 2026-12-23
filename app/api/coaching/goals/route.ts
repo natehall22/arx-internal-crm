@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
-import { todayYmd } from '@/lib/timezone'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       .maybeSingle()
 
     // Also fetch the user's comp plan for commission rate pre-fill
-    const todayStr = todayYmd()
+    const todayStr = await orgTodayYmd(supabase, profile.org_id)
     const { data: userCompPlan } = await supabase
       .from('user_comp_plans')
       .select('override_percentage, comp_plans(plan_type, base_percentage, flat_amount, flat_rate, is_active)')

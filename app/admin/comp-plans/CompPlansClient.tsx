@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -238,6 +238,7 @@ function isEffectiveOnDate(
 }
 
 export default function CompPlansPage({ original = false }: { original?: boolean }) {
+  const timeZone = useOrgTimeZone()
   const orgFeatures = useOrgFeatures()
   // No door knocking = no setters: one Salesperson lane. Plain words for what a plan is for.
   const setterLane = orgFeatures.canvassing
@@ -306,7 +307,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     change_reason: '',
   })
 
-  const easternToday = todayYmd()
+  const easternToday = todayYmd(timeZone)
   const tomorrowEastern = addDaysYmd(easternToday, 1)
   const [overlayForm, setOverlayForm] = useState({
     user_id: '',

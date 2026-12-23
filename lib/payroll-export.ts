@@ -285,7 +285,7 @@ export type PayrollExportRow = {
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { compPlanAsOf, COMP_PLAN_VERSION_FLOOR_DATE, normalizeCompPlanBody, type CompPlanVersionRow } from '@/lib/comp-plan-version'
 import { defaultWindowsForUser, selectDefaultForRole, type ActiveHistoryRow, type OrgDefaultCompPlanRow } from '@/lib/comp-plan-defaults'
-import { todayYmd } from '@/lib/timezone'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 type UserCompRow = {
   user_id: string
@@ -495,7 +495,7 @@ export async function hasResolvableCompPlanForUserOnDate(
   const ymd =
     saleDate && String(saleDate).length >= 10
       ? String(saleDate).slice(0, 10)
-      : todayYmd()
+      : await orgTodayYmd(supabase, orgId)
   const row = await loadActiveCompPlanForUser(supabase, userId, orgId, ymd)
   return row != null
 }

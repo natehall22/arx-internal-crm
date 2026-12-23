@@ -15,7 +15,7 @@ import { adjustmentReasonVisible, jobLineLabel, streetOf } from '@/lib/payroll-p
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { loadMinimumDecisions, weeklyMinimumMath } from '@/lib/payroll-weekly-minimum'
 import { cutoffYmdEt } from '@/lib/weekly-payroll/cutoff'
-import { todayYmd } from '@/lib/timezone'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 /**
  * The `deal_commission_roles.role` that would override a given payout line.
@@ -312,7 +312,7 @@ export async function buildPayrollStatement(
 
   const saleDate = period.cutoff_at
     ? cutoffYmdEt(String(period.cutoff_at))
-    : todayYmd()
+    : await orgTodayYmd(supabase, orgId)
   // An approved week reads the per-unit pay stored at approval — never a recalculation. A week locked before per-unit pay was
   // frozen (no units_frozen_at) keeps the old live calculation.
   // A week approved on the new path (units frozen) is placed on the company's own pay week; a legacy week keeps the legacy window,

@@ -24,7 +24,7 @@ import { dueDayFor, loadPaymentTerms } from '@/lib/payment-terms'
 import { ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import { enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
-import { todayYmd } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, todayYmd } from '@/lib/timezone'
 export { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from './invoice-lines'
 
 /**
@@ -830,7 +830,7 @@ export async function issueDatesFor(
 ): Promise<{ issuedAt: string; dueAt: string }> {
   const now = new Date()
   const orgId = (invoice.org_id as string | null) ?? (await orgIdOfInvoice(supabase, invoice))
-  const today = orgId ? ymdInZone(now, await loadOrgTimeZone(supabase, orgId)) : todayYmd(undefined, now)
+  const today = orgId ? ymdInZone(now, await loadOrgTimeZone(supabase, orgId)) : todayYmd(DEFAULT_TIMEZONE, now)
   if (invoice.due_at) return { issuedAt: today, dueAt: String(invoice.due_at).slice(0, 10) }
   if (!orgId || invoice.invoice_kind === 'deposit') return { issuedAt: today, dueAt: today }
   const customerId = (invoice.customer_id as string | null) ?? (await customerIdOfJob(supabase, orgId, invoice.job_id ?? null))

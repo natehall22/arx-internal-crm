@@ -5,7 +5,7 @@ import BackLink from '@/components/BackLink'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { createClientBrowser } from '@/lib/supabase/client'
-import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgProfile, fetchEffectivePermissions, timeZoneFromEffectivePermissions } from '@/hooks/useOrgFeatures'
 import { roofingOr, t } from '@/lib/org-profile'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
 import { todayYmd } from '@/lib/timezone'
@@ -93,7 +93,7 @@ export default function CommissionEstimatorPage() {
     }
 
     setCurrentUser(profile)
-    const todayStr = todayYmd()
+    const todayStr = todayYmd(timeZoneFromEffectivePermissions((await fetchEffectivePermissions()).data))
 
     // Get user's comp plan
     const { data: userCompPlan } = await supabase

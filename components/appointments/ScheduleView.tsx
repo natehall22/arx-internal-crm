@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { parseDateValue, todayYmd } from '@/lib/timezone'
 import { addDaysYmd } from '@/lib/service-plans'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 interface TimeSlot {
   time: string
@@ -13,6 +14,7 @@ interface TimeSlot {
 
 /** Pick a new time for an appointment (?reschedule=ID). Rendered inside the Appointments hub. */
 export default function ScheduleView() {
+  const timeZone = useOrgTimeZone()
   const searchParams = useSearchParams()
   const router = useRouter()
   const rescheduleId = searchParams.get('reschedule')
@@ -50,7 +52,7 @@ export default function ScheduleView() {
       setOriginalAppointment(data)
       
       // Set default date to tomorrow
-      setSelectedDate(addDaysYmd(todayYmd(), 1))
+      setSelectedDate(addDaysYmd(todayYmd(timeZone), 1))
     } catch (err) {
       console.error('Error loading appointment:', err)
       setError('Failed to load appointment')
@@ -109,7 +111,7 @@ export default function ScheduleView() {
   }
 
   // Next 14 days, counted from the company's today. These strings are what gets booked, so the buttons must read the same day.
-  const firstDay = todayYmd()
+  const firstDay = todayYmd(timeZone)
   const availableDates = Array.from({ length: 14 }, (_, i) => addDaysYmd(firstDay, i + 1))
 
   if (loading) {

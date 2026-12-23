@@ -14,8 +14,8 @@ test.each([
 ])('at %s the first button reads and books the same day', async (now, dayNum, ymd) => {
   jest.useFakeTimers({ now: new Date(now), advanceTimers: true })
   const bodies: string[] = []
-  global.fetch = jest.fn(async (_u: unknown, init?: { body?: string }) => {
-    bodies.push(String(init?.body))
+  global.fetch = jest.fn(async (_u: unknown, init?: { method?: string; body?: string }) => {
+    if (init?.method === 'POST') bodies.push(String(init.body))
     return { ok: true, json: async () => ({}) }
   }) as unknown as typeof fetch
   render(<ScheduleView />)

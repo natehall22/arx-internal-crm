@@ -16,6 +16,7 @@ import {
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
 import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
+import { fetchEffectivePermissions, timeZoneFromEffectivePermissions } from '@/hooks/useOrgFeatures'
 
 interface Commission {
   id: string
@@ -192,7 +193,7 @@ export default function CommissionWidget() {
 
     // Check if user has a comp plan assigned and get details
     if (profile?.org_id) {
-      const todayStr = todayYmd()
+      const todayStr = todayYmd(timeZoneFromEffectivePermissions((await fetchEffectivePermissions()).data))
       // Use select(*) to get all available columns without failing on missing ones
       const { data: userCompPlan, error: compPlanError } = await supabase
         .from('user_comp_plans')

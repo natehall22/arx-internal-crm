@@ -212,10 +212,10 @@ export function ymdInZone(d: Date, timeZone: string): string {
 
 /**
  * TODAY as a business date (YYYY-MM-DD) on the company's clock. Never `new Date().toISOString().slice(0, 10)`: that is the UTC day,
- * which is already tomorrow every evening in the US. Server code with an org id uses `orgTodayYmd` (lib/project-tools/org-today.ts).
- * Client-safe. Guarded by __tests__/business-dates-guard.test.ts.
+ * which is already tomorrow every evening in the US. Server code with an org id uses `orgTodayYmd` (lib/project-tools/org-today.ts);
+ * a client screen passes `useOrgTimeZone()`. The zone is required: no silent Eastern default. Client-safe. Guarded by __tests__/business-dates-guard.test.ts.
  */
-export function todayYmd(timeZone: string = DEFAULT_TIMEZONE, now: Date = new Date()): string {
+export function todayYmd(timeZone: string, now: Date = new Date()): string {
   return ymdInZone(now, timeZone)
 }
 

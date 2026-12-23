@@ -27,6 +27,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { todayYmd } from '@/lib/timezone'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -52,15 +53,12 @@ type LaterRow = {
   selfGenRate: number
 }
 
-function todayIso(): string {
-  return todayYmd()
-}
-
 export default function CompanyCommissionRatesCard() {
+  const timeZone = useOrgTimeZone()
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [current, setCurrent] = useState({ inspectionRate: 0, managerOverrideRate: 0, selfGenRate: 0 })
   const [history, setHistory] = useState<RateHistoryRow[]>([])
-  const [today, setToday] = useState(todayIso())
+  const [today, setToday] = useState(() => todayYmd(timeZone))
 
   const [inspectionDraft, setInspectionDraft] = useState('')
   const [selfGenDraft, setSelfGenDraft] = useState('')

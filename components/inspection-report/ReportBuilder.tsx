@@ -31,6 +31,7 @@ import {
 } from '@/lib/inspection-report/pending-store'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Button } from '@/components/ui'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 const GOLD = '#B0904E'
 const CHARCOAL = '#2B2A28'
@@ -96,6 +97,7 @@ function chipsForSection(s: ReportSection): string[] {
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export default function ReportBuilder(props: Props) {
+  const timeZone = useOrgTimeZone()
   const supabase = useMemo(() => createClientBrowser(), [])
   const [doc, setDoc] = useState<ReportDoc>(props.initialDoc)
   const [photos, setPhotos] = useState<Record<string, PhotoState>>(() => {
@@ -643,7 +645,7 @@ export default function ReportBuilder(props: Props) {
         }
         throw new Error('Network error — check your connection and hit Build PDF again; your photos and edits are saved.')
       }
-      const slug = reportSlug(d, props.companyShortName)
+      const slug = reportSlug(d, props.companyShortName, timeZone)
       const reg = await postStage({ stage: 'register', slug })
       const { bucket, path, token } = await reg.json()
       const { error: upErr } = await supabase.storage
@@ -683,7 +685,7 @@ export default function ReportBuilder(props: Props) {
 
   const sharePdf = useCallback(async () => {
     const bytes = lastPdfBytesRef.current
-    const filename = `${reportSlug(docRef.current, props.companyShortName)}.pdf`
+    const filename = `${reportSlug(docRef.current, props.companyShortName, timeZone)}.pdf`
     if (bytes && typeof navigator.share === 'function') {
       try {
         const file = new File([new Blob([bytes as BlobPart])], filename, { type: 'application/pdf' })

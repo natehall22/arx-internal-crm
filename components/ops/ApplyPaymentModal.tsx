@@ -6,6 +6,7 @@ import { PAYMENT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from '@/lib/types/job-paym
 import { toast } from '@/components/ui/toast'
 import { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from '@/lib/invoice-lines'
 import { todayYmd } from '@/lib/timezone'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 interface AvailablePayment {
   id: string
@@ -27,6 +28,7 @@ export default function ApplyPaymentModal({
   onClose,
   onApplied,
 }: ApplyPaymentModalProps) {
+  const timeZone = useOrgTimeZone()
   const [loading, setLoading] = useState(true)
   const [applying, setApplying] = useState(false)
   const [availablePayments, setAvailablePayments] = useState<AvailablePayment[]>([])
@@ -35,7 +37,7 @@ export default function ApplyPaymentModal({
   const [applyAmount, setApplyAmount] = useState('')
   // Record a payment received now: the job payment and its application to this invoice in one step (PATCH record_payment).
   const [recAmount, setRecAmount] = useState('')
-  const [recDay, setRecDay] = useState(todayYmd())
+  const [recDay, setRecDay] = useState(todayYmd(timeZone))
   const [recMethod, setRecMethod] = useState<CustomerPaymentMethod>('check')
   const [recNote, setRecNote] = useState('')
   const [recKey] = useState(() => Math.random().toString(36).slice(2) + Date.now().toString(36))
