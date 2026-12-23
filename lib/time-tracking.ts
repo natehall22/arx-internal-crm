@@ -759,6 +759,8 @@ export type EntryEdit = {
   needsReview?: boolean
   /** Server-only (never parsed from a request): the "check this time" note shown with the flag. */
   reviewNote?: string
+  /** Server-only: the crew tap this office entry stands for (a held late pair's clock-in), so a retry recognises it. */
+  clientTapId?: string
 }
 
 export const ENTRY_FIELD_LABELS: Record<string, string> = {
