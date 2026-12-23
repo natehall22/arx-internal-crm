@@ -1,4 +1,5 @@
-import Nav from '@/components/Nav'
+import { PageHeader } from '@/components/ui'
+import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { CHANGE_TTL_MINUTES } from '@/lib/ai-connector/config'
 import { listPendingChanges, loadAiChange, personContext } from '@/lib/ai-connector/changes-review'
@@ -22,17 +23,15 @@ export default async function AiChangePage({ params }: { params: { id: string } 
   } catch (e) {
     if (!(e instanceof ToolError)) throw e
   }
-  // The approve-by time on the company's clock, and the person's other low-risk changes that can be approved together.
+  // The approve-by time on the company's clock, and the person's other changes that can be approved together.
   const [zone, pending] = view ? await Promise.all([loadOrgTimeZone(ctx.admin, ctx.orgId), listPendingChanges(ctx).catch(() => [])]) : ['', []]
   const othersWaiting = pending.filter((p) => p.batchable && p.id !== view?.row.id).length
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto max-w-xl px-4 py-4 text-ink sm:py-6">
+    <PageShell width="form">
         {!view ? (
           <>
-            <h1 className="text-2xl font-bold">Change not found</h1>
-            <p className="mt-3 text-base">This change does not exist, or it was prepared for someone else. Only the person who asked the AI can approve it, signed in as themselves.</p>
+            <PageHeader title="Change not found" className="pb-0" />
+            <p className="text-ui-base text-ink">This change does not exist, or it was prepared for someone else. Only the person who asked the AI can approve it, signed in as themselves.</p>
           </>
         ) : (
           <ReviewClient
@@ -53,7 +52,6 @@ export default async function AiChangePage({ params }: { params: { id: string } 
             writesOn={ctx.writesAllowed === true}
           />
         )}
-      </main>
-    </div>
+    </PageShell>
   )
 }

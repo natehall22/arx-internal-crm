@@ -1165,7 +1165,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return (
         <main className="min-h-screen bg-surface-subtle">
           {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
-          <div className="mx-auto max-w-xl px-4 py-4">
+          <div className="mx-auto max-w-3xl px-4 py-4">
             <AiChangeReview id="c1" appName="Claude" personName="Evan Waltz" ttlMinutes={30} title="Add a price book item" summary={'Add "Slab grade" — $400.00 per lot to Default Pricebook'} lines={HARNESS_AI_PRICE_LINES} links={[{ label: 'Open the price book', path: '/admin/proposals' }]} warnings={[]} status="pending" result={null} writesOn expiresAt={new Date(Date.now() + 23 * 60_000).toISOString()} expiresLabel="12:44 PM" othersWaiting={14} />
           </div>
         </main>
@@ -1176,7 +1176,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return (
         <main className="min-h-screen bg-surface-subtle">
           {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
-          <div className="mx-auto max-w-xl px-4 py-4">
+          <div className="mx-auto max-w-3xl px-4 py-4">
             <AiChangesBatch writesOn items={HARNESS_AI_BATCH} />
           </div>
         </main>
@@ -1819,16 +1819,18 @@ const HARNESS_AI_PRICE_LINES = [
   { label: 'Sales tax by default', value: 'No' },
   { label: 'Shown to the customer', value: 'Yes' },
 ]
+/** A company loading its price list: 23 items in one batch, plus one change that has its own page. */
 const HARNESS_AI_BATCH: AiBatchItem[] = [
-  ...[['Slab grade', '400.00'], ['Pad (includes lot scrape)', '650.00'], ['Curb cut', '275.00'], ['Final grade', '520.00']].map(([name, price], i) => ({
+  ...['Slab grade', 'Pad (includes lot scrape)', 'Curb cut', 'Final grade', 'Rough grade', 'Driveway cut', 'Lot clearing', 'Silt fence', 'Sod install', 'Seed and straw', 'Mulch beds', 'Pine straw', 'Irrigation rough-in', 'Irrigation trim', 'Downspout drain', 'French drain', 'Retaining wall block', 'Tree removal', 'Stump grinding', 'Trash haul-off', 'Street sweep', 'Erosion mat', 'Punch-out visit'].map((name, i) => ({
     id: `b${i}`,
     title: 'Add a price book item',
-    summary: `Add "${name}" — $${price} per lot to Default Pricebook`,
-    lines: [{ label: 'Category', value: 'Other' }, { label: 'Sales tax by default', value: 'No' }, { label: 'Shown to the customer', value: 'Yes' }],
-    warnings: [],
+    summary: `Add "${name}" — $${275 + i * 25}.00 per lot to Default Pricebook`,
+    lines: [{ label: 'Price list', value: 'Default Pricebook (default)' }, { label: 'Name', value: name }, { label: 'Price', value: `$${275 + i * 25}.00 per lot` }, { label: 'Category', value: 'Other' }, ...(i === 1 ? [{ label: 'Description', value: 'Pad cut to plan height, compacted in lifts, lot scraped and debris hauled off' }] : []), { label: 'Sales tax by default', value: 'No' }, { label: 'Shown to the customer', value: 'Yes' }],
+    warnings: i === 3 ? ['An item with this name is already on this price list.'] : [],
     appName: 'Claude',
     expiresLabel: '12:44 PM',
     batchable: true,
+    group: 'New price book items',
   })),
-  { id: 'b9', title: 'Start a draft invoice', summary: null, lines: [{ label: 'Customer', value: 'Hall, Dana' }, { label: 'Total', value: '$1,240.00' }], warnings: [], appName: 'Claude', expiresLabel: '12:51 PM', batchable: false },
+  { id: 'b99', title: 'Start a draft invoice', summary: null, lines: [{ label: 'Customer', value: 'Hall, Dana' }, { label: 'Total', value: '$1,240.00' }], warnings: [], appName: 'Claude', expiresLabel: '12:51 PM', batchable: false, group: 'Other changes' },
 ]

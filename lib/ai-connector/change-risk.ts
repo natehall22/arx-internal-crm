@@ -1,65 +1,48 @@
 /**
- * Which AI-prepared changes are LOW RISK (owner decision 2026-12-23, Nathan): catalog / price book, notes and contact logs,
- * new leads and customers, and scheduling. Only these may be approved several at a time (the batch list) or right in the
- * person's AI chat (MCP elicitation, if the company allows that tool). This is an ALLOW-list: a tool not named here — and
- * every tool added later until someone names it — stays one at a time on the signed-in review page. That covers anything
- * that moves money (cost lines, invoices, purchase orders, quotes, lot jobs, contest prizes), changes contract terms
- * (saved forms), hands out access (team members), states something to an insurance carrier or sends a customer message.
+ * HOW each AI-prepared change may be approved: the ONE server list (security review 2026-12-23, H1). Two short allow-lists;
+ * a change tool in neither, which includes every tool added later until someone names it here, is approved ONE AT A TIME on
+ * its own signed-in CRM page.
+ *   chat  = may also be approved by a form in the person's AI app. Our server cannot tell a person's answer from one the AI
+ *           app made up, so only changes that do no harm if nobody was asked belong here. Never prices, money, contracts,
+ *           carriers, customers' contact details, anything a customer receives, crews and schedules, people or permissions.
+ *   batch = may be approved with others on the signed-in list (/ai-changes), where every line of every change is shown. Never
+ *           money, contract terms, carrier statements, or a change that can send or move a customer message (visit bookings).
  */
-export const LOW_RISK_CHANGE_TOOLS = [
-  'add_note',
-  'log_contact',
-  'create_lead',
-  'create_customer',
-  'add_price_book_item',
-  'change_price_book_item',
-  'retire_price_book_item',
-  'save_plan_template',
-  'save_package',
-  'reschedule_visit',
-  'book_one_off_visit',
-  'assign_visit_crew',
-  'set_visit_time',
-  'schedule_job_crew',
-] as const
+export const CHAT_APPROVE_TOOLS = ['add_note', 'log_contact', 'create_lead'] as const
+export type ChatApproveTool = (typeof CHAT_APPROVE_TOOLS)[number]
 
-export type LowRiskChangeTool = (typeof LOW_RISK_CHANGE_TOOLS)[number]
-
-export function isLowRiskChange(tool: string): tool is LowRiskChangeTool {
-  return (LOW_RISK_CHANGE_TOOLS as readonly string[]).includes(tool)
+/** Tool → the group heading on the list page. */
+const BATCH_GROUPS: Record<string, string> = {
+  add_price_book_item: 'New price book items',
+  change_price_book_item: 'Price book changes',
+  retire_price_book_item: 'Price book items to retire or restore',
+  save_plan_template: 'Plan templates',
+  save_package: 'Packages',
+  add_note: 'Notes',
+  log_contact: 'Contact logs',
+  create_lead: 'New leads',
+  create_customer: 'Customers',
+  assign_visit_crew: 'Visit crews',
+  schedule_job_crew: 'Job crews',
 }
 
-/** Plain words for the owner's checklist (Settings for the AI connector). */
-export const LOW_RISK_CHANGE_LABELS: Record<LowRiskChangeTool, string> = {
-  add_note: 'Add a note',
-  log_contact: 'Log a call, text or visit',
-  create_lead: 'Add a lead',
-  create_customer: 'Add a customer',
-  add_price_book_item: 'Add a price book item',
-  change_price_book_item: 'Change a price book item',
-  retire_price_book_item: 'Retire or restore a price book item',
-  save_plan_template: 'Save a plan template',
-  save_package: 'Save a package',
-  reschedule_visit: 'Move a visit',
-  book_one_off_visit: 'Book a one-off visit',
-  assign_visit_crew: 'Assign a crew to a visit',
-  set_visit_time: 'Set a visit time window',
-  schedule_job_crew: 'Schedule a crew on a job',
-}
+export const isChatApproveTool = (tool: string): tool is ChatApproveTool => (CHAT_APPROVE_TOOLS as readonly string[]).includes(tool)
+export const isBatchApproveTool = (tool: string): boolean => Object.prototype.hasOwnProperty.call(BATCH_GROUPS, tool)
+export const batchGroupOf = (tool: string): string => (isBatchApproveTool(tool) ? BATCH_GROUPS[tool] : 'Other changes')
 
 /**
- * The company's list of changes people may approve in their AI chat: `settings.aiConnector.chatApproveTools` (owners only,
- * /api/admin/ai-connector). Not set = every low-risk change (the safe default). Anything not low-risk is dropped, whatever
- * is stored.
+ * The person's own "yes" to chat approval, kept on the connection (`ai_oauth_grants.scopes`) as one entry PER TOOL. Connections
+ * made before this have none, so they get the CRM link until the person connects again and ticks the box; a tool added to the
+ * list later is not covered by an old yes either. Never advertised, never taken from what an app asks for, never sent to it.
  */
-export function chatApproveToolsOf(stored: unknown): LowRiskChangeTool[] {
-  if (!Array.isArray(stored)) return [...LOW_RISK_CHANGE_TOOLS]
-  return LOW_RISK_CHANGE_TOOLS.filter((t) => stored.includes(t))
-}
+const CHAT_CONSENT = 'chat_approve:'
+export const chatConsentScopes = (): string[] => CHAT_APPROVE_TOOLS.map((t) => `${CHAT_CONSENT}${t}`)
+export const isChatConsentScope = (scope: string): boolean => scope.startsWith(CHAT_CONSENT)
+export const chatConsented = (scopes: readonly string[] | undefined, tool: string): boolean => !!scopes && scopes.includes(`${CHAT_CONSENT}${tool}`)
 
-/** Owner input → the list to store, or an error. */
-export function parseChatApproveTools(raw: unknown): { tools: LowRiskChangeTool[] } | { error: string } {
-  if (!Array.isArray(raw) || raw.length > LOW_RISK_CHANGE_TOOLS.length * 2) return { error: 'Send a list of change types.' }
-  for (const r of raw) if (typeof r !== 'string' || !isLowRiskChange(r)) return { error: `That change cannot be approved in chat: ${String(r).slice(0, 60)}` }
-  return { tools: chatApproveToolsOf(raw) }
+/** What the consent page, the owner screen and Connect your AI call the chat list. Keep in step with CHAT_APPROVE_TOOLS (tested). */
+export const CHAT_APPROVE_WORDS: Record<ChatApproveTool, string> = {
+  add_note: 'Add a note',
+  log_contact: 'Log a call, text or visit',
+  create_lead: 'Add a new lead',
 }

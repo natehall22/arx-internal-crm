@@ -1,13 +1,15 @@
 'use client'
 
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
+import { ChevronRight, CircleCheck, LoaderCircle } from 'lucide-react'
 import Link from 'next/link'
 import * as React from 'react'
 
-import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button, Card, PageHeader } from '@/components/ui'
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState } from '@/components/ui/empty-state'
+
+import { ChangeFacts, Problem } from './ChangeFacts'
 
 export type BatchItem = {
   id: string
@@ -18,34 +20,40 @@ export type BatchItem = {
   appName: string
   expiresLabel: string
   batchable: boolean
+  /** Kind of change, in plain words ("New price book items"); the list is grouped by it. */
+  group: string
 }
-type Result = { id: string; ok: boolean; status: string; summary?: string; error?: string }
+type Result = { id: string; ok: boolean; status: string; summary?: string; error?: string; final?: boolean; records?: Array<{ label: string; path: string }> }
 
 /**
- * Several AI changes for the same person on one list (owner, 2026-12-23: Evan's AI prepared 15 price book items one at a
- * time). Low-risk changes get a checkbox (all ticked to start); one tap sends the ticked ones and EACH is approved by the
- * same engine as its own page. Money, contract, carrier and customer-message changes are listed apart with "Open".
+ * Several AI changes on one list, the main way to load a price list (owner, 2026-12-23). Every line of every change is shown
+ * and nothing starts ticked (security review M7): "Select all" sits UNDER each group, so the list has gone past first. One
+ * Approve; the server still saves each change through the one engine. Changes not on the batch list get their own page.
  */
 export default function BatchClient({ items, writesOn }: { items: BatchItem[]; writesOn: boolean }) {
-  const batchable = items.filter((i) => i.batchable)
-  const single = items.filter((i) => !i.batchable)
-  const [picked, setPicked] = React.useState<Set<string>>(() => new Set(batchable.map((i) => i.id)))
+  const [picked, setPicked] = React.useState<Set<string>>(new Set())
   const [busy, setBusy] = React.useState<'approve' | 'decline' | null>(null)
   const [results, setResults] = React.useState<Map<string, Result>>(new Map())
   const [error, setError] = React.useState<string | null>(null)
 
-  const open = batchable.filter((i) => !results.get(i.id)?.ok)
+  const batchable = items.filter((i) => i.batchable)
+  const single = items.filter((i) => !i.batchable)
+  const closed = (id: string) => results.get(id)?.ok === true || results.get(id)?.final === true
+  const open = batchable.filter((i) => !closed(i.id))
   const chosen = open.filter((i) => picked.has(i.id))
-  const allOn = open.length > 0 && chosen.length === open.length
-  const saved = Array.from(results.values()).filter((r) => r.ok && r.status === 'saved').length
-  const declined = Array.from(results.values()).filter((r) => r.ok && r.status === 'declined').length
-  const failed = Array.from(results.values()).filter((r) => !r.ok).length
+  const groups = Array.from(new Set(batchable.map((i) => i.group))).map((name) => ({ name, items: batchable.filter((i) => i.group === name) }))
+  const all = Array.from(results.values())
+  const count = (f: (r: Result) => boolean) => all.filter(f).length
+  const saved = count((r) => r.ok && r.status === 'saved')
+  const declined = count((r) => r.ok && r.status === 'declined')
+  const failed = count((r) => !r.ok)
+  const records = Array.from(new Map(all.flatMap((r) => r.records ?? []).map((l) => [l.path, l])).values())
 
-  function toggle(id: string) {
+  function pick(ids: string[], on: boolean) {
     setPicked((p) => {
       const n = new Set(p)
-      if (n.has(id)) n.delete(id)
-      else n.add(id)
+      for (const id of ids) if (on) n.add(id)
+      else n.delete(id)
       return n
     })
   }
@@ -57,129 +65,139 @@ export default function BatchClient({ items, writesOn }: { items: BatchItem[]; w
     try {
       const res = await fetch('/api/ai-changes/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: chosen.map((i) => i.id), decision }) })
       const j = (await res.json().catch(() => ({}))) as { error?: string; results?: Result[] }
-      if (res.status === 401) setError('You were signed out. Reload this page and sign in, then try again. Nothing was saved.')
-      else if (!res.ok || !j.results) setError(j.error ?? 'Something went wrong. Nothing was saved. Try again.')
-      else
-        setResults((prev) => {
-          const n = new Map(prev)
-          for (const r of j.results ?? []) n.set(r.id, r)
-          return n
-        })
+      if (res.status === 401) setError('You were signed out, so nothing was saved. Reload this page and sign in.')
+      else if (!res.ok || !j.results) setError(j.error ?? 'Something went wrong. Reload to see what was saved, then try the rest again.')
+      else {
+        const got = j.results
+        setResults((prev) => new Map([...Array.from(prev), ...got.map((r) => [r.id, r] as const)]))
+        window.scrollTo?.({ top: 0 })
+      }
     } catch {
-      setError('No connection. Nothing was saved. Try again.')
+      // The answer was lost, not necessarily the save: some may be in. Approving a saved one again saves nothing twice.
+      setError('The connection dropped. Some changes may be saved. Reload to see what is still waiting.')
     }
     setBusy(null)
   }
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col gap-4">
-        <PageHeader title="Changes waiting for you" />
-        <EmptyState title="Nothing is waiting" body="When your AI app prepares a change, it shows up here until you approve or decline it." action={<Button asChild size="lg"><Link href="/today">Go to Today</Link></Button>} />
-      </div>
+      <>
+        <PageHeader title="Changes to approve" />
+        <Card className="p-4 sm:p-5">
+          <EmptyState title="Nothing is waiting" body="Changes your AI app prepares show up here for you to approve." action={<Button asChild><Link href="/today">Go to Today</Link></Button>} />
+        </Card>
+      </>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4 pb-48 text-ink sm:pb-6">
-      <PageHeader title="Changes waiting for you" subtitle="Your AI app prepared these. Nothing is saved until you approve it." />
+    <div className="flex flex-col gap-4 pb-40 text-ink sm:gap-6">
+      <PageHeader title="Changes to approve" subtitle="Check the list, tick what is right, then approve." className="pb-0" />
 
-      {saved + declined + failed > 0 ? (
-        <Card role="status" className="flex items-start gap-3 p-4">
-          <CheckCircle2 aria-hidden className="mt-0.5 h-6 w-6 shrink-0 text-green-700" />
-          <p className="text-base text-ink">
-            {[saved ? `${saved} saved` : '', declined ? `${declined} declined` : '', failed ? `${failed} not saved (see below)` : ''].filter(Boolean).join(' · ')}.
-            {open.length === 0 && single.length === 0 ? ' You can go back to your AI app now.' : ''}
-          </p>
+      {all.length > 0 ? (
+        <Card role="status" className="p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <CircleCheck aria-hidden strokeWidth={1.75} className="mt-0.5 h-5 w-5 shrink-0 text-green-700" />
+            <p className="text-ui-base font-medium">{[saved ? `${saved} saved` : '', declined ? `${declined} declined` : '', failed ? `${failed} not saved` : ''].filter(Boolean).join(' · ')}</p>
+          </div>
+          {failed > 0 ? <p className="mt-2 text-ui-base">The reason is on each one below.</p> : null}
+          {saved > 0 && records.length > 0 ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {records.slice(0, 3).map((l) => (
+                <Button key={l.path} asChild variant="secondary"><Link href={l.path}>{l.label}</Link></Button>
+              ))}
+            </div>
+          ) : null}
         </Card>
       ) : null}
 
-      {batchable.length > 0 ? (
-        <section aria-label="Approve together" className="flex flex-col gap-3">
-          {open.length > 1 ? (
-            <label className="flex min-h-[48px] cursor-pointer items-center gap-3 px-1 text-base font-semibold text-ink">
-              <Checkbox checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(open.map((i) => i.id)))} />
-              Select all ({open.length})
-            </label>
-          ) : null}
-          {batchable.map((i) => {
-            const r = results.get(i.id)
-            const done = r?.ok === true
-            return (
-              <Card key={i.id} className="overflow-hidden">
-                <label className={`flex gap-3 p-4 ${done ? '' : 'cursor-pointer'}`}>
-                  {done ? <CheckCircle2 aria-label={r?.status === 'declined' ? 'Declined' : 'Saved'} className="mt-0.5 h-6 w-6 shrink-0 text-green-700" /> : <Checkbox className="mt-0.5" checked={picked.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick: ${i.summary ?? i.title}`} />}
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-base font-medium text-ink">{i.title}</span>
-                    <span className="mt-0.5 block break-words text-lg font-bold leading-snug text-ink">{i.summary ?? i.lines.map((l) => l.value).slice(0, 2).join(' · ')}</span>
-                    {!done ? (
-                      <span className="mt-2 block text-base text-ink">
-                        {i.lines.slice(0, 4).map((l) => `${l.label}: ${l.value}`).join(' · ')}
-                      </span>
-                    ) : null}
-                    {i.warnings.length > 0 && !done ? (
-                      <span className="mt-2 flex gap-2 text-base text-ink">
-                        <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                        {i.warnings.join(' ')}
-                      </span>
-                    ) : null}
-                    <span className="mt-2 block text-sm text-ink">
-                      {done ? (r?.status === 'declined' ? 'Declined. Nothing was saved.' : r?.summary ?? 'Saved.') : `From ${i.appName} · approve by ${i.expiresLabel}`}
-                    </span>
-                    {r && !r.ok ? <span className="mt-2 block border-l-4 border-red-700 bg-red-50 px-3 py-2 text-base text-ink">Not saved. {r.error}</span> : null}
-                  </span>
+      {error ? <Problem>{error}</Problem> : null}
+      {!writesOn ? <Problem>AI changes are turned off for your company, so these cannot be approved. Ask an owner to turn them on.</Problem> : null}
+
+      {groups.map((g) => {
+        const left = g.items.filter((i) => !closed(i.id))
+        const on = left.length > 0 && left.every((i) => picked.has(i.id))
+        return (
+          <section key={g.name} aria-label={g.name}>
+            <h2 className="mb-2 text-ui-lg font-semibold">
+              {g.name} <span className="ml-1 text-ui-sm font-normal text-ink-muted">{g.items.length}</span>
+            </h2>
+            <Card className="overflow-hidden">
+              <ul className="divide-y divide-surface-line">
+                {g.items.map((i) => {
+                  const r = results.get(i.id)
+                  const name = i.summary ?? i.title
+                  return (
+                    <li key={i.id} className="flex items-start">
+                      <label className={`flex min-w-0 flex-1 gap-3 py-3 pl-4 ${closed(i.id) ? '' : 'cursor-pointer'}`}>
+                        {r?.ok ? (
+                          <CircleCheck aria-label={r.status === 'declined' ? 'Declined' : 'Saved'} strokeWidth={1.75} className="h-6 w-6 shrink-0 text-green-700" />
+                        ) : (
+                          <Checkbox checked={picked.has(i.id) && !closed(i.id)} disabled={closed(i.id) || !writesOn || busy !== null} onChange={(e) => pick([i.id], e.target.checked)} aria-label={name} />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="mb-1 block break-words text-ui-base font-semibold">{name}</span>
+                          <ChangeFacts tight lines={i.lines} warnings={i.warnings} />
+                          {r?.ok ? <span className="mt-1 block text-ui-sm">{r.status === 'declined' ? 'Declined. Nothing was saved.' : 'Saved'}</span> : null}
+                          {r && !r.ok ? <span className="mt-2 block text-ui-sm font-medium text-danger">Not saved. {r.error}</span> : null}
+                        </span>
+                      </label>
+                      <Link href={`/ai-changes/${i.id}`} aria-label={`Open ${name} on its own page`} className="flex h-12 w-11 shrink-0 items-center justify-center text-ink-muted">
+                        <ChevronRight aria-hidden strokeWidth={1.75} className="h-5 w-5" />
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+              {left.length > 1 && writesOn ? (
+                <label className="flex min-h-[56px] cursor-pointer items-center gap-3 border-t border-surface-line bg-surface-subtle px-4 text-ui-base font-semibold">
+                  <Checkbox checked={on} disabled={busy !== null} onChange={() => pick(left.map((i) => i.id), !on)} />
+                  Select all {left.length}
                 </label>
-                {!done ? (
-                  <Link href={`/ai-changes/${i.id}`} className="flex min-h-[44px] items-center border-t border-surface-line px-4 text-base font-semibold text-ink underline underline-offset-4">
-                    Open this one
-                  </Link>
-                ) : null}
-              </Card>
-            )
-          })}
-        </section>
-      ) : null}
+              ) : null}
+            </Card>
+          </section>
+        )
+      })}
 
       {single.length > 0 ? (
-        <section aria-label="One at a time" className="flex flex-col gap-3">
-          <h2 className="pt-2 text-lg font-bold text-ink">Review one at a time</h2>
-          <p className="text-base text-ink">These move money, change contract terms or reach a customer, so each one is approved on its own page.</p>
-          {single.map((i) => (
-            <Card key={i.id} className="flex items-center justify-between gap-3 p-4">
-              <span className="min-w-0">
-                <span className="block text-base font-medium text-ink">{i.title}</span>
-                <span className="block break-words text-base font-semibold text-ink">{i.summary ?? i.lines.map((l) => l.value).slice(0, 2).join(' · ')}</span>
-              </span>
-              <Button asChild variant="secondary" size="lg" className="min-h-[48px] border-2 border-ink">
-                <Link href={`/ai-changes/${i.id}`}>Open</Link>
-              </Button>
-            </Card>
-          ))}
+        <section aria-label="Approve one at a time">
+          <h2 className="text-ui-lg font-semibold">
+            Approve one at a time <span className="ml-1 text-ui-sm font-normal text-ink-muted">{single.length}</span>
+          </h2>
+          <p className="mb-2 text-ui-base text-ink-muted">Each of these has its own page.</p>
+          <Card className="overflow-hidden">
+            <ul className="divide-y divide-surface-line">
+              {single.map((i) => (
+                <li key={i.id}>
+                  <Link href={`/ai-changes/${i.id}`} className="flex min-h-[64px] items-center gap-3 px-4 py-3 hover:bg-surface-subtle">
+                    <span className="min-w-0 flex-1">
+                      <span className="mb-1 block break-words text-ui-base font-semibold">{i.summary ?? i.title}</span>
+                      <ChangeFacts tight lines={i.lines} warnings={i.warnings} />
+                    </span>
+                    <ChevronRight aria-hidden strokeWidth={1.75} className="h-5 w-5 shrink-0 text-ink-muted" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </section>
       ) : null}
 
-      {!writesOn ? <Card className="p-4 text-base text-ink">AI changes are turned off for your company right now, so these cannot be approved. Ask an owner to turn them back on.</Card> : null}
+      {open.length > 0 ? <p className="text-ui-sm text-ink-muted">Prepared by {open[0].appName}. The first one runs out at {open[0].expiresLabel}.</p> : null}
 
-      {error ? (
-        <div role="alert" className="flex gap-3 rounded-ui border border-l-4 border-red-300 border-l-red-700 bg-red-50 p-4 text-base text-ink">
-          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
-          <p>
-            <span className="font-semibold">Not saved yet. </span>
-            {error}
-          </p>
-        </div>
-      ) : null}
-
-      {writesOn && open.length > 0 ? (
-        <BottomBar nav inlineAt="sm">
-          <div className="mx-auto flex w-full max-w-xl gap-3">
-            <Button type="button" variant="secondary" size="lg" aria-disabled={busy !== null || chosen.length === 0} onClick={() => void decide('decline')} className="min-h-[56px] flex-1 border-2 border-ink text-lg font-semibold">
-              {busy === 'decline' ? <Loader2 aria-hidden className="h-5 w-5 animate-spin" /> : null}
-              {busy === 'decline' ? 'Declining…' : 'Decline'}
+      {/* Shown only once something is ticked: there is nothing to approve before that. */}
+      {writesOn && chosen.length > 0 ? (
+        <BottomBar nav inlineAt="never">
+          <div className="mx-auto flex w-full max-w-3xl gap-3 sm:justify-end">
+            {/* Not `disabled` while saving: a disabled kit button turns gray and the two looked the same. */}
+            <Button type="button" variant="secondary" size="lg" aria-disabled={busy !== null} onClick={() => void decide('decline')} className="flex-1 text-ui-base sm:flex-none">
+              {busy === 'decline' ? <LoaderCircle aria-hidden className="h-5 w-5 animate-spin" /> : null}
+              Decline {chosen.length}
             </Button>
-            <Button type="button" size="lg" aria-disabled={busy !== null || chosen.length === 0} onClick={() => void decide('approve')} className="min-h-[56px] flex-[2] text-xl font-bold">
-              {busy === 'approve' ? <Loader2 aria-hidden className="h-5 w-5 animate-spin" /> : null}
-              {busy === 'approve' ? 'Saving…' : chosen.length === 0 ? 'Pick changes' : chosen.length === 1 ? 'Approve 1' : `Approve ${chosen.length}`}
+            <Button type="button" size="lg" aria-disabled={busy !== null} aria-busy={busy === 'approve' || undefined} onClick={() => void decide('approve')} className="flex-[2] text-ui-base sm:flex-none sm:min-w-[12rem]">
+              {busy === 'approve' ? <LoaderCircle aria-hidden className="h-5 w-5 animate-spin" /> : null}
+              Approve {chosen.length}
             </Button>
           </div>
         </BottomBar>

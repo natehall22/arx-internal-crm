@@ -7,6 +7,8 @@
  */
 import { ATTACKER_ID, BRAVO_ROW_ID, ORG_B, companyTables, createWorld, tablesInCode, type World } from '@/lib/test-helpers/breakin-harness'
 import { approveAiChange, decideBatch, listPendingChanges } from '@/lib/ai-connector/changes-review'
+import { CHAT_APPROVE_TOOLS, batchGroupOf, isBatchApproveTool, isChatApproveTool } from '@/lib/ai-connector/change-risk'
+import { RATE_LIMITS } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { MCP_TOOLS, changeToolByName } from '@/lib/ai-connector/tools'
 import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
@@ -111,7 +113,7 @@ describe('approve several together (batch)', () => {
     const { t, ai, me } = build('admin')
     const tool = changeToolByName('add_price_book_item')!
     const ids: string[] = []
-    for (const [n, name] of ['Slab grade', 'Pad', 'Curb cut'].entries()) {
+    for (const [n, name] of [[0, 'Slab grade'], [1, 'Pad'], [2, 'Curb cut']] as const) {
       const out = await tool.run(ai, tool.schema.parse({ name, price: 100 + n }) as never)
       const fake = (out.data as { change_id: string }).change_id
       const id = `3d8958e4-16a6-41e3-865c-6040b9b5030${n}`
@@ -148,5 +150,39 @@ describe('approve several together (batch)', () => {
     const res = await decideBatch(me, ['6d8958e4-16a6-41e3-865c-6040b9b503a6', '7d8958e4-16a6-41e3-865c-6040b9b503a6'], 'decline')
     expect(res.every((r) => r.ok && r.status === 'declined')).toBe(true)
     expect((t.ai_changes ?? []).every((r) => r.status === 'declined')).toBe(true)
+  })
+  it('a price list of 23 is ONE approval action; every save still counts against the daily caps', async () => {
+    const { t, ai, me } = build('admin')
+    const tool = changeToolByName('add_price_book_item')!
+    const ids: string[] = []
+    for (let n = 0; n < 23; n++) {
+      const out = await tool.run(ai, tool.schema.parse({ name: `Item ${n}`, price: 100 + n }) as never)
+      const id = `8d8958e4-16a6-41e3-865c-6040b9b503${String(n).padStart(2, '0')}`
+      Object.assign((t.ai_changes ?? []).find((r) => r.id === (out.data as { change_id: string }).change_id)!, { id })
+      ids.push(id)
+    }
+    const hits = new Map<string, number>()
+    const counting: ToolContext = { ...me, rate: async (key, limit) => { const n = (hits.get(key) ?? 0) + 1; hits.set(key, n); return n <= limit ? { ok: true } : { ok: false, retryAfterSec: 60 } } }
+    const res = await decideBatch(counting, ids, 'approve')
+    expect(res.filter((r) => r.status === 'saved')).toHaveLength(23)
+    expect(hits.get(`mcp:write-confirm:user:${ATTACKER_ID}`)).toBe(1)
+    expect(hits.get(`mcp:write-confirm-day:user:${ATTACKER_ID}`)).toBe(23)
+    // The single-approval limit is not loosened: the minute's other taps still run out at the same number, batches included.
+    for (let i = 1; i < RATE_LIMITS.writeConfirmPerMinute; i++) await decideBatch(counting, ['9d8958e4-16a6-41e3-865c-6040b9b503a6'], 'approve')
+    pend(t, '9d8958e4-16a6-41e3-865c-6040b9b503a7', 'add_note', { customer_id: 'x', text: 'y' })
+    await expect(decideBatch(counting, ['9d8958e4-16a6-41e3-865c-6040b9b503a7'], 'approve')).rejects.toMatchObject({ reason: 'rate_limited' })
+  })
+})
+
+describe('how each tool may be approved: one list, page-only unless named', () => {
+  const change = MCP_TOOLS.filter((x) => x.needsWrites && x.name !== 'confirm_change').map((x) => x.name)
+  it('chat is exactly three harmless tools; a tool nobody named is page-only', () => {
+    expect([...CHAT_APPROVE_TOOLS]).toEqual(['add_note', 'log_contact', 'create_lead'])
+    expect(change.filter(isChatApproveTool).sort()).toEqual(['add_note', 'create_lead', 'log_contact'])
+    for (const n of ['some_new_tool', 'constructor', 'toString', '']) expect([isChatApproveTool(n), isBatchApproveTool(n)]).toEqual([false, false])
+  })
+  it('money, contract, people and customer-message tools are one at a time (change this list on purpose only)', () => {
+    expect(change.filter((n) => !isBatchApproveTool(n)).sort()).toEqual(['add_cost_line', 'add_team_member', 'approve_prize_request', 'book_one_off_visit', 'create_contest', 'draft_invoice', 'draft_purchase_order', 'draft_quote', 'draft_saved_form', 'make_lot_jobs', 'reschedule_visit', 'set_visit_time'])
+    expect(batchGroupOf('add_price_book_item')).toBe('New price book items')
   })
 })

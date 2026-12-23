@@ -1,11 +1,13 @@
 'use client'
 
-import { AlertTriangle, CheckCircle2, Clock, Loader2 } from 'lucide-react'
+import { ChevronRight, CircleCheck, Clock, LoaderCircle } from 'lucide-react'
 import Link from 'next/link'
 import * as React from 'react'
 
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button, Card, PageHeader } from '@/components/ui'
+
+import { ChangeFacts, Problem } from '../ChangeFacts'
 
 type Props = {
   id: string
@@ -59,37 +61,19 @@ function useMinutesLeft(iso: string | null | undefined): number | null {
   return left
 }
 
-/** The exact change: one big line, then each detail as a readable label / value row. Plain text only (React escapes it). */
-export function ChangeDetails({ title, summary, lines, warnings, links }: { title: string; summary?: string | null; lines: Props['lines']; warnings: string[]; links: Props['links'] }) {
+/** The exact change: one big line, then every detail. */
+function ChangeDetails({ title, summary, lines, warnings, links }: Pick<Props, 'title' | 'summary' | 'lines' | 'warnings' | 'links'>) {
   return (
-    <Card className="overflow-hidden" aria-label="The change">
-      <div className="border-b border-surface-line px-4 py-4 sm:px-5">
-        <p className="text-base font-medium text-ink">{title}</p>
-        {summary ? <p className="mt-1 break-words text-xl font-bold leading-snug text-ink">{summary}</p> : null}
-      </div>
-      <dl className="divide-y divide-surface-line">
-        {lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-[minmax(6.5rem,38%)_1fr] gap-3 px-4 py-3 sm:px-5">
-            <dt className="text-base text-ink">{l.label}</dt>
-            <dd className="whitespace-pre-wrap break-words text-base font-semibold text-ink">{l.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {warnings.length > 0 ? (
-        <div className="flex gap-3 border-t border-amber-300 bg-amber-50 px-4 py-3 text-base text-ink sm:px-5">
-          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-          <ul className="space-y-1">
-            {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+    <Card className="p-4 sm:p-4 sm:p-5" aria-label="The change">
+      {summary ? <p className="text-ui-sm text-ink-muted">{title}</p> : null}
+      <h2 className="mb-4 break-words text-ui-lg font-semibold text-ink">{summary ?? title}</h2>
+      <ChangeFacts lines={lines} warnings={warnings} />
       {links.length > 0 ? (
-        <p className="flex flex-wrap gap-x-5 border-t border-surface-line px-4 py-1 sm:px-5">
+        <p className="mt-2 flex flex-wrap gap-x-5">
           {links.map((l) => (
-            <Link key={l.path} href={l.path} className="inline-flex min-h-[44px] items-center text-base font-semibold text-ink underline underline-offset-4">
+            <Link key={l.path} href={l.path} className="inline-flex min-h-[44px] items-center gap-1 text-ui-base font-semibold text-ink">
               {l.label}
+              <ChevronRight aria-hidden strokeWidth={1.75} className="h-4 w-4" />
             </Link>
           ))}
         </p>
@@ -144,31 +128,32 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
   const [firstLink, ...otherLinks] = saved?.links ?? []
   const others =
     othersWaiting > 0 ? (
-      <Link href="/ai-changes" className="inline-flex min-h-[44px] items-center text-base font-semibold text-ink underline underline-offset-4">
+      <Link href="/ai-changes" className="inline-flex min-h-[44px] items-center gap-1 text-ui-base font-semibold text-ink">
         {othersWaiting === 1 ? 'Review the other change waiting' : `Review the other ${othersWaiting} changes together`}
+        <ChevronRight aria-hidden strokeWidth={1.75} className="h-4 w-4" />
       </Link>
     ) : null
 
   return (
-    <div className="flex flex-col gap-4 pb-48 text-ink sm:pb-6">
-      <PageHeader title={heading} />
+    <div className="flex flex-col gap-4 pb-48 text-ink sm:gap-6 sm:pb-6">
+      <PageHeader title={heading} className="pb-0" />
 
       {shownState === 'applied' ? (
-        <Card role="status" className="p-5">
+        <Card role="status" className="p-4 sm:p-5">
           <div className="flex items-start gap-3">
-            <CheckCircle2 aria-hidden className="mt-0.5 h-7 w-7 shrink-0 text-green-700" />
+            <CircleCheck aria-hidden strokeWidth={1.75} className="mt-0.5 h-6 w-6 shrink-0 text-green-700" />
             <div className="min-w-0">
-              <p className="text-lg font-semibold text-ink">{saved?.summary ?? 'Saved.'}</p>
-              <p className="mt-1 text-base text-ink">{backLine}</p>
+              <p className="text-ui-lg font-semibold text-ink">{saved?.summary ?? 'Saved.'}</p>
+              <p className="mt-1 text-ui-base text-ink">{backLine}</p>
             </div>
           </div>
           {firstLink ? (
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button asChild size="lg" className="min-h-[52px]">
+              <Button asChild size="lg">
                 <Link href={firstLink.path}>{firstLink.label}</Link>
               </Button>
               {otherLinks.map((l) => (
-                <Button key={l.path} asChild variant="secondary" size="lg" className="min-h-[52px]">
+                <Button key={l.path} asChild variant="secondary" size="lg">
                   <Link href={l.path}>{l.label}</Link>
                 </Button>
               ))}
@@ -178,12 +163,12 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
         </Card>
       ) : waiting ? (
         <div className="flex flex-col gap-2">
-          <p className="text-base text-ink">
+          <p className="text-ui-base text-ink">
             <span className="font-semibold">{appName}</span> prepared this for {personName ? <span className="font-semibold">{personName}</span> : 'you'}. Nothing is saved until you tap Approve.
           </p>
           {writesOn ? (
-            <p className="inline-flex items-center gap-2 text-base text-ink">
-              <Clock aria-hidden className="h-5 w-5 shrink-0" />
+            <p className="inline-flex items-center gap-2 text-ui-base text-ink">
+              <Clock aria-hidden strokeWidth={1.75} className="h-5 w-5 shrink-0" />
               {expiresLabel && left !== null ? (
                 <span>
                   Approve by <span className="font-semibold">{expiresLabel}</span> ({left === 1 ? '1 minute' : `${left} minutes`} left)
@@ -195,9 +180,9 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
           ) : null}
         </div>
       ) : (
-        <Card role="status" className="p-5">
-          <p className="text-base text-ink">{done.text}</p>
-          {shownState === 'declined' ? <p className="mt-3 text-base text-ink">{backLine}</p> : null}
+        <Card role="status" className="p-4 sm:p-5">
+          <p className="text-ui-base text-ink">{done.text}</p>
+          {shownState === 'declined' ? <p className="mt-3 text-ui-base text-ink">{backLine}</p> : null}
           {others ? <div className="mt-2">{others}</div> : null}
         </Card>
       )}
@@ -206,28 +191,19 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
 
       {waiting && others ? <p>{others}</p> : null}
 
-      {waiting && !writesOn ? <Card className="p-4 text-base text-ink">AI changes are turned off for your company right now, so this cannot be approved. Ask an owner to turn them back on.</Card> : null}
-
-      {error ? (
-        <div role="alert" className="flex gap-3 rounded-ui border border-l-4 border-red-300 border-l-red-700 bg-red-50 p-4 text-base text-ink">
-          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
-          <p>
-            <span className="font-semibold">Not saved yet. </span>
-            {error}
-          </p>
-        </div>
-      ) : null}
+      {waiting && !writesOn ? <Problem>AI changes are turned off for your company right now, so this cannot be approved. Ask an owner to turn them back on.</Problem> : null}
+      {error ? <Problem>{error}</Problem> : null}
 
       {waiting && writesOn ? (
         <BottomBar nav inlineAt="sm">
-          <div className="mx-auto flex w-full max-w-xl gap-3">
+          <div className="flex w-full gap-3 sm:justify-end">
             {/* Never `disabled` while saving: a disabled kit button turns gray, and Decline and Saving… looked the same. */}
-            <Button type="button" variant="secondary" size="lg" aria-disabled={busy !== null} onClick={() => void decide('decline')} className="min-h-[56px] flex-1 border-2 border-ink text-lg font-semibold">
-              {busy === 'decline' ? <Loader2 aria-hidden className="h-5 w-5 animate-spin" /> : null}
+            <Button type="button" variant="secondary" size="lg" aria-disabled={busy !== null} onClick={() => void decide('decline')} className="min-h-[56px] flex-1 text-ui-base sm:flex-none">
+              {busy === 'decline' ? <LoaderCircle aria-hidden className="h-5 w-5 animate-spin" /> : null}
               {busy === 'decline' ? 'Declining…' : 'Decline'}
             </Button>
-            <Button type="button" size="lg" aria-disabled={busy !== null} aria-busy={busy === 'approve' || undefined} onClick={() => void decide('approve')} className="min-h-[56px] flex-[2] text-xl font-bold">
-              {busy === 'approve' ? <Loader2 aria-hidden className="h-5 w-5 animate-spin" /> : null}
+            <Button type="button" size="lg" aria-disabled={busy !== null} aria-busy={busy === 'approve' || undefined} onClick={() => void decide('approve')} className="min-h-[56px] flex-[2] text-ui-base sm:flex-none sm:min-w-[12rem]">
+              {busy === 'approve' ? <LoaderCircle aria-hidden className="h-5 w-5 animate-spin" /> : null}
               {busy === 'approve' ? 'Saving…' : 'Approve'}
             </Button>
           </div>

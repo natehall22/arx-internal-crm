@@ -1,19 +1,17 @@
 /** @jest-environment node */
 /**
- * Approve in the AI chat (owner decision 2026-12-23). MCP 2026-07-28 elicitation via multi round-trip requests: a low-risk
- * change asks the PERSON with a form in their AI app; their answer comes back on the app's retry with our signed state, and
- * the SAME engine (approveChange) saves it once. The model has no way to answer; unsupported apps and high-risk changes get
- * the review link exactly as before.
+ * Approve in the AI chat (owner 2026-12-23, cut back after the security review H1). Our server cannot tell a person's answer from
+ * one the AI app made up, so a form is offered and accepted only when ALL hold: tool on the short server list, company switch on
+ * (default off), this connection consented to this tool, the whole change fits. Everything else gets the CRM link.
  */
 import { randomUUID } from 'crypto'
-
-import { z } from 'zod'
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { createAuthCode, exchangeCode } from '@/lib/ai-connector/store'
 import { handleMcpPost } from '@/lib/ai-connector/mcp'
 import { mcpResource } from '@/lib/ai-connector/urls'
-import { LOW_RISK_CHANGE_TOOLS, chatApproveToolsOf, parseChatApproveTools } from '@/lib/ai-connector/change-risk'
+import { chatConsentScopes } from '@/lib/ai-connector/change-risk'
+import { loadChatApproveOn } from '@/lib/ai-connector/chat-approve'
 import { resetPublicEstimateRateLimitForTests } from '@/lib/public-estimate-rate-limit'
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'test-service-key'
@@ -40,7 +38,7 @@ jest.mock('@/lib/ai-connector/tools', () => {
         },
       },
     })
-  const all = [mk('add_note'), mk('draft_invoice'), mk('add_price_book_item')]
+  const all = [mk('add_note'), mk('draft_invoice'), mk('add_price_book_item'), mk('create_lead')]
   const by = (n: string) => all.find((t) => t.name === n)
   return { MCP_TOOLS: all, toolByName: by, changeToolByName: by }
 })
@@ -54,15 +52,15 @@ const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 const T0 = Date.UTC(2026, 11, 23, 17, 0, 0)
 const MODERN = '2026-07-28'
 
-async function connect(db: ReturnType<typeof createFakeDb>, user = USER) {
+async function connect(db: ReturnType<typeof createFakeDb>, user = USER, consent: string[] = chatConsentScopes()) {
   const admin = db.client as never
-  const code = await createAuthCode(admin, { clientId: 'aic_1', orgId: ORG, userId: user, redirectUri: CLAUDE, codeChallenge: CHALLENGE, resource: mcpResource(ORIGIN), scopes: ['crm:read', 'crm:write'] }, T0)
+  const code = await createAuthCode(admin, { clientId: 'aic_1', orgId: ORG, userId: user, redirectUri: CLAUDE, codeChallenge: CHALLENGE, resource: mcpResource(ORIGIN), scopes: ['crm:read', 'crm:write', ...consent] }, T0)
   const r = await exchangeCode(admin, { code, clientId: 'aic_1', redirectUri: CLAUDE, codeVerifier: VERIFIER, resource: null }, T0 + 1)
   if (!r.ok) throw new Error('setup')
   return r.tokens.access_token
 }
 
-async function setup(over: { chatTools?: string[] } = {}) {
+async function setup(over: { chatOn?: boolean; consent?: string[] } = {}) {
   const db = createFakeDb(
     {
       users: [
@@ -73,14 +71,14 @@ async function setup(over: { chatTools?: string[] } = {}) {
     },
     { idFactory: () => randomUUID() }
   )
-  const token = await connect(db)
+  const token = await connect(db, USER, over.consent)
   const deps = {
     admin: db.client as never,
     fence: async () => ({ kind: 'org', orgId: ORG, source: 'host' }) as never,
     featureOn: async () => true,
     writesOn: async () => true,
     rate: async () => ({ ok: true as const }),
-    chatTools: async () => over.chatTools ?? [...LOW_RISK_CHANGE_TOOLS],
+    chatOn: async () => over.chatOn ?? true,
     now: T0 + 1000,
   }
   return { db, token, deps }
@@ -125,7 +123,6 @@ describe('approve in chat', () => {
     expect(ask.method).toBe('elicitation/create')
     expect(ask.params.mode).toBe('form')
     expect(ask.params.message).toContain('Gate code changed')
-    expect(ask.params.message).toMatch(/never approved in chat/)
     expect(ask.params.requestedSchema.required).toEqual(['decision'])
     expect(applied).toEqual([])
     const row = (s.db.tables.ai_changes ?? [])[0]
@@ -175,23 +172,40 @@ describe('approve in chat', () => {
     const s = await setup()
     expect((await post(s, callTool('add_note', { text: 'x' }, {}, caps({})))).result?.resultType).toBe('input_required')
   })
-  it('high-risk changes (money, contracts, customer messages) never ask in chat, whatever the company list says', async () => {
-    const s = await setup({ chatTools: ['draft_invoice', 'add_note'] })
-    const r = await post(s, callTool('draft_invoice', { text: 'x' }))
-    expect(r.result?.resultType).not.toBe('input_required')
-    expect(text(r.result)).toContain('review_link')
-    expect(chatApproveToolsOf(['draft_invoice', 'add_note'])).toEqual(['add_note'])
-    expect('error' in parseChatApproveTools(['draft_invoice'])).toBe(true)
+  it('prices, invoices and everything else off the list: never a form, whatever is switched on or consented to', async () => {
+    const s = await setup({ consent: ['chat_approve:add_price_book_item', 'chat_approve:draft_invoice', ...chatConsentScopes()] })
+    for (const name of ['draft_invoice', 'add_price_book_item']) {
+      const r = await post(s, callTool(name, { text: 'x' }))
+      expect(r.result?.resultType).not.toBe('input_required')
+      expect(text(r.result)).toContain('review_link')
+    }
   })
-  it('the company can turn a tool off for chat; then even a valid answer only hands back the link', async () => {
-    const s = await setup({ chatTools: ['add_price_book_item'] })
-    expect((await post(s, callTool('add_note', { text: 'x' }))).result?.resultType).not.toBe('input_required')
-    const on = await setup()
-    const first = await post(on, callTool('add_note', { text: 'x' }))
-    on.deps.chatTools = async () => []
-    const r = await post(on, callTool('add_note', { text: 'x' }, { requestState: first.result?.requestState, inputResponses: accept('approve') }))
+  it('company switch off (the default): the link; and an answer after it is turned off saves nothing', async () => {
+    const off = await setup({ chatOn: false })
+    expect((await post(off, callTool('add_note', { text: 'x' }))).result?.resultType).not.toBe('input_required')
+    const s = await setup()
+    const first = await post(s, callTool('add_note', { text: 'x' }))
+    s.deps.chatOn = async () => false
+    const r = await post(s, callTool('add_note', { text: 'x' }, { requestState: first.result?.requestState, inputResponses: accept('approve') }))
     expect(text(r.result)).toContain('/ai-changes/')
     expect(applied).toEqual([])
+    const org = (v: unknown) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => v }) }) }) }) as never
+    expect(await loadChatApproveOn(org({ data: { chat: true }, error: null }), ORG)).toBe(true)
+    for (const v of [{ data: { chat: null }, error: null }, { data: { chat: 'true' }, error: null }, { data: null, error: null }, { data: { chat: true }, error: { message: 'x' } }]) expect(await loadChatApproveOn(org(v), ORG)).toBe(false)
+  })
+  it('a connection made before this (no chat consent), or consented to another tool, gets the link', async () => {
+    for (const consent of [[], ['chat_approve:log_contact']]) {
+      const s = await setup({ consent })
+      const r = await post(s, callTool('add_note', { text: 'x' }))
+      expect(r.result?.resultType).not.toBe('input_required')
+      expect(text(r.result)).toContain('review_link')
+    }
+  })
+  it('a change that does not fit in the form is never cut short: the link instead (M8)', async () => {
+    const s = await setup()
+    const r = await post(s, callTool('add_note', { text: 'long '.repeat(900) }))
+    expect(r.result?.resultType).not.toBe('input_required')
+    expect(text(r.result)).toContain('review_link')
   })
 })
 
@@ -221,7 +235,7 @@ describe('the model can never approve', () => {
     const state = first.result?.requestState
     // Different arguments, different tool.
     expect(text((await post(s, callTool('add_note', { text: 'y' }, { requestState: state, inputResponses: accept('approve') }))).result)).toMatch(/could not be checked/)
-    expect(text((await post(s, callTool('add_price_book_item', { text: 'x' }, { requestState: state, inputResponses: accept('approve') }))).result)).toMatch(/could not be checked/)
+    expect(text((await post(s, callTool('create_lead', { text: 'x' }, { requestState: state, inputResponses: accept('approve') }))).result)).toMatch(/could not be checked/)
     // Another person's connection in the same company.
     const other = await connect(s.db, 'user-2')
     expect(text((await post(s, callTool('add_note', { text: 'x' }, { requestState: state, inputResponses: accept('approve') }), other)).result)).toMatch(/could not be checked/)

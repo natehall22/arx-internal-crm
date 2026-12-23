@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from 'react'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
-import { Checkbox } from '@/components/ui/checkbox'
 
 type Data = {
   enabled: boolean
@@ -14,8 +13,8 @@ type Data = {
   writesEnabled: boolean
   builtinRedirectUris: string[]
   extraRedirectUris: string[]
-  chatApproveTools: string[]
-  chatApproveChoices: Array<{ tool: string; label: string }>
+  chatApprove: boolean
+  chatApproveList: string[]
   changes: Array<{ id: string; when: string; person: string; tool: string; summary: string; links: Array<{ label: string; path: string }>; failed: boolean; stuck: boolean; saving: boolean }>
   connections: Array<{ id: string; userId: string; person: string; app: string; canWrite: boolean; connectedAt: string; lastUsedAt: string | null }>
   audit: Array<{ id: number; when: string; person: string | null; tool: string; result: string; records: number; detail: string | null }>
@@ -70,9 +69,9 @@ export default function AiConnectorClient() {
     void load()
   }
 
-  async function saveChatTools(next: string[]) {
+  async function saveChatApprove(on: boolean) {
     setBusy('chat')
-    const res = await fetch('/api/admin/ai-connector', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatApproveTools: next }) }).catch(() => null)
+    const res = await fetch('/api/admin/ai-connector', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatApprove: on }) }).catch(() => null)
     setBusy(null)
     const j = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {}
     if (!res || !res.ok) return toast.error(j.error || 'Could not save')
@@ -125,26 +124,20 @@ export default function AiConnectorClient() {
           <CardTitle>Approve in the AI chat</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-ui-base text-ink">
-            For these changes, a person's AI app (Claude, where it supports it) can ask them to approve right in the chat, so they don't have to open the CRM. The person still decides; the AI cannot approve. Anything that moves money, changes contract terms or messages a customer always opens the sign-in page instead.
-          </p>
-          <ul className="mt-3 grid gap-1 sm:grid-cols-2">
-            {data.chatApproveChoices.map((c) => {
-              const on = data.chatApproveTools.includes(c.tool)
-              return (
-                <li key={c.tool}>
-                  <label className="flex min-h-tap cursor-pointer items-center gap-3 text-ui-base text-ink">
-                    <Checkbox
-                      checked={on}
-                      disabled={busy === 'chat'}
-                      onChange={() => void saveChatTools(on ? data.chatApproveTools.filter((t) => t !== c.tool) : [...data.chatApproveTools, c.tool])}
-                    />
-                    {c.label}
-                  </label>
-                </li>
-              )
-            })}
+          <p className="text-ui-base font-medium text-ink">{data.chatApprove ? 'On' : 'Off'}</p>
+          <p className="mt-1 text-ui-base text-ink">When on, a person can approve these in their AI app without opening the CRM:</p>
+          <ul className="mt-2 list-disc pl-5 text-ui-base text-ink">
+            {data.chatApproveList.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
           </ul>
+          <p className="mt-2 text-ui-base text-ink">
+            The CRM takes the AI app’s word that the person said yes, so a dishonest app could save these on its own. Each person must allow it when they connect; anyone already connected has to connect again. Prices, money, schedules, customer details and everything else are always approved on the signed-in CRM page.
+          </p>
+          <Button variant="secondary" className="mt-3 min-h-tap" disabled={!data.chatApprove && !data.writesEnabled} loading={busy === 'chat'} aria-pressed={data.chatApprove} onClick={() => void saveChatApprove(!data.chatApprove)}>
+            {data.chatApprove ? 'Turn off chat approval' : 'Turn on chat approval'}
+          </Button>
+          {!data.chatApprove && !data.writesEnabled ? <p className="mt-2 text-ui-sm text-ink">Turn on “AI can make changes” first.</p> : null}
         </CardContent>
       </Card>
 
