@@ -21,7 +21,7 @@ import { assertNoSupportSend } from '@/lib/support/send-guard'
 import { getOrgBrand } from '@/lib/org-brand'
 import { escapeHtml } from '@/lib/html'
 import { formatCents } from '@/lib/format'
-import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
+import { ALL_FINAL_PHOTO_TAGS, REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { loadClaimInvoices, loadClaimJob, loadClaimRow, loadClaimSettings } from '@/lib/insurance-claims/db'
 
@@ -148,7 +148,7 @@ async function loadPackageContext(admin: SupabaseClient, orgId: string, jobId: s
     .from('photos')
     .select('id, storage_path, photo_tag, filename, mime_type')
     .eq('job_id', jobId)
-    .in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, 'final_slope_1', 'final_slope_2', 'flashing_detail', 'pipe_boots', 'other_final'])
+    .in('photo_tag', ALL_FINAL_PHOTO_TAGS.map((t) => t.value).filter((v) => v !== 'cleanup'))
     .is('deleted_at', null)
     .order('created_at', { ascending: true })
     .limit(40)
