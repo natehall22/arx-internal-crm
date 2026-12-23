@@ -356,3 +356,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
 - 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
 - 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.
+- 2026-12-23 · A plain responsive padding (sm:pb-12) beats an unprefixed conditional one (pb-28) from that width up: put the base and the conditional padding in ONE either/or, and push to CI early because only the phone suite measures it.
