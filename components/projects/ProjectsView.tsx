@@ -1,6 +1,6 @@
 'use client'
 
-import { categoryColor } from '@/lib/color-code'
+import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import { statusPillClass } from '@/lib/status'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -14,19 +14,14 @@ const FILTER_LABELS: Record<ProjectFilter, string> = { all: 'All', active: 'Acti
 /** The row's status word ("on hold", "complete") is a job status with spaces. */
 const statusBadgeClass = (status: string) => statusPillClass('job', status.replace(/ /g, '_'))
 
-function chipStyle(slug: string, all: TradeChip[]) {
-  const c = categoryColor('trade', slug, all)
-  return { backgroundColor: c.fill, color: c.ink, borderColor: c.line }
-}
-
 function TradeChips({ trades, all }: { trades: TradeChip[]; all: TradeChip[] }) {
   if (trades.length === 0) return <span className="text-sm text-gray-700">—</span>
   return (
     <span className="flex flex-wrap gap-1" data-testid="trade-chips">
       {trades.map((t) => (
-        <span key={t.slug} className="rounded-full border px-2 py-0.5 text-sm font-medium" style={chipStyle(t.slug, all)}>
+        <TradeDotChip key={t.slug} slug={t.slug} list={all}>
           {t.label}
-        </span>
+        </TradeDotChip>
       ))}
     </span>
   )

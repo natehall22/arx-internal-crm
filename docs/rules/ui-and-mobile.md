@@ -18,6 +18,8 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 ## Color coding (2026-12-23, Nathan)
 - ONE source: `lib/color-code.ts` (statuses, alert levels, trade / work-category colors, chart series; light and dark values as `cc-*` company-look tokens). **Never pick a status or trade color anywhere else.** Status pill = `StatusPill` (`lib/status.ts` maps stored values to statuses); a company's trade / category = `categoryColor()`; charts = `seriesColor()`.
+- STATUS = filled tinted pill. TRADE or type of work = neutral pill with a colored dot (`components/ui/trade-chip.tsx`, the one chip), plus a colored left stripe on calendar cards. Never fill a pill with a trade color. That is why trade and status hues may repeat.
+- A warning pill carries a ⚠ mark (`cc-warn`) so it never reads as Sold's gold.
 - Color is never the only signal: a pill keeps its word, a pin or calendar block keeps a label or shape (`STATUSES[k].mark`).
 - Owners and admins change a trade's or category's color in Settings → Company & features → Colors (`orgs.settings.colorCoding`, palette names only, so contrast always holds). Guards: `color-code.test.ts`, `color-code-ratchet.test.ts`.
 

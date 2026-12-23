@@ -1,4 +1,5 @@
 import { ALERTS, HUE_CLASS, STATUSES, STATUS_KEYS, alertClass, categoryColor, seriesColor, statusClass, statusColor, type AlertLevel } from '@/lib/color-code'
+import { TradeChip } from '@/components/ui/trade-chip'
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import { DEFAULT_CATEGORIES } from '@/lib/categories'
 
@@ -29,16 +30,16 @@ export function ColorLegend() {
       {([['Trades', 'trade', DEFAULT_ORG_TRADES], ['Types of work', 'category', DEFAULT_CATEGORIES]] as const).map(([title, kind, list]) => (
         <section key={kind} className={box}>
           <h2 className={h}>{title}</h2>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {list.map((item) => {
-              const c = categoryColor(kind, item.slug, list)
-              return (
-                <div key={item.slug} className="rounded-ui border-l-4 p-3 text-ui-sm font-semibold" style={{ borderLeftColor: c.solid, backgroundColor: c.fill, color: c.ink }}>
-                  {item.label}
-                </div>
-              )
-            })}
+          <div className="flex flex-wrap gap-2">
+            {list.map((item) => (
+              <TradeChip key={item.slug} kind={kind} slug={item.slug} list={list}>{item.label}</TradeChip>
+            ))}
           </div>
+          {kind === 'trade' ? (
+            <div className="mt-3 rounded-ui border border-l-4 border-surface-line bg-white p-3 text-ui-sm font-semibold text-ink" style={{ borderLeftColor: categoryColor(kind, list[0].slug, list).solid }}>
+              Calendar card: {list[0].label}
+            </div>
+          ) : null}
         </section>
       ))}
       <section className={box}>
