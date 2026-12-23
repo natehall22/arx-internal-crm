@@ -5,9 +5,32 @@ import { cn } from '@/lib/cn'
 const control =
   'min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 aria-[invalid=true]:border-danger'
 
-export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
-  <input ref={ref} className={cn(control, className)} {...p} />
-))
+type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
+  /** Shows a 44px clear (×) button inside the box while it has a value. Controlled inputs only. */
+  onClear?: () => void
+}
+
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, onClear, ...p }, ref) => {
+  if (!onClear) return <input ref={ref} className={cn(control, className)} {...p} />
+  return (
+    <div className="relative w-full">
+      <input ref={ref} className={cn(control, 'pr-11 [&::-webkit-search-cancel-button]:hidden', className)} {...p} />
+      {p.value ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={(e) => {
+            ;(e.currentTarget.previousElementSibling as HTMLInputElement | null)?.focus()
+            onClear()
+          }}
+          className="absolute inset-y-0 right-0 flex min-h-tap w-11 items-center justify-center rounded-ui text-xl leading-none text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        >
+          ×
+        </button>
+      ) : null}
+    </div>
+  )
+})
 Input.displayName = 'Input'
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (

@@ -12,6 +12,9 @@ import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgr
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Input } from '@/components/ui/field'
+import { filterUsers } from '@/lib/users-filter'
 import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
 import { activeCategories, type Category } from '@/lib/categories'
@@ -112,6 +115,7 @@ export default function UsersPage() {
   const [error, setError] = useState<string | null>(null)
   const [filterRole, setFilterRole] = useState<string>('')
   const [filterTeam, setFilterTeam] = useState<string>('')
+  const [search, setSearch] = useState('')
   const [viewMode, setViewMode] = useState<'list' | 'hierarchy'>('list')
 
   useEffect(() => {
@@ -496,18 +500,13 @@ export default function UsersPage() {
     }
   }
 
-  const filteredUsers = users.filter(u => {
-    if (filterRole) {
-      if (filterRole.startsWith('custom:')) {
-        const customRoleId = filterRole.replace('custom:', '')
-        if (u.custom_role_id !== customRoleId) return false
-      } else {
-        if (u.role !== filterRole) return false
-      }
-    }
-    if (filterTeam && u.team_id !== filterTeam) return false
-    return true
-  })
+  const filteredUsers = filterUsers(users, { role: filterRole, team: filterTeam, query: search })
+  const searching = search.trim() !== ''
+  const clearFilters = () => {
+    setSearch('')
+    setFilterRole('')
+    setFilterTeam('')
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -532,8 +531,20 @@ export default function UsersPage() {
 
         {/* Filters */}
         <div className="bg-white rounded-xl shadow-sm border p-4 mb-6">
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-            <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4 flex-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 sm:gap-4">
+            <div role="search" className="w-full sm:w-72">
+              <label htmlFor="user-search" className="block text-xs font-medium text-gray-700 mb-1">Search</label>
+              <Input
+                id="user-search"
+                type="search"
+                autoComplete="off"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onClear={() => setSearch('')}
+                placeholder="Name, email or phone"
+              />
+            </div>
+            <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4">
               <div className="flex-1 sm:flex-initial">
                 <label className="block text-xs font-medium text-gray-700 mb-1">Role</label>
                 <select
@@ -576,7 +587,7 @@ export default function UsersPage() {
                 </select>
               </div>
             </div>
-            <div className="flex items-end justify-between sm:justify-end gap-3 sm:gap-4">
+            <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 sm:ml-auto">
               <span className="text-sm text-gray-700 whitespace-nowrap">
                 {filteredUsers.length} user{filteredUsers.length !== 1 ? 's' : ''}
               </span>
@@ -608,7 +619,14 @@ export default function UsersPage() {
           <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
             Loading users...
           </div>
-        ) : viewMode === 'hierarchy' ? (
+        ) : filteredUsers.length === 0 && (searching || filterRole || filterTeam) ? (
+          <EmptyState
+            className="bg-white"
+            title={searching ? `No users match “${search.trim()}”` : 'No users match these filters'}
+            body={searching && (filterRole || filterTeam) ? 'The Role and Team filters are also on.' : undefined}
+            action={<Button variant="secondary" onClick={clearFilters}>Clear</Button>}
+          />
+        ) : viewMode === 'hierarchy' && !searching ? (
           /* Org Chart View */
           <div className="bg-white rounded-xl shadow-sm border p-6">
             <div className="space-y-6">
@@ -728,6 +746,9 @@ export default function UsersPage() {
         ) : (
           /* List View - Cards on mobile, table on desktop */
           <>
+            {viewMode === 'hierarchy' && (
+              <p role="status" className="mb-3 text-sm text-ink">Search results show as a list. Clear the search to see the org chart.</p>
+            )}
             {/* Mobile Card View */}
             <div className="lg:hidden space-y-3">
               {filteredUsers.map((user) => (

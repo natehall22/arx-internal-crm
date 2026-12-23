@@ -278,7 +278,11 @@ const SCREENS: Screen[] = [
     mock: async (p) => {
       const u = (id: string, name: string, email: string, extra: object = {}) => ({ id, full_name: name, email, role: 'sales_rep', active: true, custom_role: null, manager: { full_name: 'Morgan Reyes', email: 'morgan@example.com' }, team: { name: 'Fl Team' }, region: { name: 'Charlotte' }, dashboard_view: 'sales', ...extra })
       await p.route('**/api/admin/users', (route) => route.fulfill(json({ users: [u('u1', 'Long Name Teammate', 'a.very.long.email.address.for.testing@arxroofingandexteriors.example.com'), u('u2', 'Alex Setter', 'alex@example.com', { active: false, team: null, region: null, manager: null })], teams: [], regions: [], customRoles: [], permissions: [], permissionPresets: [], categories: [], canLimitCategories: false })))
-    } },
+    },
+    states: [
+      { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('alex@'); await p.getByText('1 user', { exact: true }).waitFor() } },
+      { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No users match'); await p.getByRole('button', { name: 'Clear', exact: true }).click(); await p.getByText('2 users', { exact: true }).waitFor() } },
+    ] },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },
   // Directory: compact rows with one Call button, one row of chips, and the profile panel (whole screen on a phone).
   { name: 'team-page', path: '/dev-harness/team-page', ready: 'text=Peak Crew',
