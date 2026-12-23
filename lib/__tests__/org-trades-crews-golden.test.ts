@@ -149,6 +149,8 @@ describe.each([
     expect(res.status).toBe(200)
     expect(gutters).toMatchObject({ status: 'scheduled', assigned_sub_id: 's1', scheduled_date: '2026-11-12' })
     expect(db.tables.production_jobs.find((j) => j.id === 'j1')).toMatchObject({ scheduled_date: '2026-11-12', assigned_sub_id: 's1', status: 'scheduled' })
+    // The invite is batched (lib/schedule-calendar-batch.ts): written once nothing changed for the company delay.
+    await (await import('@/lib/schedule-calendar-batch')).flushScheduleCalendars(db.client, ORG, new Date(Date.now() + 3 * 60_000))
     expect(events.at(-1)?.summary).toBe('Gutters install — Customer') // the fake DB does not embed customers, so the name falls back
     expect(events.at(-1)?.description).toContain('Gutters: 1 day')
 

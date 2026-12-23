@@ -71,3 +71,19 @@ export const DEFAULT_DAILY_SCHEDULE_HOUR = 6
 export function parseDailyScheduleHour(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= -1 && value <= 12 ? value : null
 }
+
+/**
+ * Push quiet hours (company time, 2026-12-23 review): schedule pushes that come due between `pushQuietStart` and `pushQuietEnd`
+ * are held and folded into the daily overview (or sent at the end of the quiet hours when the overview is off). Default 9pm–6am.
+ * `pushQuietStart` -1 = no quiet hours.
+ */
+export const DEFAULT_PUSH_QUIET_START = 21
+export const DEFAULT_PUSH_QUIET_END = 6
+export function parsePushQuietHour(value: unknown, opts: { allowOff?: boolean } = {}): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= (opts.allowOff ? -1 : 0) && value <= 23 ? value : null
+}
+/** Is this company hour inside the quiet hours? (start > end wraps midnight; start === end or start -1 = never quiet.) */
+export function inPushQuietHours(hour: number, start: number, end: number): boolean {
+  if (start < 0 || start === end) return false
+  return start > end ? hour >= start || hour < end : hour >= start && hour < end
+}

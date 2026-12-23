@@ -23,6 +23,9 @@ const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json
 const PENDING = {
   user_mfa_backup_codes: 'migration 202612220600 (two-step) is waiting for the owner; lib/mfa-server.ts handles the missing table',
   time_tap_holds: 'migration 202612220400 is waiting for the owner; lib/time-tracking-db.ts falls back without it',
+  schedule_notices: 'migration 202612230200 is waiting for the owner; lib/schedule-notices.ts answers not ready and writers use the old invite emails',
+  schedule_sends: 'migration 202612230200 is waiting for the owner; recordSend logs and carries on without it',
+  schedule_calendar_pending: 'migration 202612230200 is waiting for the owner; only used once schedule_notices exists (lib/schedule-calendar-batch.ts)',
 }
 
 const columns = new Map(Object.entries(S.tables).map(([t, c]) => [t, new Set(c)]))

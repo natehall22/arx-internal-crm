@@ -10,6 +10,7 @@ import { JOB_TRADE_COLUMNS } from '@/lib/job-trades'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
+import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
 import { notifyScheduleChange } from '@/lib/schedule-notices'
 
 /**
@@ -136,11 +137,15 @@ export async function POST(request: Request) {
 
   // `trade` was read before the update, so it still carries the event ids to remove. The event is always deleted from the
   // crew's calendar; quiet = the least noise the calendar allows (INSTALL_QUIET_SEND_UPDATES).
-  const removal = await removeInstallFromCalendar(adminClient, {
-    trade,
-    quiet: notice.ready,
-    schedulingUserId: authUser.id,
-  })
+  // Once the notices are ready, batched like every move (removed after the company delay; none if it is put back first).
+  const deferred = notice.ready && !!trade.install_google_event_id && (await deferTradeCalendar(adminClient, orgId, trade, authUser.id))
+  const removal = deferred
+    ? { ok: true, warning: null, cleared: false }
+    : await removeInstallFromCalendar(adminClient, {
+        trade,
+        quiet: notice.ready,
+        schedulingUserId: authUser.id,
+      })
 
   return NextResponse.json({
     trade: removal.cleared ? { ...updated, install_google_event_id: null, install_calendar_id: null } : updated,

@@ -19,6 +19,7 @@ import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { markMaterialsOrdered } from '@/lib/job-status-events'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { refreshMaterialsOrderedFromSuppliers } from '@/lib/supplier-orders'
+import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
 import { heldCrewToken, notifyScheduleChange } from '@/lib/schedule-notices'
 import { orgDb } from '@/lib/supabase/org-db'
 import { recordWorkOrderMoves } from '@/lib/work-order-moves-db'
@@ -46,8 +47,10 @@ export type AssignCtx = {
   orgId: string
   /** Whose Google / Outlook connection the invite falls back to (the org's nominated account is preferred). '' = none. */
   schedulingUserId: string
-  /** Who moved it: a staff user, or a crew (phone link). */
-  by?: { userId: string | null; subId: string | null }
+  /** Who moved it: a staff user, or a crew (phone link; `crewUserId` = the signed-in crew member, when known, so they are not pushed about it). */
+  by?: { userId: string | null; subId: string | null; crewUserId?: string | null }
+  /** The clock (tests, the nightly run). */
+  now?: Date
 }
 
 export type AssignResult = { status: number; body: Record<string, unknown> }
@@ -215,20 +218,26 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
   // Every change, whoever made it (a person, a crew's phone roll, the nightly auto-roll), goes through the one notify path first:
   // its answer says whether the batched notices have it (calendar updated with the least noise) or not yet (the old invite email).
   const next = updated as JobTradeRow
-  const notice = await notifyScheduleChange(adminClient, orgId, ctx.by?.userId ?? null, {
+  const notice = await notifyScheduleChange(adminClient, orgId, ctx.by?.userId ?? ctx.by?.crewUserId ?? null, {
     workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate,
     fromDays: parseInstallDays(trade.install_days), toDays: parseInstallDays(next.install_days), fromToken: trade.crew_link_token,
     bySubId: ctx.by?.userId ? null : (ctx.by?.subId ?? null),
-  })
-  // The crew's calendar always moves; with no crew there is nobody to invite, so only an existing event is moved.
-  const sync =
-    subId || trade.install_google_event_id
-      ? await syncTradeCalendar(adminClient, { trade: next, job, schedulingUserId: ctx.schedulingUserId, quiet: notice.ready })
-      : { outcome: 'none' as const, eventId: null, calendarId: null, error: null, subNotified: false, subHasSchedulingEmail: false }
+  }, ctx.now)
+  // The crew's calendar always moves. Once the notices are ready it is batched like the push (lib/schedule-calendar-batch.ts: one
+  // write after the company delay, none after an Undo); before that, at once with the old invite email. With no crew there is
+  // nobody to invite, so only an existing event is moved.
+  const none = { outcome: 'none' as const, eventId: next.install_google_event_id ?? null, calendarId: next.install_calendar_id ?? null, error: null, subNotified: false, subHasSchedulingEmail: false }
+  const touchesCalendar = Boolean(subId || trade.install_google_event_id)
+  const deferred = touchesCalendar && notice.ready && (await deferTradeCalendar(adminClient, orgId, trade, ctx.schedulingUserId || null, ctx.now))
+  const sync = !touchesCalendar
+    ? none
+    : deferred
+      ? { ...none, outcome: 'pending' as const }
+      : await syncTradeCalendar(adminClient, { trade: next, job, schedulingUserId: ctx.schedulingUserId, quiet: notice.ready })
 
   // A crew's phone roll has no staff connection to fall back on. If the company has no nominated account the invite could not be
   // moved: say so on the job instead of leaving a silently wrong calendar.
-  if ((input.kind === 'roll' || input.kind === 'auto_roll') && trade.install_google_event_id && sync.outcome !== 'synced') {
+  if ((input.kind === 'roll' || input.kind === 'auto_roll') && trade.install_google_event_id && sync.outcome !== 'synced' && sync.outcome !== 'pending') {
     await writeJobNote(adminClient, { orgId, jobId: job.id, userId: ctx.by?.userId ?? null, body: 'Calendar invite still shows the old day', kind: 'system' }).catch(() => undefined)
   }
 

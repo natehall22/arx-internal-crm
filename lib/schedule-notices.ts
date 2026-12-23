@@ -17,6 +17,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { inPushQuietHours } from '@/lib/crew-day'
 import { loadOrgScheduleNoticeSettings } from '@/lib/crew-day-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { installDaysOrDefault } from '@/lib/job-trades'
@@ -100,8 +101,9 @@ export async function notifyScheduleChange(admin: SupabaseClient, orgId: string,
     for (const crew of Array.from(new Set([change.fromCrew, change.toCrew]))) {
       if (!crew) continue
       for (const channel of emergency ? (['send'] as const) : (['push', 'send'] as const)) {
-        // The crew that rolled its own stop knows; its people in the app still hear (push).
-        if (channel === 'send' && crew === change.bySubId) continue
+        // The crew that rolled its own stop knows. No text / email to it; no push either when the tap came from the crew's shared
+        // link (we can't tell which member tapped). A signed-in member is the actor, and only they are skipped (flush).
+        if (crew === change.bySubId && (channel === 'send' || !actorId)) continue
         const waiting = rows.find((r) => r.sub_id === crew && r.channel === channel)
         const told = waiting ? toldView(waiting) : viewOf(crew, change.fromCrew, change.fromDay, change.fromDays)
         const next = viewOf(crew, change.toCrew, change.toDay, change.toDays ?? change.fromDays)
@@ -195,7 +197,9 @@ export async function flushSchedulePush(admin: SupabaseClient, orgId: string, no
   }
   const rows = (data ?? []) as NoticeRow[]
   if (!rows.length) return { sent: 0 }
-  const { delayMinutes, windowDays } = await loadOrgScheduleNoticeSettings(admin, orgId)
+  const { delayMinutes, windowDays, quietStart, quietEnd } = await loadOrgScheduleNoticeSettings(admin, orgId)
+  // Quiet hours (default 9pm–6am company time): nothing goes out; the rows wait and fold into the daily overview.
+  if (inPushQuietHours(hourInZone(now, await loadOrgTimeZone(admin, orgId)), quietStart, quietEnd)) return { sent: 0 }
   const cutoff = now.getTime() - delayMinutes * 60_000
   const { data: members, error: memberError } = await db.from('crew_members').select('sub_id, user_id').in('sub_id', Array.from(new Set(rows.map((r) => r.sub_id))))
   if (memberError) throw new Error(memberError.message)
@@ -253,20 +257,47 @@ export async function sendDailySchedule(admin: SupabaseClient, orgId: string, no
   const work = ((data ?? []) as Array<{ assigned_sub_id: string; scheduled_date: string; install_days: unknown; status: string | null }>).filter(
     (w) => w.status !== 'cancelled' && (w.scheduled_date === today || installDaysOrDefault(w.install_days) > 1)
   )
-  if (!work.length) return { sent: 0 }
-  const { data: members, error: memberError } = await db.from('crew_members').select('sub_id, user_id').in('sub_id', Array.from(new Set(work.map((w) => w.assigned_sub_id))))
+  // Pushes held by the quiet hours (or still waiting) fold into this overview instead of going out on their own.
+  const { data: heldData, error: heldError } = await db.from('schedule_notices').select(NOTICE_COLUMNS).eq('channel', 'push').limit(1000)
+  const held = heldError ? [] : ((heldData ?? []) as NoticeRow[])
+  const crewIds = Array.from(new Set([...work.map((w) => w.assigned_sub_id), ...held.map((r) => r.sub_id)]))
+  if (!crewIds.length) return { sent: 0 }
+  const { data: members, error: memberError } = await db.from('crew_members').select('sub_id, user_id').in('sub_id', crewIds)
   if (memberError) return { sent: 0 }
   const crewsOf = new Map<string, Set<string>>()
   for (const m of (members ?? []) as Array<{ sub_id: string; user_id: string | null }>) {
     if (m.user_id) crewsOf.set(m.user_id, (crewsOf.get(m.user_id) ?? new Set()).add(m.sub_id))
   }
+  const view = held.length ? await currentViews(admin, orgId, held) : () => ({ day: null, days: null })
+  /** A crew's held rows, claimed once (by deleting as read) for everyone in this run. */
+  const claimedByCrew = new Map<string, NoticeRow[]>()
+  const claimCrew = async (crew: string) => {
+    const done = claimedByCrew.get(crew)
+    if (done) return done
+    const out: NoticeRow[] = []
+    for (const r of held.filter((h) => h.sub_id === crew)) {
+      const { data: gone } = await db.from('schedule_notices').delete().eq('work_order_id', r.work_order_id).eq('sub_id', r.sub_id).eq('channel', 'push').eq('updated_at', r.updated_at).select('work_order_id')
+      if ((gone as unknown[] | null)?.length) out.push(r)
+    }
+    // A crew with people in the app has been told: nothing is left to "Send" them.
+    for (const r of out) await db.from('schedule_notices').delete().eq('work_order_id', r.work_order_id).eq('sub_id', r.sub_id).eq('channel', 'send')
+    claimedByCrew.set(crew, out)
+    return out
+  }
   let sent = 0
   for (const [userId, crews] of Array.from(crewsOf)) {
     const mine = work.filter((w) => crews.has(w.assigned_sub_id))
-    const body = `${jobsWord(mine.length)} on your schedule.`
+    const heldMine = held.some((r) => crews.has(r.sub_id) && r.actor_id !== userId)
+    if (!mine.length && !heldMine) continue
     // The audit row is the claim (one per person per day): a second run writes none and sends nothing.
-    if (!(await recordSend(admin, orgId, { kind: 'daily', recipient_user_id: userId, summary: `Today: ${jobsWord(mine.length)}`, on_date: today }))) continue
-    await bell(admin, orgId, userId, null, `Today: ${jobsWord(mine.length)}`, body, mine[0].assigned_sub_id, true)
+    const title = mine.length ? `Today: ${jobsWord(mine.length)}` : 'Your schedule changed'
+    if (!(await recordSend(admin, orgId, { kind: 'daily', recipient_user_id: userId, summary: title, on_date: today }))) continue
+    const changed: NoticeRow[] = []
+    for (const c of Array.from(crews)) changed.push(...(await claimCrew(c)).filter((r) => r.actor_id !== userId && !sameView(toldView(r), view(r))))
+    const moved = new Set(changed.map((r) => r.work_order_id)).size
+    if (!mine.length && !moved) continue
+    const body = [mine.length ? `${jobsWord(mine.length)} on your schedule.` : null, moved ? `${jobsWord(moved)} changed overnight.` : null].filter(Boolean).join(' ')
+    await bell(admin, orgId, userId, null, title, body, mine[0]?.assigned_sub_id ?? changed[0].sub_id, true)
     sent++
   }
   return { sent }

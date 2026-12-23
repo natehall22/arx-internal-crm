@@ -2114,7 +2114,7 @@ export async function applyVisitAction(
   orgId: string,
   visitId: string,
   a: VisitAction,
-  by: { userId: string | null; subId: string | null },
+  by: { userId: string | null; subId: string | null; /** The signed-in crew member behind a crew's own change (not pushed about it). */ crewUserId?: string | null },
   opts: { onlySubId?: string; now?: Date; /** 'roll' when the one-tap button made this move (default: a plain move). */ moveKind?: MoveKind; /** One-tap roll: only act while the visit is still scheduled on this day, else 409 "Already moved". */ expectFrom?: string; /** The Schedule's Undo: only while the visit is still on this crew (null = no crew), else 409 "Already moved". */ expectSubId?: string | null; /** When Done / Skip was TAPPED (a crew phone tap sent late from its offline queue; already clamped by `resolveTapTime`). Stamps completed_at / skipped_at only. */ tappedAt?: Date } = {}
 ): Promise<VisitActResult> {
   const db = orgDb(admin, orgId)
@@ -2257,7 +2257,7 @@ export async function applyVisitAction(
   if (a.action === 'move' || a.action === 'assign') {
     try {
       const { notifyScheduleChange } = await import('@/lib/schedule-notices')
-      await notifyScheduleChange(admin, orgId, by.userId ?? null, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date, bySubId: by.userId ? null : (by.subId ?? null) }, opts.now ?? new Date())
+      await notifyScheduleChange(admin, orgId, by.userId ?? by.crewUserId ?? null, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date, bySubId: by.userId ? null : (by.subId ?? null) }, opts.now ?? new Date())
     } catch (e) {
       console.error('[service-plans] crew alert failed', visitId, e)
     }
@@ -2518,7 +2518,7 @@ export function newCrewDayToken(): string {
   return Buffer.from(bytes).toString('base64url')
 }
 
-export type CrewDay = { orgId: string; subId: string; crewName: string }
+export type CrewDay = { orgId: string; subId: string; crewName: string; /** The signed-in crew lead (`me.` link only); a shared crew link has no person. */ userId?: string }
 
 /** `me.<crew uuid>` (MY_DAY_TOKEN_PREFIX, lib/service-plans.ts). */
 const MY_DAY_TOKEN_RE = /^me\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
@@ -2548,7 +2548,7 @@ async function resolveMyDayCrew(admin: SupabaseClient, subId: string): Promise<C
   const { data: sub } = await db.from('sub_contractors').select('id, company_name, active').eq('id', subId).maybeSingle()
   const s = sub as { id: string; company_name: string | null; active: boolean | null } | null
   if (!s || s.active === false) return null
-  return { orgId, subId: s.id, crewName: s.company_name ?? 'Crew' }
+  return { orgId, subId: s.id, crewName: s.company_name ?? 'Crew', userId }
 }
 
 /** Who a crew phone link belongs to, or null (bad or rotated token, or a crew that was turned off). */

@@ -3,7 +3,7 @@
 -- 202612220700_rpt_sales_change_orders.sql on another branch). The code works without these tables: calendar invites email the
 -- crew and the crew lead alert goes at once, exactly as before, and admins see "Schedule notices need a database update".
 -- APPLY BEFORE OR WITH the deploy.
--- Rollback: drop table if exists public.schedule_notices; drop table if exists public.schedule_sends;
+-- Rollback: drop table if exists public.schedule_calendar_pending; drop table if exists public.schedule_notices; drop table if exists public.schedule_sends;
 
 begin;
 
@@ -39,6 +39,20 @@ create table if not exists public.schedule_sends (
 create index if not exists schedule_sends_org on public.schedule_sends (org_id, sent_at desc);
 -- The daily overview goes once per person per day.
 create unique index if not exists schedule_sends_daily_once on public.schedule_sends (org_id, recipient_user_id, on_date) where kind = 'daily';
+
+-- A trade's calendar change waiting for quiet (2026-12-23): what the crew's calendar shows now, applied after the company delay.
+create table if not exists public.schedule_calendar_pending (
+  work_order_id uuid not null references public.work_orders(id) on delete cascade,
+  org_id uuid not null references public.orgs(id),
+  -- What the calendar event shows: { day, days, sub, time, token } (all null = no event yet).
+  shown jsonb not null,
+  -- Whose calendar connection to fall back on when the company has no nominated account.
+  by_user_id uuid null references public.users(id),
+  updated_at timestamptz not null default now(),
+  primary key (org_id, work_order_id)
+);
+alter table public.schedule_calendar_pending enable row level security;
+revoke all on public.schedule_calendar_pending from anon, authenticated;
 
 alter table public.schedule_notices enable row level security;
 alter table public.schedule_sends enable row level security;

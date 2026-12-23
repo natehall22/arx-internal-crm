@@ -86,21 +86,56 @@ afterEach(() => {
   provider = 'google'
 })
 
-describe('HIGH 1: the crew calendar moves on every change, with the least noise', () => {
-  it('Outlook: a quiet move PATCHes the guest event to the new day (never skipped, never a stale day)', async () => {
+const after = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000)
+
+describe('HIGH 1: the crew calendar moves on every change, with the least noise (batched)', () => {
+  it('Outlook: no calendar call at the drag; after the quiet delay ONE PATCH moves the guest event (never skipped, never stale)', async () => {
     provider = 'outlook'
     outlookFetch()
     const db = seed()
     const { rollWorkOrder } = await import('@/lib/work-order-roll')
+    const { flushScheduleCalendars } = await import('@/lib/schedule-calendar-batch')
     const res = await rollWorkOrder(db.client, ORG, 'w1', { reason: null, by: { userId: 'u1', subId: null }, schedulingUserId: 'u1', expectFrom: '2026-11-13', now: NOW })
     expect(res).toMatchObject({ ok: true, to: '2026-11-16' })
-    const patch = graph.find((c) => c.method === 'PATCH')
-    expect(patch?.url).toContain('/me/events/evt-1')
-    expect(JSON.stringify(patch?.body?.start)).toContain('2026-11-16')
+    expect(graph).toEqual([])
+    expect(await flushScheduleCalendars(db.client, ORG, after(1))).toEqual({ sent: 0 }) // inside the 2-minute window
+    expect(await flushScheduleCalendars(db.client, ORG, after(3))).toEqual({ sent: 1 })
+    const patches = graph.filter((c) => c.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect(patches[0].url).toContain('/me/events/evt-1')
+    expect(JSON.stringify(patches[0].body?.start)).toContain('2026-11-16')
     // The guest stays on the event, so Outlook's own update moves their copy.
-    expect(patch?.body?.attendees).toEqual([{ emailAddress: { address: 'crew@outlook.test' }, type: 'required' }])
+    expect(patches[0].body?.attendees).toEqual([{ emailAddress: { address: 'crew@outlook.test' }, type: 'required' }])
     expect(db.tables.work_orders[0]).toMatchObject({ install_sync_failed_at: null, install_sync_error: null })
-    expect((db.tables.thread_messages ?? []).length + (db.tables.job_notes ?? []).length).toBe(0) // no "still shows the old day" note
+    expect(await flushScheduleCalendars(db.client, ORG, after(5))).toEqual({ sent: 0 }) // sent once
+  })
+
+  it('three drags and an Undo inside the window: no calendar call at all', async () => {
+    provider = 'outlook'
+    outlookFetch()
+    const db = seed()
+    const { assignInstallTrade } = await import('@/lib/install-schedule-assign')
+    const { flushScheduleCalendars } = await import('@/lib/schedule-calendar-batch')
+    const ctx = { orgId: ORG, schedulingUserId: 'u1', by: { userId: 'u1', subId: null } }
+    for (const [day, at] of [['2026-11-16', 0], ['2026-11-17', 1], ['2026-11-13', 2]] as const) {
+      expect((await assignInstallTrade(db.client, { ...ctx, now: after(at) }, { workOrderId: 'w1', subId: 's1', scheduledDate: day })).status).toBe(200)
+    }
+    expect(await flushScheduleCalendars(db.client, ORG, after(10))).toEqual({ sent: 0 })
+    expect(graph).toEqual([])
+    expect(db.tables.schedule_calendar_pending).toHaveLength(0)
+  })
+
+  it('a crew still being moved waits: its other trade is held until the crew is quiet', async () => {
+    const db = seed()
+    db.tables.work_orders.push({ ...db.tables.work_orders[0], id: 'w2', install_google_event_id: 'evt-2' })
+    const { assignInstallTrade } = await import('@/lib/install-schedule-assign')
+    const { flushScheduleCalendars } = await import('@/lib/schedule-calendar-batch')
+    const ctx = { orgId: ORG, schedulingUserId: 'u1', by: { userId: 'u1', subId: null } }
+    await assignInstallTrade(db.client, { ...ctx, now: NOW }, { workOrderId: 'w1', subId: 's1', scheduledDate: '2026-11-16' })
+    await assignInstallTrade(db.client, { ...ctx, now: after(2) }, { workOrderId: 'w2', subId: 's1', scheduledDate: '2026-11-17' })
+    expect(await flushScheduleCalendars(db.client, ORG, after(3))).toEqual({ sent: 0 })
+    expect(await flushScheduleCalendars(db.client, ORG, after(5))).toEqual({ sent: 2 })
+    expect(googleCalls).toEqual([{ op: 'update', sendUpdates: 'externalOnly' }, { op: 'update', sendUpdates: 'externalOnly' }])
   })
 
   it('Outlook: "Take off schedule" deletes the guest event (the quiet path still removes it)', async () => {
@@ -115,20 +150,34 @@ describe('HIGH 1: the crew calendar moves on every change, with the least noise'
     expect(graph.some((c) => c.method === 'POST' && c.url.includes('/me/events/evt-1/cancel'))).toBe(true)
   })
 
-  it('Google: a quiet move is externalOnly (Google guests silent, Outlook / iCloud guests get the .ics update)', async () => {
+  it('Google: the batched write is externalOnly (Google guests silent, Outlook / iCloud guests get the .ics update)', async () => {
     const db = seed()
     const { rollWorkOrder } = await import('@/lib/work-order-roll')
+    const { flushScheduleCalendars } = await import('@/lib/schedule-calendar-batch')
     await rollWorkOrder(db.client, ORG, 'w1', { reason: null, by: { userId: 'u1', subId: null }, schedulingUserId: 'u1', expectFrom: '2026-11-13', now: NOW })
+    expect(googleCalls).toEqual([])
+    await flushScheduleCalendars(db.client, ORG, after(3))
     expect(googleCalls).toEqual([{ op: 'update', sendUpdates: 'externalOnly' }])
   })
 })
 
 describe('HIGH 2: crew rolls and the nightly auto-roll go through the one notify path', () => {
-  it("a crew's phone roll queues the batched push; no Send schedule entry for the crew that rolled it", async () => {
+  it("a roll from the crew's shared link: that crew is not pushed or texted about its own roll; the calendar still follows", async () => {
     const db = seed()
     const { rollWorkOrder } = await import('@/lib/work-order-roll')
     await rollWorkOrder(db.client, ORG, 'w1', { reason: 'site_not_ready', by: { userId: null, subId: 's1' }, schedulingUserId: '', onlySubId: 's1', expectFrom: '2026-11-13', now: NOW })
-    expect(db.tables.schedule_notices).toEqual([expect.objectContaining({ work_order_id: 'w1', sub_id: 's1', channel: 'push', actor_id: null, told_day: '2026-11-13' })])
+    expect(db.tables.schedule_notices).toEqual([])
+    expect(db.tables.schedule_calendar_pending).toEqual([expect.objectContaining({ work_order_id: 'w1' })])
+  })
+
+  it('LOW 3: a signed-in crew member who rolls their own stop is not pushed; the other member is', async () => {
+    const db = seed()
+    db.tables.crew_members.push({ org_id: ORG, sub_id: 's1', user_id: 'lead' }, { org_id: ORG, sub_id: 's1', user_id: 'mate' })
+    const { rollWorkOrder } = await import('@/lib/work-order-roll')
+    const { flushSchedulePush } = await import('@/lib/schedule-notices')
+    await rollWorkOrder(db.client, ORG, 'w1', { reason: null, by: { userId: null, subId: 's1', crewUserId: 'lead' }, schedulingUserId: '', onlySubId: 's1', expectFrom: '2026-11-13', now: NOW })
+    expect(await flushSchedulePush(db.client, ORG, after(3))).toEqual({ sent: 1 })
+    expect((db.tables.notifications as Array<{ recipient_user_id: string }>).map((n) => n.recipient_user_id)).toEqual(['mate'])
   })
 
   it('the nightly auto-roll queues both the push and the Send schedule entry (no person behind it)', async () => {
@@ -169,11 +218,40 @@ describe('MEDIUM 3: "Take off schedule" is a change like any other', () => {
     routeDb = db
     expect((await takeOff()).status).toBe(200)
     expect((db.tables.schedule_notices as Array<{ channel: string; told_day: string }>).map((r) => [r.channel, r.told_day]).sort()).toEqual([['push', '2026-11-13'], ['send', '2026-11-13']])
+    expect(googleCalls).toEqual([]) // batched: removed after the delay
+    const { flushScheduleCalendars } = await import('@/lib/schedule-calendar-batch')
+    await flushScheduleCalendars(db.client as never, ORG, new Date(Date.now() + 3 * 60_000))
     expect(googleCalls).toEqual([{ op: 'delete', sendUpdates: 'externalOnly' }])
   })
   it('before the migration: the calendar cancellation goes to every guest, as before', async () => {
     routeDb = seed({ noticesTable: false })
     expect((await takeOff()).status).toBe(200)
     expect(googleCalls).toEqual([{ op: 'delete', sendUpdates: 'all' }])
+  })
+})
+
+describe('MEDIUM 2: push quiet hours', () => {
+  it('an auto-roll at 1am pushes nobody; the change folds into the 6am overview', async () => {
+    const db = seed()
+    db.tables.crew_members.push({ org_id: ORG, sub_id: 's1', user_id: 'lead' })
+    const { assignInstallTrade } = await import('@/lib/install-schedule-assign')
+    const { flushSchedulePush, sendDailySchedule } = await import('@/lib/schedule-notices')
+    const oneAm = new Date('2026-11-13T06:00:00Z') // 1am New York
+    db.tables.work_orders[0].scheduled_date = '2026-11-12'
+    await assignInstallTrade(db.client, { orgId: ORG, schedulingUserId: '', by: { userId: null, subId: null }, now: oneAm }, { workOrderId: 'w1', subId: 's1', scheduledDate: '2026-11-13', kind: 'auto_roll', expect: { scheduledDate: '2026-11-12' } })
+    for (const m of [5, 60, 240]) expect(await flushSchedulePush(db.client, ORG, new Date(oneAm.getTime() + m * 60_000))).toEqual({ sent: 0 })
+    expect(db.tables.notifications).toHaveLength(0)
+    const sixAm = new Date('2026-11-13T11:00:00Z')
+    expect(await sendDailySchedule(db.client, ORG, sixAm)).toEqual({ sent: 1 })
+    expect(db.tables.notifications).toEqual([expect.objectContaining({ recipient_user_id: 'lead', title: 'Today: 1 job', body: '1 job on your schedule. 1 job changed overnight.' })])
+    expect(await flushSchedulePush(db.client, ORG, new Date(sixAm.getTime() + 60_000))).toEqual({ sent: 0 })
+    expect(db.tables.notifications).toHaveLength(1)
+  })
+  it('inPushQuietHours wraps midnight and can be off', async () => {
+    const { inPushQuietHours } = await import('@/lib/crew-day')
+    expect([20, 21, 23, 0, 5, 6].map((h) => inPushQuietHours(h, 21, 6))).toEqual([false, true, true, true, true, false])
+    expect(inPushQuietHours(23, -1, 6)).toBe(false)
+    const { parsePushQuietHour } = await import('@/lib/crew-day')
+    expect([parsePushQuietHour(-1, { allowOff: true }), parsePushQuietHour(-1), parsePushQuietHour(24), parsePushQuietHour(22)]).toEqual([-1, null, null, 22])
   })
 })
