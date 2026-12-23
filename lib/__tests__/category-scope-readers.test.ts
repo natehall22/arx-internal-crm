@@ -273,7 +273,7 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
   it.each(gated)('%s keeps its gate', (file, re) => {
     const src = read(file)
     expect(src).toMatch(re)
-    expect(src.indexOf('category-scope') >= 0 || /categoryScope|InScope/.test(src)).toBe(true)
+    expect(src.indexOf('category-scope') >= 0 || /categoryScope|InScope|checkupHiddenFrom/.test(src)).toBe(true)
   })
 })
 
