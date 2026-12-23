@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // Billed / collected month cards: ONE rpt_revenue read gives the month, the same days last month and the weekly line.
 import { dashboardCardByKey } from '@/lib/dashboard-cards'
-import { loadDashboardCardData, type DashboardViewerInfo } from '@/lib/dashboard-cards-server'
+import { dayReadKey, loadDashboardCardData, type DashboardViewerInfo } from '@/lib/dashboard-cards-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -31,4 +31,14 @@ test('same numbers as the separate reads, from one read', async () => {
     expect.objectContaining({ key: 'collected-month', value: 30, previous: 12 }),
   ])
   expect(reads).toBe(1)
+})
+
+test('a read is never shared across money access or across whose rows are read', () => {
+  const spec = { dataset: 'revenue' as const, filters: [] }
+  const ctx = { finance: true, scope: 'own' as const, scopedUserIds: ['u1', 'u2'] }
+  const key = dayReadKey(spec, ctx)
+  expect(dayReadKey(spec, { ...ctx, scopedUserIds: ['u2', 'u1'] })).toBe(key)
+  expect(dayReadKey(spec, { ...ctx, finance: false })).not.toBe(key)
+  expect(dayReadKey(spec, { ...ctx, scopedUserIds: ['u3'] })).not.toBe(key)
+  expect(dayReadKey(spec, { ...ctx, scopedUserIds: null })).not.toBe(key)
 })

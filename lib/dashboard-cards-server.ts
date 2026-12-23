@@ -270,6 +270,11 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
   return { start: zonedInstant(prevStart, '00:00', timeZone).toISOString(), end, vs }
 }
 
+/** Who may share one by-day read: the same view and filters, read with the same money fence and the same people's rows. */
+export function dayReadKey(spec: Pick<ReportSpec, 'dataset' | 'filters'>, ctx: Pick<ReportContext, 'finance' | 'scope' | 'scopedUserIds'>): string {
+  return JSON.stringify([spec.dataset, spec.filters, ctx.finance, ctx.scope, ctx.scopedUserIds ? [...ctx.scopedUserIds].sort() : null])
+}
+
 export async function loadDashboardCardData(
   admin: SupabaseClient,
   args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean; /** Only these tiles read a trend line (Today's four); left out = every one that can. */ sparks?: ReadonlySet<string> }
@@ -329,7 +334,7 @@ export async function loadDashboardCardData(
     const lastMonthStart = `${addDaysYmd(win.monthStart, -1).slice(0, 7)}-01`
     const start = sparkFrom < lastMonthStart ? sparkFrom : lastMonthStart
     const end = win.monthEnd > win.weekEnd ? win.monthEnd : win.weekEnd
-    const key = JSON.stringify([src.spec.dataset, src.spec.filters, ctx.scope])
+    const key = dayReadKey(src.spec, ctx)
     let read = dailyReads.get(key)
     if (!read) {
       const spec: ReportSpec = { ...src.spec, groupBy: '@day', metric: { kind: 'sum', column: columns[0] }, alsoSum: columns.slice(1), sortBy: undefined, limit: undefined }
