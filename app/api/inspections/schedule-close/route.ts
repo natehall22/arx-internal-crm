@@ -15,6 +15,7 @@ import {
 } from '@/lib/org-appointment-types'
 import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /** Setter = canvasser on the inspection appt, else lead owner. Inspector = inspection closer (prior visit). */
 async function resolveSetterAndInspectorDisplayNames(
@@ -156,7 +157,7 @@ export async function POST(request: NextRequest) {
 
     const {
       data: { user },
-    } = await authClient.auth.getUser()
+    } = await getUserMfaChecked(authClient)
     // Deactivated / other-company person = 401 (the one gate, lib/supabase/active-session.ts).
     const refusal = user ? await sessionUserRefusal(user.id) : null
     if (refusal === 'company_unavailable') return companyLookupUnavailableResponse()

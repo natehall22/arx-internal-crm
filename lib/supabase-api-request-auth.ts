@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import type { NextRequest } from 'next/server'
+import { getUserMfaChecked } from '@/lib/mfa-server'
 
 import { sessionUserRefusal } from '@/lib/supabase/active-session'
 
@@ -90,7 +91,7 @@ export async function resolveApiRequestAuthUser(req: NextRequest): Promise<{
   })
 
   for (const token of tokens) {
-    const { data: { user }, error } = await authClient.auth.getUser(token)
+    const { data: { user }, error } = await getUserMfaChecked(authClient, token)
     if (!error && user) {
       // A valid token for a deactivated person, or another company's on this address, is refused (lib/supabase/active-session.ts).
       if (await sessionUserRefusal(user.id)) return null

@@ -11,6 +11,7 @@
 import { createClient, type User as AuthUser } from '@supabase/supabase-js'
 
 import { fenceAllowsOrg, type CompanyFence } from '@/lib/company-host'
+import { hasVerifiedFactor, tokenAal } from '@/lib/mfa'
 import { getRequestCompanyFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -46,8 +47,9 @@ export async function sessionUserRefusal(userId: string): Promise<ProfileGateRef
 export type ActiveSessionUserResult = { data: { user: AuthUser | null }; error: { message: string } | null; unavailable?: boolean }
 
 /**
- * Same answer shape as `supabase.auth.getUser(token)`, plus the active check and the company fence: `user` is null (with an
- * error) for a bad token, a missing profile, another company's profile on this address, or a deactivated person.
+ * Same answer shape as `supabase.auth.getUser(token)`, plus the active check, the company fence and two-step: `user` is null (with
+ * an error) for a bad token, a missing profile, another company's profile on this address, a deactivated person, or a person
+ * with an authenticator app whose session has not passed two-step (aal1).
  */
 export async function getActiveSessionUser(accessToken: string | null | undefined): Promise<ActiveSessionUserResult> {
   if (!accessToken) return { data: { user: null }, error: { message: 'No session' } }
@@ -57,6 +59,11 @@ export async function getActiveSessionUser(accessToken: string | null | undefine
   const { data, error } = await anon.auth.getUser(accessToken)
   const user = data?.user ?? null
   if (error || !user) return { data: { user: null }, error: { message: error?.message || 'Invalid session' } }
+  // Two-step sign-in (lib/mfa.ts): someone who HAS an authenticator app must be on a session that passed it (aal2). The token was
+  // just verified, so its aal claim is trusted. Set-up for required roles is asked by every page (resolveAuth), not here.
+  if (tokenAal(accessToken) !== 'aal2' && hasVerifiedFactor(user)) {
+    return { data: { user: null }, error: { message: 'Two-step sign-in required' } }
+  }
   const refusal = await sessionUserRefusal(user.id)
   if (refusal) {
     console.log('hand-rolled auth: refused', user.id, refusal)
