@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import Link from 'next/link'
+import { ymdInZone } from '@/lib/service-plans'
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
@@ -10,6 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import SendSchedule from '@/components/schedule/SendSchedule'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -54,9 +56,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
     const fleetOnP = isOrgFeatureOn(profile.org_id, 'equipment').then((on) => (on ? resolveStockActor(admin, profile as never).then((a) => a.manage, () => false) : false))
     const [timeZone, moneyGates, crewDay, fleetOn] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), resolveJobMoneyGates(admin, profile, access), loadCrewDaySettings(admin, profile.org_id), fleetOnP])
     const now = new Date()
+    // Day, Week and Month open on the company's today (its own time zone); a ?day= that is a real date wins.
+    const today = ymdInZone(now, timeZone)
     board = {
-      today: dispatchDay(null, now, timeZone),
-      initialDay: dispatchDay(searchParams?.day, now, timeZone),
+      today,
+      initialDay: searchParams?.day ? dispatchDay(searchParams.day, now, timeZone) : today,
       dayHours: crewDay.hours,
       weekStartDay: crewDay.weekStartDay,
       canEdit: access.canEditJobs,
@@ -81,6 +85,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         <Link href={visitsOn ? '/ops/schedule?view=week' : '/ops/schedule'} className={tab(view === 'board')} aria-current={view === 'board' ? 'page' : undefined}>Week</Link>
         <Link href="/ops/schedule?view=month" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Month</Link>
       </nav>
+      {board?.canEdit ? (
+        <div className="mx-auto max-w-[1800px] px-4 pt-3">
+          <SendSchedule />
+        </div>
+      ) : null}
       {day && board ? (
         <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
       ) : all ? (

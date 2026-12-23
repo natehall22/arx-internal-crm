@@ -43,3 +43,47 @@ export function parseCrewLinkGraceHours(v: unknown): number | null {
 export function readCrewLinkGraceHours(scheduling: unknown): number {
   return parseCrewLinkGraceHours((scheduling as { crewLinkGraceHours?: unknown } | null | undefined)?.crewLinkGraceHours) ?? DEFAULT_CREW_LINK_GRACE_HOURS
 }
+
+/**
+ * "Tell crews after": minutes after the LAST change to a job's schedule before its crew is sent anything (calendar invite, lead
+ * alert), per company (`orgs.settings.scheduling.noticeDelayMinutes`, default 2). Undo inside the window sends nothing.
+ */
+export const DEFAULT_NOTICE_DELAY_MINUTES = 2
+export const MAX_NOTICE_DELAY_MINUTES = 60
+export function parseNoticeDelayMinutes(value: unknown): number | null {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_NOTICE_DELAY_MINUTES ? n : null
+}
+export function readNoticeDelayMinutes(scheduling: unknown): number {
+  return parseNoticeDelayMinutes((scheduling as { noticeDelayMinutes?: unknown } | null | undefined)?.noticeDelayMinutes) ?? DEFAULT_NOTICE_DELAY_MINUTES
+}
+
+
+/** App schedule-change pushes only for work today through this many days ahead. */
+export const DEFAULT_NOTICE_WINDOW_DAYS = 7
+export const MAX_NOTICE_WINDOW_DAYS = 60
+export function parseNoticeWindowDays(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_NOTICE_WINDOW_DAYS ? value : null
+}
+
+/** The hour (company time) of the daily "Today: 3 jobs" overview. -1 = off. */
+export const DEFAULT_DAILY_SCHEDULE_HOUR = 6
+export function parseDailyScheduleHour(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= -1 && value <= 12 ? value : null
+}
+
+/**
+ * Push quiet hours (company time, 2026-12-23 review): schedule pushes that come due between `pushQuietStart` and `pushQuietEnd`
+ * are held and folded into the daily overview (or sent at the end of the quiet hours when the overview is off). Default 9pm–6am.
+ * `pushQuietStart` -1 = no quiet hours.
+ */
+export const DEFAULT_PUSH_QUIET_START = 21
+export const DEFAULT_PUSH_QUIET_END = 6
+export function parsePushQuietHour(value: unknown, opts: { allowOff?: boolean } = {}): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= (opts.allowOff ? -1 : 0) && value <= 23 ? value : null
+}
+/** Is this company hour inside the quiet hours? (start > end wraps midnight; start === end or start -1 = never quiet.) */
+export function inPushQuietHours(hour: number, start: number, end: number): boolean {
+  if (start < 0 || start === end) return false
+  return start > end ? hour >= start || hour < end : hour >= start && hour < end
+}

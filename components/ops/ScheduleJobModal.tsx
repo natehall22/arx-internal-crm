@@ -101,7 +101,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
       // Say what actually happened. The trade is scheduled either way — the
       // calendar invite is best-effort, and claiming one was sent when it wasn't
       // is worse than saying nothing.
-      if (result?.calendar === 'synced' && !result?.subNotified) {
+      if (result?.calendar === 'synced' && !result?.subNotified && !result?.quiet) {
         toast('Scheduled, but the sub was not notified — add a scheduling email to their record to send invites.')
       } else if (result?.calendar === 'no_token') {
         toast.error('Scheduled. No calendar invite was sent — no Google account is connected for install scheduling.')

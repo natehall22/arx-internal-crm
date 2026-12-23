@@ -11,7 +11,7 @@ const TIME_RE = /^\d{2}:\d{2}(:\d{2})?$/
 
 /**
  * POST /api/ops/install-schedule/assign
- * body: { workOrderId, subId, scheduledDate?, installDays?, scheduledTimeStart?, from?: 'development_board' }
+ * body: { workOrderId, subId (null = that day, no crew yet), scheduledDate?, installDays?, scheduledTimeStart?, from?: 'development_board' }
  *
  * Puts ONE trade of a job (roofing, gutters, siding, …) on a sub's calendar,
  * then best-effort syncs that trade's own Google event — see
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   if (typeof workOrderId !== 'string' || !workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
   }
-  if (typeof subId !== 'string' || !subId) {
+  if (subId !== null && (typeof subId !== 'string' || !subId)) {
     return NextResponse.json({ error: 'subId is required' }, { status: 400 })
   }
   const hasDate = scheduledDate !== undefined && scheduledDate !== null
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   }
 
   const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
-  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || !DATE_RE.test(ex.scheduledDate) || (ex.subId !== undefined && typeof ex.subId !== 'string'))) {
+  if (ex !== null && (typeof ex !== 'object' || (ex.scheduledDate !== null && (typeof ex.scheduledDate !== 'string' || !DATE_RE.test(ex.scheduledDate))) || (ex.subId !== undefined && ex.subId !== null && typeof ex.subId !== 'string'))) {
     return NextResponse.json({ error: 'expect must be { scheduledDate, subId? }' }, { status: 400 })
   }
   const reason = parseRollReason(reasonRaw)
@@ -97,12 +97,12 @@ export async function POST(request: Request) {
     { userId: authUser.id, profile },
     {
       workOrderId,
-      subId,
+      subId: subId as string | null,
       scheduledDate: hasDate ? (scheduledDate as string) : null,
       installDays: installDays ?? null,
       scheduledTimeStart: hasTime ? (scheduledTimeStart as string) : null,
       reason,
-      ...(ex ? { expect: { scheduledDate: ex.scheduledDate as string, ...(typeof ex.subId === 'string' ? { subId: ex.subId } : {}) } } : {}),
+      ...(ex ? { expect: { scheduledDate: ex.scheduledDate as string | null, ...(ex.subId !== undefined ? { subId: ex.subId as string | null } : {}) } } : {}),
     },
     source
   )

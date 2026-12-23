@@ -77,7 +77,7 @@ export function alertText(lines: readonly string[]): { title: string; body: stri
   return { title: `${lines.length} schedule changes`, body: lines.slice(0, 4).join(' · ') + (lines.length > 4 ? ' · …' : '') }
 }
 
-async function labelOf(admin: SupabaseClient, orgId: string, workOrderId: string): Promise<string> {
+export async function labelOfWork(admin: SupabaseClient, orgId: string, workOrderId: string): Promise<string> {
   const db = orgDb(admin, orgId)
   const { data: wo } = await db.from('work_orders').select('job_id, property_id, service_plan_id').eq('id', workOrderId).maybeSingle()
   const r = wo as { job_id: string | null; property_id: string | null; service_plan_id: string | null } | null
@@ -116,7 +116,7 @@ export async function notifyCrewLeads(admin: SupabaseClient, orgId: string, acto
       const { loadVisitTimes } = await import('@/lib/visit-window-db')
       change = { ...change, emergency: (await loadVisitTimes(admin, orgId, [change.workOrderId])).by.get(change.workOrderId)?.emergency === true }
     }
-    const label = await labelOf(admin, orgId, change.workOrderId)
+    const label = await labelOfWork(admin, orgId, change.workOrderId)
     const perCrew = crewLinesFor(change, label, today)
     const db = orgDb(admin, orgId)
     const crewIds = Array.from(perCrew.keys())

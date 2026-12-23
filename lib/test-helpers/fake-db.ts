@@ -151,6 +151,8 @@ export function createFakeDb(
       return parent?.[col]
     }
     const run = () => {
+      // Read the table when the statement runs, not when it was built: a delete that ran in between is seen.
+      rows = tables[table] ??= []
       if (pendingView && op === 'select') return { data: null, error: { message: `relation "public.${table}" does not exist`, code: '42P01' }, count: null }
       let data: Row[]
       if (op === 'insert') {

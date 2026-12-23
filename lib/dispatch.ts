@@ -47,6 +47,12 @@ export function crewLoad(hours: ReadonlyArray<number | null>, dayHours = DEFAULT
   }
 }
 
+export type CapacityTone = 'fits' | 'near' | 'over'
+/** One scale for every capacity bar: over the hours = over; 80% of them or more = near (full is near); else fits. */
+export function capacityTone(planned: number, capacity: number): CapacityTone {
+  return planned > capacity ? 'over' : capacity > 0 && planned >= capacity * 0.8 ? 'near' : 'fits'
+}
+
 export type DispatchTone = 'waiting' | 'scheduled' | 'on_site' | 'done' | 'skipped'
 
 export type DispatchCard = {
@@ -110,6 +116,8 @@ export type QueueTradeRow = {
   address_text: string | null
   lot_label?: string | null
   job_status: string
+  /** A length already on the trade (an estimate); absent = 1 day. */
+  install_days?: number | null
 }
 
 export type DayVisitRow = {
@@ -153,6 +161,12 @@ const LOCK_LABELS: Record<string, string> = {
 }
 export const lockLabel = (reason: string) => LOCK_LABELS[reason] ?? reason
 
+export const NEEDS_CREW = 'Needs crew'
+/** A trade with a day and no crew, not finished or started: every view shows the amber "Needs crew" chip for it. */
+export function needsCrew(card: Pick<DispatchCard, 'kind' | 'column' | 'start' | 'tone'>): boolean {
+  return card.kind === 'trade' && card.column === UNASSIGNED && Boolean(card.start) && card.tone !== 'done' && card.tone !== 'on_site'
+}
+
 export function dispatchCards(input: {
   day: string
   today: string
@@ -174,7 +188,8 @@ export function dispatchCards(input: {
       time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
-      status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : 'Scheduled', tone,
+      // ONE status rule for every view (Week, Month, Day, Not assigned): a dated trade with no crew is "Needs crew" (`needsCrew`).
+      status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : t.assigned_sub_id ? 'Scheduled' : NEEDS_CREW, tone,
       locked: tone === 'done' ? DONE : tone === 'on_site' ? STARTED : null,
       note: span > 1 ? `Day ${daysBetweenDateOnly(t.scheduled_date, day) + 1} of ${span} · moving it moves both days` : null,
       start: t.scheduled_date, installDays: t.install_days, customerName: t.customer_name, address: t.address_text, workOrderNumber: null, rawStatus: t.status,
@@ -187,7 +202,7 @@ export function dispatchCards(input: {
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       status: sentence(t.job_status), tone: 'waiting',
       locked: day < today ? PAST_DAY : null,
-      note: null, start: null, installDays: 1, customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
+      note: null, start: null, installDays: installDaysOrDefault(t.install_days), customerName: t.customer_name, address: t.address_text, workOrderNumber: null,
     })
   }
   for (const v of input.visits) {
@@ -220,7 +235,7 @@ export type DispatchColumn = { id: string; name: string; droppable: boolean; car
 export function dispatchColumns(crews: ReadonlyArray<{ id: string; name: string }>, cards: readonly DispatchCard[]): DispatchColumn[] {
   const cols: DispatchColumn[] = crews.map((c) => ({ id: c.id, name: c.name, droppable: true, cards: [] }))
   const byId = new Map(cols.map((c) => [c.id, c]))
-  const waiting: DispatchColumn = { id: UNASSIGNED, name: 'Not assigned', droppable: false, cards: [] }
+  const waiting: DispatchColumn = { id: UNASSIGNED, name: 'No crew yet', droppable: false, cards: [] }
   for (const card of cards) {
     let col = card.column === UNASSIGNED ? waiting : byId.get(card.column)
     if (!col) {
@@ -241,7 +256,9 @@ export function canMoveTo(card: DispatchCard, crewId: string, crews: ReadonlyArr
 }
 
 /** What happened to the crew's calendar invite, from the assign route's answer (the Board and Dispatch say it the same way). */
-export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
+export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean; quiet?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
+  if (body?.quiet && (body.calendar === 'synced' || body.calendar === 'none' || body.calendar === 'pending')) return { message: `Scheduled with ${crewName}.`, tone: 'success' }
+  if (body?.quiet && body.calendar === 'failed') return { message: `Scheduled with ${crewName}, but their calendar did not update and may still show the old day.`, tone: 'warning' }
   if (body?.calendar === 'synced') {
     // A synced event only reaches the sub if they are an attendee on it, which requires a scheduling email on file.
     return body.subNotified

@@ -10,3 +10,6 @@ export function pickValidEmail(
   }
   return null
 }
+
+/** The address "Send schedule" emails a crew at: the scheduling address, else the crew's own. null = can't be emailed. */
+export const crewSendEmail = (sub: { scheduling_email?: string | null; email?: string | null }): string | null => pickValidEmail(sub.scheduling_email) ?? pickValidEmail(sub.email)

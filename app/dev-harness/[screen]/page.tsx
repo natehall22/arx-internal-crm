@@ -8,6 +8,7 @@
  */
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import SendSchedule from '@/components/schedule/SendSchedule'
 import { lookStyle } from '@/lib/company-look'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -45,6 +46,7 @@ import TimeWeekClient from '@/components/time/TimeWeekClient'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import CompanyHolidaysCard from '@/components/subs/CompanyHolidaysCard'
 import CrewDayCard from '@/components/subs/CrewDayCard'
 import type { ClockState } from '@/components/time/useClock'
 import type { TimeWeek } from '@/lib/time-tracking-db'
@@ -819,14 +821,24 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':
-      return <InstallScheduleClient />
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <InstallScheduleClient />
+        </>
+      )
     case 'ops-schedule-readonly':
       return <InstallScheduleClient canEdit={false} />
     case 'schedule-month': {
       // The harness's own "today" (the fixtures are dated relative to it); real pages get the company's day from the server.
       const d = new Date()
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return <ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />
+        </>
+      )
     }
     case 'referral-partners':
       return <ReferralPartnersClient types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} canManage />
@@ -1547,7 +1559,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'install-account':
-      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /><CrewDayCard /></div>
+      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /><CrewDayCard /><CompanyHolidaysCard /></div>
     case 'crew-time-setup':
       return <div className="mx-auto max-w-lg p-4"><CrewTimeSetup subId="s1" /></div>
     case 'plan-templates':
@@ -1706,6 +1718,17 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-3xl p-4"><h1 className="text-ui-xl font-bold text-ink">Job setup</h1><JobSetupClient /></div>
     case 'dispatch':
       return <DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+    case 'dispatch-today': {
+      // Like the real page: opens on today (the harness's own clock).
+      const d = new Date()
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+        </>
+      )
+    }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
     case 'moved-host-pending':

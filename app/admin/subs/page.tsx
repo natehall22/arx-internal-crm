@@ -15,6 +15,7 @@ import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import CompanyHolidaysCard from '@/components/subs/CompanyHolidaysCard'
 import CrewDayCard from '@/components/subs/CrewDayCard'
 import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
@@ -378,6 +379,7 @@ export default function SubContractorsPage() {
 
         <InstallAccountCard onChanged={loadSubs} />
         <CrewDayCard />
+        <CompanyHolidaysCard />
 
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">

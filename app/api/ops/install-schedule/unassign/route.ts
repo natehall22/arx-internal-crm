@@ -10,6 +10,8 @@ import { JOB_TRADE_COLUMNS } from '@/lib/job-trades'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
+import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
+import { notifyScheduleChange } from '@/lib/schedule-notices'
 
 /**
  * POST /api/ops/install-schedule/unassign
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
   }
   // The Schedule's Undo of a first scheduling: only while the trade is still on that crew and day (else 409, code changed_since).
   const ex = (expectRaw ?? null) as { scheduledDate?: unknown; subId?: unknown } | null
-  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || typeof ex.subId !== 'string')) {
+  if (ex !== null && (typeof ex !== 'object' || typeof ex.scheduledDate !== 'string' || (ex.subId !== null && typeof ex.subId !== 'string'))) {
     return NextResponse.json({ error: 'expect must be { scheduledDate, subId }' }, { status: 400 })
   }
   if (typeof workOrderId !== 'string' || !workOrderId) {
@@ -78,7 +80,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'This trade is already complete — reopen it first' }, { status: 400 })
   }
 
-  if (ex && (trade.scheduled_date !== ex.scheduledDate || trade.assigned_sub_id !== ex.subId || trade.status !== 'scheduled')) {
+  // subId null = undoing a drop that had no crew: still no crew, and 'pending' (or 'scheduled').
+  const expectStatuses = ex && ex.subId === null ? ['pending', 'scheduled'] : ['scheduled']
+  if (ex && (trade.scheduled_date !== ex.scheduledDate || (trade.assigned_sub_id ?? null) !== ex.subId || !expectStatuses.includes(trade.status))) {
     return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
   }
   let unassign = adminClient
@@ -91,7 +95,10 @@ export async function POST(request: Request) {
     })
     .eq('id', trade.id)
     .eq('org_id', orgId)
-  if (ex) unassign = unassign.eq('scheduled_date', ex.scheduledDate as string).eq('assigned_sub_id', ex.subId as string).eq('status', 'scheduled')
+  if (ex) {
+    unassign = unassign.eq('scheduled_date', ex.scheduledDate as string).in('status', expectStatuses)
+    unassign = ex.subId === null ? unassign.is('assigned_sub_id', null) : unassign.eq('assigned_sub_id', ex.subId as string)
+  }
   const { data: updated, error: updateError } = await unassign.select(JOB_TRADE_COLUMNS).maybeSingle()
 
   if (ex && !updateError && !updated) return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
@@ -100,20 +107,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Failed to unassign install' }, { status: 500 })
   }
 
-  await syncJobScheduleFromTrades(adminClient, orgId, job.id, { revertToMaterials: !keepDate, changedBy: profile.id })
+  await syncJobScheduleFromTrades(adminClient, orgId, job.id, { revertToMaterials: !keepDate && !(ex && ex.subId === null), changedBy: profile.id })
 
   // Put back on another day (Undo): that is a move, logged like every other (only now that the row really changed).
   if (keepDate && typeof backTo === 'string' && trade.scheduled_date && trade.scheduled_date !== backTo) {
     const { recordWorkOrderMoves } = await import('@/lib/work-order-moves-db')
     await recordWorkOrderMoves(adminClient, orgId, [{ workOrderId: trade.id, from: trade.scheduled_date, to: backTo, reason: null, kind: 'move', userId: authUser.id, subId: null }]).catch(() => undefined)
-  }
-
-  // The crew lead whose today / tomorrow lost this work.
-  try {
-    const { notifyCrewLeads } = await import('@/lib/schedule-crew-alerts')
-    await notifyCrewLeads(adminClient, orgId, authUser.id, { workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: null, toDay: keepDate ? (typeof backTo === 'string' ? backTo : (trade.scheduled_date ?? null)) : null })
-  } catch (e) {
-    console.error('[install-schedule unassign] crew alert failed', e)
   }
 
   // The job's history (never blocks the unassign).
@@ -129,11 +128,24 @@ export async function POST(request: Request) {
     console.error('[install-schedule unassign] history failed', e)
   }
 
-  // `trade` was read before the update, so it still carries the event ids to remove.
-  const removal = await removeInstallFromCalendar(adminClient, {
-    trade,
-    schedulingUserId: authUser.id,
+  // A removal is a change: the same notify path as every move (app push batched, "Send schedule" for crews without the app).
+  // Before the notices migration it answers not ready, and the calendar's own cancellation tells the crew as before.
+  const notice = await notifyScheduleChange(adminClient, orgId, authUser.id, {
+    workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: null,
+    toDay: keepDate ? ((updated as typeof trade).scheduled_date ?? null) : null, fromDays: trade.install_days, fromToken: trade.crew_link_token,
   })
+
+  // `trade` was read before the update, so it still carries the event ids to remove. The event is always deleted from the
+  // crew's calendar; quiet = the least noise the calendar allows (INSTALL_QUIET_SEND_UPDATES).
+  // Once the notices are ready, batched like every move (removed after the company delay; none if it is put back first).
+  const deferred = notice.ready && !!trade.install_google_event_id && (await deferTradeCalendar(adminClient, orgId, trade, authUser.id))
+  const removal = deferred
+    ? { ok: true, warning: null, cleared: false }
+    : await removeInstallFromCalendar(adminClient, {
+        trade,
+        quiet: notice.ready,
+        schedulingUserId: authUser.id,
+      })
 
   return NextResponse.json({
     trade: removal.cleared ? { ...updated, install_google_event_id: null, install_calendar_id: null } : updated,

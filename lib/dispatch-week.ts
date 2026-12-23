@@ -11,8 +11,9 @@
  * Days are the company's calendar days (bare YYYY-MM-DD): no clock math, so DST cannot shift a column.
  */
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
-import { crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type DayVisitRow, type DispatchCard, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
-import { calendarDaySpan, installDaysOrDefault } from '@/lib/job-trades'
+import { capacityTone, crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type DayVisitRow, type DispatchCard, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
+import { calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
+import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd, daysBetweenYmd, weekdayOfYmd } from '@/lib/service-plans'
 
 export const WEEK_LENGTH = 7
@@ -88,13 +89,6 @@ export function trayCards(queue: readonly QueueTradeRow[], today: string, tradeL
   return dispatchCards({ day: today, today, scheduled: [], queue, visits: [], tradeLabel })
 }
 
-/** Dated work with no crew on these days (a visit nobody has yet), once each: the tray's second group. */
-export function unassignedCards(byDay: Map<string, DispatchCard[]>): DispatchCard[] {
-  const seen = new Map<string, DispatchCard>()
-  for (const cards of Array.from(byDay.values())) for (const c of cards) if (c.column === UNASSIGNED && !seen.has(c.key)) seen.set(c.key, c)
-  return Array.from(seen.values()).sort((a, b) => Number(!!b.emergency) - Number(!!a.emergency) || (a.start ?? '').localeCompare(b.start ?? '') || a.where.localeCompare(b.where, undefined, { numeric: true }))
-}
-
 /** Bars for the cards over a run of days: a multi-day booking is ONE bar; overlapping bars get their own lane. */
 export function barsFor(days: readonly string[], byDay: ReadonlyArray<readonly DispatchCard[]>): { bars: DayBar[]; lanes: number } {
   const seen = new Map<string, { first: number; last: number; card: DispatchCard }>()
@@ -123,13 +117,17 @@ export function barsFor(days: readonly string[], byDay: ReadonlyArray<readonly D
   return { bars, lanes: Math.max(1, laneEnds.length) }
 }
 
-/** Week rows: active crews in list order, then anyone else holding work this week (a turned-off crew, a person's own visit). */
-export function weekRows(crews: ReadonlyArray<{ id: string; name: string }>, days: readonly string[], byDay: Map<string, DispatchCard[]>): WeekRow[] {
+/**
+ * Week rows: active crews in list order, then anyone else holding work this week (a turned-off crew, a person's own visit).
+ * `noCrewLane` adds the "No crew yet" row first: work with a day and no crew.
+ */
+export function weekRows(crews: ReadonlyArray<{ id: string; name: string }>, days: readonly string[], byDay: Map<string, DispatchCard[]>, noCrewLane = false): WeekRow[] {
   const rows: WeekRow[] = crews.map((c) => ({ id: c.id, name: c.name, droppable: true, bars: [], lanes: 1, byDay: days.map(() => []) }))
+  if (noCrewLane) rows.unshift({ id: UNASSIGNED, name: 'No crew yet', droppable: true, bars: [], lanes: 1, byDay: days.map(() => []) })
   const byId = new Map(rows.map((r) => [r.id, r]))
   days.forEach((day, i) => {
     for (const card of byDay.get(day) ?? []) {
-      if (card.column === UNASSIGNED) continue
+      if (card.column === UNASSIGNED && !noCrewLane) continue
       let row = byId.get(card.column)
       if (!row) {
         row = { id: card.column, name: card.columnName ?? 'Inactive crew', droppable: false, bars: [], lanes: 1, byDay: days.map(() => []) }
@@ -164,20 +162,21 @@ export type DayTone = 'fits' | 'near' | 'over' | 'empty'
  * hold; near = 80% or more of all crews' hours; fits otherwise; empty = nothing on the day. Work with no crew counts toward
  * the day's total, not toward a crew.
  */
-export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number } {
+export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number; /** Of `planned`, the hours with a day and no crew. */ crewless: number } {
   const capacity = crewIds.length * dayHours
   const anyOver = crewIds.some((id) => cellLoad(cards.filter((c) => c.column === id), day, dayHours).over > 0)
   const planned = cards.reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const spare = Math.max(0, capacity - planned)
-  const tone: DayTone = cards.length === 0 ? 'empty' : anyOver || planned > capacity ? 'over' : planned >= capacity * 0.8 ? 'near' : 'fits'
-  return { tone, planned, capacity, spare }
+  const crewless = cards.filter((c) => c.column === UNASSIGNED).reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
+  const tone: DayTone = cards.length === 0 ? 'empty' : anyOver ? 'over' : capacityTone(planned, capacity)
+  return { tone, planned, capacity, spare, crewless }
 }
 
 export type DropTarget = {
   /** The day the card was picked up from (a multi-day bar keeps its offset: grab day 2, drop on Thu → it starts Wed). */
   fromDay: string | null
   day: string
-  /** The crew it goes to; null = keep its crew (the month grid moves days only). */
+  /** The crew it goes to; null = keep its crew, or stay without one. */
   crew: string | null
 }
 
@@ -193,7 +192,7 @@ const crewOf = (card: DispatchCard, t: DropTarget) => t.crew ?? card.column
 export function dropRefusal(card: DispatchCard, t: DropTarget, crews: ReadonlyArray<{ id: string }>, today: string): string | null {
   if (card.locked && !(card.start === null && card.kind === 'trade')) return card.locked
   const crew = crewOf(card, t)
-  const keepsNoCrew = t.crew === null && card.kind === 'visit' && crew === UNASSIGNED
+  const keepsNoCrew = t.crew === null && crew === UNASSIGNED
   if (!keepsNoCrew && !crews.some((c) => c.id === crew)) return 'Pick a crew'
   const start = newStartFor(card, t)
   if (start < today) return 'That day has passed'
@@ -203,7 +202,7 @@ export function dropRefusal(card: DispatchCard, t: DropTarget, crews: ReadonlyAr
 
 const fmt = (n: number) => `${Math.round(n * 100) / 100}h`
 
-export type DropPreview = { ok: boolean; over: number; text: string }
+export type DropPreview = { ok: boolean; over: number; text: string; /** Red glow for something other than hours (a crew not listed for the trade). Never blocks. */ warn?: boolean }
 
 /**
  * The words a cell shows while a card is held over it ("Fits · 2h spare" / "Over by 2h" / the refusal), counted against the
@@ -216,8 +215,8 @@ export function dropPreview(card: DispatchCard, t: DropTarget, cellCardsOn: (day
   if (refused) return { ok: false, over: 0, text: refused }
   const crew = crewOf(card, t)
   const start = newStartFor(card, t)
-  if (crew === UNASSIGNED) return { ok: true, over: 0, text: 'Moves the day · no crew yet' }
-  const moved: DispatchCard = { ...card, start, column: crew, installDays: card.kind === 'trade' && !card.start ? 1 : card.installDays }
+  if (crew === UNASSIGNED) return { ok: true, over: 0, text: card.start ? 'Moves the day · needs crew' : 'Needs crew' }
+  const moved: DispatchCard = { ...card, start, column: crew }
   const span = card.kind === 'trade' ? calendarDaySpan(moved.installDays) : 1
   let worst: CrewLoad | null = null
   for (let i = 0; i < span; i++) {
@@ -229,28 +228,39 @@ export function dropPreview(card: DispatchCard, t: DropTarget, cellCardsOn: (day
   const w = worst as CrewLoad
   if (w.over > 0) return { ok: true, over: w.over, text: `Over by ${fmt(w.over)}` }
   if (moved.kind === 'visit' && moved.hours === null) return { ok: true, over: 0, text: `No hours set · ${fmt(w.free)} spare` }
-  return { ok: true, over: 0, text: w.unknown ? `Fits · up to ${fmt(w.free)} spare` : w.free === 0 ? 'Fits · day full' : `Fits · ${fmt(w.free)} spare` }
+  return { ok: true, over: 0, text: w.unknown ? `Fits · up to ${fmt(w.free)} spare` : w.free === 0 ? 'Fits · fills day' : `Fits · ${fmt(w.free)} spare` }
 }
+
+/** One colour per preview: amber is a warning that still books (wrong trade, Book asks), red is over hours or refused. */
+export const previewTone = (p: DropPreview): 'ok' | 'warn' | 'bad' => (p.warn ? 'warn' : p.ok && p.over === 0 ? 'ok' : 'bad')
+
+/** What a cell says while a card is held over a day off (Week and Month): it still books, and asks on a holiday. */
+export const offDayWords = (holiday: unknown): string => (holiday ? 'Holiday · will ask' : 'Weekend')
 
 export type MoveRequest = { url: string; body: Record<string, unknown> }
 
 /**
- * The writes for one drop, in order. A trade is ONE assign (crew and day together; a scheduled trade keeps its length; a tray
- * trade takes `lengthDays`, default 1). A visit is `move` (day) and/or `assign` (crew). Nothing to change = [] (a second drop of
- * the same card on the same place sends nothing).
+ * The writes for one drop, in order. A trade is ONE assign (crew and day together; `lengthDays`, else the length already on it,
+ * else 1; on a scheduled trade `lengthDays` stretches or shrinks it; no crew = `subId: null`). A visit is `move` (day) and/or
+ * `assign` (crew). Every write carries `expect` = where the card was when the board read it, so a change someone else made since
+ * is refused, never overwritten. Nothing to change = [] (a second drop on the same place sends nothing).
  */
 export function moveRequests(card: DispatchCard, t: DropTarget, lengthDays?: number): MoveRequest[] {
   const start = newStartFor(card, t)
   const crew = crewOf(card, t)
   if (card.kind === 'trade') {
-    if (card.column === crew && card.start === start) return []
+    const length = card.start ? (lengthDays !== undefined && lengthDays !== card.installDays ? lengthDays : null) : (lengthDays ?? card.installDays)
+    if (card.column === crew && card.start === start && length === null) return []
     // A crew change on the same day sends no date (a pure reassignment keeps the trade's day, so a stale page never moves it back).
     const date = card.start === start ? {} : { scheduledDate: start }
-    return [{ url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: crew, ...date, ...(card.start ? {} : { installDays: lengthDays ?? 1 }) } }]
+    // A waiting trade is only checked for still having no day (it may carry an old crew the tray does not show).
+    const expect = card.start ? { scheduledDate: card.start, subId: crewOrNull(card.column) } : { scheduledDate: null }
+    return [{ url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: crew === UNASSIGNED ? null : crew, ...date, ...(length === null ? {} : { installDays: length }), expect } }]
   }
   const out: MoveRequest[] = []
-  if (card.start !== start) out.push({ url: `/api/ops/visits/${card.id}`, body: { action: 'move', date: start } })
-  if (card.column !== crew) out.push({ url: `/api/ops/visits/${card.id}`, body: { action: 'assign', subId: crew } })
+  const was = { date: card.start, subId: crewOrNull(card.column) }
+  if (card.start !== start) out.push({ url: `/api/ops/visits/${card.id}`, body: { action: 'move', date: start, expect: was } })
+  if (card.column !== crew) out.push({ url: `/api/ops/visits/${card.id}`, body: { action: 'assign', subId: crew, expect: { ...was, date: start } } })
   return out
 }
 
@@ -269,7 +279,8 @@ export function undoRequests(card: DispatchCard, applied: readonly MoveRequest[]
   if (card.kind === 'trade') {
     if (!applied.some((r) => r.url === '/api/ops/install-schedule/assign')) return out
     const expect = { scheduledDate: newStart, subId: newCrew }
-    if (card.start && oldCrew) out.push({ url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: oldCrew, scheduledDate: card.start, installDays: card.installDays, expect } })
+    // Had a day, and either had a crew or still has none: the same writer puts day, crew and length back.
+    if (card.start && (oldCrew || !newCrew)) out.push({ url: '/api/ops/install-schedule/assign', body: { workOrderId: card.id, subId: oldCrew, scheduledDate: card.start, installDays: card.installDays, expect } })
     // Dated but no crew (from Not assigned): back to no crew on its OWN day; the undated tray: back to no day.
     else if (card.start) out.push({ url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, keepDate: true, scheduledDate: card.start, ...(card.rawStatus === 'scheduled' ? { status: 'scheduled' } : {}), expect } })
     else out.push({ url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id, expect } })
@@ -366,7 +377,7 @@ export function bestFit(input: {
   dayHours?: number
 }): BestFit | null {
   const dayHours = input.dayHours ?? DEFAULT_CREW_DAY_HOURS
-  const needed = input.card.kind === 'trade' ? Math.min(1, input.card.start ? installDaysOrDefault(input.card.installDays) : 1) * dayHours : (input.card.hours ?? 0)
+  const needed = input.card.kind === 'trade' ? Math.min(1, installDaysOrDefault(input.card.installDays)) * dayHours : (input.card.hours ?? 0)
   const crews = input.crews.filter(input.matches)
   for (const day of input.days) {
     if (day < input.today) continue
@@ -379,6 +390,49 @@ export function bestFit(input: {
     if (best) return best
   }
   return null
+}
+
+/**
+ * A Month drop, day only (pure). A dated card keeps its crew. A waiting trade gets the crew: among those that fit its trade and
+ * are not busy on their calendar, the one with the most free hours that day (`bestFit`); nobody fits = no crew, never refused.
+ * Cards dropped together each count what the ones before took.
+ */
+export function monthDrop(
+  cards: readonly DispatchCard[],
+  day: string,
+  fromDay: string | null,
+  input: { crews: readonly FitCrew[]; matches: (card: DispatchCard, crew: FitCrew) => boolean; today: string; dayHours?: number; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[] }
+): Array<{ card: DispatchCard; target: DropTarget; auto?: boolean }> {
+  const taken: DispatchCard[] = []
+  return cards.map((card) => {
+    if (card.start || card.kind !== 'trade') return { card, target: { fromDay: card.start ? fromDay : null, day, crew: null } }
+    const fit = bestFit({ card, crews: input.crews, matches: (c) => input.matches(card, c), days: [day], today: input.today, dayHours: input.dayHours, cellCardsOn: (d, crew) => [...input.cellCardsOn(d, crew), ...taken.filter((c) => c.column === crew)] })
+    if (fit) taken.push({ ...card, column: fit.crew, start: day })
+    return { card, target: { fromDay: null, day, crew: fit?.crew ?? null }, auto: Boolean(fit) }
+  })
+}
+
+/**
+ * Why a waiting trade dropped on a day lands with no crew, in words. "full" only at real capacity: no crew listed for the trade
+ * = "No crew set"; the ones with room are all busy on their calendar = "Calendars busy"; room but hours unknown = "Needs crew".
+ */
+export function crewlessReason(input: {
+  card: DispatchCard
+  crews: readonly FitCrew[]
+  matches: (crew: FitCrew) => boolean
+  busy: (crewId: string) => boolean
+  day: string
+  cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]
+  dayHours?: number
+  tradeName: string
+}): string {
+  const dayHours = input.dayHours ?? DEFAULT_CREW_DAY_HOURS
+  const listed = input.crews.filter(input.matches)
+  if (!listed.length) return 'No crew set'
+  const needed = Math.min(1, installDaysOrDefault(input.card.installDays)) * dayHours
+  const roomy = listed.filter((c) => cellLoad(input.cellCardsOn(input.day, c.id).filter((x) => x.key !== input.card.key), input.day, dayHours).free >= needed)
+  if (!roomy.length) return input.tradeName ? `${input.tradeName} crews full` : 'Crews full'
+  return roomy.every((c) => input.busy(c.id)) ? 'Calendars busy' : 'Needs crew'
 }
 
 export type TrayGroupBy = 'none' | 'builder' | 'town'
@@ -437,3 +491,21 @@ export function customerNoticeText(n: CustomerNotice, company: string): string {
   const when = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${n.day}T12:00:00Z`))
   return `Hi ${n.firstName}, your ${n.trade.toLowerCase()} work ${n.moved ? 'moved to' : 'is scheduled for'} ${when}. Reply here with any questions. – ${company}`
 }
+
+/** The length a bar becomes when its right edge is dropped `columns` days from its start. A booking covers 1 or 2 days only. */
+export function resizedLength(current: number, columns: number): InstallDays {
+  const span = columns >= 2 ? 2 : 1
+  const now = installDaysOrDefault(current)
+  return calendarDaySpan(now) === span ? now : span
+}
+
+/** The ONE trade-eligibility rule (drag, Move sheet, Best, Month drop): a crew with no Services listed does every trade. */
+export const crewDoesTrade = (card: DispatchCard, crew: FitCrew, trades: ReadonlyArray<{ slug: string; label: string }>): boolean => wrongTradeNote(card, crew, trades) === null
+
+/** The crew is not listed for this trade (its Services): the words to warn with, else null. Never blocks. */
+export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, trades: ReadonlyArray<{ slug: string; label: string }>): string | null {
+  if (card.kind !== 'trade' || !crew?.services?.length) return null
+  const trade = trades.find((t) => t.label === card.what.split(' · ')[0])
+  return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
+}
+

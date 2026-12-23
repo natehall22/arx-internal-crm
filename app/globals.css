@@ -441,7 +441,9 @@ html[data-theme="dark"] .sched-card { box-shadow: inset 0 1px 0 rgba(255, 255, 2
 .sched-card:hover { box-shadow: 0 2px 4px rgba(36, 44, 39, 0.08), 0 8px 20px rgba(36, 44, 39, 0.08); }
 .sched-card[data-lifted] { transform: scale(1.02) rotate(1deg); box-shadow: 0 12px 28px rgba(36, 44, 39, 0.18), 0 4px 10px rgba(36, 44, 39, 0.1); }
 .sched-card[data-ghost] { opacity: 0.45; outline: 2px dashed rgba(92, 113, 109, 0.7); outline-offset: -2px; box-shadow: none; }
-.sched-card[data-saving] { opacity: 0.75; }
+/* Saving: a pulsing edge (the words stay dark; never faded). */
+.sched-card[data-saving] { outline: 2px solid rgba(94, 132, 110, 0.9); outline-offset: -2px; animation: sched-saving 1s ease-in-out infinite alternate; }
+@keyframes sched-saving { to { outline-color: rgba(94, 132, 110, 0.25); } }
 .sched-panel { border-radius: 12px; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.05), 0 8px 24px rgba(36, 44, 39, 0.06); }
 html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 16px rgba(0, 0, 0, 0.4); }
 .sched-cell-target { box-shadow: inset 0 0 0 2px rgba(94, 132, 110, 0.85); background-image: linear-gradient(rgba(94, 132, 110, 0.10), rgba(94, 132, 110, 0.10)); }
@@ -450,7 +452,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 .sched-num { font-variant-numeric: tabular-nums; }
 @keyframes sched-settle { from { transform: scale(1.02); } to { transform: none; } }
 .sched-settle { animation: sched-settle 160ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .sched-card, .sched-card[data-lifted] { transition: none; transform: none; } .sched-settle { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sched-card, .sched-card[data-lifted] { transition: none; transform: none; } .sched-settle { animation: none; } .sched-card[data-saving] { animation: none; } }
 
 /* Home screens (Today, Dashboard), 2026-12-22: depth, the greeting band, chips by meaning and the small charts. Colors follow the
    company look where it sets them; each surface that stays light states its own dark text, so dark mode cannot turn it light. */
@@ -490,3 +492,32 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .home-fill-good { border-radius: 4px; background: var(--home-sage); }
 .home-fill-warn { border-radius: 4px; background: #b45309; }
 .home-target { background: #1a1a18; }
+
+/* Schedule Undo toast (components/ui/toast.tsx `undo`): bottom-center, wide enough for one line, above the phone tab bar. */
+/* !important: sonner writes its own --width inline, which otherwise wins and squeezes the words into a narrow column. */
+[data-sonner-toaster][data-y-position='bottom'][data-x-position='center'] { --width: min(680px, calc(100vw - 24px)) !important; }
+/* Phone: the words take the full width; under them one row, "Let Pat know?" on the left, Change and Undo on the right. */
+@media (max-width: 639px) {
+  .sched-undo-toast { flex-wrap: wrap !important; justify-content: flex-end; row-gap: 0.25rem !important; }
+  .sched-undo-toast [data-content], .sched-undo-toast [data-description], .sched-undo-toast [data-undo-notes] { display: contents !important; }
+  .sched-undo-toast [data-title], .sched-undo-toast [data-undo-notes] > span { flex: 1 0 100%; }
+  .sched-undo-toast [data-undo-extra] { margin-right: auto; }
+  .sched-undo-toast [data-button] { margin: 0 !important; }
+}
+@media (max-width: 767px) {
+  [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important; }
+}
+/* Phone, Not assigned sheet open while the Undo toast shows: the toast drops to the foot of the sheet and the sheet keeps
+   that room clear, so it never sits on a card. */
+@media (max-width: 639px) {
+  body:has(.sched-undo-toast):has([role='dialog'] aside[aria-label='Not assigned']) [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important; }
+  body:has(.sched-undo-toast) [role='dialog']:has(aside[aria-label='Not assigned']) { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom)) !important; }
+  body:has(.sched-undo-toast) [role='dialog'] aside[aria-label='Not assigned'] { max-height: calc(90dvh - 16rem) !important; }
+}
+/* Schedule: weekends and company holidays (one shade, not mixed with past days); while a card is held, every good day gold,
+   every full / refused day red. */
+.sched-cell-off { background-image: repeating-linear-gradient(135deg, rgba(31, 41, 55, 0.045) 0 6px, transparent 6px 12px); }
+/* Tints use background-color so a weekend / holiday hatch (a background-image) stays visible under them. */
+.sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-color: rgba(176, 141, 46, 0.08); }
+.sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.7); background-color: rgba(180, 35, 24, 0.07); }
+.sched-cell-warn { box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0.75); background-color: rgba(217, 119, 6, 0.08); }

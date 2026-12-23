@@ -63,6 +63,8 @@ describe('rollWorkOrder — a trade work order', () => {
     expect(res).toEqual({ ok: true, from: '2026-11-13', to: '2026-11-16', rolls: 1 })
     expect(db.tables.work_orders[0]).toMatchObject({ scheduled_date: '2026-11-16', status: 'scheduled', assigned_sub_id: 's1', crew_link_token: 'tok' })
     expect(db.tables.production_jobs[0]).toMatchObject({ scheduled_date: '2026-11-16' })
+    // The invite is batched (lib/schedule-calendar-batch.ts): written once the crew has been quiet for the delay.
+    await (await import('@/lib/schedule-calendar-batch')).flushScheduleCalendars(db.client, ORG, new Date(NOW.getTime() + 3 * 60_000))
     expect(events.at(-1)?.summary).toContain('Grading')
     expect(db.tables.work_order_moves).toEqual([expect.objectContaining({ work_order_id: 'w1', reason: 'builder_asked', kind: 'roll', from_date: '2026-11-13', to_date: '2026-11-16' })])
   })
@@ -94,6 +96,7 @@ describe('rollWorkOrder — a trade work order', () => {
     const { rollWorkOrder } = await import('@/lib/work-order-roll')
     const res = await rollWorkOrder(db.client, ORG, 'w1', { reason: null, by: { userId: null, subId: 's1' }, schedulingUserId: '', onlySubId: 's1', expectFrom: '2026-11-13', now: NOW })
     expect(res).toMatchObject({ ok: true })
+    await (await import('@/lib/schedule-calendar-batch')).flushScheduleCalendars(db.client, ORG, new Date(NOW.getTime() + 3 * 60_000))
     const notes = (db.tables.activities ?? []).filter((n) => n.production_job_id === 'j1' && n.opportunity_id == null).map((n) => String(n.body))
     expect(notes).toContain('Calendar invite still shows the old day')
   })
