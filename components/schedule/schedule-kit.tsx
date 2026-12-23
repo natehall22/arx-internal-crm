@@ -51,6 +51,7 @@ import {
 } from '@/lib/dispatch-week'
 import { INSTALL_DAY_OPTIONS, calendarDaySpan, formatInstallDays, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
+import { alertClass, statusClass } from '@/lib/color-code'
 import { tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
@@ -524,13 +525,8 @@ export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCard
 // Visuals
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** `#rrggbb` → `rgba(r,g,b,a)` (the trade tint behind a card). */
-export function rgba(hex: string, a: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
-  if (!m) return `rgba(120,120,120,${a})`
-  const n = parseInt(m[1], 16)
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
-}
+/** The faint trade tint behind a card. */
+const tint = (color: string) => `color-mix(in srgb, ${color} 7%, transparent)`
 
 export function tradeOfCard(card: DispatchCard, trades: ReadonlyArray<{ slug: string; label: string }>): string | null {
   if (card.kind !== 'trade') return null
@@ -562,7 +558,7 @@ export const cardTimeText = (card: Pick<DispatchCard, 'time' | 'timeEnd'>): stri
 }
 
 /** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
-const TONE_DOT: Record<DispatchTone, string> = { waiting: 'bg-amber-500', scheduled: 'bg-emerald-600', on_site: 'bg-blue-600', done: 'bg-gray-400', skipped: 'bg-gray-400' }
+const TONE_DOT: Record<DispatchTone, string> = { waiting: alertClass('warning').solid, scheduled: statusClass('scheduled').solid, on_site: statusClass('in_progress').solid, done: statusClass('done').solid, skipped: statusClass('cancelled').solid }
 
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
@@ -580,7 +576,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
       {card.status === 'Scheduled' ? (
-        <span aria-hidden="true" data-mark="scheduled" className="shrink-0 font-bold text-blue-800">✓</span>
+        <span aria-hidden="true" data-mark="scheduled" className={`shrink-0 font-bold ${statusClass('scheduled').ink}`}>✓</span>
       ) : (
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
       )}
@@ -676,7 +672,7 @@ export function ScheduleCard({
       data-saving={saving ? '' : undefined}
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
-      style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${rgba(color, 0.06)}, ${rgba(color, 0.06)})`, ...style }}
+      style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
       title={[compact ? `${when} · ${title} · ${card.what}` : null, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ') || undefined}
     >
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2.5 py-2'}`}>

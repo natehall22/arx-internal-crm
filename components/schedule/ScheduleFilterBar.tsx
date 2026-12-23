@@ -1,5 +1,6 @@
 'use client'
 
+import { statusColor } from '@/lib/color-code'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import {
   type ScheduleFilters,
   type WorkStatus,
   type WorkType,
-  WORK_STATUS_COLORS,
+  WORK_STATUS_KEY,
   WORK_STATUS_LABELS,
 } from '@/lib/schedule-filters'
 
@@ -223,7 +224,7 @@ export default function ScheduleFilterBar({
             return (
               <button key={st} type="button" aria-pressed={on} aria-label={`Status filter: ${WORK_STATUS_LABELS[st]}`} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
                 {/* A status is a mark, not a color dot (dots are the trades' colors, and Roofing and Scheduled were both blue). */}
-                <span aria-hidden="true" className="w-3 text-center text-ui-sm font-bold" style={{ color: WORK_STATUS_COLORS[st] }}>{STATUS_MARK[st]}</span>
+                <span aria-hidden="true" className="w-3 text-center text-ui-sm font-bold" style={{ color: statusColor(WORK_STATUS_KEY[st], 'ink') }}>{STATUS_MARK[st]}</span>
                 {WORK_STATUS_LABELS[st]}
               </button>
             )

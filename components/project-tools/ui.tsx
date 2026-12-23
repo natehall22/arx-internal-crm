@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react'
 
+import { alertClass, HUE_CLASS } from '@/lib/color-code'
+
 /** Shared bits of the project-tools cards: one card shell, plain status pills, money format. Dark text on light grounds. */
 
 export const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n)
@@ -9,10 +11,10 @@ export const money0 = (n: number) => new Intl.NumberFormat('en-US', { style: 'cu
 
 export type Tone = 'green' | 'amber' | 'red' | 'gray'
 const TONES: Record<Tone, string> = {
-  green: 'bg-[#dcfce7] text-[#14532d] border-[#86efac]',
-  amber: 'bg-[#fef3c7] text-[#78350f] border-[#fcd34d]',
-  red: 'bg-[#fee2e2] text-[#7f1d1d] border-[#fca5a5]',
-  gray: 'bg-[#f1efe8] text-[#2c2c2a] border-[#d6d3ca]',
+  green: alertClass('success').pill,
+  amber: alertClass('warning').pill,
+  red: alertClass('problem').pill,
+  gray: HUE_CLASS.gray.pill,
 }
 
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {

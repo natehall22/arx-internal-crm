@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLanguageContext'
@@ -47,16 +48,6 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
   const pendingCount = workOrders.filter(wo => ['pending', 'assigned', 'scheduled'].includes(wo.status)).length
   const inProgressCount = workOrders.filter(wo => wo.status === 'in_progress').length
   const completedCount = workOrders.filter(wo => wo.status === 'completed').length
-
-  const statusColors: Record<string, { bg: string; text: string }> = {
-    pending: { bg: 'bg-gray-100', text: 'text-gray-700' },
-    assigned: { bg: 'bg-blue-100', text: 'text-blue-700' },
-    scheduled: { bg: 'bg-purple-100', text: 'text-purple-700' },
-    in_progress: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
-    completed: { bg: 'bg-green-100', text: 'text-green-700' },
-    cancelled: { bg: 'bg-red-100', text: 'text-red-700' },
-    on_hold: { bg: 'bg-yellow-100', text: 'text-yellow-700' },
-  }
 
   const priorityColors: Record<string, string> = {
     low: 'text-gray-700',
@@ -162,7 +153,6 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
             </div>
           ) : (
             filteredWorkOrders.map(wo => {
-              const statusStyle = statusColors[wo.status] || statusColors.pending
               const canComplete = !wo.finished && ['pending', 'assigned', 'scheduled', 'in_progress'].includes(wo.status)
               const totalPhotos = wo.photo_counts.work_done + wo.photo_counts.cleanup
 
@@ -175,7 +165,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                     <div className="flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-sm text-gray-600">{wo.work_order_number}</span>
-                        <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusStyle.bg} ${statusStyle.text}`}>
+                        <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusPillClass('work_order', wo.status)}`}>
                           {getStatusLabel(wo.status)}
                         </span>
                         {wo.priority !== 'normal' && (

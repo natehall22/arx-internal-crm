@@ -9,6 +9,7 @@
  * already owns, so there is exactly one write path (`/api/admin/comp-plan-overlays`).
  */
 
+import { alertClass, HUE_CLASS, statusClass } from '@/lib/color-code'
 import {
   summarizeManagerOverrides,
   type ManagerAssignmentInput,
@@ -26,10 +27,10 @@ const LANE_LABELS: Record<OverlayLane, string> = {
 }
 
 const STATUS_STYLES: Record<OverrideSummaryRow['status'], { label: string; className: string }> = {
-  current: { label: 'In effect', className: 'bg-emerald-200 text-emerald-900' },
-  ending: { label: 'Ending', className: 'bg-amber-200 text-amber-900' },
-  scheduled: { label: 'Scheduled', className: 'bg-sky-200 text-sky-900' },
-  historical: { label: 'Ended', className: 'bg-gray-200 text-gray-900' },
+  current: { label: 'In effect', className: alertClass('success').pill },
+  ending: { label: 'Ending', className: alertClass('warning').pill },
+  scheduled: { label: 'Scheduled', className: statusClass('scheduled').pill },
+  historical: { label: 'Ended', className: HUE_CLASS.gray.pill },
 }
 
 type Props = {

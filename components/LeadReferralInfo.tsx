@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { toast } from '@/components/ui/toast'
@@ -189,10 +190,7 @@ export default function LeadReferralInfo({
                   ${referral.bonus_amount.toFixed(2)} {referral.bonus_type}
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                  referral.status === 'paid' ? 'bg-green-100 text-green-700' :
-                  referral.status === 'installed' ? 'bg-purple-100 text-purple-700' :
-                  referral.status === 'qualified' ? 'bg-blue-100 text-blue-700' :
-                  'bg-yellow-100 text-yellow-700'
+                  statusPillClass('referral', referral.status)
                 }`}>
                   {referral.status}
                 </span>
