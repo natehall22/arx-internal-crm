@@ -542,8 +542,8 @@ function classicSectionsKept(orgSettings: unknown): Set<string> {
  * null = no role preset: crew, bookkeeper only, field roles, and an operations-role person without the job board (who keeps the
  * old /ops/dashboard redirect).
  */
-async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null): Promise<RoleWho | null> {
-  const resolved = await resolveDashboardViewer(admin, profile)
+async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, known?: DashboardViewerInfo): Promise<RoleWho | null> {
+  const resolved = known ?? (await resolveDashboardViewer(admin, profile))
   const role = roleForAudiences(resolved.audiences)
   if (!role) return null
   // An operations-role person keeps the old /ops/dashboard redirect unless they have the job board (the ops preset is built on it).
@@ -554,6 +554,16 @@ async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettin
   const allowed = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0 }))
   const keep = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0, anySeason: true }))
   return { viewer, role, allowed, keep, presetOpts: { opsView: (profile as { dashboard_view?: string | null }).dashboard_view === 'ops' } }
+}
+
+/**
+ * The card keys on this person's role dashboard; empty when they have none (switch off, or no preset for them). Today uses it to
+ * keep any number the dashboard does not show. `viewer` = the one the caller already resolved.
+ */
+export async function roleDashboardKeys(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, viewer?: DashboardViewerInfo): Promise<string[]> {
+  if (!readDashboardRoleSettings(orgSettings).roleDashboards) return []
+  const who = await roleViewer(admin, profile, orgSettings, features, viewer)
+  return who ? resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), who.allowed, features, who.presetOpts).cards : []
 }
 
 /**

@@ -66,6 +66,24 @@ export function todayPreset(role: TodayRole, ownerTiles: readonly string[] | nul
   return [...(service ? SERVICE_HERO : TODAY_NEW_CARDS)[role], ...(role === 'sales' ? [] : TODAY_PANEL_KEYS)]
 }
 
+/**
+ * The numbers Today showed each role before it went to four. A number never disappears: one that is neither among the four nor on
+ * the person's role Dashboard (role dashboards off, no preset for them, their own saved layout) stays on Today
+ * (lib/today-cards-server.ts). `ownerTiles` = the company profile's `today.ownerTiles`.
+ */
+const EARLIER_NEW_CARDS: Record<TodayRole, readonly string[]> = {
+  owner: ['revenue-month', 'profit-month', 'open-pipeline', 'projects-active'],
+  ops: ['jobs-today', 'office-not-assigned', 'unpaid-overdue'],
+  sales: ['deals-by-stage', 'open-pipeline', 'win-rate'],
+}
+export function earlierTodayCards(role: TodayRole, ownerTiles: readonly string[] | null | undefined): string[] {
+  // The unpaid tile was drawn for owners and office only.
+  const old = ownerTiles
+    ? ownerTiles.flatMap((k) => (PROFILE_TILE_CARD[k] && !(k === 'unpaid-invoices' && role === 'sales') ? [PROFILE_TILE_CARD[k]] : []))
+    : role === 'ops' ? ['sales-week'] : ['sits-week', 'sales-week', 'inspections-set-week', 'appointments-week']
+  return Array.from(new Set([...old, ...EARLIER_NEW_CARDS[role]]))
+}
+
 const ROLE_AUDIENCES: Record<TodayRole, readonly DashboardAudience[]> = { owner: ['owner'], ops: ['office', 'billing'], sales: ['sales'] }
 const SETTING_KEY: Record<TodayRole, string> = { owner: 'todayCardsOwner', ops: 'todayCardsOps', sales: 'todayCardsSales' }
 export const TODAY_MARGIN_TARGET_KEY = 'todayMarginTarget'
