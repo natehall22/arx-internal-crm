@@ -154,7 +154,7 @@ function CountTab({ row, onChanged }: { row: InventoryRow; onChanged: () => Prom
         }
       }}
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="panel-facts">
         <PanelFact label="On hand now">{fmt(row.onHand)} {row.unit}</PanelFact>
         <PanelFact label="Low at">{row.lowAt === null ? 'Not set' : `${fmt(row.lowAt)} ${row.unit}`}</PanelFact>
       </div>

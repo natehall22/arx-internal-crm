@@ -34,10 +34,10 @@ export default function DealPanel({ dealId, deal, loading, tab, onTabChange, onC
           label: 'Overview',
           content: (
             <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="panel-facts">
                 <PanelFact label="Assigned" empty={!deal.users?.full_name}>{deal.users?.full_name || 'Unassigned'}</PanelFact>
                 <PanelFact label="Created">{deal.created_at ? formatDate(deal.created_at) : '—'}</PanelFact>
-                <PanelFact label="Phone" empty={!phone}><PhoneLink value={phone} empty="No phone" className="inline-flex min-h-tap items-center underline" /></PanelFact>
+                <PanelFact label="Phone" empty={!phone}><PhoneLink value={phone} empty="No phone" className="-my-2.5 inline-flex min-h-tap items-center underline" /></PanelFact>
                 {typeLabel ? <PanelFact label="Type"><span className="capitalize">{typeLabel}</span></PanelFact> : null}
                 <PanelFact label={`${inspectionWord} result`} empty={!outcome}>{outcome?.label ?? `No ${inspectionWord.toLowerCase()} yet`}</PanelFact>
               </div>

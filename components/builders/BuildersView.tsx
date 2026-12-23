@@ -5,6 +5,7 @@
  * one tap. Everything shown comes from the server already gated (money only for office / owners: lib/builders-db.ts).
  */
 import * as React from 'react'
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
 import ContactActions from '@/components/customer/ContactActions'
@@ -138,11 +139,11 @@ function Breadcrumb({ crumbs }: { crumbs: Array<{ label: string; go?: () => void
     <nav aria-label="Where you are" className="-ml-1 flex flex-wrap items-center">
       {crumbs.map((c, i) => (
         <React.Fragment key={`${i}-${c.label}`}>
-          {i > 0 ? <span aria-hidden="true" className="px-1 text-ink">›</span> : null}
+          {i > 0 ? <ChevronRight aria-hidden="true" className="h-4 w-4 text-ink-muted" strokeWidth={1.75} /> : null}
           {c.go ? (
             <button type="button" onClick={c.go} className="inline-flex min-h-tap items-center rounded-ui px-1 font-semibold text-brand-800 underline">{c.label}</button>
           ) : (
-            <span aria-current="page" className="inline-flex min-h-tap items-center px-1 font-bold text-ink">{c.label}</span>
+            <span aria-current="page" className="inline-flex min-h-tap items-center px-1 font-semibold text-ink">{c.label}</span>
           )}
         </React.Fragment>
       ))}
@@ -153,7 +154,7 @@ function Breadcrumb({ crumbs }: { crumbs: Array<{ label: string; go?: () => void
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
-      <h3 className="text-ui-base font-bold text-ink">{title}</h3>
+      <h3 className="text-ui-base font-semibold text-ink">{title}</h3>
       {children}
     </section>
   )
@@ -169,7 +170,7 @@ function DrillRow({ name, detail, chip, onOpen, href }: { name: string; detail: 
         <span className="block break-words text-ui-sm text-ink">{detail}</span>
       </span>
       {chip}
-      {onOpen || href ? <span aria-hidden="true" className="text-xl text-ink">›</span> : null}
+      {onOpen || href ? <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} /> : null}
     </>
   )
   if (onOpen) return <button type="button" onClick={onOpen} className={rowClass}>{body}</button>

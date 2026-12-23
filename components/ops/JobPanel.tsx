@@ -3,6 +3,7 @@
 /** A job in the side panel on the job board. Reads only what the board already holds and the job page's own gated APIs. */
 import * as React from 'react'
 import Link from 'next/link'
+import { CalendarDays } from 'lucide-react'
 
 import JobHistoryList from '@/components/ops/JobHistoryList'
 import JobChecklistTab from '@/components/ops/JobChecklistTab'
@@ -57,9 +58,9 @@ export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard,
       guard={guard}
       recordKey={jobId ?? undefined}
       returnFocusSelector={jobId ? `[data-job-id="${CSS_ESCAPE(jobId)}"] a[href="/ops/jobs/${CSS_ESCAPE(jobId)}"]` : undefined}
-      breadcrumb={job ? <span className="font-mono">{job.job_number}</span> : null}
+      breadcrumb={job ? <span className="tabular-nums">{job.job_number}</span> : null}
       title={job ? job.customer?.name || job.address_text || job.job_number : 'Job'}
-      status={status ? <span className={`rounded-full px-2.5 py-1 text-ui-sm font-semibold text-ink ${status.pillClass}`}>{status.label}</span> : null}
+      status={status ? <span className={`inline-flex h-7 items-center rounded-lg px-2.5 text-ui-sm font-medium text-ink ${status.pillClass}`}>{status.label}</span> : null}
       fullPageHref={job ? `/ops/jobs/${job.id}` : undefined}
       tabs={tabs}
       tab={tab}
@@ -83,16 +84,16 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
   // Empty tiles carry their own link, so the bottom button is only for changing what is already booked.
   const change = schedule ?? (canBook && crew && job.scheduled_date ? (
     <Button asChild variant="secondary">
-      <Link href={`/ops/jobs/${job.id}#job-trades`}><CalendarIcon />Edit scheduling</Link>
+      <Link href={`/ops/jobs/${job.id}#job-trades`}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Edit scheduling</Link>
     </Button>
   ) : null)
   return (
     <div className="flex flex-1 flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="panel-facts">
         <PanelFact label="Crew" empty={!crew} action={crew ? undefined : toCrews('Assign')}>{crew || 'Not assigned'}</PanelFact>
         <PanelFact label="Scheduled" empty={!job.scheduled_date} action={job.scheduled_date ? undefined : toCrews('Schedule')}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>
         <PanelFact label="Phone" empty={!job.customer?.phone} action={addPhone}>
-          {addPhone ? null : <PhoneLink value={job.customer?.phone} empty="No phone" className="inline-flex min-h-tap items-center underline" />}
+          {addPhone ? null : <PhoneLink value={job.customer?.phone} empty="No phone" className="-my-2.5 inline-flex min-h-tap items-center underline" />}
         </PanelFact>
         {ownerName !== undefined ? <PanelFact label="Owner" empty={!ownerName}>{ownerName ?? 'No owner'}</PanelFact> : null}
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
@@ -110,12 +111,6 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
     </div>
   )
 }
-
-const CalendarIcon = () => (
-  <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z" />
-  </svg>
-)
 
 type Costs = { materials: number; labor: number; other: number; total: number }
 
@@ -189,7 +184,7 @@ function Balance({ pay }: { pay: JobPaymentSummary }) {
 
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
-    <div className={`flex items-baseline justify-between gap-3 py-2 ${strong ? 'text-ui-lg font-bold' : ''}`}>
+    <div className={`flex items-baseline justify-between gap-3 py-2 ${strong ? 'font-semibold' : ''}`}>
       <dt>{label}</dt>
       <dd className="tabular-nums">{value}</dd>
     </div>

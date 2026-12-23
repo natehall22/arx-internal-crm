@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -131,23 +132,23 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-1 text-center">
         <EntryAvatar entry={entry} online={data.presence?.online ?? false} size="xl" />
-        <h2 className="break-words pt-1 text-2xl font-bold text-ink">{entry.name}</h2>
-        <p className="text-ui-base text-gray-700">{heroLine(entry)}</p>
+        <h2 className="break-words pt-1 text-2xl font-semibold text-ink">{entry.name}</h2>
+        <p className="text-ui-base text-ink-muted">{heroLine(entry)}</p>
       </div>
       <ContactButtons name={entry.name} phone={entry.phone} email={entry.email} />
       {entry.note ? (
         entry.noteId ? (
           <button type="button" onClick={() => onOpen(entry.noteId as string)} className="flex min-h-tap items-center justify-between gap-3 rounded-ui border border-surface-line px-3 text-left text-ui-base font-semibold text-ink underline">
-            {entry.note}<span aria-hidden="true">›</span>
+            {entry.note}<ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.75} />
           </button>
-        ) : <p className="text-ui-base text-gray-700">{entry.note}</p>
+        ) : <p className="text-ui-base text-ink-muted">{entry.note}</p>
       ) : null}
       {entry.note && !entry.phone && !entry.email ? null : <ContactRows phone={entry.phone} email={entry.email} />}
       {entry.href ? <Link href={entry.href} className={LINK}>Open builder</Link> : null}
 
       {data.presence ? (
         <Section title="Now">
-          <p className={cn('text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
+          <p className={cn('text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-ink-muted' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
         </Section>
       ) : null}
 
@@ -156,7 +157,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           <ul>
             {data.crew.members.map((m) => (
               <li key={m.name} className={ROW}>
-                <span className="min-w-0"><b className="block text-ink">{m.name}</b>{m.status ? <span className={cn('text-ui-sm font-semibold', m.status.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[m.status.tone])}>{m.status.text}</span> : null}</span>
+                <span className="min-w-0"><b className="block text-ink">{m.name}</b>{m.status ? <span className={cn('text-ui-sm font-semibold', m.status.tone === 'muted' ? 'text-ink-muted' : TEAM_TONE[m.status.tone])}>{m.status.text}</span> : null}</span>
                 {m.hours !== null ? <span className="shrink-0 text-ui-sm text-ink">{m.hours} this week</span> : null}
               </li>
             ))}
@@ -171,7 +172,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
               {data.schedule.map((s, i) => {
                 const body = (
                   <>
-                    <span className="min-w-0"><b className="block text-ink">{s.what}</b>{s.where ? <span className="block break-words text-ui-sm text-gray-700">{s.where}</span> : null}</span>
+                    <span className="min-w-0"><b className="block text-ink">{s.what}</b>{s.where ? <span className="block break-words text-ui-sm text-ink-muted">{s.where}</span> : null}</span>
                     <span className="shrink-0 text-ui-sm text-ink">{s.time}</span>
                   </>
                 )
@@ -184,13 +185,13 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
 
       {data.numbers || data.hours ? (
         <Section title="This week">
-          {data.hours ? <p className={ROW}><span className="text-gray-700">Hours clocked</span><b className="text-ink">{data.hours}</b></p> : null}
+          {data.hours ? <p className={ROW}><span className="text-ink-muted">Hours clocked</span><b className="text-ink">{data.hours}</b></p> : null}
           {data.numbers ? (
             <dl className="grid grid-cols-3 gap-2 text-center">
               {([['Doors', data.numbers.doors], ['Sits', data.numbers.sits], ['Sales', data.numbers.sales]] as const).map(([label, n]) => (
                 <div key={label} className="look-plain panel-tile">
-                  <dt className="text-ui-sm text-gray-700">{label}</dt>
-                  <dd className="text-ui-xl font-bold text-ink">{n}</dd>
+                  <dt className="text-ui-sm text-ink-muted">{label}</dt>
+                  <dd className="text-ui-xl font-semibold text-ink">{n}</dd>
                 </div>
               ))}
             </dl>
@@ -203,7 +204,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           {data.deals.rows.length === 0 ? <Empty>No open deals</Empty> : (
             <ul>
               {data.deals.rows.slice(0, allDeals ? undefined : SHOWN_DEALS).map((d) => (
-                <li key={d.href}><Link href={d.href} className={ROW}><span className="min-w-0 break-words font-semibold text-ink">{d.label}</span><span aria-hidden="true">›</span></Link></li>
+                <li key={d.href}><Link href={d.href} className={ROW}><span className="min-w-0 break-words font-semibold text-ink">{d.label}</span><ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.75} /></Link></li>
               ))}
             </ul>
           )}
@@ -237,7 +238,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           {data.activity.length === 0 ? <Empty>No notes or calls logged</Empty> : (
             <ul>
               {data.activity.map((a, i) => {
-                const body = <><span className="font-semibold text-ink">{a.label}</span><span className="shrink-0 text-ui-sm text-gray-700">{a.at}</span></>
+                const body = <><span className="font-semibold text-ink">{a.label}</span><span className="shrink-0 text-ui-sm text-ink-muted">{a.at}</span></>
                 return <li key={i}>{a.href ? <Link href={a.href} className={ROW}>{body}</Link> : <div className={ROW}>{body}</div>}</li>
               })}
             </ul>

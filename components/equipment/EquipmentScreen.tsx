@@ -415,7 +415,7 @@ function EquipmentDetail({ row, data, onChanged, onRetired }: { row: EquipmentRo
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="panel-facts">
         {row.assetKind ? <PanelFact label="Kind">{ASSET_KIND_LABELS[row.assetKind]}</PanelFact> : row.kind ? <PanelFact label="Type">{row.kind}</PanelFact> : null}
         {row.assetKind && row.kind ? <PanelFact label="Make / model">{row.kind}</PanelFact> : null}
         {row.plate ? <PanelFact label="Plate">{row.plate}</PanelFact> : null}

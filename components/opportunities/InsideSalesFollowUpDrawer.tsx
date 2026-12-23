@@ -326,7 +326,7 @@ export default function InsideSalesFollowUpDrawer({
         status={<PhoneLink value={customerPhone} empty="No phone on file" className="inline-flex min-h-tap items-center font-medium text-brand-800 underline" />}
       >
         <DirtyFlag dirty={Boolean(note.trim() || scheduleNote.trim() || result || spokeWith.trim() || nextFollowUpValue)} />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="panel-facts">
                 <PanelFact label="Status"><span className="capitalize">{statusLabel}</span></PanelFact>
                 <PanelFact label="Assigned to" empty={!assignedToName}>{assignedToName || 'Unassigned'}</PanelFact>
                 <PanelFact label={!callableNow && eligibleAtIso ? 'Call opens' : 'Next follow-up'} empty={!(!callableNow && eligibleAtIso) && !nextFollowUpAt && adminHandoffDelayDays == null}>
@@ -364,26 +364,21 @@ export default function InsideSalesFollowUpDrawer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-ui-lg font-semibold text-ink">Actions</h3>
                     {!assignedToName && canSelfAssign && (
-                      <button
-                        type="button"
-                        onClick={handleClaimSelf}
-                        disabled={isPending}
-                        className="min-h-tap rounded-xl border border-theme-edge px-3 text-ui-sm font-semibold text-ink disabled:bg-gray-200 disabled:text-ink"
-                      >
+                      <Button type="button" variant="secondary" size="sm" onClick={handleClaimSelf} disabled={isPending}>
                         Assign to me
-                      </button>
+                      </Button>
                     )}
                   </div>
 
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => handleQuickAction('log_call')} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Log call</button>
-                    <button type="button" onClick={() => handleQuickAction('log_text')} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Log text</button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_call')}>Log call</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_text')}>Log text</Button>
                     {followUpKind !== 'knockback' && (
-                      <button type="button" onClick={handleOpenSchedule} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Schedule back to closer</button>
+                      <Button type="button" variant="secondary" size="sm" onClick={handleOpenSchedule}>Schedule back to closer</Button>
                     )}
-                    <button type="button" onClick={() => handleQuickAction('mark_rescheduled')} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Rescheduled</button>
-                    <button type="button" onClick={() => handleQuickAction('mark_unresponsive')} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Unresponsive</button>
-                    <button type="button" onClick={() => handleQuickAction('mark_lost')} className="min-h-tap rounded-xl border border-theme-edge px-4 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Lost</button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_rescheduled')}>Rescheduled</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_unresponsive')}>Unresponsive</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_lost')}>Lost</Button>
                   </div>
 
                   <div className="mt-5">

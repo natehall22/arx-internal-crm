@@ -1247,7 +1247,7 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
     <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={card?.customerName || card?.where || 'Visit'} fullPageHref={`/ops/schedule${card?.start ? `?from=${card.start}` : ''}`}>
       {card ? (
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="panel-facts">
             <PanelFact label="Crew">{crewName}</PanelFact>
             <PanelFact label="Day">{card.start ? dayLabel(card.start) : 'No day'}</PanelFact>
             <PanelFact label="Status">{card.status}</PanelFact>
