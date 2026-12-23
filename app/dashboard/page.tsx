@@ -37,7 +37,7 @@ import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { toneClass, uiToneOf } from '@/lib/company-look'
 
-export default async function DashboardPage({ searchParams }: { searchParams?: Record<string, string | string[] | undefined> } = {}) {
+export default async function DashboardPage({ searchParams }: { searchParams?: Record<string, string | string[] | undefined> }) {
   const { authUser, profile } = await requireAuth()
   const supabase = createClient()
 

@@ -36,11 +36,8 @@ export const NO_FILTERS: DashboardFilters = Object.freeze({ division: null, date
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 const SLUG_RE = /^[a-z][a-z0-9_]{0,39}$/
-function isYmd(v: unknown): v is string {
-  if (typeof v !== 'string' || !YMD_RE.test(v)) return false
-  const d = new Date(`${v}T12:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
-}
+/** A real calendar day (Feb 30 is not one: it would roll into March). */
+const isYmd = (v: unknown): v is string => typeof v === 'string' && YMD_RE.test(v) && Number(v.slice(5, 7)) >= 1 && Number(v.slice(5, 7)) <= 12 && Number(v.slice(8, 10)) >= 1 && Number(v.slice(8, 10)) <= 31 && addDaysYmd(v, 0) === v
 
 type ParamSource = URLSearchParams | Record<string, string | string[] | undefined> | null | undefined
 function param(src: ParamSource, k: string): string | null {
