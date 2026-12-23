@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
+import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import { NEW_PURCHASE_ORDER_EVENT } from '@/lib/purchase-orders'
 import { fetchSupplierOrders } from '@/lib/supplier-orders-client'
@@ -27,4 +28,17 @@ it('someone who cannot send sees no add control', async () => {
   render(<SupplierOrdersCard jobId="j1" />)
   await screen.findByText('Nothing is listed automatically for this job.')
   expect(screen.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument()
+})
+
+it('a tap before the purchase orders have loaded opens the editor once they arrive', async () => {
+  let answer: (v: unknown) => void = () => undefined
+  global.fetch = jest.fn().mockReturnValue(new Promise((r) => (answer = r))) as never
+  render(<PurchaseOrdersCard jobId="j1" />)
+  let opened = false
+  act(() => {
+    opened = !window.dispatchEvent(new CustomEvent(NEW_PURCHASE_ORDER_EVENT, { detail: { jobId: 'j1' }, cancelable: true }))
+  })
+  expect(opened).toBe(true)
+  await act(async () => answer({ ok: true, json: async () => ({ orders: [], vendors: [], canEdit: true, canBill: false, showMoney: false, target: { reference: '26-1', address: null, scheduledDate: null, cancelled: false, jobId: 'j1', workOrderId: null } }) }))
+  expect(await screen.findByRole('dialog', { name: 'New purchase order' })).toBeInTheDocument()
 })

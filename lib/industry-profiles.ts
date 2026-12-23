@@ -127,6 +127,12 @@ export const RUN_SHEET_FOOT: Readonly<Record<'roofing' | 'other', { photoCheckli
   }),
 })
 
+/** Job packet PDF photo checklist: the roof shots only on a job with roof work (`loadJobRoofWork`). */
+export function jobPacketPhotoChecklist(roofWork: boolean): string[] {
+  const roofShots = roofWork ? ['Slope detail 1', 'Slope detail 2', 'Flashing details', 'Pipe boots'] : []
+  return ['Front of house', 'Back of house', 'Left side', 'Right side', ...roofShots, 'Cleanup complete']
+}
+
 /** Header words that follow the profile: the default (roofing) profile keeps "Install Schedule" / "Manage Subs" exactly. Pure. */
 export function scheduleTitle(terms: Pick<Terms, 'install'>): string {
   return `${terms.install} Schedule`

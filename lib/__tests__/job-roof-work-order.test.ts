@@ -1,4 +1,5 @@
 import { buildCompanyMaterialOrder, buildJobRunSheet, jobHasRoofWork } from '@/lib/job-run-sheet'
+import { jobPacketPhotoChecklist } from '@/lib/industry-profiles'
 
 const crew = (trade: string, status = 'pending') => ({ trade, status })
 const siding = [{ category: 'Siding' }]
@@ -19,6 +20,9 @@ describe('jobHasRoofWork', () => {
   it('a mixed job with a roofing crew or sold roofing lines has it', () => {
     expect(jobHasRoofWork({ jobType: 'siding', trades: [crew('siding'), crew('roofing')], soldLines: siding })).toBe(true)
     expect(jobHasRoofWork({ jobType: 'siding', trades: [crew('siding')], soldLines: [...siding, { category: 'Roofing' }] })).toBe(true)
+  })
+  it('sold tear-off counts', () => {
+    expect(jobHasRoofWork({ jobType: 'siding', trades: [crew('siding')], soldLines: [{ category: 'Tear-off' }] })).toBe(true)
   })
   it('a removed roofing crew says no unless roofing was sold', () => {
     expect(jobHasRoofWork({ jobType: 'roofing', trades: [crew('roofing', 'cancelled'), crew('siding')], soldLines: siding })).toBe(false)
@@ -68,5 +72,21 @@ describe('run sheet by job', () => {
   it('a roofing job still has it', async () => {
     const sheet = await buildJobRunSheet(fakeAdmin('roofing', []), 'o1', 'j1')
     expect(sheet?.materialOrder.map((i) => i.key)).toContain('field_shingles')
+  })
+})
+
+describe('one value for every screen', () => {
+  it('a siding job with a Roofing crew has it', async () => {
+    const sheet = await buildJobRunSheet(fakeAdmin('siding', [{ trade: 'siding', status: 'pending' }, { trade: 'roofing', status: 'pending' }]), 'o1', 'j1')
+    expect(sheet?.roofWork).toBe(true)
+    expect(sheet?.materialOrder.map((i) => i.key)).toContain('field_shingles')
+    expect(sheet?.photoChecklist).toContain('Flashings + pipe boots')
+  })
+  it('a roofing job whose roof crew was removed does not', async () => {
+    const sheet = await buildJobRunSheet(fakeAdmin('roofing', [{ trade: 'roofing', status: 'cancelled' }, { trade: 'siding', status: 'pending' }]), 'o1', 'j1')
+    expect(sheet?.roofWork).toBe(false)
+    expect(sheet?.materialOrder).toEqual([])
+    expect(sheet?.photoChecklist).not.toContain('Flashings + pipe boots')
+    expect(jobPacketPhotoChecklist(false)).not.toContain('Pipe boots')
   })
 })

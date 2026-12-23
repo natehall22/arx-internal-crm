@@ -49,5 +49,6 @@ General POs to any vendor/sub for any trade, on a job or a service visit (`work_
 
 ## Computed roof lines are per job; second supplier (2026-12-22, Nathan)
 
-- The computed roof list is only for a job with roof work: `jobHasRoofWork` (lib/job-run-sheet.ts) = a sold "Roofing" line or an active roofing crew; a removed roofing crew says no; before any crew, the job type decides. A siding-only job gets its sold add-on lines only. To order roof material for such a job, add a Roofing crew (or a purchase order).
+- The computed roof list is only for a job with roof work: `jobHasRoofWork` (lib/job-run-sheet.ts) = a sold "Roofing" or "Tear-off" line or an active roofing crew; a removed roofing crew says no; before any crew, the job type decides. A siding-only job gets its sold add-on lines only. To order roof material for such a job, add a Roofing crew (or a purchase order).
+- One value, `loadJobRoofWork` (roofing company AND roof work), gates the Materials Order List card, its Supplier order sheet links, the job sheets page, Supplier orders, the run sheet foot and the packet photo list. No screen checks `job_type` itself; card and server share `lib/company-material-order.ts`.
 - "+ Add another supplier" / "+ Add items" on the Supplier orders card opens the Purchase orders card's own new-order editor (`NEW_PURCHASE_ORDER_EVENT`). The card's supplier dropdown REPLACES the supplier.

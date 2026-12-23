@@ -99,17 +99,30 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   }
 
   // "Add another supplier" on the Supplier orders card opens this same new-order editor.
+  const wantsNew = useRef(false) // tapped before this card finished loading
   useEffect(() => {
     if (!jobId) return
     const onNew = (e: Event) => {
       if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId !== jobId) return
-      if (!data?.canEdit || data.target.cancelled) return
+      if (!data) {
+        if (error) return
+        wantsNew.current = true
+        return e.preventDefault()
+      }
+      if (!data.canEdit || data.target.cancelled) return
       e.preventDefault()
       startNew()
     }
     window.addEventListener(NEW_PURCHASE_ORDER_EVENT, onNew)
     return () => window.removeEventListener(NEW_PURCHASE_ORDER_EVENT, onNew)
   })
+
+  useEffect(() => {
+    if (!data || !wantsNew.current) return
+    wantsNew.current = false
+    if (data.canEdit && !data.target.cancelled) startNew()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the card's data arrives
+  }, [data])
 
   const editOrder = (po: PurchaseOrder) => {
     setDraftError(null)

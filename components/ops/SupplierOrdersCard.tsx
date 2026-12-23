@@ -25,7 +25,7 @@ const SHOWN_LABEL: Record<ReturnType<typeof supplierDisplayState>, string> = {
  * Supplier orders: one card per supplier, a preview of exactly what would go out, and an explicit
  * "Send to <supplier>" button. Nothing here (or anywhere else) sends without that click.
  */
-export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobId: string; onChanged?: () => void; /** The job's one materials answer, every time it loads or changes. */ onState?: (state: MaterialsState) => void }) {
+export default function SupplierOrdersCard({ jobId, onChanged, onState, onRoofWork }: { jobId: string; onChanged?: () => void; onRoofWork?: (roofWork: boolean) => void; /** The job's one materials answer, every time it loads or changes. */ onState?: (state: MaterialsState) => void }) {
   const [view, setView] = useState<(SupplierOrdersView & { canSend?: boolean; materialsState?: MaterialsState }) | null>(null)
   const [setupMissing, setSetupMissing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -52,8 +52,9 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
     if (!json.rollup || !Array.isArray(json.cards)) return setError('Could not load supplier orders')
     setView(json)
     if (json.materialsState) onState?.(json.materialsState)
+    if (typeof json.roofWork === 'boolean') onRoofWork?.(json.roofWork)
     setDeliveryDate((d) => d || json.defaultDeliveryDate || '')
-  }, [jobId, onState])
+  }, [jobId, onState, onRoofWork])
 
   useEffect(() => {
     void load()
