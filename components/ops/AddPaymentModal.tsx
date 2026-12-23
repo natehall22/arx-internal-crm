@@ -9,6 +9,8 @@ import {
 } from '@/lib/types/job-payments'
 import { toast } from '@/components/ui/toast'
 import { paymentOptionsFor, paymentPayerLabel, paymentTypeLabel, type PaymentOptions } from '@/lib/payment-options'
+import { todayYmd } from '@/lib/timezone'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 interface AddPaymentModalProps {
   jobId: string
@@ -29,6 +31,7 @@ const PAYMENT_METHODS: PaymentMethod[] = [
 ]
 
 export default function AddPaymentModal({ jobId, onClose, onSave, options }: AddPaymentModalProps) {
+  const timeZone = useOrgTimeZone()
   // The choices come from ONE place per company (lib/payment-options.ts, resolved by the payments API); roofing keeps the old lists and default.
   const opts = options ?? paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
   const profileId = opts.profileId
@@ -38,7 +41,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options }: Add
   // One key per opening of this form: a double tap or a retried request records the payment once (record_job_payment dedupes on it).
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`))
   const [formData, setFormData] = useState({
-    paid_at: new Date().toISOString().split('T')[0],
+    paid_at: todayYmd(timeZone),
     amount: '',
     payment_type: opts.defaultType as PaymentType,
     method: 'check' as PaymentMethod,

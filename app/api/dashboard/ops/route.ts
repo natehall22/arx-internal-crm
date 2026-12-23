@@ -246,7 +246,8 @@ export async function GET() {
         sub_name: sub?.company_name || null,
         work_type: wo.work_type || 'Work Order',
         assigned_at: wo.assigned_at,
-        is_overdue: wo.due_date ? new Date(wo.due_date) < new Date() : false,
+        // Same rule as the job issues above: past the company's today.
+        is_overdue: wo.due_date ? wo.due_date < today : false,
       }
     })
 

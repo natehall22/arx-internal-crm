@@ -8,6 +8,7 @@ import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,9 +28,9 @@ type JobRow = {
   ntp_commission_percent?: number | null
 }
 
-function saleYmdForCompPlan(d: string | null | undefined): string {
+function saleYmdForCompPlan(d: string | null | undefined, today: string): string {
   if (d && String(d).length >= 10) return String(d).slice(0, 10)
-  return new Date().toISOString().slice(0, 10)
+  return today
 }
 
 /**
@@ -54,6 +55,7 @@ export async function GET(request: NextRequest) {
 
     const supabase = createServiceClient()
     const orgId = profile.org_id
+    const today = await orgTodayYmd(supabase, orgId)
     const now = new Date()
 
     const { data: jobs, error: jobsErr } = await supabase
@@ -131,7 +133,7 @@ export async function GET(request: NextRequest) {
     const compPlanKeys = new Map<string, { userId: string; saleYmd: string }>()
     for (const job of jobList) {
       if (!job.salesperson_id) continue
-      const ymd = saleYmdForCompPlan(job.sale_date)
+      const ymd = saleYmdForCompPlan(job.sale_date, today)
       const k = `${job.salesperson_id}|${ymd}`
       if (!compPlanKeys.has(k)) compPlanKeys.set(k, { userId: job.salesperson_id, saleYmd: ymd })
     }
@@ -205,7 +207,7 @@ export async function GET(request: NextRequest) {
       const hasCompPlanAssignment =
         !job.salesperson_id
           ? false
-          : compPlanResolved.get(`${job.salesperson_id}|${saleYmdForCompPlan(job.sale_date)}`) ?? false
+          : compPlanResolved.get(`${job.salesperson_id}|${saleYmdForCompPlan(job.sale_date, today)}`) ?? false
 
       const ntpCompletedAt = st?.ntp_completed_at
         ? new Date(st.ntp_completed_at)

@@ -8,6 +8,7 @@ import {
   stripLatestReviewBlockFromOpsNotes,
   type ProjectReviewAnswers,
 } from '@/lib/project-review'
+import { formatDate } from '@/lib/format'
 
 /**
  * Same layout as the project page "Operations Snapshot" — project review fields,
@@ -186,7 +187,7 @@ export default function OperationsSnapshotCard({
             <div>
               <span className="block text-[10px] font-semibold uppercase tracking-wide text-gray-700">Install Date (project)</span>
               <p className="mt-1 text-sm text-[#2c2c2a]">
-                {new Date(project.install_date).toLocaleDateString()}
+                {formatDate(project.install_date)}
               </p>
             </div>
           )}

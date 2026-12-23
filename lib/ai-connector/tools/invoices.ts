@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
-import { computeInvoiceBalance, getInvoicesForJob } from '@/lib/invoices'
+import { loadInvoiceOwed } from '@/lib/invoice-balance'
+import { getInvoicesForJob } from '@/lib/invoices'
 import { loadCustomerServiceInvoices } from '@/lib/service-billing-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -52,10 +53,9 @@ export const listInvoices: McpTool = {
       const { data: job } = await db.from('production_jobs').select('id').eq('id', args.job_id).maybeSingle()
       if (!job || (await jobHiddenFrom(ctx.admin, ctx.profile, args.job_id))) throw new ToolError('not_found')
       const invoices = (await getInvoicesForJob(ctx.admin, args.job_id)).slice(0, 25)
-      for (const i of invoices) {
-        const b = await computeInvoiceBalance(ctx.admin, i.id)
-        out.push(view(i, b.applied_cents, b.balance_cents))
-      }
+      // THE balance rule (lib/invoice-balance.ts): the same owed figure the invoice screens and the customer see.
+      const owed = await loadInvoiceOwed(ctx.admin, ctx.orgId, invoices)
+      for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0))
     } else if (args.customer_id) {
       const access = await resolveCustomerAccess(ctx.admin, viewer, args.customer_id)
       if (!access?.read) throw new ToolError('not_found')
@@ -66,10 +66,9 @@ export const listInvoices: McpTool = {
       }
       const { data: jobs } = await db.from('production_jobs').select('id, customer_id').eq('customer_id', args.customer_id).limit(10)
       for (const j of await filterJobsForPerson(ctx.admin, ctx.profile, (jobs ?? []) as Array<{ id: string; customer_id: string | null }>)) {
-        for (const i of (await getInvoicesForJob(ctx.admin, j.id)).slice(0, 10)) {
-          const b = await computeInvoiceBalance(ctx.admin, i.id)
-          out.push(view(i, b.applied_cents, b.balance_cents))
-        }
+        const invoices = (await getInvoicesForJob(ctx.admin, j.id)).slice(0, 10)
+        const owed = await loadInvoiceOwed(ctx.admin, ctx.orgId, invoices)
+        for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0))
       }
     }
     return { data: { invoices: out.slice(0, 50) }, recordIds: out.slice(0, 50).map((i) => i.id) }

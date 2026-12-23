@@ -1,6 +1,6 @@
 /**
  * A customer's statement: what they owe right now (open invoices, oldest due first, with how late) and what they paid
- * lately (payments applied to their invoices, last 90 days). Printable (/customers/[id]/statement) and emailable
+ * lately (payments applied to their invoices plus money on their jobs not on any invoice, last 90 days). Printable (/customers/[id]/statement) and emailable
  * (POST /api/customers/[id]/statement). Nothing here is a new rule: the invoices and what is owed come from
  * loadAllInvoices (the same answer as the unpaid list), the layout is the company's customer email, the sender rules are
  * the invoice email's. A statement is a document the office sends BY HAND, so it carries no unsubscribe link, but a customer on the
@@ -74,8 +74,39 @@ export async function loadCustomerStatement(admin: SupabaseClient, orgId: string
       if (day && day >= since && a.applied_cents > 0) payments.push({ paidAt: day, amountCents: a.applied_cents, method: p?.method ?? '', invoiceNumber: numberOf.get(a.invoice_id) ?? '' })
     }
   }
+  payments.push(...(await unappliedJobPayments(admin, orgId, customerId, since)))
   payments.sort((x, y) => y.paidAt.localeCompare(x.paidAt))
   return { asOf, customer: { id: c.id, name: c.name || 'Customer', email: isUsableCustomerEmail(c.email) ? (c.email as string).trim() : null, address: c.address_text }, open, payments, ...statementTotals(open) }
+}
+
+/**
+ * Money recorded on the customer's JOBS (job page payments, lender / insurance checks) that is not on any invoice: before
+ * 2026-12-23 job payments were never applied, so a statement built from applications alone left them out while the
+ * balance rule (lib/invoice-balance.ts) already counted them. Only the unapplied part of each payment, so nothing shows twice.
+ */
+async function unappliedJobPayments(admin: SupabaseClient, orgId: string, customerId: string, since: string): Promise<StatementPayment[]> {
+  const { data: jobs, error } = await orgDb(admin, orgId).from('production_jobs').select('id, job_number').eq('customer_id', customerId).limit(500)
+  if (error) throw new Error(`statement: read customer jobs: ${error.message}`)
+  const jobNumber = new Map(((jobs ?? []) as Array<{ id: string; job_number: string | null }>).map((j) => [j.id, j.job_number]))
+  const out: StatementPayment[] = []
+  for (const part of chunks(Array.from(jobNumber.keys()))) {
+    // org-scope-ok: job ids were just read company-scoped for this customer
+    const { data: pays, error: payError } = await admin.from('job_payments').select('id, job_id, paid_at, method, amount_cents, funding_status').in('job_id', part).gte('paid_at', since).gt('amount_cents', 0)
+    if (payError) throw new Error(`statement: read job payments: ${payError.message}`)
+    const rows = ((pays ?? []) as Array<{ id: string; job_id: string; paid_at: string; method: string; amount_cents: number; funding_status: string | null }>).filter((p) => p.funding_status !== 'pending')
+    if (rows.length === 0) continue
+    // org-scope-ok: payment ids were just read from this customer's jobs
+    const { data: apps, error: appError } = await admin.from('invoice_payments').select('job_payment_id, applied_cents').in('job_payment_id', rows.map((p) => p.id))
+    if (appError) throw new Error(`statement: read payment applications: ${appError.message}`)
+    const appliedOf = new Map<string, number>()
+    for (const a of (apps ?? []) as Array<{ job_payment_id: string; applied_cents: number }>) appliedOf.set(a.job_payment_id, (appliedOf.get(a.job_payment_id) ?? 0) + a.applied_cents)
+    for (const p of rows) {
+      const left = p.amount_cents - (appliedOf.get(p.id) ?? 0)
+      const day = String(p.paid_at).slice(0, 10)
+      if (left > 0 && day >= since) out.push({ paidAt: day, amountCents: left, method: p.method, invoiceNumber: jobNumber.get(p.job_id) ? `Job ${jobNumber.get(p.job_id)}` : 'Job' })
+    }
+  }
+  return out
 }
 
 /** Pure: the statement email. */

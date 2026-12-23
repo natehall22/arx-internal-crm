@@ -144,7 +144,7 @@ function seed(over: Record<string, unknown[]> = {}) {
       production_jobs: [],
       ...over,
     },
-    { unique: { customer_messages: [['org_id', 'message_key']], customer_message_suppressions: [['org_id', 'channel', 'address']] }, rpc: { customer_message_claim: fakeClaim } }
+    { unique: { customer_messages: [['org_id', 'message_key']], customer_message_suppressions: [['org_id', 'channel', 'address']] }, rpc: { customer_message_claim: fakeClaim }, relations: { job_invoices: { production_jobs: { table: 'production_jobs', fk: 'job_id' } } } }
   )
 }
 
@@ -476,6 +476,24 @@ describe('invoice reminders', () => {
     const voided = seed({ job_invoices: [inv({ status: 'void' })] })
     await runCustomerMessagesForOrg(admin(voided), ORG, MORNING)
     expect(rows(voided)).toHaveLength(0)
+  })
+  it('a job invoice: cancelled job → skipped; job paid in full on the job page (never applied) → cancelled as paid; owing → sent', async () => {
+    const jobInv = inv({ job_id: 'j1', customer_id: null, invoice_kind: 'standard' })
+    const job = (over: Record<string, unknown> = {}) => ({ id: 'j1', org_id: ORG, customer_id: 'c1', job_number: '26-0011', status: 'complete', sale_amount: 185, allow_close_with_balance: null, close_balance_by: null, ...over })
+    const cancelled = seed({ job_invoices: [jobInv], production_jobs: [job({ status: 'cancelled' })] })
+    await runCustomerMessagesForOrg(admin(cancelled), ORG, MORNING)
+    expect(sends).toHaveLength(0)
+    expect(rows(cancelled)[0]).toMatchObject({ status: 'cancelled', skip_reason: 'job_cancelled' })
+
+    const paidOnJob = seed({ job_invoices: [jobInv], production_jobs: [job({ status: 'collected' })], job_payments: [{ id: 'jp1', job_id: 'j1', amount_cents: 18500, funding_status: 'cleared' }] })
+    await runCustomerMessagesForOrg(admin(paidOnJob), ORG, MORNING)
+    expect(sends).toHaveLength(0)
+    expect(rows(paidOnJob)[0]).toMatchObject({ status: 'cancelled', skip_reason: 'paid' })
+
+    const owing = seed({ job_invoices: [jobInv], production_jobs: [job()], job_payments: [{ id: 'jp1', job_id: 'j1', amount_cents: 8500, funding_status: 'cleared' }] })
+    await runCustomerMessagesForOrg(admin(owing), ORG, MORNING)
+    expect(sends).toHaveLength(1)
+    expect(sends[0].text).toContain('$100.00')
   })
   it('online payments: a pay link; autopay customers wait for the charge result, then hear', async () => {
     online.ready = true

@@ -14,6 +14,7 @@ import {
   getCompPlanUnitHint,
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
+import { parseDateValue, ymdOfLocalDate } from '@/lib/timezone'
 
 interface Commission {
   id: string
@@ -142,7 +143,7 @@ export default function CommissionWidget() {
       periodEnd.setDate(periodStart.getDate() + 6)
     } else { // bi-weekly
       const refDate = settings.bi_weekly_start_date 
-        ? new Date(settings.bi_weekly_start_date) 
+        ? parseDateValue(settings.bi_weekly_start_date) 
         : new Date(now.getFullYear(), 0, 1)
       const daysSinceRef = Math.floor((now.getTime() - refDate.getTime()) / (1000 * 60 * 60 * 24))
       const periodNumber = Math.floor(daysSinceRef / 14)
@@ -153,8 +154,8 @@ export default function CommissionWidget() {
     }
 
     return {
-      start: periodStart.toISOString().split('T')[0],
-      end: periodEnd.toISOString().split('T')[0],
+      start: ymdOfLocalDate(periodStart),
+      end: ymdOfLocalDate(periodEnd),
     }
   }
 
@@ -164,7 +165,7 @@ export default function CommissionWidget() {
   // database session, so the old browser reads never answered and the card stayed a loading placeholder.
   const loadCommissions = async () => {
     setLoadError(false)
-    const yearStartStr = new Date(new Date().getFullYear(), 0, 1).toISOString().split('T')[0]
+    const yearStartStr = ymdOfLocalDate(new Date(new Date().getFullYear(), 0, 1))
     let mine: { role?: string; settings?: Partial<CommissionSettings> | null; recent?: Commission[]; year?: Array<{ total_amount: number | null; commission_period: string; status: string }> }
     try {
       const [mineRes, planRes] = await Promise.all([
@@ -240,8 +241,8 @@ export default function CommissionWidget() {
         .reduce((sum, c) => sum + (c.total_amount || 0), 0)
 
       // Calculate this week's total
-      const weekStartStr = weekStart.toISOString().split('T')[0]
-      const weekEndStr = weekEnd.toISOString().split('T')[0]
+      const weekStartStr = ymdOfLocalDate(weekStart)
+      const weekEndStr = ymdOfLocalDate(weekEnd)
       const thisWeekTotal = allCommissions
         .filter(c => c.commission_period >= weekStartStr && c.commission_period <= weekEndStr)
         .reduce((sum, c) => sum + (c.total_amount || 0), 0)

@@ -1,5 +1,7 @@
 import { longDayLabel } from '@/lib/door-sale-cancel'
 import type { DocumentBrand } from '@/lib/org-brand'
+import { formatDateLong } from '@/lib/format'
+import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
 
 /**
  * Contract terms — the ONE source (Nathan, 2026-11-06: the PDF wording wins). The signing screens
@@ -251,17 +253,9 @@ export const CHANGE_ORDER_AGREEMENT =
 export const NOTICE_OF_CANCELLATION_TITLE = 'Notice of Cancellation'
 export const NOTICE_OF_CANCELLATION_CANCEL_LINE = 'I HEREBY CANCEL THIS TRANSACTION.'
 
+/** A date-only value prints as that day; an instant (a signing time) prints as the company's day, not the UTC one. */
 export function formatContractDate(dateStr?: string): string {
-  if (!dateStr) return ''
-  try {
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    })
-  } catch {
-    return dateStr
-  }
+  return dateStr ? formatDateLong(dateStr) : ''
 }
 
 export function addBusinessDays(date: Date, days: number): Date {
@@ -340,18 +334,21 @@ export function doorSaleCancelNotice(f: DoorSaleCancelFacts): DoorSaleCancelNoti
 /**
  * Installation Agreement — Notice of Cancellation (PDF page 7). The deadline is 3 business days from the signing time,
  * or from now when not signed yet (the signing screen) — the same computation the PDF has always used.
+ * `timeZone` is the company's (`loadOrgTimeZone`, lib/org-time-zone.ts).
  */
 export function noticeOfCancellation(
   signedAt: string | undefined,
   brand: Pick<DocumentBrand, 'legalName' | 'addressLines'>,
+  timeZone: string,
 ): CancellationNotice {
-  const signingDate = signedAt ? new Date(signedAt) : new Date()
-  const cancellationDeadline = addBusinessDays(signingDate, 3)
-  const deadline = formatContractDate(cancellationDeadline.toISOString())
+  // Counted from the company's calendar day of signing: an 8pm signature is that day, though UTC already reads tomorrow.
+  const signingYmd = todayYmd(timeZone, signedAt ? new Date(signedAt) : new Date())
+  const signingDay = parseDateValue(signingYmd)
+  const deadline = formatContractDate(ymdOfLocalDate(addBusinessDays(signingDay, 3)))
   const body = `${FTC_NOTICE_PARAGRAPHS.join('\n\n')}
 
 ${[brand.legalName, ...brand.addressLines].join('\n')}
 
 NOT LATER THAN MIDNIGHT OF ${deadline}`
-  return { transactionDate: formatContractDate(signedAt), deadline, body }
+  return { transactionDate: signedAt ? formatContractDate(signingYmd) : '', deadline, body }
 }

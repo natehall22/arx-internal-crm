@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDocumentBrand } from '@/lib/org-brand'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 
 export type FinalizeContractPdfResult = {
   /** Storage path of the contract's PDF (existing or just made); null when it could not be made. */
@@ -35,7 +36,7 @@ export async function ensureContractPdf(admin: SupabaseClient, contractId: strin
     const documentBrand = await getDocumentBrand(admin, orgId)
     // Dynamic import: @react-pdf/renderer must not load in the edge runtime.
     const { generateContractPdf } = await import('@/lib/contracts/generatePdf')
-    const pdfBuffer = await generateContractPdf(contract as never, documentBrand)
+    const pdfBuffer = await generateContractPdf(contract as never, documentBrand, await loadOrgTimeZone(admin, orgId))
 
     const type = contract.agreement_type || 'installation'
     const prefix = type === 'contingency' ? 'contingency' : type === 'repair' ? 'repair_agreement' : 'contract'

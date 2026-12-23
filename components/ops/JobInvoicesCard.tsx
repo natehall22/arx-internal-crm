@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import { 
   JobInvoice, 
   InvoiceWithItems,
-  INVOICE_STATUS_LABELS, 
-  INVOICE_STATUS_COLORS,
+  invoiceStatusColor,
+  invoiceStatusLabel,
   INVOICE_KIND_LABELS,
   DepositInfo,
 } from '@/lib/types/invoices'
@@ -57,6 +57,8 @@ export default function JobInvoicesCard({
   const [customerPo, setCustomerPo] = useState('')
   const [savedPo, setSavedPo] = useState('')
   const [batchNumbers, setBatchNumbers] = useState<Record<string, string>>({})
+  // What each invoice owes by THE balance rule (the API's `owed`), so a paid job's invoice never reads "Sent".
+  const [owedById, setOwedById] = useState<Record<string, number>>({})
 
   const loadData = async () => {
     try {
@@ -69,6 +71,7 @@ export default function JobInvoicesCard({
         setCustomerPo(data.customerPo || '')
         setSavedPo(data.customerPo || '')
         setBatchNumbers(data.batchNumbers || {})
+        setOwedById(data.owed || {})
         if (data.depositInfo) {
           setDepositInfo(data.depositInfo)
         }
@@ -234,8 +237,8 @@ export default function JobInvoicesCard({
                     )}
                   </div>
                 </div>
-                <span className={`px-2 py-1 text-xs font-medium rounded-full ${INVOICE_STATUS_COLORS[invoice.status]}`}>
-                  {INVOICE_STATUS_LABELS[invoice.status]}
+                <span className={`px-2 py-1 text-xs font-medium rounded-full ${invoiceStatusColor(invoice.status, owedById[invoice.id])}`}>
+                  {invoiceStatusLabel(invoice.status, owedById[invoice.id])}
                 </span>
               </div>
 

@@ -99,7 +99,7 @@ describe('the notice text is single-sourced', () => {
   })
 
   it('the installation agreement notice prints the same paragraphs it always did', () => {
-    const body = noticeOfCancellation('2026-12-21T15:00:00Z', { legalName: 'Co LLC', addressLines: ['1 Main St'] }).body
+    const body = noticeOfCancellation('2026-12-21T15:00:00Z', { legalName: 'Co LLC', addressLines: ['1 Main St'] }, 'America/New_York').body
     expect(body.startsWith(FTC_NOTICE_PARAGRAPHS.join('\n\n'))).toBe(true)
     expect(body).toContain('within THREE BUSINESS DAYS from the above date.')
   })

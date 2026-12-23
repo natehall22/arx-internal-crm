@@ -19,7 +19,6 @@ import { computeInvoiceBalance, createCustomAmountInvoice, finalizeAndSendInvoic
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { formatCurrency } from '@/lib/job-payments'
-import { invoicePaidCents } from '@/lib/invoice-lines'
 import { isUsableCustomerEmail, loadInvoiceDocument } from '@/lib/invoice-document'
 import { resolveInvoiceSender } from '@/lib/invoice-email'
 import { batchDevelopment, batchNumberFor, batchTotals, MAX_BATCH_JOBS, nextBatchSeq, renderBatchEmail, splitBatchPayment, type BatchDocument, type BatchLine } from '@/lib/invoice-batch'
@@ -27,7 +26,7 @@ import { sendPaymentReceipt } from '@/lib/payment-receipt'
 import { getMailTransport } from '@/lib/setter-email'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import { loadAppliedCents } from '@/lib/service-billing-db'
+import { loadInvoiceOwed, type OwedInvoiceRow } from '@/lib/invoice-balance'
 export { loadBatchNumbers } from '@/lib/service-billing-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { payPart } from '@/lib/visit-collections-db'
@@ -234,8 +233,8 @@ export async function loadBatchDocument(admin: SupabaseClient, orgId: string, ba
   if (invoices.length === 0) return null
   const db = orgDb(admin, orgId)
   const jobIds = Array.from(new Set(invoices.map((i) => i.job_id).filter((x): x is string => !!x)))
-  const [applied, jobsRes, first] = await Promise.all([
-    loadAppliedCents(admin, invoices.map((i) => i.id)),
+  const [owed, jobsRes, first] = await Promise.all([
+    loadInvoiceOwed(admin, orgId, invoices),
     db.from('production_jobs').select('id, job_number, address_text, property_id').in('id', jobIds),
     loadInvoiceDocument(admin, orgId, invoices[0]),
   ])
@@ -254,7 +253,7 @@ export async function loadBatchDocument(admin: SupabaseClient, orgId: string, ba
       community: d?.community ?? null,
       customerPo: i.customer_po?.trim() || null,
       amountCents: i.total_cents,
-      paidCents: invoicePaidCents(i, applied.get(i.id) ?? 0),
+      paidCents: owed.get(i.id)?.paidCents ?? 0,
     }
   })
   const t = batchTotals(lines)
@@ -386,12 +385,13 @@ export async function loadBatchSummaries(admin: SupabaseClient, orgId: string, o
   if (error) return []
   const batches = asRows<BatchRow>(data)
   if (batches.length === 0) return []
-  const { data: inv } = await db.from('job_invoices').select('id, batch_id, total_cents, paid_outside_cents').in('batch_id', batches.map((b) => b.id)).neq('status', 'void')
-  const members = asRows<{ id: string; batch_id: string; total_cents: number; paid_outside_cents?: number | null }>(inv)
-  const applied = await loadAppliedCents(admin, members.map((m) => m.id))
+  const { data: inv } = await db.from('job_invoices').select('*').in('batch_id', batches.map((b) => b.id)).neq('status', 'void')
+  const members = asRows<OwedInvoiceRow & { batch_id: string }>(inv)
+  // THE balance rule (lib/invoice-balance.ts), the same answer as the master invoice document.
+  const owed = await loadInvoiceOwed(admin, orgId, members)
   return batches.map((b) => {
     const mine = members.filter((m) => m.batch_id === b.id)
-    const t = batchTotals(mine.map((m) => ({ amountCents: m.total_cents, paidCents: invoicePaidCents(m as never, applied.get(m.id) ?? 0) })))
+    const t = batchTotals(mine.map((m) => ({ amountCents: m.total_cents, paidCents: owed.get(m.id)?.paidCents ?? 0 })))
     return { id: b.id, number: b.batch_number, customerId: b.customer_id, createdAt: b.created_at, sentAt: b.sent_at, jobCount: mine.length, ...t }
   })
 }

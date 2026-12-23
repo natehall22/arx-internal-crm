@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export type OrderFormContractRow = {
   id: string
@@ -74,7 +75,7 @@ export async function ensureProductionJobForContract(
       job_type: jobType,
       address_text: contract.project_address || '',
       salesperson_id: salespersonId,
-      sale_date: new Date().toISOString().split('T')[0],
+      sale_date: await orgTodayYmd(supabase, orgId),
       sale_amount: contract.project_cost || null,
       deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
       created_by: actorUserId,

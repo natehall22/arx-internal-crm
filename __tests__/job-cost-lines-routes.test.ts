@@ -73,6 +73,7 @@ describe('POST cost-lines', () => {
     const sb = fakeSupabase({
       production_jobs: [{ data: { id: 'job-1', org_id: 'org-1' } }],
       vendors: [{ data: [] }, { data: { id: 'v1' } }],
+      orgs: [{ data: { timezone: 'America/New_York' } }],
       job_cost_lines: [{ data: { id: 'new' } }],
     })
     mockClient.mockReturnValue(sb)
@@ -95,6 +96,7 @@ describe('POST cost-lines', () => {
   it('stores a return as a negative amount, and rejects a raw negative', async () => {
     const sb = fakeSupabase({
       production_jobs: [{ data: { id: 'job-1' } }, { data: { id: 'job-1' } }],
+      orgs: [{ data: { timezone: 'America/New_York' } }],
       job_cost_lines: [{ data: { id: 'new' } }],
     })
     mockClient.mockReturnValue(sb)
