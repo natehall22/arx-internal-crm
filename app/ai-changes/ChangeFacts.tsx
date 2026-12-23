@@ -6,7 +6,7 @@ export function ChangeFacts({ lines, warnings, tight = false }: { lines: Array<{
     <>
       <dl className={tight ? 'flex flex-wrap gap-x-4 gap-y-1' : 'grid gap-3 sm:grid-cols-2'}>
         {lines.map((l, i) => (
-          <div key={i} className={tight ? 'min-w-0 max-w-full text-ui-sm' : 'min-w-0 rounded-xl bg-surface-subtle px-4 py-3'}>
+          <div key={i} className={tight ? 'min-w-0 max-w-full text-ui-sm' : 'min-w-0 rounded-ui bg-surface-subtle px-4 py-3'}>
             <dt className={tight ? 'inline text-ink-muted' : 'text-ui-sm text-ink-muted'}>{l.label}{tight ? ': ' : ''}</dt>
             <dd className={tight ? 'inline whitespace-pre-wrap break-words font-medium text-ink' : 'mt-1 whitespace-pre-wrap break-words text-ui-base font-medium text-ink'}>{l.value}</dd>
           </div>
@@ -25,7 +25,7 @@ export function ChangeFacts({ lines, warnings, tight = false }: { lines: Array<{
 /** A problem and what to do about it (the spec's Callout, until the kit has one). */
 export function Problem({ children }: { children: React.ReactNode }) {
   return (
-    <div role="alert" className="flex gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-ui-base font-medium text-ink">
+    <div role="alert" className="flex gap-3 rounded-ui border border-red-300 bg-red-50 p-4 text-ui-base font-medium text-ink">
       <TriangleAlert aria-hidden strokeWidth={1.75} className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
       <p>{children}</p>
     </div>
