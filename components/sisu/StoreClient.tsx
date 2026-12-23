@@ -245,7 +245,7 @@ function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string 
         </p>
         <div className="mt-auto pt-1">
           {it.myOpen ? (
-            <a href="#activity" className={`${slotChip} py-1 text-sm leading-tight`}>{it.myOpen === 'approved' ? 'Approved · on its way' : 'Requested · waiting'}</a>
+            <a href="#activity" className={`${slotChip} whitespace-nowrap`}>{it.myOpen === 'approved' ? 'Approved' : 'Requested'}</a>
           ) : out ? (
             <p className={slotChip}>Out of stock</p>
           ) : short === 0 ? (

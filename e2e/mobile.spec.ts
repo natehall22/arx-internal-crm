@@ -710,7 +710,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'no-dollars', run: async (p) => { const t = await p.locator('main, body').first().innerText(); if (/\$\d/.test(t)) throw new Error('a rep board must never show dollars') } }] },
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
-  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requested · waiting', mock: prizeStoreMock,
+  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requested', mock: prizeStoreMock,
     states: [{ name: 'request-confirm', run: async (p) => { await p.getByRole('button', { name: 'Request', exact: true }).first().click(); await p.waitForSelector('text=Request Coffee gift card? >> visible=true'); await p.waitForSelector('text=440 → 40 to spend after this >> visible=true')
       // Focus starts on Cancel, so Enter never spends points.
       if ((await p.evaluate(() => document.activeElement?.textContent)) !== 'Cancel') throw new Error('the request sheet must open with focus on Cancel') } }] },
