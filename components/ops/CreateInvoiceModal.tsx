@@ -114,7 +114,7 @@ export default function CreateInvoiceModal({
         )}
 
         {billAgain && (
-          <div className="mb-4 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+          <div className="mb-4 space-y-3 rounded-ui border border-amber-300 bg-amber-50 p-3">
             <p className="text-sm text-gray-900">
               Only bill again if the customer really owes more (for example extra work not on the contract). Otherwise void the extra invoice instead.
             </p>

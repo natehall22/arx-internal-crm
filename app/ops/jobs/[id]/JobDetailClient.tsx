@@ -2039,7 +2039,7 @@ export default function JobDetailClient({
                 </div>
               </fieldset>
               {cancelOpenInvoices && cancelOpenInvoices.length > 0 && (
-                <label className="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-[#2c2c2a]">
+                <label className="mt-4 flex items-start gap-3 rounded-ui border border-gray-200 p-3 text-sm text-[#2c2c2a]">
                   <Checkbox checked={cancelVoidInvoices} onChange={(e) => setCancelVoidInvoices(e.target.checked)} />
                   <span>
                     Also void {cancelOpenInvoices.length === 1 ? 'its open invoice' : `its ${cancelOpenInvoices.length} open invoices`} ({cancelOpenInvoices.join(', ')}) so the customer gets no reminders. Any with money on it stays open.
