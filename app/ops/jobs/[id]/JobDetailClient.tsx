@@ -40,7 +40,7 @@ import JobLaborCard from '@/components/ops/JobLaborCard'
 import LotJobCard from '@/components/ops/LotJobCard'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import { LOT_STAGE_LABELS, LOT_STAGE_STEPS } from '@/lib/lot-stage'
-import SoldScopeCard from '@/components/ops/SoldScopeCard'
+import SoldScopeCard, { type SoldProposalMeta } from '@/components/ops/SoldScopeCard'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
@@ -170,6 +170,8 @@ interface Job {
   installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
+  /** Sold scope card extras read with the job (total null without job financials). */
+  sold_proposal_meta?: SoldProposalMeta | null
   /** This job gets the computed roof list (`loadJobRoofWork`). */
   roof_work?: boolean
 }
@@ -1034,6 +1036,7 @@ export default function JobDetailClient({
           opportunity_id: job.opportunity_id,
           roof_report: job.roof_report,
           sold_scope: job.sold_scope,
+          sold_proposal_meta: job.sold_proposal_meta,
           roof_work: job.roof_work,
         }
         setJob(transformedJob)
@@ -2109,6 +2112,7 @@ export default function JobDetailClient({
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
               <SoldScopeCard
                 scope={job.sold_scope ?? null}
+                proposalMeta={job.sold_proposal_meta ?? null}
                 jobId={job.id}
                 orgId={job.org_id}
                 showJobPacketButton={true}

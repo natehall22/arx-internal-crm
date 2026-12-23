@@ -305,8 +305,6 @@ function ProposalBuilder() {
   const [selectedAdderCategory, setSelectedAdderCategory] = useState<string>('all')
   const [showAddItem, setShowAddItem] = useState(false)
   const [userRole, setUserRole] = useState<string>('')
-  const [templates, setTemplates] = useState<any[]>([])
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('')
   const [roofingTypes, setRoofingTypes] = useState<RoofingType[]>([])
   const [selectedRoofingType, setSelectedRoofingType] = useState<RoofingType | null>(null)
   const [isTearOff, setIsTearOff] = useState<boolean | null>(null)
@@ -448,7 +446,6 @@ function ProposalBuilder() {
         if (t) setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => (data.servicePlanTemplates || []).some((x: { id: string; package?: unknown }) => x.id === id && x.package), packageQuoteLine(t, Number(start.price) || (t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0), start.start, crypto.randomUUID()) as LineItem)))
       }
       setPriceListId(data.priceListId ?? null)
-      setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])
       setFinancingProgramsList(data.financingPrograms || [])
       setQuoteMargin(data.quoteMargin ?? null)
@@ -461,21 +458,6 @@ function ProposalBuilder() {
         setSelectedRoofingType(defaultType)
         setForm(prev => ({ ...prev, roofing_type_id: defaultType.id }))
         console.log('Default roofing type loaded:', defaultType.name, 'price_per_square:', defaultType.price_per_square)
-      }
-
-      // Apply template defaults
-      if (data.templates?.length) {
-        const defaultTemplate = data.templates.find((t: any) => t.is_default) || data.templates[0]
-        setSelectedTemplate(defaultTemplate.id)
-        if (defaultTemplate.default_scope_of_work) {
-          setForm(prev => ({ ...prev, scope_of_work: defaultTemplate.default_scope_of_work }))
-        }
-        if (defaultTemplate.default_warranty_info) {
-          setForm(prev => ({ ...prev, warranty_info: defaultTemplate.default_warranty_info }))
-        }
-        if (defaultTemplate.accent_color) {
-          setForm(prev => ({ ...prev, accent_color: defaultTemplate.accent_color }))
-        }
       }
 
       // Apply opportunity data (skip overwriting customer when loading an existing proposal for edit)

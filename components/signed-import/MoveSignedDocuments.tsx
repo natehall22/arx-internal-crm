@@ -13,7 +13,7 @@ import { decodeCsvBytes } from '@/lib/csv'
 import { formatDate } from '@/lib/format'
 import { DEFAULT_ZIP_LIMITS, MAX_CSV_BYTES, MAX_PDF_BYTES, REGISTER_BATCH, SIGNED_IMPORT_SOURCE_LABELS, SIGNED_IMPORT_SOURCES, signedOutsideLabel } from '@/lib/signed-import/files'
 import { blobChunks, readZip, ZipLimitError } from '@/lib/signed-import/zip'
-import { createClientBrowser } from '@/lib/supabase/client'
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 type Run = { id: string; status: 'draft' | 'importing' | 'done' | 'undoing' | 'undone' | 'discarded'; created_at: string }
 type Candidate = { id: string; name: string }
@@ -110,7 +110,6 @@ export default function MoveSignedDocuments() {
     let buffer: Upload[] = []
     let bufferBytes = 0
     let seen = 0
-    const uploadClient = createClientBrowser()
 
     async function flush() {
       if (!buffer.length) return
@@ -130,7 +129,7 @@ export default function MoveSignedDocuments() {
           if (!r) continue
           if (r.state === 'refused') notes.push(`${part[n].name}: ${r.reason}`)
           if (r.state !== 'upload' || !r.itemId) continue
-          const { error } = await uploadClient.storage.from(String(r.bucket)).uploadToSignedUrl(String(r.storagePath), String(r.token), new Blob([part[n].bytes as unknown as BlobPart], { type: 'application/pdf' }), { contentType: 'application/pdf' })
+          const { error } = await uploadToSignedUrl(String(r.bucket), String(r.storagePath), String(r.token), new Blob([part[n].bytes as unknown as BlobPart], { type: 'application/pdf' }), { contentType: 'application/pdf' })
           // A retry after a cut-off finds the file already there: that is fine, confirm re-checks the bytes.
           if (error && !/exist/i.test(error.message)) notes.push(`${part[n].name}: could not upload (${error.message})`)
           else toConfirm.push(r.itemId)

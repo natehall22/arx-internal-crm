@@ -123,12 +123,13 @@ export async function GET(request: NextRequest) {
     let feedbackMap: Record<string, any> = {}
     
     if (appointmentIds.length > 0) {
-      const { data: statusUpdates } = await adminClient
+      const { data: statusUpdates, error: statusError } = await adminClient
         // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
         .from('inspection_status_updates')
-        .select('appointment_id, outcome, notes, setter_feedback, completed_at')
+        .select('appointment_id, outcome, notes, setter_feedback, completed_at:created_at')
         .in('appointment_id', appointmentIds)
-        .order('completed_at', { ascending: false })
+        .order('created_at', { ascending: false })
+      if (statusError) throw new Error(`appointment feedback: ${statusError.message}`)
       
       // Get the most recent feedback for each appointment
       statusUpdates?.forEach(update => {

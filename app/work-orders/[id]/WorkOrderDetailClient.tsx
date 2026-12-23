@@ -6,7 +6,6 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
-import { createClientBrowser } from '@/lib/supabase/client'
 import PhoneLink from '@/components/PhoneLink'
 import { toast } from '@/components/ui/toast'
 
@@ -88,8 +87,6 @@ interface WorkOrderDetailClientProps {
   initialWorkOrder: WorkOrder
   initialComments: Comment[]
   initialStatusHistory: StatusHistory[]
-  userId: string
-  orgId: string
   userRole: string
 }
 
@@ -97,8 +94,6 @@ export default function WorkOrderDetailClient({
   initialWorkOrder,
   initialComments,
   initialStatusHistory,
-  userId,
-  orgId,
 }: WorkOrderDetailClientProps) {
   const w = useSubWords()
   const router = useRouter()
@@ -109,75 +104,54 @@ export default function WorkOrderDetailClient({
   const [isInternal, setIsInternal] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const supabase = createClientBrowser()
-
+  // Both actions run on the server (PATCH /api/work-orders/[id], POST /api/work-orders/[id]/comments): job-board gate,
+  // this company's work order only. The browser holds no database session.
   const updateStatus = async (newStatus: string) => {
+    if (saving) return
     setSaving(true)
-
-    const updates: any = { status: newStatus }
-    if (newStatus === 'completed') {
-      updates.completed_at = new Date().toISOString()
-      updates.completed_by = userId
-    }
-
-    // Ask for the row back: a policy that refuses the change updates zero rows WITHOUT an error, and the status history must
-    // never record a change that did not happen.
-    const { data: changed, error } = await supabase
-      .from('work_orders')
-      .update(updates)
-      .eq('id', workOrder.id)
-      .select('id')
-
-    if (!error && (!changed || changed.length === 0)) {
-      setSaving(false)
-      toast.error('Could not change this work order. You may not have access to change it.')
-      return
-    }
-
-    if (!error) {
-      await supabase.from('work_order_status_history').insert({
-        work_order_id: workOrder.id,
-        old_status: workOrder.status,
-        new_status: newStatus,
-        changed_by: userId,
+    try {
+      const res = await fetch(`/api/work-orders/${workOrder.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, expected: workOrder.status }),
       })
-
-      setWorkOrder(prev => ({ ...prev, status: newStatus }))
-      
-      const { data: historyData } = await supabase
-        .from('work_order_status_history')
-        .select(`*, changed_by_user:users(full_name)`)
-        .eq('work_order_id', workOrder.id)
-        .order('created_at', { ascending: false })
-      
-      if (historyData) setStatusHistory(historyData)
-    } else {
-      toast.error('Could not change this work order.')
+      const body = (await res.json().catch(() => ({}))) as { status?: string; history?: StatusHistory[]; error?: string }
+      if (!res.ok) {
+        toast.error(body.error || 'Could not change this work order.')
+        if (res.status === 409) router.refresh()
+        return
+      }
+      setWorkOrder((prev) => ({ ...prev, status: body.status ?? newStatus }))
+      if (Array.isArray(body.history)) setStatusHistory(body.history)
+    } catch {
+      toast.error('Could not change this work order. Check your connection and try again.')
+    } finally {
+      setSaving(false)
     }
-
-    setSaving(false)
   }
 
   const addComment = async () => {
-    if (!newComment.trim()) return
-
+    if (!newComment.trim() || saving) return
     setSaving(true)
-
-    const { error, data } = await supabase.from('work_order_comments').insert({
-      org_id: orgId,
-      work_order_id: workOrder.id,
-      user_id: userId,
-      comment: newComment,
-      is_internal: isInternal,
-    }).select(`*, user:users(full_name), sub:sub_contractors(company_name)`).single()
-
-    if (!error && data) {
-      setComments(prev => [...prev, data])
+    try {
+      const res = await fetch(`/api/work-orders/${workOrder.id}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: newComment, is_internal: isInternal }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { comment?: Comment; error?: string }
+      if (!res.ok || !body.comment) {
+        toast.error(body.error || 'Could not save the comment.')
+        return
+      }
+      setComments((prev) => [...prev, body.comment as Comment])
       setNewComment('')
       setIsInternal(false)
+    } catch {
+      toast.error('Could not save the comment. Check your connection and try again.')
+    } finally {
+      setSaving(false)
     }
-
-    setSaving(false)
   }
 
   const priority = priorityLabels[workOrder.priority] || priorityLabels.normal
