@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import type { Notification } from '@/lib/types/database'
+import { refreshNotifications } from '@/hooks/useRealtimeUpdates'
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([])
@@ -41,6 +42,7 @@ export default function NotificationsPage() {
         body: JSON.stringify(ids ? { notification_ids: ids } : { mark_all: true }),
       })
       fetchNotifications()
+      refreshNotifications()
     } catch (error) {
       console.error('Failed to mark as read:', error)
     }
