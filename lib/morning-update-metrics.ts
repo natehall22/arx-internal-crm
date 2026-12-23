@@ -14,6 +14,7 @@ import {
   shareOfMonthGoalPct,
 } from '@/lib/morning-update-windows'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
+import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 
 const TIMEZONE = EASTERN_TZ
 const PAGE_SIZE = 1000
@@ -109,11 +110,11 @@ type SignedContractRow = {
   id: string
   opportunity_id: string | null
   project_cost: number | string | null
-  /** `rpt_sales.agreement_type` ('soft_wash' = a door soft wash sale). Optional for rows built by hand. */
+  /** `rpt_sales.agreement_type` ('soft_wash' = a door soft wash sale, 'change_order' = a signed change order: dollars only). Optional for rows built by hand. */
   agreement_type?: string | null
 }
 
-/** Sales in a window from `rpt_sales`, the ONE definition (signed agreements + door soft wash sales). */
+/** Sales in a window from `rpt_sales`, the ONE definition (signed agreements + door soft wash sales + signed change orders as dollars). */
 export async function fetchSignedContractsInPeriod(
   supabase: SupabaseClient,
   orgId: string,
@@ -149,12 +150,12 @@ export function summarizeSignedContracts(rows: SignedContractRow[]): { salesCoun
   let revenue = 0
 
   for (const row of rows) {
+    // Sold dollars include signed change orders (their signed delta, on the day signed); a change order is never a sale.
+    revenue += Number(row.project_cost || 0)
+    if (isChangeOrderSaleRow(row)) continue
     // Each sale once (a split deal's two agreements = one sale; a soft wash = its own sale): the boards' key.
     const key = saleKeyOf({ contract_id: row.id, opportunity_id: row.opportunity_id, agreement_type: row.agreement_type }) ?? row.id
-    if (!seen.has(key)) {
-      seen.add(key)
-    }
-    revenue += Number(row.project_cost || 0)
+    seen.add(key)
   }
 
   return { salesCount: seen.size, revenue }

@@ -26,6 +26,9 @@ const FREE_LEASES: Record<string, () => unknown> = {
   time_cost_unlock: () => null,
 }
 
+/** Views added by migrations not applied yet (unseeded = missing, like production before the migration). */
+const PENDING_VIEWS: readonly string[] = ['rpt_signed_change_orders']
+
 export function createFakeDb(
   seed: Record<string, Row[]>,
   opts: {
@@ -85,7 +88,10 @@ export function createFakeDb(
 
   // `see` limits which rows a client can read or change (e.g. an emulated row-level-security view, see `viewClient`).
   function builder(table: string, see?: (table: string, r: Row) => boolean) {
-    let rows = (tables[table] ??= [])
+    // A view a pending migration adds answers "relation does not exist" (42P01) unless the test seeds it, as production does
+    // before the migration; readers with a fallback then take it (e.g. the commission base reading job_change_orders).
+    const pendingView = PENDING_VIEWS.includes(table) && !(table in tables)
+    let rows = pendingView ? [] : (tables[table] ??= [])
     let filters: Array<(r: Row) => boolean> = see ? [(r) => see(table, r)] : []
     let op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select'
     let payload: Row[] = []
@@ -134,6 +140,7 @@ export function createFakeDb(
     const run = () => {
       // Read the table when the statement runs, not when it was built: a delete that ran in between is seen.
       rows = tables[table] ??= []
+      if (pendingView && op === 'select') return { data: null, error: { message: `relation "public.${table}" does not exist`, code: '42P01' }, count: null }
       let data: Row[]
       if (op === 'insert') {
         // Postgres refuses an insert whose id already exists (duplicate key), it never overwrites.

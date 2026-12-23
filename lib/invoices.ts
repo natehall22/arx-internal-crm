@@ -389,7 +389,7 @@ export async function createDepositInvoiceV2(
       invoice_kind: 'deposit',
       subtotal_cents: invoiceAmountCents,
       total_cents: invoiceAmountCents,
-      issued_at: new Date().toISOString().split('T')[0],
+      issued_at: (await issueDatesFor(supabase, { job_id: jobId, invoice_kind: 'deposit' })).issuedAt,
       public_note: 'Remaining balance due at installation.',
     })
     .select()
@@ -831,16 +831,23 @@ export async function issueDatesFor(
 ): Promise<{ issuedAt: string; dueAt: string }> {
   const now = new Date()
   const orgId = (invoice.org_id as string | null) ?? (await orgIdOfInvoice(supabase, invoice))
-  const today = orgId ? ymdInZone(now, await loadOrgTimeZone(supabase, orgId)) : now.toISOString().slice(0, 10)
+  // No company → no calendar to date it by; refuse rather than guess another company's day.
+  if (!orgId) throw new Error('Invoice has no company: cannot date it')
+  const today = ymdInZone(now, await loadOrgTimeZone(supabase, orgId))
   if (invoice.due_at) return { issuedAt: today, dueAt: String(invoice.due_at).slice(0, 10) }
-  if (!orgId || invoice.invoice_kind === 'deposit') return { issuedAt: today, dueAt: today }
+  if (invoice.invoice_kind === 'deposit') return { issuedAt: today, dueAt: today }
   const customerId = (invoice.customer_id as string | null) ?? (await customerIdOfJob(supabase, orgId, invoice.job_id ?? null))
   return { issuedAt: today, dueAt: dueDayFor(today, await loadPaymentTerms(supabase, orgId, customerId)) }
 }
 
-/** The company of an invoice read before its org_id column exists: through its job (null when it has none). */
-async function orgIdOfInvoice(supabase: SupabaseClient, invoice: { job_id?: string | null }): Promise<string | null> {
-  if (!invoice.job_id) return null
+/** The company of an invoice read before its org_id column exists: through its job, else its customer (null when neither). */
+async function orgIdOfInvoice(supabase: SupabaseClient, invoice: { job_id?: string | null; customer_id?: string | null }): Promise<string | null> {
+  if (!invoice.job_id) {
+    if (!invoice.customer_id) return null
+    // org-scope-ok: reads the company OFF the invoice's own customer, to scope what follows
+    const { data } = await supabase.from('customers').select('org_id').eq('id', invoice.customer_id).maybeSingle()
+    return (data as { org_id?: string | null } | null)?.org_id ?? null
+  }
   // org-scope-ok: reads the company OFF the invoice's own job, to scope what follows
   const { data } = await supabase.from('production_jobs').select('org_id').eq('id', invoice.job_id).maybeSingle()
   return (data as { org_id?: string | null } | null)?.org_id ?? null

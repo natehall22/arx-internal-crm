@@ -1,11 +1,13 @@
 import { fromZonedTime } from 'date-fns-tz'
 
+import { todayYmd } from '@/lib/timezone'
+
 /** IANA zone used for lead/calendar labels like "Inspection scheduled for (ET)" */
 export const EASTERN_TZ = 'America/New_York'
 
 /** Calendar date YYYY-MM-DD in Eastern Time (matches rep /sisu goal lookups). */
 export function getEasternTodayIso(timeZone = EASTERN_TZ): string {
-  return new Date().toLocaleDateString('en-CA', { timeZone })
+  return todayYmd(timeZone)
 }
 
 /** Calendar date YYYY-MM-DD in Eastern Time for a UTC instant (timestamptz column). */

@@ -26,6 +26,8 @@ const PENDING = {
   schedule_notices: 'migration 202612230200 is waiting for the owner; lib/schedule-notices.ts answers not ready and writers use the old invite emails',
   schedule_sends: 'migration 202612230200 is waiting for the owner; recordSend logs and carries on without it',
   schedule_calendar_pending: 'migration 202612230200 is waiting for the owner; only used once schedule_notices exists (lib/schedule-calendar-batch.ts)',
+  rpt_signed_change_orders: 'migration 202612220700 (Sold includes change orders) is waiting for the owner; lib/job-commission-base.ts falls back to job_change_orders',
+  'rpt_sales.is_change_order': 'migration 202612220700 is waiting for the owner; lib/reporting/catalog.ts marks the column pendingMigration and the runner re-reads without it',
 }
 
 const columns = new Map(Object.entries(S.tables).map(([t, c]) => [t, new Set(c)]))

@@ -770,7 +770,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'email-blasts':
       return <EmailBlastsPage />
     case 'contract-signing':
-      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND)} />
+      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
     case 'signer-flow':
       return (
         <SignerFlow

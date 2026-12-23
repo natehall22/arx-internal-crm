@@ -22,8 +22,10 @@
  * into a system line described exactly `Lender / dealer fee`. The summary leaves that line out
  * of `total` so callers add `dealer_fee_amount` once via `jobDirectCost` — never twice.
  */
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { roundMoney } from '@/lib/money'
 import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 /** Exact description of the system line mirrored from `production_jobs.dealer_fee_amount`. */
 export const DEALER_FEE_COST_LINE_DESCRIPTION = 'Lender / dealer fee'
@@ -429,7 +431,7 @@ export async function addJobCostLine(
       amount: signedCostAmount(args.amount, args.credit === true),
       cost_type: args.costType,
       status: 'active',
-      incurred_on: args.incurredOn ?? new Date().toISOString().slice(0, 10),
+      incurred_on: args.incurredOn ?? (await orgTodayYmd(client as unknown as SupabaseClient, args.orgId)),
       created_by: args.userId,
       ...(args.purchaseOrderBillId ? { purchase_order_bill_id: args.purchaseOrderBillId } : {}),
       ...(args.costCode ? { cost_code: args.costCode } : {}),

@@ -210,6 +210,28 @@ export function ymdInZone(d: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
 }
 
+/**
+ * TODAY as a business date (YYYY-MM-DD) on the company's clock. Never `new Date().toISOString().slice(0, 10)`: that is the UTC day,
+ * which is already tomorrow every evening in the US. Server code with an org id uses `orgTodayYmd` (lib/project-tools/org-today.ts);
+ * a client screen passes `useOrgTimeZone()`. The zone is required: no silent Eastern default. Client-safe. Guarded by __tests__/business-dates-guard.test.ts.
+ */
+export function todayYmd(timeZone: string, now: Date = new Date()): string {
+  return ymdInZone(now, timeZone)
+}
+
+/**
+ * A stored value as a Date on the right calendar day. A date-only `YYYY-MM-DD` is LOCAL noon (`new Date('2026-12-24')` is UTC
+ * midnight, which reads as the 23rd in the US); anything else is an instant and parses as usual. To PRINT one, use lib/format.
+ */
+export function parseDateValue(v: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v)
+}
+
+/** YYYY-MM-DD of a Date built from calendar parts (`new Date(y, m, d)`, a picker's local day). Not for instants: use ymdInZone. */
+export function ymdOfLocalDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 /** The hour (0–23) of an instant in a zone. DST-safe (Intl). THE one copy (moved from lib/customer-messages.ts, which re-exports it). Client-safe. */
 export function hourInZone(now: Date, timeZone: string): number {
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now))

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-metrics'
 import { doorRepeatMinutes, loadBoardDoors, type DoorTimeBasis } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
@@ -43,9 +44,13 @@ const s = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 /** `rpt_sales.agreement_type` of a door soft wash sale (migration 202612210100). */
 export const SOFT_WASH_SALE_TYPE = 'soft_wash'
 const isSoftWashSaleRow = (r: Row): boolean => r.agreement_type === SOFT_WASH_SALE_TYPE
-/** What makes an `rpt_sales` row one sale: the approval for a soft wash, else the opportunity (falling back to the agreement). */
+/**
+ * What makes an `rpt_sales` row one sale: the approval for a soft wash, else the opportunity (falling back to the agreement).
+ * A signed change order's row (`isChangeOrderSaleRow`) is never a sale: null, so every count skips it (it adds dollars only).
+ */
 const SOFT_WASH_KEY_PREFIX = 'soft_wash:'
 export function saleKeyOf(r: Row): string | null {
+  if (isChangeOrderSaleRow(r)) return null
   if (isSoftWashSaleRow(r)) {
     const id = s(r.contract_id)
     return id ? `${SOFT_WASH_KEY_PREFIX}${id}` : null

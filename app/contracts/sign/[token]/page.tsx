@@ -5,6 +5,7 @@ import { customerSignedDocPath } from '@/lib/files/files-object'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import { noticeOfCancellation } from '@/lib/contracts/terms'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { ensureEnvelope } from '@/lib/signing/envelope'
@@ -126,7 +127,7 @@ export default async function ContractSigningPage({
   }
 
   // Shown as if signed now — the PDF computes the same notice from the signing time.
-  const cancellationNotice = noticeOfCancellation(new Date().toISOString(), brand)
+  const cancellationNotice = noticeOfCancellation(new Date().toISOString(), brand, await loadOrgTimeZone(supabase, contract.org_id))
 
   // The page gets the contract, never the stored token columns (hash, encrypted copy, old plaintext).
   const { signing_token: _t, signing_token_hash: _h, signing_token_enc: _e, ...contractForPage } = contract

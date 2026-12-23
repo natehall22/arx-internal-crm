@@ -18,6 +18,9 @@ import type {
 import { isHeatMetric } from '@/lib/sisu-heat-input'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -143,9 +146,9 @@ interface BadgeFormState {
 
 // ─── defaults ────────────────────────────────────────────────────────────────
 
-function defaultHeatForm(canSetMoney = true): HeatFormState {
-  const today = new Date().toISOString().split('T')[0]
-  const oneWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
+function defaultHeatForm(timeZone: string, canSetMoney = true): HeatFormState {
+  const today = todayYmd(timeZone)
+  const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
   return {
     name: '',
     description: '',
@@ -162,9 +165,9 @@ function defaultHeatForm(canSetMoney = true): HeatFormState {
   }
 }
 
-function defaultCycleForm(): CycleFormState {
-  const today = new Date().toISOString().split('T')[0]
-  const oneWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
+function defaultCycleForm(timeZone: string): CycleFormState {
+  const today = todayYmd(timeZone)
+  const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
   return {
     cadence: 'weekly',
     label: '',
@@ -540,6 +543,7 @@ interface Props {
 }
 
 export default function AdminIncentivesClient({ currentUserId, initialTab = 'heats' }: Props) {
+  const timeZone = useOrgTimeZone()
   const router = useRouter()
   const pathname = usePathname()
   const [activeTab, setActiveTab] = useState<'heats' | 'cycles' | 'badges'>(initialTab)
@@ -575,12 +579,12 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const [showHeatModal, setShowHeatModal] = useState(false)
   const [heatStep, setHeatStep] = useState(1)
   const [editingHeat, setEditingHeat] = useState<Heat | null>(null)
-  const [heatForm, setHeatForm] = useState<HeatFormState>(defaultHeatForm())
+  const [heatForm, setHeatForm] = useState<HeatFormState>(defaultHeatForm(timeZone))
   const [heatSaving, setHeatSaving] = useState(false)
 
   // cycle modal
   const [showCycleModal, setShowCycleModal] = useState(false)
-  const [cycleForm, setCycleForm] = useState<CycleFormState>(defaultCycleForm())
+  const [cycleForm, setCycleForm] = useState<CycleFormState>(defaultCycleForm(timeZone))
   const [cycleSaving, setCycleSaving] = useState(false)
 
   // lock payout modal
@@ -643,7 +647,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
 
   const openNewHeat = () => {
     setEditingHeat(null)
-    setHeatForm(defaultHeatForm(canSetMoneyReward))
+    setHeatForm(defaultHeatForm(timeZone, canSetMoneyReward))
     setHeatStep(1)
     setShowHeatModal(true)
   }
@@ -732,7 +736,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       }
       setShowHeatModal(false)
       setEditingHeat(null)
-      setHeatForm(defaultHeatForm())
+      setHeatForm(defaultHeatForm(timeZone))
       loadAll()
     } catch {
       toast.error('Failed to save Heat')
@@ -762,7 +766,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   // ── Cycle actions ──────────────────────────────────────────────────────────
 
   const openNewCycle = () => {
-    setCycleForm(defaultCycleForm())
+    setCycleForm(defaultCycleForm(timeZone))
     setShowCycleModal(true)
   }
 
@@ -789,7 +793,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
         return
       }
       setShowCycleModal(false)
-      setCycleForm(defaultCycleForm())
+      setCycleForm(defaultCycleForm(timeZone))
       loadAll()
     } catch {
       toast.error('Failed to save cycle')

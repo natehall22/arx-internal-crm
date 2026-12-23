@@ -21,6 +21,7 @@ import {
   REPAIR_TERMS,
   type CancellationNotice,
 } from '@/lib/contracts/terms'
+import { formatDate } from '@/lib/format'
 
 interface Contract {
   id: string
@@ -335,7 +336,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 {!isContingency && contract.est_completion_date && (
                   <div>
                     <span className="text-gray-700">Est. Completion Date:</span>
-                    <span className="ml-2 font-medium text-black">{new Date(contract.est_completion_date).toLocaleDateString()}</span>
+                    <span className="ml-2 font-medium text-black">{formatDate(contract.est_completion_date)}</span>
                   </div>
                 )}
                 {!isContingency && contract.exclusions && (

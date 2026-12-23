@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -38,6 +38,8 @@ import {
 import { primaryCompPlanRowActions } from '@/lib/comp-plan-assignment-admin'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
 
 interface VolumeTier {
   min_volume: number
@@ -236,6 +238,7 @@ function isEffectiveOnDate(
 }
 
 export default function CompPlansPage({ original = false }: { original?: boolean }) {
+  const timeZone = useOrgTimeZone()
   const orgFeatures = useOrgFeatures()
   // No door knocking = no setters: one Salesperson lane. Plain words for what a plan is for.
   const setterLane = orgFeatures.canvassing
@@ -304,15 +307,8 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     change_reason: '',
   })
 
-  const easternToday = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-  const tomorrowDate = new Date(`${easternToday}T12:00:00.000Z`)
-  tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1)
-  const tomorrowEastern = tomorrowDate.toISOString().slice(0, 10)
+  const easternToday = todayYmd(timeZone)
+  const tomorrowEastern = addDaysYmd(easternToday, 1)
   const [overlayForm, setOverlayForm] = useState({
     user_id: '',
     comp_plan_id: '',
