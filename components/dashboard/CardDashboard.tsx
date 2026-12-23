@@ -8,7 +8,6 @@ import type { HomeShortcut } from '@/lib/home-shortcuts'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
 import { SHORT_LABELS, TODAY_CARD_HREF } from '@/lib/today-cards'
 import { foldEmptyCards, formatCardValue, splitPlainNumbers, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
-import type { UiTone } from '@/lib/company-look'
 import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
 
 /**
@@ -19,10 +18,10 @@ import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
 /** What a brand-new company sees instead of rows of zeros: the next steps, not numbers. */
 function EmptyStart() {
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 sm:p-6" data-empty-start>
-      <h2 className="text-lg font-semibold text-gray-900">Nothing to report yet — let’s get you started</h2>
-      <p className="text-gray-800 mt-1">Your numbers show up here as soon as there is work to count. The quickest way to get there:</p>
-      <ol className="list-decimal pl-5 mt-3 space-y-1 text-gray-900">
+    <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-5 sm:p-6" data-empty-start>
+      <h2 className="text-lg font-semibold text-ink">Nothing to report yet — let’s get you started</h2>
+      <p className="text-ink mt-1">Your numbers show up here as soon as there is work to count. The quickest way to get there:</p>
+      <ol className="list-decimal pl-5 mt-3 space-y-1 text-ink">
         <li>Finish setup (logo, price book, your first customer).</li>
         <li>Add a customer and a quote or a plan.</li>
         <li>Schedule the first visit or job.</li>
@@ -55,13 +54,11 @@ export function tickerTile(t: TileData): StatTile {
   }
 }
 
-export default function CardDashboard({ cards, canEdit, emptyStart = false, tone = 'plain', filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, editor = null, shortcuts = [] }: {
+export default function CardDashboard({ cards, canEdit, emptyStart = false, filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, editor = null, shortcuts = [] }: {
   firstName: string
   cards: CardData[]
   canEdit: boolean
   emptyStart?: boolean
-  /** The company's look (lib/company-look.ts). */
-  tone?: UiTone
   /** The page filters (URL), the company's divisions (its trades) and what the dates cover. */
   filters?: DashboardFilters
   divisions?: Array<{ slug: string; label: string }>
@@ -89,13 +86,13 @@ export default function CardDashboard({ cards, canEdit, emptyStart = false, tone
       {emptyStart ? (
         <EmptyStart />
       ) : cards.length === 0 ? (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 text-gray-800">
+        <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-6 text-ink">
           There are no dashboard cards for your role yet.{canEdit ? ' Tap Customize dashboard to add some.' : ''}
         </div>
       ) : (
         <>
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
-          {rest.length > 0 ? <div className="mb-4 sm:mb-6"><CardGrid cards={rest} tone={tone} /></div> : null}
+          {rest.length > 0 ? <div className="mb-4 sm:mb-6"><CardGrid cards={rest} /></div> : null}
           <MoreNumbers numbers={numbers} empty={empty} />
         </>
       )}

@@ -3,7 +3,8 @@
 import Link from 'next/link'
 import { useRef, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Segmented } from '@/components/ui/segmented'
 import { cn } from '@/lib/cn'
 import {
   PERF_METRICS,
@@ -79,19 +80,15 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
   const empty = !!s && !view?.truncated && s.total === 0 && s.actual.every((v) => !v)
 
   return (
-    <section aria-label={data.label} className="rounded-ui border border-surface-line bg-surface px-4 py-3">
+    <Card role="region" aria-label={data.label} className="h-full p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-ui-lg font-bold text-ink">{data.label}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink">{data.label}</h2>
         <label className="sr-only" htmlFor="perf-metric">Measure</label>
         <select id="perf-metric" className="min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-sm font-semibold text-ink" value={metric} onChange={(e) => choose(period, e.target.value as PerfMetric)}>
           {PERF_METRICS.map((m) => <option key={m} value={m}>{PERF_METRIC_LABEL[m]}</option>)}
         </select>
       </div>
-      <div role="group" aria-label="Period" className="mt-2 flex gap-1">
-        {PERF_PERIODS.map((p) => (
-          <Button key={p} type="button" size="sm" variant={p === period ? 'primary' : 'secondary'} aria-pressed={p === period} onClick={() => choose(p, metric)}>{PERF_PERIOD_LABEL[p]}</Button>
-        ))}
-      </div>
+      <Segmented label="Period" className="mt-3 w-full sm:w-auto" value={period} items={PERF_PERIODS.map((p) => ({ value: p, label: PERF_PERIOD_LABEL[p] }))} onChange={(p) => choose(p, metric)} />
       {empty && s ? (
         <p className="mt-2 flex min-h-tap flex-wrap items-center gap-x-1.5 text-ui-sm font-semibold text-ink">
           <span>Nothing yet this {PERF_PERIOD_LABEL[period].toLowerCase()}</span>
@@ -104,8 +101,8 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
         </p>
       ) : (
       <div className="mt-3">
-        <p className="whitespace-nowrap text-3xl font-bold tabular-nums text-ink">{s ? perfMoney(s.total) : '—'}</p>
-        <p className="text-ui-sm text-ink-muted">{view ? `${view.rangeLabel} · ` : ''}{PERF_METRIC_NOTE[metric]}</p>
+        <p className="whitespace-nowrap text-ui-value tabular-nums text-ink">{s ? perfMoney(s.total) : '—'}</p>
+        <p className="text-ui-sm text-ink">{view ? `${view.rangeLabel} · ` : ''}{PERF_METRIC_NOTE[metric]}</p>
         {loading ? <p className="mt-1 text-ui-sm text-ink-muted" aria-live="polite">Loading…</p> : null}
         {!loading && !s ? <p className="mt-1 text-ui-sm font-semibold text-danger">Couldn’t load this number.</p> : null}
         {view?.truncated ? <p className="mt-1 text-ui-sm font-semibold text-amber-800">Totals may be incomplete (too many records to add up here).</p> : null}
@@ -127,7 +124,7 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
               <circle cx={points.length <= 1 ? W / 2 : PAD + (todayIndex * (W - 2 * PAD)) / (points.length - 1)} cy={H - PAD - (Math.max(0, todayPoint) / max) * (H - 2 * PAD)} r={4} fill="currentColor" className="text-brand-700" />
             ) : null}
           </svg>
-          <div className="flex justify-between text-ui-sm font-semibold text-ink-muted" aria-hidden="true">
+          <div className="flex justify-between text-ui-sm font-medium text-ink" aria-hidden="true">
             <span>{firstLabel}</span><span>{mid}</span><span>{last}</span>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-ui-sm font-semibold text-ink">
@@ -136,6 +133,6 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
           </div>
         </div>
       ) : null}
-    </section>
+    </Card>
   )
 }

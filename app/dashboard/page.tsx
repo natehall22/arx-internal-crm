@@ -96,7 +96,6 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
               ops={ops}
               // The Ops view never drew the outcome prompts, referrals or commission around it.
               frame={role.standing?.opsView ? undefined : frame}
-              tone={uiTone}
               filters={page.filters}
               divisions={page.divisions}
               spanLabel={page.spanLabel}
@@ -166,7 +165,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     return (
       <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
         {page.filters.focus ? null : <Nav />}
-          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={canEdit} tone={uiTone}
+          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={canEdit}
             filters={page.filters} divisions={page.divisions} spanLabel={page.spanLabel} showFilters={anyCardTakesFilters(visible.map((v) => v.card))} editor={editor} shortcuts={(await shortcutsPromise)(cards)} />
       </div>
     )

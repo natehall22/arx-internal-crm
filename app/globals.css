@@ -511,7 +511,7 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
   .home-band-compact > div:first-child > h1 + p { grid-column: 1; grid-row: 3; }
   .home-band-compact > div:last-child { grid-column: 2; grid-row: 3; }
 }
-.home-label { font-size: 0.75rem; line-height: 1rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--theme-heading, #1a1a18); }
+.home-label { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--theme-heading, #1a1a18); }
 .home-value { font-size: clamp(1.375rem, 6.4vw, 1.75rem); line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
 @media (min-width: 640px) { .home-value { font-size: 2rem; } }
 /* The tone colors again (.home-value sets its own color), through the theme variables so dark mode gets its light twin. */
@@ -519,8 +519,8 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .home-value.text-red-800 { color: rgb(var(--p-t-red-800, 153 27 27)); }
 .home-value.text-green-800 { color: rgb(var(--p-t-green-800, 22 101 52)); }
 .home-chip { border-radius: 14px; }
-.home-chip-gold { background: color-mix(in srgb, var(--home-gold) 32%, #ffffff); color: #5c3d0e; }
-.home-chip-sage { background: color-mix(in srgb, var(--home-sage) 20%, #ffffff); color: #24402d; }
+/* One quiet accent for every icon: two colors meant nothing to anyone (UI spec 7). */
+.home-chip-gold, .home-chip-sage { background: var(--theme-accent-soft, #eae9df); color: var(--theme-accent-ink, #6a6119); }
 .home-count { border-radius: 999px; background: linear-gradient(125deg, #f1d5a1, var(--home-gold)); color: #1f1a10; }
 .home-spark { color: var(--home-sage); }
 .home-track { border-radius: 4px; background: color-mix(in srgb, var(--home-sage) 14%, #ffffff); }

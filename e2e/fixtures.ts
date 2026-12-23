@@ -1,3 +1,4 @@
+import { hueColor, statusColor } from '../lib/color-code'
 import type { DataHealthReport } from '../lib/data-health'
 import { buildLanding } from '../lib/development-landing'
 import { buildBoard, type BoardCrew, type BoardData, type BoardProperty } from '../lib/development-board'
@@ -246,11 +247,11 @@ export const HARNESS_CHART_PROGRESS: import('../lib/dashboard-cards').ChartData 
   sub: 'Open jobs now, and jobs finished this month. Tap a stage to see its jobs.', center: { value: 33, text: 'finished', share: 11 / 33 },
   empty: 'No open or finished jobs yet.',
   segments: [
-    { id: 'sold', label: 'Sold', count: 6, rows: drillJobs('s', 6, 'no date yet'), more: 0, allHref: '/ops' },
-    { id: 'materials', label: 'Material Ordering', count: 3, rows: drillJobs('m', 3, 'scheduled Jan 6'), more: 0, allHref: '/ops' },
-    { id: 'scheduled', label: 'Scheduled', count: 9, rows: drillJobs('c', 9, 'scheduled Dec 29'), more: 0, allHref: '/ops' },
-    { id: 'in_progress', label: 'In Progress', count: 4, rows: drillJobs('p', 4, 'scheduled Dec 22'), more: 0, allHref: '/ops' },
-    { id: 'complete', label: 'Finished', count: 11, rows: drillJobs('f', 11, 'finished Dec 18'), more: 0, allHref: '/ops' },
+    { id: 'sold', label: 'Sold', count: 6, color: hueColor('gold'), rows: drillJobs('s', 6, 'no date yet'), more: 0, allHref: '/ops' },
+    { id: 'materials', label: 'Ordering materials', count: 3, color: statusColor('materials'), rows: drillJobs('m', 3, 'scheduled Jan 6'), more: 0, allHref: '/ops' },
+    { id: 'scheduled', label: 'Scheduled', count: 9, color: hueColor('blue'), rows: drillJobs('c', 9, 'scheduled Dec 29'), more: 0, allHref: '/ops' },
+    { id: 'in_progress', label: 'In Progress', count: 4, color: hueColor('teal'), rows: drillJobs('p', 4, 'scheduled Dec 22'), more: 0, allHref: '/ops' },
+    { id: 'complete', label: 'Finished', count: 11, color: hueColor('sage'), rows: drillJobs('f', 11, 'finished Dec 18'), more: 0, allHref: '/ops' },
   ],
 }
 export const HARNESS_CHART_DIVISIONS: import('../lib/dashboard-cards').ChartData = {
@@ -262,7 +263,7 @@ export const HARNESS_CHART_DIVISIONS: import('../lib/dashboard-cards').ChartData
     { id: 'gutters', label: 'Gutters', count: 7, rows: drillJobs('g', 7, 'Sold · no date yet'), more: 0 },
     { id: 'siding', label: 'Siding', count: 4, rows: drillJobs('d', 4, 'In Progress · scheduled Dec 22'), more: 0 },
     { id: 'windows', label: 'Windows', count: 0, rows: [], more: 0 },
-    { id: 'mixed', label: 'Several trades', count: 1, rows: drillJobs('x', 1, 'Sold · no date yet'), more: 0 },
+    { id: 'mixed', label: 'Several trades', count: 1, color: hueColor('slate'), rows: drillJobs('x', 1, 'Sold · no date yet'), more: 0 },
   ],
 }
 export const HARNESS_DIVISIONS = [{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }, { slug: 'siding', label: 'Siding' }, { slug: 'windows', label: 'Windows' }]

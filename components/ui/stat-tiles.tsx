@@ -103,7 +103,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const body = home ? (
           <div className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <p className="home-label min-w-0 truncate">{label}</p>
+              <p className="home-label min-w-0">{label}</p>
               {t.icon ? <HomeIcon name={t.icon} /> : null}
             </div>
             {t.empty ? (

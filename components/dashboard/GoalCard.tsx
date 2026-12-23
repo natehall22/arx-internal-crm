@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { CountTo, formatCount } from '@/components/ui/count-to'
 import { GoalRing } from '@/components/ui/goal-ring'
+import { Segmented } from '@/components/ui/segmented'
 import { goalShare, repGoalGap } from '@/lib/dashboard-roles'
 import type { GoalData } from '@/lib/dashboard-cards'
 
@@ -30,25 +31,19 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
   const repTotal = reps ? (mode === 'dollars' ? reps.dollars : reps.sales) : null
   const gap = repGoalGap(companyGoal, repTotal).short
   return (
-    <Card className={`p-4 sm:col-span-2${className ? ` ${className}` : ''}`} data-card={g.key}>
+    <Card className={`p-4 sm:col-span-2 sm:p-5${className ? ` ${className}` : ''}`} data-card={g.key}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-gray-900">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
-          {g.filterNote ? <p className="text-sm font-medium text-gray-900" data-filter-note>{g.filterNote}</p> : null}
+          <h2 className="text-ui-lg font-semibold text-ink">{g.whose === 'mine' ? 'Your goal this month' : g.label}</h2>
+          {g.filterNote ? <p className="text-sm font-medium text-ink" data-filter-note>{g.filterNote}</p> : null}
         </div>
         {canToggle ? (
-          <div role="group" aria-label="Goal measured by" className="look-seg inline-flex rounded-ui border border-gray-300 overflow-hidden">
-            {(['dollars', 'sales'] as const).map((x) => (
-              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`look-chip ${mode === x ? 'look-chip-on ' : ''}min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
-                {x === 'dollars' ? 'Dollars' : 'Sales'}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Goal measured by" value={mode} items={[{ value: 'dollars', label: 'Dollars' }, { value: 'sales', label: 'Sales' }]} onChange={(x) => { if (x !== mode) { setToggled(true); setMode(x) } }} />
         ) : null}
       </div>
       {m.goal === null && m.value === 0 && !reps?.people ? (
         // Nothing sold and no goal: one line and the way to start, not a blank ring over "$0".
-        <p className="mt-2 text-base font-semibold text-gray-900">
+        <p className="mt-2 text-base font-semibold text-ink">
           {g.whose === 'mine' ? 'No goal is set for you this month yet. Ask your manager.' : 'No monthly goal is set yet.'}
           {g.setHref ? <> <Link href={g.setHref} className="inline-flex min-h-[44px] items-center text-brand-800 underline">Set it in Goals</Link></> : null}
         </p>
@@ -56,33 +51,33 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
       <div className="mt-3 flex items-center gap-4">
         <GoalRing key={`ring-${mode}`} instant={toggled} share={share} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
         <div className="min-w-0 space-y-1">
-          <p className="text-sm font-medium text-gray-800">Sold so far</p>
-          <p className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
+          <p className="text-sm font-medium text-ink">Sold so far</p>
+          <p className="text-ui-value text-ink tabular-nums">
             <CountTo key={`n-${mode}`} instant={toggled} value={m.value} format={fmt} />
-            {m.goal !== null ? <span className="text-base font-semibold text-gray-800"> of {unit(m.goal)}</span> : null}
+            {m.goal !== null ? <span className="text-base font-semibold text-ink"> of {unit(m.goal)}</span> : null}
           </p>
           {m.goal === null ? (
-            <p className="text-sm text-gray-800">
+            <p className="text-sm text-ink">
               {g.whose === 'mine' ? 'No goal is set for you this month yet. Ask your manager.' : 'No monthly goal is set yet.'}
               {g.setHref ? <> <Link href={g.setHref} className="font-semibold text-brand-800 underline">Set it in Goals</Link></> : null}
             </p>
           ) : left !== null && left > 0 ? (
-            <p className="text-sm text-gray-800">{unit(left)} to go</p>
+            <p className="text-sm text-ink">{unit(left)} to go</p>
           ) : (
             <p className="text-sm font-semibold text-green-800">Goal reached</p>
           )}
-          {mode === 'sales' && g.goalType === 'dollars' && !dollarsOk ? <p className="text-sm text-gray-800">Dollar goals need the money permission, so sales are shown.</p> : null}
+          {mode === 'sales' && g.goalType === 'dollars' && !dollarsOk ? <p className="text-sm text-ink">Dollar goals need the money permission, so sales are shown.</p> : null}
         </div>
       </div>
       {reps ? (
-        <div className="mt-3 border-t border-gray-100 pt-3 text-sm" data-reps-check>
+        <div className="mt-3 border-t border-surface-line pt-3 text-sm" data-reps-check>
           {reps.people === 0 || repTotal === null ? (
-            <p className="text-gray-800">No rep has a {mode === 'dollars' ? 'dollar' : 'sales'} goal for this month yet.</p>
+            <p className="text-ink">No rep has a {mode === 'dollars' ? 'dollar' : 'sales'} goal for this month yet.</p>
           ) : companyGoal === null ? (
-            <p className="text-gray-800">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to {unit(repTotal)} this month.</p>
+            <p className="text-ink">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to {unit(repTotal)} this month.</p>
           ) : (
             <>
-              <p className="text-gray-900">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to <span className="font-semibold">{unit(repTotal)}</span> of your {unit(companyGoal)} goal.</p>
+              <p className="text-ink">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to <span className="font-semibold">{unit(repTotal)}</span> of your {unit(companyGoal)} goal.</p>
               {gap !== null ? <p className="font-semibold text-red-800">{unit(gap)} short. Raise rep goals.</p> : <p className="font-semibold text-green-800">Reps’ goals cover your goal.</p>}
             </>
           )}

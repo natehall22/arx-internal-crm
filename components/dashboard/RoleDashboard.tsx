@@ -14,7 +14,6 @@ import { Card } from '@/components/ui/card'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { foldEmptyCards, splitPlainNumbers, splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
-import type { UiTone } from '@/lib/company-look'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
 import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
 
@@ -35,8 +34,6 @@ export type RoleDashboardProps = {
   ops?: { profile: Parameters<typeof OpsDashboard>[0]['profile']; canJobBoard: boolean }
   /** What the classic dashboard drew outside its sections (outcome prompts, referrals, partners, commission, badges): for everyone. */
   frame?: RoleFrameData
-  /** The company's look (lib/company-look.ts): the company's colors when the owner picked a look other than Plain. */
-  tone?: UiTone
   /** The page filters (URL) and the company's divisions (its trades) for the cockpit's filter bar. */
   filters?: DashboardFilters
   divisions?: Array<{ slug: string; label: string }>
@@ -76,7 +73,7 @@ const SUBTITLE: Record<DashboardRole, string> = {
  * dashboard, with a Customize mode — drag (or Up / Down) to reorder, Hide, Add from the ready-made cards, Reset to standard.
  * Saving goes to /api/dashboard/layout, which accepts only cards this person may see; the page then reloads its numbers.
  */
-export default function RoleDashboard({ firstName: _firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame, tone = 'plain', filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, shortcuts = [], settingsHref }: RoleDashboardProps) {
+export default function RoleDashboard({ firstName: _firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame, filters = NO_FILTERS, divisions = [], spanLabel = null, showFilters = false, shortcuts = [], settingsHref }: RoleDashboardProps) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState<'saved' | 'reset' | null>(null)
@@ -130,13 +127,13 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
       ) : null}
 
       {cards.length === 0 ? (
-        <Card className="p-6 text-gray-800">Every card is hidden. Tap Customize dashboard to add some back.</Card>
+        <Card className="p-6 text-ink">Every card is hidden. Tap Customize dashboard to add some back.</Card>
       ) : (
         <>
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {numbersAt === 0 ? <MoreNumbers numbers={numbers} empty={empty} /> : null}
           {segments.map((seg, i) =>
-            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} tone={tone} />{i === 0 ? <div className="mt-4 sm:mt-6"><MoreNumbers numbers={numbers} empty={empty} /></div> : null}</div>
+            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} />{i === 0 ? <div className="mt-4 sm:mt-6"><MoreNumbers numbers={numbers} empty={empty} /></div> : null}</div>
             : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
             : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
           )}
