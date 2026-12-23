@@ -455,7 +455,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
                         {ymdFmt(d, { day: 'numeric' })}
                       </span>
-                      {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-full px-1 text-center text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
+                      {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
                     </div>
                   ))}
                 </div>
