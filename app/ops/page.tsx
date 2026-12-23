@@ -11,6 +11,7 @@ import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 import { hasFinancials } from '@/lib/financials-access'
+import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
 import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
@@ -181,6 +182,7 @@ export default async function OpsPage() {
       viewerId={profile.id}
       jobOwners={{ people: ownerPeople, others: ownerOthers, defaultOwnerId: workBoard.defaultOwnerId }}
       canEditJobs={ops.canEditJobs}
+      canEditCustomer={canEditCustomerRecordsFromPermissionNames(ops.permissions)}
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}
       checklists={await checklistsPromise}

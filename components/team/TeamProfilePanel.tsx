@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,7 +11,7 @@ import { TEAM_TONE } from '@/components/team/TeamList'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/field'
-import { SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
+import { PanelCard, SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import { KIND_ONE, type DirectoryEntry } from '@/lib/directory'
@@ -19,21 +20,16 @@ import type { createPanelGuard } from '@/lib/side-panel'
 import type { TeamProfile } from '@/lib/team-profile'
 import { twoStepResetConfirm } from '@/lib/two-step-reset-confirm'
 
-const LINK = 'inline-flex min-h-[48px] items-center justify-center rounded-ui border border-gray-300 bg-white px-4 text-base font-semibold text-[#2c2c2a]'
-const ROW = 'flex min-h-tap items-center justify-between gap-3 border-t border-surface-line py-2'
+const LINK = 'inline-flex min-h-[48px] items-center justify-center rounded-xl border border-theme-edge px-4 text-base font-semibold text-ink'
+const ROW = 'flex min-h-tap items-center justify-between gap-3 border-t border-surface-line py-2 first:border-t-0'
 const ACTION = 'min-h-[48px] w-full text-base'
 const SHOWN_DEALS = 5
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col">
-      <h2 className="pb-1 text-ui-lg font-bold text-ink">{title}</h2>
-      {children}
-    </section>
-  )
+  return <PanelCard title={title}>{children}</PanelCard>
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="border-t border-surface-line py-2 text-ui-base text-gray-700">{children}</p>
+const Empty = ({ children }: { children: ReactNode }) => <p className="py-1 text-ui-base text-ink-muted">{children}</p>
 
 const digitsOnly = (v: string) => v.replace(/\D/g, '')
 
@@ -64,8 +60,8 @@ export function MyPhone({ phone, onSaved }: { phone: string; onSaved: () => void
   }
   return (
     <Section title="My details">
-      <div className="flex flex-col gap-2 border-t border-surface-line pt-2">
-        <label className="flex flex-col gap-1 text-ui-base font-semibold text-ink">
+      <div className="flex flex-col gap-2">
+        <label className="field-label flex flex-col gap-1 text-ui-sm">
           My phone
           <Input type="tel" inputMode="tel" autoComplete="tel" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
@@ -91,14 +87,14 @@ function ContactRows({ phone, email }: { phone: string | null; email: string | n
   const tel = dialHref(phone)
   const mail = mailtoHref(email)
   const [local, domain] = (email ?? '').split('@')
-  const row = 'flex min-h-[56px] flex-col justify-center border-t border-surface-line py-2'
-  const label = 'text-ui-sm text-gray-700'
+  const row = 'look-plain panel-tile flex min-h-[56px] flex-col justify-center'
+  const label = 'text-ui-sm text-ink-muted'
   const value = 'text-ui-lg font-semibold text-ink [overflow-wrap:anywhere]'
   if (!phone && !email) return <Empty>No phone or email saved</Empty>
   const phoneBody = phone ? <><span className={label}>Phone</span><span className={value}>{formatPhoneDashed(phone)}</span></> : null
   const emailBody = email ? <><span className={label}>Email</span><span className={value}>{local}{domain ? <><wbr />@{domain}</> : null}</span></> : null
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-3">
       {phoneBody ? tel ? <a href={tel} className={row}>{phoneBody}</a> : <div className={row}>{phoneBody}</div> : null}
       {emailBody ? mail ? <a href={mail} className={row}>{emailBody}</a> : <div className={row}>{emailBody}</div> : null}
     </div>
@@ -136,23 +132,23 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-1 text-center">
         <EntryAvatar entry={entry} online={data.presence?.online ?? false} size="xl" />
-        <h2 className="break-words pt-1 text-2xl font-bold text-ink">{entry.name}</h2>
-        <p className="text-ui-base text-gray-700">{heroLine(entry)}</p>
+        <h2 className="break-words pt-1 text-2xl font-semibold text-ink">{entry.name}</h2>
+        <p className="text-ui-base text-ink-muted">{heroLine(entry)}</p>
       </div>
       <ContactButtons name={entry.name} phone={entry.phone} email={entry.email} />
       {entry.note ? (
         entry.noteId ? (
           <button type="button" onClick={() => onOpen(entry.noteId as string)} className="flex min-h-tap items-center justify-between gap-3 rounded-ui border border-surface-line px-3 text-left text-ui-base font-semibold text-ink underline">
-            {entry.note}<span aria-hidden="true">›</span>
+            {entry.note}<ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.75} />
           </button>
-        ) : <p className="text-ui-base text-gray-700">{entry.note}</p>
+        ) : <p className="text-ui-base text-ink-muted">{entry.note}</p>
       ) : null}
       {entry.note && !entry.phone && !entry.email ? null : <ContactRows phone={entry.phone} email={entry.email} />}
       {entry.href ? <Link href={entry.href} className={LINK}>Open builder</Link> : null}
 
       {data.presence ? (
         <Section title="Now">
-          <p className={cn('border-t border-surface-line py-2 text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
+          <p className={cn('text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-ink-muted' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
         </Section>
       ) : null}
 
@@ -161,7 +157,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           <ul>
             {data.crew.members.map((m) => (
               <li key={m.name} className={ROW}>
-                <span className="min-w-0"><b className="block text-ink">{m.name}</b>{m.status ? <span className={cn('text-ui-sm font-semibold', m.status.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[m.status.tone])}>{m.status.text}</span> : null}</span>
+                <span className="min-w-0"><b className="block text-ink">{m.name}</b>{m.status ? <span className={cn('text-ui-sm font-semibold', m.status.tone === 'muted' ? 'text-ink-muted' : TEAM_TONE[m.status.tone])}>{m.status.text}</span> : null}</span>
                 {m.hours !== null ? <span className="shrink-0 text-ui-sm text-ink">{m.hours} this week</span> : null}
               </li>
             ))}
@@ -176,7 +172,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
               {data.schedule.map((s, i) => {
                 const body = (
                   <>
-                    <span className="min-w-0"><b className="block text-ink">{s.what}</b>{s.where ? <span className="block break-words text-ui-sm text-gray-700">{s.where}</span> : null}</span>
+                    <span className="min-w-0"><b className="block text-ink">{s.what}</b>{s.where ? <span className="block break-words text-ui-sm text-ink-muted">{s.where}</span> : null}</span>
                     <span className="shrink-0 text-ui-sm text-ink">{s.time}</span>
                   </>
                 )
@@ -189,13 +185,13 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
 
       {data.numbers || data.hours ? (
         <Section title="This week">
-          {data.hours ? <p className={ROW}><span className="text-gray-700">Hours clocked</span><b className="text-ink">{data.hours}</b></p> : null}
+          {data.hours ? <p className={ROW}><span className="text-ink-muted">Hours clocked</span><b className="text-ink">{data.hours}</b></p> : null}
           {data.numbers ? (
             <dl className="grid grid-cols-3 gap-2 text-center">
               {([['Doors', data.numbers.doors], ['Sits', data.numbers.sits], ['Sales', data.numbers.sales]] as const).map(([label, n]) => (
-                <div key={label} className="rounded-ui border border-surface-line p-2">
-                  <dt className="text-ui-sm text-gray-700">{label}</dt>
-                  <dd className="text-ui-xl font-bold text-ink">{n}</dd>
+                <div key={label} className="look-plain panel-tile">
+                  <dt className="text-ui-sm text-ink-muted">{label}</dt>
+                  <dd className="text-ui-xl font-semibold text-ink">{n}</dd>
                 </div>
               ))}
             </dl>
@@ -208,7 +204,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           {data.deals.rows.length === 0 ? <Empty>No open deals</Empty> : (
             <ul>
               {data.deals.rows.slice(0, allDeals ? undefined : SHOWN_DEALS).map((d) => (
-                <li key={d.href}><Link href={d.href} className={ROW}><span className="min-w-0 break-words font-semibold text-ink">{d.label}</span><span aria-hidden="true">›</span></Link></li>
+                <li key={d.href}><Link href={d.href} className={ROW}><span className="min-w-0 break-words font-semibold text-ink">{d.label}</span><ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.75} /></Link></li>
               ))}
             </ul>
           )}
@@ -242,7 +238,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           {data.activity.length === 0 ? <Empty>No notes or calls logged</Empty> : (
             <ul>
               {data.activity.map((a, i) => {
-                const body = <><span className="font-semibold text-ink">{a.label}</span><span className="shrink-0 text-ui-sm text-gray-700">{a.at}</span></>
+                const body = <><span className="font-semibold text-ink">{a.label}</span><span className="shrink-0 text-ui-sm text-ink-muted">{a.at}</span></>
                 return <li key={i}>{a.href ? <Link href={a.href} className={ROW}>{body}</Link> : <div className={ROW}>{body}</div>}</li>
               })}
             </ul>

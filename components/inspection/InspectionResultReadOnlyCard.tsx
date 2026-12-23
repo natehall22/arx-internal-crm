@@ -1,5 +1,6 @@
 'use client'
 
+import { TONE_CLASS } from '@/lib/status'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Detail, boolDisplay } from '@/components/inspection/close-visit-shared'
@@ -31,12 +32,12 @@ const OUTCOME_LABELS: Record<string, string> = {
 }
 
 const OUTCOME_COLORS: Record<string, string> = {
-  approved: 'bg-green-100 text-green-700',
-  denied: 'bg-red-100 text-red-700',
-  follow_up: 'bg-blue-100 text-blue-700',
-  not_home: 'bg-yellow-100 text-yellow-700',
-  cancelled: 'bg-gray-100 text-gray-600',
-  other: 'bg-gray-100 text-gray-600',
+  approved: TONE_CLASS.success,
+  denied: TONE_CLASS.danger,
+  follow_up: TONE_CLASS.info,
+  not_home: TONE_CLASS.warning,
+  cancelled: TONE_CLASS.neutral,
+  other: TONE_CLASS.neutral,
 }
 
 type Props = {

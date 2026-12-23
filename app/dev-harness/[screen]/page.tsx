@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
 import SendSchedule from '@/components/schedule/SendSchedule'
@@ -856,10 +857,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} />
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} checklists />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} checklists />
     case 'ops-board-lots':
       return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
     case 'catch-up-board':
@@ -1290,6 +1291,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
     case 'appointments':
       return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
+    case 'color-legend':
+      return <ColorLegend />
     case 'ui-kit':
       return <UiKitHarness />
     case 'support-access':

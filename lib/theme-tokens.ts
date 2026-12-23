@@ -11,6 +11,7 @@
  */
 import colors from 'tailwindcss/colors'
 
+import { HUES as CODE_HUES, HUE_KEYS as CODE_HUE_KEYS } from './color-code'
 import { contrast, mix } from './company-look'
 import { tokenName } from './token-name'
 
@@ -89,6 +90,15 @@ function buildTokens(): Token[] {
     add('l', f, '300', palette[f]['300'], mix(DARK.tint, palette[f]['500'], 0.55))
   }
   for (const s of ['50', '100', '200'] as const) add('l', 'brand', s, BRAND[Number(s) as 50], mix(DARK.tint, DARK.gold, 0.4))
+  // Color coding (lib/color-code.ts owns the values): bg-cc-<hue>, text-cc-<hue>, border-cc-<hue> and their -solid.
+  for (const h of CODE_HUE_KEYS) {
+    const { light, dark } = CODE_HUES[h]
+    add('b', 'cc', h, light.fill, dark.fill)
+    add('b', 'cc', `${h}-solid`, light.solid, dark.solid)
+    add('t', 'cc', h, light.ink, dark.ink)
+    add('l', 'cc', h, light.line, dark.line)
+    add('l', 'cc', `${h}-solid`, light.solid, dark.solid)
+  }
   return out
 }
 
@@ -175,6 +185,66 @@ export const DARK_LOOK: Readonly<Record<string, string>> = {
 
 export const LIGHT_ONLY_BOXES = ':is([data-light-only], .crew-skin)'
 
+/** A look with its own shapes (`data-look-shape="soft"`, only Pearl & Sage) has its own dark colors; other looks keep DARK. */
+export const DARK_SOFT_ROOT = `${DARK_ROOT}[data-look-shape="soft"]`
+
+/**
+ * Pearl & Sage dark = Evan's dark scheme as his demo renders it (owner 2026-12-23: "clone that"). Ground, panel, muted and
+ * gold already equal DARK. Every value passes 4.5:1 as he wrote it. Tints are his pill alphas flattened on the panel: [50, 100].
+ */
+export const DARK_SOFT = {
+  ...DARK,
+  inset: '#202b2e',
+  line: '#263032',
+  ink: '#f1f4f2',
+  green: '#7dd7b5',
+  blue: '#89badf',
+  red: '#f09e9a',
+  headerEdge: '#34372f',
+  tints: { green: ['#1b2727', '#1e2c2b'], blue: ['#1b262c', '#1f2c34'], red: ['#222527', '#272829'], amber: ['#222724', '#292c26'], brand: ['#222724', '#292c26'] },
+} as const
+
+/** What the soft look changes on top of the shared dark table: [role, family, shades, color]. */
+export function softDarkTokens(): Array<[Role, string, string[], string]> {
+  const d = DARK_SOFT
+  const solid = ['500', '600', '700', '800', '900']
+  const out: Array<[Role, string, string[], string]> = [
+    ['t', 'ink', ['DEFAULT'], d.ink],
+    ['t', 'black', ['DEFAULT'], d.ink],
+    ['t', 'green', solid, d.green],
+    ['t', 'blue', solid, d.blue],
+    ['t', 'red', solid, d.red],
+    ['t', 'danger', ['DEFAULT'], d.red],
+    ['t', 'amber', ['500', '600', '700', '800'], d.gold],
+    ['b', 'surface', ['line'], d.line],
+    ['l', 'surface', ['line'], d.line],
+  ]
+  for (const f of NEUTRALS) out.push(['t', f, ['800', '900', '950'], d.ink], ['b', f, ['100'], d.inset], ['b', f, ['200'], d.line], ['l', f, ['50', '100', '200'], d.line])
+  for (const [hue, [t50, t100]] of Object.entries(d.tints)) out.push(['b', hue, ['50'], t50], ['b', hue, ['100'], t100])
+  return out
+}
+
+function softDarkVars(): Record<string, string> {
+  const d = DARK_SOFT
+  const vars: Record<string, string> = {}
+  for (const [role, family, shades, color] of softDarkTokens()) for (const shade of shades) vars[tokenName({ role, family, shade })] = `${channels(color)} !important`
+  const look: Record<string, string> = {
+    '--theme-heading': d.ink,
+    '--theme-needle': d.ink,
+    '--theme-primary': d.inset,
+    '--theme-on-primary': d.ink,
+    '--theme-panel-gradient': `linear-gradient(120deg, ${d.inset}, ${d.panel})`,
+    '--theme-header-frame': `linear-gradient(${d.headerEdge}, ${d.headerEdge})`,
+    '--theme-frame': `linear-gradient(${d.line}, ${d.line})`,
+    '--theme-edge': d.line,
+    '--theme-top-text': d.ink,
+    '--theme-nav-hover': d.inset,
+    '--theme-accent-ink': '#e5bb78',
+  }
+  for (const [k, v] of Object.entries(look)) vars[k] = `${v} !important`
+  return { ...vars, '--foreground': d.ink }
+}
+
 /**
  * The dark rules, as a Tailwind `addBase` object. Variables are `!important` so they beat a company look's inline variables.
  */
@@ -237,6 +307,8 @@ export function darkRules(): Record<string, unknown> {
         // A company look in dark: the same surfaces for every look; its gold button fills stay.
         ...Object.fromEntries(Object.entries(DARK_LOOK).map(([k, v]) => [k, `${v} !important`])),
       },
+      [DARK_SOFT_ROOT]: softDarkVars(),
+      [`${DARK_SOFT_ROOT} :is(input, textarea, select):not(.keep-light *)`]: { color: `${DARK_SOFT.ink} !important` },
       // The menu on a company with no look (its own gray classes) goes to the dark sidebar too.
       [`${DARK_ROOT} :is(aside, nav)[aria-label="Main"]`]: { 'background-image': DARK_LOOK['--theme-side-gradient'], 'background-color': DARK.ground, 'border-color': DARK.line },
       [`${DARK_ROOT} header.look-topbar`]: { 'background-color': DARK.ground, 'border-bottom': `1px solid ${DARK.line}` },

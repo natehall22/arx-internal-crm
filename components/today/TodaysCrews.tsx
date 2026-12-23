@@ -1,9 +1,10 @@
 import Link from 'next/link'
 
+import { statusClass } from '@/lib/color-code'
 import { cn } from '@/lib/cn'
 import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-crews-view'
 
-const PILL: Record<CrewPill, string> = { on_site: 'bg-green-100 text-green-800', scheduled: 'bg-blue-100 text-blue-800', done: 'bg-stone-800 text-white', needs_crew: 'bg-amber-100 text-amber-900' }
+const PILL: Record<CrewPill, string> = { on_site: statusClass('in_progress').pill, scheduled: statusClass('scheduled').pill, done: statusClass('done').pill, needs_crew: statusClass('waiting').pill }
 
 /** Today's crew rows (time, place, trade · crew, status pill): ONE list markup for Today's crews and the Operations pulse. */
 export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: number; empty: string }) {
