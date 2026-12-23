@@ -22,7 +22,8 @@ export function Toaster() {
     <Sonner
       position="top-center"
       offset="calc(0.75rem + env(safe-area-inset-top))"
-      toastOptions={{ classNames: { toast: '!text-ui-sm !text-ink !bg-surface !border-surface-line' } }}
+      // Undo / action buttons meet the 44px tap target on phones (sonner draws them 24px tall).
+      toastOptions={{ classNames: { toast: '!text-ui-sm !text-ink !bg-surface !border-surface-line', actionButton: '!min-h-tap !px-3', cancelButton: '!min-h-tap !px-3 !text-ink' } }}
     />
   )
 }

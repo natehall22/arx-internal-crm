@@ -245,6 +245,7 @@ export function canMoveTo(card: DispatchCard, crewId: string, crews: ReadonlyArr
 /** What happened to the crew's calendar invite, from the assign route's answer (the Board and Dispatch say it the same way). */
 export function assignOutcomeMessage(body: { calendar?: string; subNotified?: boolean; quiet?: boolean } | null | undefined, crewName: string): { message: string; tone: 'success' | 'warning' } {
   if (body?.quiet && (body.calendar === 'synced' || body.calendar === 'none')) return { message: `Scheduled with ${crewName}.`, tone: 'success' }
+  if (body?.quiet && body.calendar === 'failed') return { message: `Scheduled with ${crewName}, but their calendar did not update and may still show the old day.`, tone: 'warning' }
   if (body?.calendar === 'synced') {
     // A synced event only reaches the sub if they are an attendee on it, which requires a scheduling email on file.
     return body.subNotified

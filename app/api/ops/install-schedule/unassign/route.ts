@@ -127,16 +127,18 @@ export async function POST(request: Request) {
     console.error('[install-schedule unassign] history failed', e)
   }
 
-  // The crew is told later (app push, or "Send schedule"), never here.
-  await notifyScheduleChange(adminClient, orgId, authUser.id, {
+  // A removal is a change: the same notify path as every move (app push batched, "Send schedule" for crews without the app).
+  // Before the notices migration it answers not ready, and the calendar's own cancellation tells the crew as before.
+  const notice = await notifyScheduleChange(adminClient, orgId, authUser.id, {
     workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: null,
     toDay: keepDate ? ((updated as typeof trade).scheduled_date ?? null) : null, fromDays: trade.install_days, fromToken: trade.crew_link_token,
   })
 
-  // `trade` was read before the update, so it still carries the event ids to remove.
+  // `trade` was read before the update, so it still carries the event ids to remove. The event is always deleted from the
+  // crew's calendar; quiet = the least noise the calendar allows (INSTALL_QUIET_SEND_UPDATES).
   const removal = await removeInstallFromCalendar(adminClient, {
     trade,
-    quiet: true,
+    quiet: notice.ready,
     schedulingUserId: authUser.id,
   })
 

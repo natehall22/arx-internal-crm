@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { staffAssignRefusal } from '@/lib/install-schedule-assign'
 import { crossSiteWrite } from '@/lib/online-payments/access'
+import { scheduleNoticesReady } from '@/lib/schedule-notices'
 import { previewScheduleSends, sendSchedule } from '@/lib/schedule-send'
 import { createServiceClient } from '@/lib/supabase/service'
 import { SupportSendBlockedError } from '@/lib/support/send-guard'
@@ -23,11 +24,15 @@ async function gate() {
   return { admin, orgId: ctx.profile.org_id as string, userId: ctx.authUser.id }
 }
 
-/** GET: who would be emailed or texted, and what changed since their last notice. */
+/**
+ * GET: who would be emailed or texted, and what changed since their last notice. `ready: false` = the notices migration is not
+ * applied yet (crews are still told by the calendar invite email, the old way); the board shows a banner instead of nothing.
+ */
 export async function GET() {
   const g = await gate()
   if ('response' in g) return g.response
-  return NextResponse.json({ crews: await previewScheduleSends(g.admin, g.orgId) })
+  const [ready, crews] = await Promise.all([scheduleNoticesReady(g.admin, g.orgId), previewScheduleSends(g.admin, g.orgId)])
+  return NextResponse.json({ ready, crews })
 }
 
 /** POST { subId? }: send to one crew, or to every crew with changes. */

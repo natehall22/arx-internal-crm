@@ -212,19 +212,19 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
     console.error('[install-schedule assign] materials roll-up failed', e)
   }
 
-  // The calendar event moves now but emails nobody; with no crew there is nobody to invite, so only an existing event is moved.
+  // Every change, whoever made it (a person, a crew's phone roll, the nightly auto-roll), goes through the one notify path first:
+  // its answer says whether the batched notices have it (calendar updated with the least noise) or not yet (the old invite email).
+  const next = updated as JobTradeRow
+  const notice = await notifyScheduleChange(adminClient, orgId, ctx.by?.userId ?? null, {
+    workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate,
+    fromDays: parseInstallDays(trade.install_days), toDays: parseInstallDays(next.install_days), fromToken: trade.crew_link_token,
+    bySubId: ctx.by?.userId ? null : (ctx.by?.subId ?? null),
+  })
+  // The crew's calendar always moves; with no crew there is nobody to invite, so only an existing event is moved.
   const sync =
     subId || trade.install_google_event_id
-      ? await syncTradeCalendar(adminClient, { trade: updated as JobTradeRow, job, schedulingUserId: ctx.schedulingUserId, quiet: true })
+      ? await syncTradeCalendar(adminClient, { trade: next, job, schedulingUserId: ctx.schedulingUserId, quiet: notice.ready })
       : { outcome: 'none' as const, eventId: null, calendarId: null, error: null, subNotified: false, subHasSchedulingEmail: false }
-  // A person's change only (not a crew's own phone roll or the nightly carry-over).
-  if (ctx.by?.userId && !ctx.by.subId && input.kind !== 'auto_roll') {
-    const next = updated as JobTradeRow
-    await notifyScheduleChange(adminClient, orgId, ctx.by.userId, {
-      workOrderId: trade.id, fromCrew: trade.assigned_sub_id ?? null, fromDay: trade.scheduled_date ?? null, toCrew: subId, toDay: effectiveDate,
-      fromDays: parseInstallDays(trade.install_days), toDays: parseInstallDays(next.install_days), fromToken: trade.crew_link_token,
-    })
-  }
 
   // A crew's phone roll has no staff connection to fall back on. If the company has no nominated account the invite could not be
   // moved: say so on the job instead of leaving a silently wrong calendar.
@@ -243,8 +243,8 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
       calendar: sync.outcome,
       calendarError: sync.error ?? null,
       subNotified: sync.subNotified,
-      /** The invite was updated without emailing anyone. */
-      quiet: true,
+      /** The crew is told by the batched notices / "Send schedule"; the calendar moved with the least noise it allows. */
+      quiet: notice.ready,
       subHasSchedulingEmail: sync.subHasSchedulingEmail,
     },
   }

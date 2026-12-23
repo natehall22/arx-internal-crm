@@ -1,6 +1,8 @@
 /**
- * THE one notify function for a person's schedule change (2026-12-22, owner: "a drag must never send a text or email
- * immediately"). Every writer (assignInstallTrade, the unassign route, the visit actions) calls `notifyScheduleChange`.
+ * THE one notify function for every schedule change (2026-12-22, owner: "a drag must never send a text or email
+ * immediately"). Every writer (assignInstallTrade — so the board, the job page, a crew's phone roll and the nightly auto-roll —
+ * the unassign route / "Take off schedule", the visit actions) calls `notifyScheduleChange`, whoever or whatever made the change
+ * (2026-12-23 review: crew rolls and auto-roll used to skip it).
  *
  *   - App push / bell: batched per person. Sent by `/api/cron/schedule-notices` once nothing of theirs changed for the company's
  *     delay; a push only when the work is today or within the company's window (default 7 days), else the bell alone.
@@ -8,7 +10,9 @@
  *   - `schedule_notices` holds what each crew was last told per work order, one row per channel. Back to that = the row goes: Undo
  *     sends nothing.
  *   - An Emergency keeps the owner's rule: told at once (lib/schedule-crew-alerts.ts).
- *   - Table not there yet (migration 202612220700 not applied) or a failed read: the crew lead alert goes at once, as before.
+ *   - Table not there yet (migration 202612230200 not applied) or a failed read: `{ ready: false }`, the crew lead alert goes at
+ *     once and the caller sends the calendar's own invite email (INSTALL_SEND_UPDATES), exactly as before this change, so nobody
+ *     goes un-told. `{ ready: true }` = the batched notices have it; the caller updates the calendar quietly.
  * Customers are never messaged from here.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -25,13 +29,26 @@ import { hourInZone } from '@/lib/customer-messages'
 export const NOTICE_TYPE = 'crew_schedule_moved'
 export type Channel = 'push' | 'send'
 
-export type ScheduleChange = CrewChange & { fromDays?: number | string | null; toDays?: number | string | null; /** The crew link the crew leaving had. */ fromToken?: string | null }
+export type ScheduleChange = CrewChange & {
+  fromDays?: number | string | null
+  toDays?: number | string | null
+  /** The crew link the crew leaving had. */
+  fromToken?: string | null
+  /** A crew's own change (phone-link roll): that crew is not queued a "Send schedule" text / email about it. */
+  bySubId?: string | null
+}
+
+/** ready = the batched notices took it (calendar may update quietly); false = the old way (calendar invite email + lead alert). */
+export type NoticeOutcome = { ready: boolean }
+
+const missingTable = (code: string | undefined) => code === '42P01' || code === 'PGRST205'
 
 export type NoticeRow = {
   work_order_id: string
   sub_id: string
   channel: Channel
-  actor_id: string
+  /** null = no person (crew roll, auto-roll). */
+  actor_id: string | null
   told_day: string | null
   told_days: number | string | null
   told_token: string | null
@@ -48,20 +65,28 @@ export const toldView = (r: NoticeRow): CrewView => ({ day: r.told_day, days: r.
 const viewOf = (crew: string, on: string | null, day: string | null, days: number | string | null | undefined): CrewView =>
   on === crew && day ? { day, days: installDaysOrDefault(days) } : { day: null, days: null }
 
-/** The one call every writer makes after its write landed, with the old and new values it read and wrote. Never throws. */
-export async function notifyScheduleChange(admin: SupabaseClient, orgId: string, actorId: string | null, change: ScheduleChange, now: Date = new Date()): Promise<void> {
+/**
+ * The one call every writer makes after its write landed, with the old and new values it read and wrote. Never throws.
+ * `actorId` null = no person (a crew's phone roll, the nightly auto-roll): still queued, so app crews get the batched push and
+ * crews without the app get a "Send schedule" entry.
+ */
+export async function notifyScheduleChange(admin: SupabaseClient, orgId: string, actorId: string | null, change: ScheduleChange, now: Date = new Date()): Promise<NoticeOutcome> {
   try {
-    if (!actorId) return
     const moved = change.fromCrew !== change.toCrew || change.fromDay !== change.toDay || (!!change.toDay && change.toDays != null && installDaysOrDefault(change.fromDays) !== installDaysOrDefault(change.toDays))
+    const db = orgDb(admin, orgId)
+    const { data, error } = await db.from('schedule_notices').select(NOTICE_COLUMNS).eq('work_order_id', change.workOrderId)
+    if (error) {
+      // Before the migration (or a failed read): the old way. The caller's calendar invite email tells the crew.
+      if (!missingTable(error.code)) console.error('[schedule notices] read failed; telling crews the old way', error)
+      if (moved || change.emergency) await notifyCrewLeads(admin, orgId, actorId, change, now)
+      return { ready: false }
+    }
     // Flagged Emergency with nothing moved: told at once.
     if (!moved) {
       if (change.emergency) await notifyCrewLeads(admin, orgId, actorId, change, now)
-      return
+      return { ready: true }
     }
-    if (await supportBlocksSend('schedule_notice', { orgId })) return
-    const db = orgDb(admin, orgId)
-    const { data, error } = await db.from('schedule_notices').select(NOTICE_COLUMNS).eq('work_order_id', change.workOrderId)
-    if (error) return void (await notifyCrewLeads(admin, orgId, actorId, change, now))
+    if (await supportBlocksSend('schedule_notice', { orgId })) return { ready: true }
     const rows = (data ?? []) as NoticeRow[]
 
     const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
@@ -75,6 +100,8 @@ export async function notifyScheduleChange(admin: SupabaseClient, orgId: string,
     for (const crew of Array.from(new Set([change.fromCrew, change.toCrew]))) {
       if (!crew) continue
       for (const channel of emergency ? (['send'] as const) : (['push', 'send'] as const)) {
+        // The crew that rolled its own stop knows; its people in the app still hear (push).
+        if (channel === 'send' && crew === change.bySubId) continue
         const waiting = rows.find((r) => r.sub_id === crew && r.channel === channel)
         const told = waiting ? toldView(waiting) : viewOf(crew, change.fromCrew, change.fromDay, change.fromDays)
         const next = viewOf(crew, change.toCrew, change.toDay, change.toDays ?? change.fromDays)
@@ -90,8 +117,20 @@ export async function notifyScheduleChange(admin: SupabaseClient, orgId: string,
         if (writeError) console.error('[schedule notices] could not queue', writeError)
       }
     }
+    return { ready: true }
   } catch (e) {
     console.error('[schedule notices] failed', e)
+    return { ready: false }
+  }
+}
+
+/** Are the notice tables there (migration 202612230200)? Unknown (any other read error) counts as there: the board says nothing new. */
+export async function scheduleNoticesReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  try {
+    const { error } = await orgDb(admin, orgId).from('schedule_notices').select('work_order_id').limit(1)
+    return !(error && missingTable(error.code))
+  } catch {
+    return true
   }
 }
 
@@ -151,7 +190,7 @@ export async function flushSchedulePush(admin: SupabaseClient, orgId: string, no
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('schedule_notices').select(NOTICE_COLUMNS).eq('channel', 'push').limit(1000)
   if (error) {
-    if (error.code === '42P01' || error.code === 'PGRST205') return { sent: 0 } // before the migration nothing waits
+    if (missingTable(error.code)) return { sent: 0 } // before the migration nothing waits
     throw new Error(error.message)
   }
   const rows = (data ?? []) as NoticeRow[]

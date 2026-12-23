@@ -2253,11 +2253,11 @@ export async function applyVisitAction(
       console.error('[service-plans] soft wash done step failed', visitId, e)
     }
   }
-  // The crew leads whose today / tomorrow this changed (a person's change only; a crew's own tap or the nightly run has no user).
-  if ((a.action === 'move' || a.action === 'assign') && by.userId) {
+  // Every move / crew change goes through the one notify path, whoever made it (a person, a crew's own roll, the nightly run).
+  if (a.action === 'move' || a.action === 'assign') {
     try {
       const { notifyScheduleChange } = await import('@/lib/schedule-notices')
-      await notifyScheduleChange(admin, orgId, by.userId, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date })
+      await notifyScheduleChange(admin, orgId, by.userId ?? null, { workOrderId: visitId, fromCrew: r.assigned_sub_id ?? null, fromDay: r.scheduled_date, toCrew: a.action === 'assign' ? a.subId : (r.assigned_sub_id ?? null), toDay: a.action === 'move' ? a.date : r.scheduled_date, bySubId: by.userId ? null : (by.subId ?? null) }, opts.now ?? new Date())
     } catch (e) {
       console.error('[service-plans] crew alert failed', visitId, e)
     }
@@ -2486,9 +2486,14 @@ export async function bulkShiftVisits(
         .in('id', ids.slice(i, i + 200))
         .eq('status', 'scheduled')
         .eq('scheduled_date', day)
-        .select('id')
+        .select('id, assigned_sub_id')
       if (uErr) throw uErr
       moved += (done ?? []).length
+      // A rain shift is a schedule change too: the one notify path, per visit that really moved.
+      const { notifyScheduleChange } = await import('@/lib/schedule-notices')
+      for (const d of (done ?? []) as Array<{ id: string; assigned_sub_id?: string | null }>) {
+        await notifyScheduleChange(admin, orgId, opts.userId ?? null, { workOrderId: d.id, fromCrew: d.assigned_sub_id ?? null, fromDay: day, toCrew: d.assigned_sub_id ?? null, toDay: to }, now)
+      }
       await recordWorkOrderMoves(
         admin,
         orgId,

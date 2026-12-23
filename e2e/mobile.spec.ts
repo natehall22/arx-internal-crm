@@ -579,7 +579,34 @@ const SCREENS: Screen[] = [
   { name: 'ops-schedule-readonly', path: '/dev-harness/ops-schedule-readonly', ready: 'text=Not assigned',
     states: [{ name: 'no-moves', run: async (p) => { if ((await p.getByRole('button', { name: /^Move .*…$/ }).count()) !== 0) throw new Error('read-only must not move') } }] },
   { name: 'schedule-month', path: '/dev-harness/schedule-month', ready: 'text=Not assigned',
-    states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } }] },
+    states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } },
+      // Review 2026-12-23 ("booked Fri 25" not on the 25th): a booking lands on the day it says, after the board reads again.
+      { name: 'booked-lands-on-its-day', run: async (p) => {
+        const board = JSON.parse(JSON.stringify(HARNESS_INSTALL_SCHEDULE)) as typeof HARNESS_INSTALL_SCHEDULE & { scheduled: Array<Record<string, unknown>>; unscheduled: Array<Record<string, unknown>> }
+        await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json(board)))
+        await p.route('**/api/ops/install-schedule/assign', (route) => {
+          const b = route.request().postDataJSON() as { workOrderId: string; subId: string | null; scheduledDate: string; installDays?: number }
+          const q = board.unscheduled.find((u) => u.id === b.workOrderId)
+          if (q) {
+            board.unscheduled = board.unscheduled.filter((u) => u !== q)
+            board.scheduled.push({ ...q, scheduled_date: b.scheduledDate, scheduled_time_start: null, install_days: b.installDays ?? 1, assigned_sub_id: b.subId, status: 'scheduled' })
+          }
+          return route.fulfill(json({ calendar: 'synced', quiet: true }))
+        })
+        await p.getByRole('button', { name: 'Next month' }).click()
+        await p.getByRole('button', { name: 'Previous month' }).click()
+        await p.getByRole('button', { name: /^Not assigned/ }).click()
+        await p.getByRole('button', { name: /^Move 88 Oak Lane/ }).first().click()
+        const dayBtn = p.locator('[role=dialog] fieldset').first().locator('button').nth(2)
+        const [wd, md] = (await dayBtn.locator('span').allInnerTexts()).map((t) => t.trim())
+        const cell = p.locator(`button[aria-label^="${wd}, ${md}: "]`).first()
+        const count = async () => Number(/: (\d+) item/.exec((await cell.getAttribute('aria-label')) ?? '')?.[1] ?? NaN)
+        const before = await count()
+        await dayBtn.click()
+        await p.locator('[role=dialog]').getByRole('button', { name: /Hernandez/ }).click()
+        await p.waitForSelector('[role=dialog]', { state: 'detached' })
+        await p.waitForFunction(([label, n]) => document.querySelector(`button[aria-label^="${label}: ${n} item"]`), [`${wd}, ${md}`, before + 1] as const, { timeout: 10_000 })
+      } }] },
   { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
     states: [{ name: 'ticker', run: async (p) => {
       // Four tiles; the three partner counts open a list scope, and the scope buttons (now with Opening soon) wrap instead of scrolling sideways.

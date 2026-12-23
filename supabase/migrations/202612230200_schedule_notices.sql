@@ -1,6 +1,8 @@
 -- Schedule change notices (2026-12-22, owner: a drag never texts or emails; app pushes are batched; subs are told by "Send schedule").
--- NOT APPLIED. Additive (two new tables, service role only). The code works without them: the crew lead alert goes at once, as before,
--- and there is nothing to "Send". APPLY BEFORE OR WITH the deploy.
+-- NOT APPLIED. Additive (two new tables, service role only). Renumbered from 202612220700 (that number is taken by
+-- 202612220700_rpt_sales_change_orders.sql on another branch). The code works without these tables: calendar invites email the
+-- crew and the crew lead alert goes at once, exactly as before, and admins see "Schedule notices need a database update".
+-- APPLY BEFORE OR WITH the deploy.
 -- Rollback: drop table if exists public.schedule_notices; drop table if exists public.schedule_sends;
 
 begin;
@@ -11,7 +13,8 @@ create table if not exists public.schedule_notices (
   sub_id uuid not null references public.sub_contractors(id) on delete cascade,
   channel text not null check (channel in ('push', 'send')),
   org_id uuid not null references public.orgs(id),
-  actor_id uuid not null references public.users(id),
+  -- null = no person made the change (a crew's phone roll, the nightly auto-roll).
+  actor_id uuid null references public.users(id),
   told_day date null,
   told_days numeric null,
   told_token text null,

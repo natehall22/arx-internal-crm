@@ -12,6 +12,7 @@ const URL = '/api/ops/install-schedule/send-schedule'
 /** "Send schedule": the only way a crew without the app is emailed or texted. Shows who and what first. */
 export default function SendSchedule() {
   const [crews, setCrews] = useState<Crew[]>([])
+  const [ready, setReady] = useState(true)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -19,8 +20,9 @@ export default function SendSchedule() {
     try {
       const res = await fetch(URL, { credentials: 'same-origin' })
       if (!res.ok) return
-      const data = (await res.json()) as { crews?: Crew[] }
+      const data = (await res.json()) as { crews?: Crew[]; ready?: boolean }
       setCrews(data.crews ?? [])
+      setReady(data.ready !== false)
     } catch {
       // Nothing to offer until it loads.
     }
@@ -49,6 +51,13 @@ export default function SendSchedule() {
     }
   }
 
+  // Before the notices migration: say so instead of silence (crews are still told by the calendar invite email meanwhile).
+  if (!ready)
+    return (
+      <p role="status" className="mb-3 rounded-ui border border-surface-line bg-surface p-3 text-ui-base text-ink">
+        Schedule notices need a database update; ask the owner. Until then crews get the calendar invite email for each change.
+      </p>
+    )
   if (!crews.length) return null
   return (
     <section className="mb-3 rounded-ui border border-surface-line bg-surface p-3 text-ink">

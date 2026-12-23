@@ -295,7 +295,7 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
   /** Remove a scheduled trade from the schedule (back to the tray): the existing unassign writer, after a confirm. */
   const unschedule = React.useCallback(async (card: DispatchCard) => {
     if (!latest.current.canEdit || card.kind !== 'trade' || !card.start) return
-    if (!(await confirmDialog({ title: 'Take it off the schedule?', description: `${card.what} goes back to Not assigned and ${crewName(card.column)} is emailed that the date was removed.`, confirmLabel: 'Take it off', destructive: true }))) return
+    if (!(await confirmDialog({ title: 'Take it off the schedule?', description: `${card.what} goes back to Not assigned and comes off ${crewName(card.column)}’s calendar.`, confirmLabel: 'Take it off', destructive: true }))) return
     const r = await send({ url: '/api/ops/install-schedule/unassign', body: { workOrderId: card.id } }).catch(() => null)
     if (r?.ok) toast.success('Back in Not assigned')
     else toast.error((typeof r?.body?.error === 'string' && r.body.error) || 'Couldn’t take it off')
