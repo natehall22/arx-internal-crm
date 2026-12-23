@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
+import { parseDateValue, todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
 
 interface UnpaidReferral {
   id: string
@@ -18,7 +20,7 @@ interface UnpaidReferral {
 const UNPAID_ALERT_DAYS = 7
 
 function daysSince(installDate: string): number {
-  const diffMs = Date.now() - new Date(installDate).getTime()
+  const diffMs = Date.now() - parseDateValue(installDate).getTime()
   return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)))
 }
 
@@ -55,9 +57,7 @@ export default function UnpaidReferralsAlert() {
     // `days_since_install` is computed, not stored — selecting and filtering on it as
     // a column made every request fail, which the `!error` guard below swallowed, so
     // this alert never fired. Filter on install_date and derive the age here.
-    const cutoff = new Date()
-    cutoff.setDate(cutoff.getDate() - UNPAID_ALERT_DAYS)
-    const cutoffDate = cutoff.toISOString().split('T')[0]
+    const cutoffDate = addDaysYmd(todayYmd(), -UNPAID_ALERT_DAYS)
 
     const { data, error } = await supabase
       .from('referrals')

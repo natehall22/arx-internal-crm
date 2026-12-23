@@ -18,6 +18,8 @@ import type {
 import { isHeatMetric } from '@/lib/sisu-heat-input'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -144,8 +146,8 @@ interface BadgeFormState {
 // ─── defaults ────────────────────────────────────────────────────────────────
 
 function defaultHeatForm(canSetMoney = true): HeatFormState {
-  const today = new Date().toISOString().split('T')[0]
-  const oneWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
+  const today = todayYmd()
+  const oneWeek = addDaysYmd(todayYmd(), 7)
   return {
     name: '',
     description: '',
@@ -163,8 +165,8 @@ function defaultHeatForm(canSetMoney = true): HeatFormState {
 }
 
 function defaultCycleForm(): CycleFormState {
-  const today = new Date().toISOString().split('T')[0]
-  const oneWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
+  const today = todayYmd()
+  const oneWeek = addDaysYmd(todayYmd(), 7)
   return {
     cadence: 'weekly',
     label: '',

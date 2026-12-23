@@ -107,6 +107,8 @@ describe('brandDocument (letterhead spellings)', () => {
 
 // Hashes moved 2026-12-22 (jspdf 4.2.0 -> 4.2.1, security batch S5): the PDFs were diffed byte for byte and only the /Producer
 // version string and the /ID derived from it changed; content, text and layout are identical.
+// Hashes moved 2026-12-23 (contracts and change order only): they had been recorded in Eastern time with the off-by-one-day bug, so
+// the fixture's 2026-12-01 printed "November 30" and 2026-10-01 "September 30". Extracted text diffed: only those dates.
 describe('PDFs are byte-identical for the original company', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date(pdfGolden.now), doNotFake: ['nextTick', 'setImmediate'] }))
   afterEach(() => jest.useRealTimers())

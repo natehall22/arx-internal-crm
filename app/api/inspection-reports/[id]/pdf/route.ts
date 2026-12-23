@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
+import { todayYmd } from '@/lib/timezone'
 
 // The finished PDF can approach 25MB — far over Vercel's 4.5MB body cap — so the browser
 // generates it, registers here for a signed-upload token, uploads straight to storage,
@@ -16,7 +17,7 @@ function sanitizeSlug(raw: unknown, fallbackPrefix: string): string {
     .replace(/[^a-zA-Z0-9._-]/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80)
-  return s || `${fallbackPrefix}-Roof-Report-${new Date().toISOString().slice(0, 10)}`
+  return s || `${fallbackPrefix}-Roof-Report-${todayYmd()}`
 }
 
 // GET — short-lived signed URL for viewing/downloading the stored PDF.

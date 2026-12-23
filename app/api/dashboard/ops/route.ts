@@ -9,6 +9,7 @@ import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { parseDateValue } from '@/lib/timezone'
 
 export const dynamic = 'force-dynamic'
 
@@ -175,7 +176,7 @@ export async function GET() {
         // Check for overdue work orders
         const jobWOs = workOrdersByJob[job.id] || []
         const hasOverdueWO = jobWOs.some(wo => 
-          wo.due_date && new Date(wo.due_date) < new Date()
+          wo.due_date && parseDateValue(wo.due_date) < new Date()
         )
         if (hasOverdueWO) issues.push('Overdue work order')
         else if (jobWOs.length > 0) issues.push('Open work order')
@@ -247,7 +248,7 @@ export async function GET() {
         sub_name: sub?.company_name || null,
         work_type: wo.work_type || 'Work Order',
         assigned_at: wo.assigned_at,
-        is_overdue: wo.due_date ? new Date(wo.due_date) < new Date() : false,
+        is_overdue: wo.due_date ? parseDateValue(wo.due_date) < new Date() : false,
       }
     })
 

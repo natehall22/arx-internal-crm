@@ -15,6 +15,7 @@ import {
   getCompPlanUnitHint,
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
+import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
 
 interface Commission {
   id: string
@@ -143,7 +144,7 @@ export default function CommissionWidget() {
       periodEnd.setDate(periodStart.getDate() + 6)
     } else { // bi-weekly
       const refDate = settings.bi_weekly_start_date 
-        ? new Date(settings.bi_weekly_start_date) 
+        ? parseDateValue(settings.bi_weekly_start_date) 
         : new Date(now.getFullYear(), 0, 1)
       const daysSinceRef = Math.floor((now.getTime() - refDate.getTime()) / (1000 * 60 * 60 * 24))
       const periodNumber = Math.floor(daysSinceRef / 14)
@@ -154,8 +155,8 @@ export default function CommissionWidget() {
     }
 
     return {
-      start: periodStart.toISOString().split('T')[0],
-      end: periodEnd.toISOString().split('T')[0],
+      start: ymdOfLocalDate(periodStart),
+      end: ymdOfLocalDate(periodEnd),
     }
   }
 
@@ -191,7 +192,7 @@ export default function CommissionWidget() {
 
     // Check if user has a comp plan assigned and get details
     if (profile?.org_id) {
-      const todayStr = new Date().toISOString().split('T')[0]
+      const todayStr = todayYmd()
       // Use select(*) to get all available columns without failing on missing ones
       const { data: userCompPlan, error: compPlanError } = await supabase
         .from('user_comp_plans')
@@ -250,7 +251,7 @@ export default function CommissionWidget() {
     }
 
     const now = new Date()
-    const yearStart = new Date(now.getFullYear(), 0, 1).toISOString().split('T')[0]
+    const yearStart = ymdOfLocalDate(new Date(now.getFullYear(), 0, 1))
     const thisPeriod = getPeriodBoundaries(settings, 0)
     const lastPeriod = getPeriodBoundaries(settings, -1)
     
@@ -297,8 +298,8 @@ export default function CommissionWidget() {
         .reduce((sum, c) => sum + (c.total_amount || 0), 0)
 
       // Calculate this week's total
-      const weekStartStr = weekStart.toISOString().split('T')[0]
-      const weekEndStr = weekEnd.toISOString().split('T')[0]
+      const weekStartStr = ymdOfLocalDate(weekStart)
+      const weekEndStr = ymdOfLocalDate(weekEnd)
       const thisWeekTotal = allCommissions
         .filter(c => c.commission_period >= weekStartStr && c.commission_period <= weekEndStr)
         .reduce((sum, c) => sum + (c.total_amount || 0), 0)

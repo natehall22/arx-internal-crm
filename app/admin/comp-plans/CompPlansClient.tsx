@@ -38,6 +38,8 @@ import {
 import { primaryCompPlanRowActions } from '@/lib/comp-plan-assignment-admin'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { todayYmd } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
 
 interface VolumeTier {
   min_volume: number
@@ -304,15 +306,8 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     change_reason: '',
   })
 
-  const easternToday = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-  const tomorrowDate = new Date(`${easternToday}T12:00:00.000Z`)
-  tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1)
-  const tomorrowEastern = tomorrowDate.toISOString().slice(0, 10)
+  const easternToday = todayYmd()
+  const tomorrowEastern = addDaysYmd(easternToday, 1)
   const [overlayForm, setOverlayForm] = useState({
     user_id: '',
     comp_plan_id: '',

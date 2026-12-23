@@ -8,6 +8,7 @@ import { createClientBrowser } from '@/lib/supabase/client'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { roofingOr, t } from '@/lib/org-profile'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
+import { todayYmd } from '@/lib/timezone'
 
 interface CompPlan {
   id: string
@@ -92,7 +93,7 @@ export default function CommissionEstimatorPage() {
     }
 
     setCurrentUser(profile)
-    const todayStr = new Date().toISOString().split('T')[0]
+    const todayStr = todayYmd()
 
     // Get user's comp plan
     const { data: userCompPlan } = await supabase

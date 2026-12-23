@@ -8,6 +8,7 @@ import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { todayYmd } from '@/lib/timezone'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +30,7 @@ type JobRow = {
 
 function saleYmdForCompPlan(d: string | null | undefined): string {
   if (d && String(d).length >= 10) return String(d).slice(0, 10)
-  return new Date().toISOString().slice(0, 10)
+  return todayYmd()
 }
 
 /**

@@ -26,6 +26,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { todayYmd } from '@/lib/timezone'
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -52,7 +53,7 @@ type LaterRow = {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10)
+  return todayYmd()
 }
 
 export default function CompanyCommissionRatesCard() {

@@ -8,6 +8,7 @@ import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
 import { NEW_PURCHASE_ORDER_EVENT, PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
 import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import { todayYmd } from '@/lib/timezone'
 
 type Line = { id?: string | null; description: string; quantity: string; unit: string; unitCost: string; costType: string; costCode: string; pricebookItemId?: string | null }
 type Draft = { id: string | null; vendorId: string; lines: Line[]; date: string; dateKind: 'delivery' | 'start'; address: string; note: string }
@@ -37,7 +38,7 @@ function dayBefore(ymd: string | null): string {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ''
   const [y, m, d] = ymd.split('-').map(Number)
   const t = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10)
-  return t >= new Date().toISOString().slice(0, 10) ? t : ''
+  return t >= todayYmd() ? t : ''
 }
 
 const fmtDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'no date')
@@ -86,7 +87,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   const defaultsFor = (vendorId: string): Pick<Draft, 'date' | 'dateKind'> => {
     const v = data?.vendors.find((x) => x.id === vendorId)
     const sched = data?.target.scheduledDate ?? null
-    return v?.vendorType === 'sub' ? { dateKind: 'start', date: sched && sched >= new Date().toISOString().slice(0, 10) ? sched : '' } : { dateKind: 'delivery', date: dayBefore(sched) }
+    return v?.vendorType === 'sub' ? { dateKind: 'start', date: sched && sched >= todayYmd() ? sched : '' } : { dateKind: 'delivery', date: dayBefore(sched) }
   }
 
   const startNew = (fromSold = false) => {

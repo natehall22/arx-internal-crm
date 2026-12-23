@@ -8,6 +8,7 @@
  */
 import { contactPhone, type OrgBrand, resolveOrgBrand } from '@/lib/org-brand'
 import { reportFooterContact, reportFooterLine } from './brand-copy'
+import { todayYmd } from '@/lib/timezone'
 
 export interface ReportInfoField {
   id: string
@@ -263,5 +264,5 @@ export function reportSlug(doc: ReportDoc, companyShortName: string): string {
       .replace(/[^a-z0-9]+/gi, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'Roof-Report'
-  return `${companyShortName}-${base}-${new Date().toISOString().slice(0, 10)}`
+  return `${companyShortName}-${base}-${todayYmd()}`
 }

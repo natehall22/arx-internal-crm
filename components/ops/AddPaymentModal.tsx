@@ -9,6 +9,7 @@ import {
 } from '@/lib/types/job-payments'
 import { toast } from '@/components/ui/toast'
 import { paymentOptionsFor, paymentPayerLabel, paymentTypeLabel, type PaymentOptions } from '@/lib/payment-options'
+import { todayYmd } from '@/lib/timezone'
 
 interface AddPaymentModalProps {
   jobId: string
@@ -38,7 +39,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options }: Add
   // One key per opening of this form: a double tap or a retried request records the payment once (record_job_payment dedupes on it).
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`))
   const [formData, setFormData] = useState({
-    paid_at: new Date().toISOString().split('T')[0],
+    paid_at: todayYmd(),
     amount: '',
     payment_type: opts.defaultType as PaymentType,
     method: 'check' as PaymentMethod,
