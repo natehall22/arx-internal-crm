@@ -280,7 +280,7 @@ export default async function OpportunityView({
   const canSelfAssignInsideSalesDetail = isInsideSalesRoleLike(insideSalesAccessInput)
   const handoffGraceDeadlineLabel =
     hasRepWorkingHandoffGrace && opportunity.follow_up_at
-      ? new Date(opportunity.follow_up_at).toLocaleString()
+      ? new Date(opportunity.follow_up_at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
       : null
 
   const inspectionRowsForBanner = normalizeInspectionOutcomeRows(inspectionOutcomeSettings)
