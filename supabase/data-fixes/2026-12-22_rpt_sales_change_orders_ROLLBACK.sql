@@ -1,5 +1,6 @@
 -- ROLLBACK for supabase/migrations/202612220700_rpt_sales_change_orders.sql: rpt_sales back to EXACTLY its 202612210100 shape
--- (no change-order rows, no is_change_order column). A view cannot lose a column through CREATE OR REPLACE, so this drops
+-- (no change-order rows, no is_change_order column) and removes rpt_signed_change_orders (the commission base falls back to
+-- job_change_orders, the same rows). A view cannot lose a column through CREATE OR REPLACE, so this drops
 -- rpt_sales and its one dependent view rpt_opportunities (checked on prod 2026-12-22: pg_depend lists only rpt_opportunities)
 -- and recreates both, text copied from 202612210100, in ONE transaction. Grants as before: service_role / postgres
 -- (Supabase default privileges), anon and authenticated revoked. Run only if the owner asks to undo the change.
@@ -7,6 +8,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 DROP VIEW public.rpt_opportunities;
 DROP VIEW public.rpt_sales;
+DROP VIEW public.rpt_signed_change_orders;
 CREATE OR REPLACE VIEW public.rpt_sales WITH (security_invoker = true) AS
 SELECT c.org_id,
        c.id                       AS contract_id,

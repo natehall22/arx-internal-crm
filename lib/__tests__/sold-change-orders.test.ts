@@ -6,6 +6,8 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 
 import { PERF_METRIC_LABEL, PERF_METRIC_NOTE } from '@/lib/financial-performance'
+import { computeJobSaleTotals, loadSignedSaleInputs } from '@/lib/job-commission-base'
+import { FORECAST_METRIC_LABELS } from '@/lib/goals-forecast-display'
 import { summarizeSignedContracts } from '@/lib/morning-update-metrics'
 import { DATASETS } from '@/lib/reporting/catalog'
 import { fetchPeriodMetricRows, saleKeyOf, summarizePeriodRows } from '@/lib/reporting/period-metrics'
@@ -160,5 +162,43 @@ describe('labels and the catalog', () => {
     const body = rollback.slice(rollback.indexOf('BEGIN;'))
     expect(body).not.toMatch(/'change_order'|is_change_order/)
     expect(rollback).toMatch(/DROP VIEW public\.rpt_sales;/)
+  })
+})
+
+describe('ONE signed change order (KR-134): the commission base reads rpt_signed_change_orders, with the same answer before and after', () => {
+  const job = { id: 'job-1', project_id: 'proj-1', linked_proposal_id: null, accepted_proposal_id: null }
+  const cos = [
+    { id: 'co1', org_id: ORG, job_id: 'job-1', project_id: 'proj-1', status: 'completed', original_amount: 10000, updated_total: 11500, is_commissionable: true, created_at: '2026-12-01T12:00:00Z' },
+    { id: 'co2', org_id: ORG, job_id: null, project_id: 'proj-1', status: 'completed', original_amount: 11500, updated_total: 11000, is_commissionable: false, created_at: '2026-12-03T12:00:00Z' },
+    { id: 'co3', org_id: ORG, job_id: 'job-1', project_id: 'proj-1', status: 'voided', original_amount: 11000, updated_total: 30000, is_commissionable: true, created_at: '2026-12-04T12:00:00Z' },
+    { id: 'co4', org_id: 'org-b', job_id: 'job-1', project_id: 'proj-1', status: 'completed', original_amount: 1, updated_total: 9, is_commissionable: true, created_at: '2026-12-05T12:00:00Z' },
+  ]
+  // The view as the migration defines it: completed only, delta, signed day.
+  const view = cos.filter((c) => c.status === 'completed').map(({ status: _s, ...c }) => ({ ...c, delta: c.updated_total - c.original_amount, signed_at: c.created_at }))
+  const seed = { projects: [{ id: 'proj-1', org_id: ORG, opportunity_id: 'opp-1' }], order_form_contracts: [{ id: 'c1', org_id: ORG, opportunity_id: 'opp-1', status: 'completed', agreement_type: 'installation', project_cost: 10000, proposal_id: null }], job_change_orders: cos }
+
+  it('before the migration (view missing) and after (view present) the inputs and totals are identical', async () => {
+    const before = await loadSignedSaleInputs(createFakeDb(seed).client, ORG, job as never)
+    const after = await loadSignedSaleInputs(createFakeDb({ ...seed, rpt_signed_change_orders: view }).client, ORG, job as never)
+    if ('error' in before || 'error' in after) throw new Error('read failed')
+    const ids = (x: typeof before) => x.changeOrders.map((c) => c.id).sort()
+    expect(ids(before)).toEqual(['co1', 'co2'])
+    expect(ids(after)).toEqual(ids(before))
+    const t = (x: typeof before) => computeJobSaleTotals({ contracts: x.contracts, changeOrders: x.changeOrders, salesTax: x.salesTax })
+    expect(t(after)).toEqual(t(before))
+    expect(t(after)).toMatchObject({ ok: true, saleAmount: 11000 })
+  })
+
+  it('reads the view first, and job_change_orders only on "relation does not exist"', async () => {
+    const tables: string[] = []
+    const db = createFakeDb({ ...seed, rpt_signed_change_orders: view }, { onSelect: (table) => tables.push(table) })
+    await loadSignedSaleInputs(db.client, ORG, job as never)
+    expect(tables).toContain('rpt_signed_change_orders')
+    expect(tables).not.toContain('job_change_orders')
+  })
+
+  it('goal screens say "Sold" too', () => {
+    expect(FORECAST_METRIC_LABELS.revenueSigned).toBe('Sold')
+    expect(readFileSync(join(process.cwd(), 'lib/goals-scorecard.ts'), 'utf8')).not.toMatch(/Revenue \(signed\)/)
   })
 })

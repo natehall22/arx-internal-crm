@@ -498,7 +498,7 @@ export async function buildScorecardPayload(
     },
     {
       key: 'revenueSigned',
-      label: 'Revenue (signed)',
+      label: 'Sold',
       value: revenueSigned,
       goal: goal?.revenue_target != null ? Number(goal.revenue_target) : null,
       attainmentPct: attainmentPct(revenueSigned, goal?.revenue_target != null ? Number(goal.revenue_target) : null),

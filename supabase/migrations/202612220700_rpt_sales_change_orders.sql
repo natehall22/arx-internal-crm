@@ -13,13 +13,38 @@
 -- The commission base (lib/job-commission-base.ts) takes tax off both; Sold, like before, does not.
 -- Non-commissionable change orders (is_commissionable = false) still count here: Sold follows sale_amount, not the commission base.
 --
+-- New view rpt_signed_change_orders (the ONE signed-CO rule) is read by rpt_sales and by the commission base.
 -- NOT applied by the builder. Grants: unchanged by CREATE OR REPLACE (service_role / postgres; anon and authenticated revoked again below).
--- Rollback (exact old shape; drops and recreates rpt_sales and its one dependent rpt_opportunities in one transaction):
+-- Rollback (exact old shape; drops rpt_opportunities, rpt_sales, rpt_signed_change_orders and recreates the first two, one transaction):
 --   supabase/data-fixes/2026-12-22_rpt_sales_change_orders_ROLLBACK.sql
 -- DB test: supabase/tests/run-sold-change-orders.sh (prod baseline schema + every pending migration, then assertions, rolled back).
 
 SET LOCAL lock_timeout = '5s';
 
+-- 1. rpt_signed_change_orders: THE signed change order (KR-134 closed). One row per change order the customer signed (status
+--    'completed'), with its dollar effect `delta` = updated_total - original_amount (each CO stores the running total signed,
+--    so summing deltas never double counts) and the day signed (customer signature, else rep, else creation). Read by
+--    rpt_sales (below) and by the commission base (lib/job-commission-base.ts loadSignedSaleInputs; it falls back to
+--    job_change_orders with the same filter until this runs, so payroll is identical before and after).
+CREATE OR REPLACE VIEW public.rpt_signed_change_orders WITH (security_invoker = true) AS
+SELECT co.id,
+       co.org_id,
+       co.job_id,
+       co.project_id,
+       co.original_contract_id,
+       co.co_number,
+       co.original_amount,
+       co.updated_total,
+       (COALESCE(co.updated_total, 0) - COALESCE(co.original_amount, 0))::numeric AS delta,
+       co.is_commissionable,
+       COALESCE(co.customer_signed_at, co.signed_at, co.created_at) AS signed_at,
+       co.created_at
+FROM public.job_change_orders co
+WHERE co.status = 'completed';
+COMMENT ON VIEW public.rpt_signed_change_orders IS 'Signed change orders (status completed): delta = updated_total - original_amount, signed_at = the day signed. The ONE definition, read by rpt_sales and the commission base.';
+REVOKE ALL ON public.rpt_signed_change_orders FROM anon, authenticated;
+
+-- 2. rpt_sales
 CREATE OR REPLACE VIEW public.rpt_sales WITH (security_invoker = true) AS
 SELECT c.org_id,
        c.id                       AS contract_id,
@@ -102,18 +127,18 @@ WHERE p.estimate_source_key LIKE 'softwash:%'
   )
 
 UNION ALL
--- Signed change orders (owner, Nathan 2026-12-22): the delta the customer signed (updated_total - original_amount, positive or
--- negative), on the day the CUSTOMER signed it, credited like the deal's agreement (closer / setter = the deal's sale credit,
--- lib/deal-sale-credit.ts). Same signed-change-order rule as the commission base (lib/job-commission-base.ts
--- loadSignedSaleInputs): status 'completed', the job's own COs or a project CO with no job yet. Only on a deal that still has a
--- live signed installation / repair agreement (so a change order never makes a sale on its own, never keeps a voided sale on
--- the board, and close rate / contests are unchanged), and never on a cancelled job.
-SELECT co.org_id,
-       co.id                      AS contract_id,
+-- Signed change orders (owner, Nathan 2026-12-22), read from rpt_signed_change_orders (the ONE signed-CO rule, below): the
+-- signed delta on the day the customer signed it, credited like the deal's agreement (closer / setter = the deal's sale credit,
+-- lib/deal-sale-credit.ts). Sold-only filters on top: only on a deal that still has a live signed installation / repair
+-- agreement (a change order never makes a sale on its own, and close rate / contests are unchanged); never on a cancelled job;
+-- a project CO with no job yet not when that project's jobs are all cancelled; never when the agreement it amends was voided
+-- (even if the deal has another live agreement).
+SELECT sco.org_id,
+       sco.id                     AS contract_id,
        'change_order'::text       AS agreement_type,
-       COALESCE(co.customer_signed_at, co.signed_at, co.created_at) AS signed_at,
+       sco.signed_at,
        sale.project_address       AS address,
-       (COALESCE(co.updated_total, 0) - COALESCE(co.original_amount, 0))::numeric AS amount,
+       sco.delta                  AS amount,
        NULL::public.contract_payment_method AS payment_method,
        pr.opportunity_id,
        o.owner_user_id            AS closer_user_id,
@@ -124,13 +149,13 @@ SELECT co.org_id,
        COALESCE(o.is_self_generated, false) AS is_self_generated,
        false                      AS is_soft_wash,
        true                       AS is_change_order
-FROM public.job_change_orders co
-LEFT JOIN public.production_jobs pj ON pj.id = co.job_id AND pj.org_id = co.org_id
-JOIN public.projects pr ON pr.id = COALESCE(pj.project_id, co.project_id) AND pr.org_id = co.org_id
+FROM public.rpt_signed_change_orders sco
+LEFT JOIN public.production_jobs pj ON pj.id = sco.job_id AND pj.org_id = sco.org_id
+JOIN public.projects pr ON pr.id = COALESCE(pj.project_id, sco.project_id) AND pr.org_id = sco.org_id
 JOIN LATERAL (
   SELECT c.project_address
   FROM public.order_form_contracts c
-  WHERE c.org_id = co.org_id AND c.opportunity_id = pr.opportunity_id
+  WHERE c.org_id = sco.org_id AND c.opportunity_id = pr.opportunity_id
     AND c.status = 'completed' AND c.agreement_type IN ('installation', 'repair')
   ORDER BY COALESCE(c.customer_signed_at, c.rep_signed_at, c.created_at) ASC, c.id ASC
   LIMIT 1
@@ -138,8 +163,16 @@ JOIN LATERAL (
 LEFT JOIN public.opportunities o ON o.id = pr.opportunity_id
 LEFT JOIN public.users cl ON cl.id = o.owner_user_id
 LEFT JOIN public.users st ON st.id = o.setter_user_id
-WHERE co.status = 'completed'
-  AND (pj.id IS NULL OR pj.status::text <> 'cancelled');
+WHERE (pj.id IS NULL OR pj.status::text <> 'cancelled')
+  AND (
+    sco.job_id IS NOT NULL
+    OR NOT EXISTS (SELECT 1 FROM public.production_jobs cj WHERE cj.project_id = pr.id AND cj.org_id = sco.org_id AND cj.status::text = 'cancelled')
+    OR EXISTS (SELECT 1 FROM public.production_jobs lj WHERE lj.project_id = pr.id AND lj.org_id = sco.org_id AND lj.status::text <> 'cancelled')
+  )
+  AND (
+    sco.original_contract_id IS NULL
+    OR EXISTS (SELECT 1 FROM public.order_form_contracts oc WHERE oc.id = sco.original_contract_id AND oc.org_id = sco.org_id AND oc.status = 'completed')
+  );
 
 COMMENT ON VIEW public.rpt_sales IS 'Sales: signed installation / repair agreements plus door soft wash sales (agreement_type soft_wash, one per approval), plus signed change orders as dollar adjustments (agreement_type change_order, is_change_order: the signed delta on the day signed; never a sale in counts). Credited to the deal''s closer (and setter for agreements and change orders).';
 REVOKE ALL ON public.rpt_sales FROM anon, authenticated;
