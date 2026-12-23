@@ -445,3 +445,48 @@ describe('review lows (2026-12-23, round 3)', () => {
     expect(await loadStoreManage(db.client, ORG, owner, { money: true }, new Date('2026-12-23T12:00:00Z'))).toMatchObject({ budget: { approvedCents: 1003 } })
   })
 })
+
+describe('review low-med (2026-12-23, round 4)', () => {
+  it('the undo write fails: the tap says so; a retry with the same key finds the take-away without its undo and undoes it', async () => {
+    const db = world()
+    const base = db.client as unknown as FakeClient
+    let n = 0
+    const flaky = {
+      ...base,
+      from: (t: string) => {
+        const b = base.from(t)
+        return t !== 'sisu_points_ledger' ? b : new Proxy(b as object, { get: (target, prop) => (prop === 'insert' ? (row: Row) => {
+          n++
+          // 1st write (the take-away): a request for 80 lands just before it. 2nd write (the undo): the database refuses.
+          if (n === 1) db.tables.sisu_prize_redemptions.push({ id: 'r-race', org_id: ORG, user_id: REP, item_id: CUP, item_name: 'Cup', points: 80, status: 'requested', requested_at: '2026-12-23T00:00:00Z' })
+          if (n === 2) return Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } })
+          return (target as unknown as { insert: (r: Row) => unknown }).insert(row)
+        } : (target as Record<string | symbol, unknown>)[prop]) })
+      },
+    } as never
+    const body = { userId: REP, delta: -30, reason: 'Cancelled sale', requestKey: 'key-aaaa-0040' }
+    expect(await adjustPoints(flaky, ORG, owner, body)).toMatchObject({ ok: false, status: 500 })
+    expect((await view(db)).points.available).toBe(-10)
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: false, status: 409 })
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.sisu_points_ledger.filter((l) => l.source === 'adjustment').map((l) => l.delta)).toEqual([-30, 30])
+    expect((await view(db)).points).toMatchObject({ balance: 100, available: 20 })
+  })
+})
+
+describe('design round 4 (display only)', () => {
+  it('a prize with my open request says so (no second Request offered by the hero); the badge counts every request needing the owner', async () => {
+    const db = world()
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    db.tables.sisu_points_ledger.push({ id: 'l9', org_id: ORG, user_id: SETTER, delta: 500, reason: 'x', source: 'contest_place', source_key: 'k9', created_at: '2026-12-16T00:00:00Z' })
+    const g = (await requestRedemption(db.client, ORG, setter, GRILL)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    const v = (await view(db)) as unknown as { items: Array<{ id: string; myOpen: string | null }>; canGet: unknown }
+    expect(v.items.find((i) => i.id === CUP)?.myOpen).toBe('approved')
+    expect(v.canGet).toBeNull()
+    const o = (await view(db, owner)) as unknown as { waiting: number }
+    const m = (await loadStoreManage(db.client, ORG, owner, { money: false })) as unknown as { toDo: number }
+    expect([o.waiting, m.toDo]).toEqual([2, 2])
+    expect(g.id).toBeTruthy()
+  })
+})

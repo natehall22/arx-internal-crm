@@ -24,8 +24,8 @@ export const secondaryBtn = 'min-h-[44px] rounded-ui border border-surface-line 
 export const accentFill = 'bg-theme-accent-fill text-theme-on-accent'
 /** The page title row: plain (no banner), actions on the same line at every width. Pass to PageHeader's className. */
 export const plainHeader = 'look-header-plain !flex-row items-center justify-between gap-2 pb-0'
-/** A bordered state chip that fills the action slot, so a card's bottom lines up with its neighbours (Out of stock). */
-export const slotChip = 'flex min-h-[44px] w-full items-center justify-center rounded-ui border-2 border-surface-line bg-white px-2 text-base font-bold text-ink'
+/** A state in the action slot (Out of stock, Requested · waiting): flat tint, no border, left-aligned, button height so cards line up; never looks tappable. */
+export const slotChip = 'flex min-h-[44px] w-full items-center rounded-ui bg-surface-subtle px-3 text-base font-semibold text-ink'
 /** A text button (low-risk secondary steps: Decline, Cancel). */
 export const linkBtn = 'min-h-[44px] px-1 text-base font-semibold text-ink underline underline-offset-4'
 

@@ -20,6 +20,8 @@ export type ManagePayload =
   | {
       available: true
       items: StoreItem[]
+      /** Requests that need the owner (server count; the rep page's Manage badge shows the same number). */
+      toDo?: number
       queue: Row[]
       recent: Row[]
       people: Array<{ id: string; name: string; balance: number; available: number }>
@@ -70,7 +72,7 @@ export default function StoreManageClient({ initial, initialTab = 'requests' }: 
   if (!data) return <p className="p-4 text-base text-ink">Loading…</p>
   if (!data.available) return <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink">{data.message}</p>
 
-  const toDo = data.queue.length
+  const toDo = data.toDo ?? data.queue.length
   return (
     <div className="space-y-4">
       <PageHeader className={plainHeader} title="Manage store" />
@@ -184,6 +186,7 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
 
 function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null)
+  const [showRetired, setShowRetired] = useState(false)
   const active = data.items.filter((i) => i.active)
   const retired = data.items.filter((i) => !i.active)
   const money = data.budget !== null
@@ -220,10 +223,13 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
         <ul className="mt-2 divide-y divide-surface-line">{active.map(row)}</ul>
       </section>
       {retired.length > 0 && (
-        <details className={card} aria-label="Retired prizes">
-          <summary className="flex min-h-[44px] cursor-pointer items-center text-lg font-bold text-ink">Retired ({retired.length})</summary>
-          <ul className="mt-2 divide-y divide-surface-line">{retired.map(row)}</ul>
-        </details>
+        <section className={card} aria-label="Retired prizes">
+          <button type="button" aria-expanded={showRetired} aria-controls="retired-prizes" onClick={() => setShowRetired(!showRetired)} className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-lg font-bold text-ink">
+            Retired ({retired.length})
+            <svg aria-hidden="true" className={`h-5 w-5 shrink-0 transition-transform ${showRetired ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 9l6 6 6-6" /></svg>
+          </button>
+          {showRetired && <ul id="retired-prizes" className="mt-2 divide-y divide-surface-line">{retired.map(row)}</ul>}
+        </section>
       )}
     </>
   )

@@ -38,6 +38,8 @@ export type StoreItem = {
   short?: number
   /** How far the viewer's free points go toward it, 0-100 (100 = can request). */
   pct?: number
+  /** The viewer already has an open request for it (display only: the card says so instead of offering Request again). */
+  myOpen?: 'requested' | 'approved' | null
   /** Dollar cost in cents: only in the Manage payload, only for reports:financials holders. */
   cost_cents?: number | null
 }
@@ -206,6 +208,13 @@ export function activityRows(mine: readonly Redemption[], ledger: ReadonlyArray<
   return rows.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')))
 }
 
+/** Requests that need the owner (waiting or approved, not yet delivered): ONE count for the Manage badge and the Requests tab. */
+async function openRequestCount(admin: SupabaseClient, orgId: string): Promise<number> {
+  const { count, error } = await orgDb(admin, orgId).from('sisu_prize_redemptions').select('id', { count: 'exact', head: true }).in('status', ['requested', 'approved'])
+  if (error) throw new Error(error.message)
+  return count ?? 0
+}
+
 async function orgZone(admin: SupabaseClient, orgId: string): Promise<string> {
   const { data } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
   return orgTimeZone((data as { timezone?: string | null } | null)?.timezone)
@@ -231,8 +240,10 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     orgZone(admin, orgId),
   ])
   const free = Math.max(0, points.available)
-  const all = storeOrder(items.map((i) => ({ ...i, short: Math.max(0, i.points - free), pct: Math.min(100, Math.floor((free / i.points) * 100)) })))
   const rows = (mineRes.data ?? []) as Redemption[]
+  const myOpen = new Map<string, 'requested' | 'approved'>()
+  for (const r of rows) if (r.item_id && (r.status === 'requested' || r.status === 'approved') && !myOpen.has(r.item_id)) myOpen.set(r.item_id, r.status)
+  const all = storeOrder(items.map((i) => ({ ...i, short: Math.max(0, i.points - free), pct: Math.min(100, Math.floor((free / i.points) * 100)), myOpen: myOpen.get(i.id) ?? null })))
   const reasons = await declineReasons(admin, orgId, rows.filter((r) => r.status === 'declined').map((r) => r.id))
   const images = new Map(items.map((i) => [i.id, i.image_url ?? null]))
   const mine = rows.map((r) => ({ ...r, reason: reasons.get(r.id) ?? null, image_url: r.item_id ? images.get(r.item_id) ?? null : null }))
@@ -249,7 +260,7 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     mine,
     points: shownPoints,
     next: nextPrize(all, points.available),
-    canGet: canGetPrize(all, points.available),
+    canGet: canGetPrize(all.filter((i) => !i.myOpen), points.available),
     activity: activityRows(mine, recent),
     earn,
     /** The most one live contest pays for a place (the "up to N pts" line). */
@@ -258,8 +269,8 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     queue,
     canRunStore: owner,
     canEditItems: isContestAdmin(actor),
-    /** Requests waiting for the owner (the "Manage store" badge); 0 for everyone who cannot manage. */
-    waiting: isContestAdmin(actor) ? openRows.filter((r) => r.status === 'requested').length : 0,
+    /** Requests that need the owner (the "Manage store" badge, same count as the Requests tab); 0 for everyone who cannot manage. */
+    waiting: isContestAdmin(actor) ? await openRequestCount(admin, orgId) : 0,
   }
 }
 
@@ -325,6 +336,8 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
   return {
     available: true as const,
     items: shown,
+    /** Requests that need the owner: the Requests tab count (same function as the rep page's Manage badge). */
+    toDo: await openRequestCount(admin, orgId),
     queue: open.map(dress),
     recent: done.map(dress),
     people,
@@ -426,13 +439,27 @@ export async function adjustPoints(admin: SupabaseClient, orgId: string, actor: 
   // never answer "updated" for something that was not written.
   const undoKey = `${sourceKey}:undone`
   const NOT_ENOUGH: Fail = { ok: false, status: 409, error: 'They do not have that many free points.' }
-  const sameTap = async () => {
+  // A take-away that left free points below zero (a prize request in flight used the same points) is undone by ONE keyed
+  // reversing row: the ledger stays append-only. Run after the write AND on every retry that finds the take-away without
+  // its undo (the undo write failed, or the process died before it). A failed undo is an error, never "done".
+  const undoIfOverdrawn = async (): Promise<Fail | null> => {
+    if (delta >= 0 || (await loadPoints(admin, orgId, userId)).available >= 0) return null
+    const { error: undoError } = await db.from('sisu_points_ledger').insert({ user_id: userId, delta: -delta, reason: `Adjustment undone (not enough free points): ${reason}`, source: 'adjustment', source_key: undoKey, created_by: actor.id })
+    if (undoError && (undoError as { code?: string }).code !== '23505') {
+      console.error('[sisu-store] adjustment not undone:', undoError.message)
+      return { ok: false, status: 500, error: 'That left them below zero and could not be undone. Tap Save again.' }
+    }
+    await writeSisuAudit(admin, orgId, actor.id, 'points.adjust_undone', userId, { delta, reason })
+    return NOT_ENOUGH
+  }
+  const sameTap = async (): Promise<{ ok: true } | Fail | null> => {
     const { data: rows } = await db.from('sisu_points_ledger').select('id, user_id, delta, reason, source_key').in('source_key', [sourceKey, undoKey])
     const list = (rows ?? []) as Array<{ user_id: string; delta: number; reason: string; source_key: string }>
     const p = list.find((r) => r.source_key === sourceKey)
     if (!p) return null
     if (list.some((r) => r.source_key === undoKey)) return NOT_ENOUGH
-    return p.user_id === userId && Number(p.delta) === delta && p.reason === `Adjustment: ${reason}` ? ({ ok: true } as const) : ({ ok: false, status: 409, error: 'Reload the page and try again.' } as Fail)
+    if (!(p.user_id === userId && Number(p.delta) === delta && p.reason === `Adjustment: ${reason}`)) return { ok: false, status: 409, error: 'Reload the page and try again.' }
+    return (await undoIfOverdrawn()) ?? { ok: true }
   }
   const prior = await sameTap()
   if (prior) return prior
@@ -444,14 +471,8 @@ export async function adjustPoints(admin: SupabaseClient, orgId: string, actor: 
     // 23514: the ledger's source check does not allow 'adjustment' until the migration is applied.
     return { ok: false, status: code === '23514' ? 409 : 500, error: code === '23514' ? EXTRAS_NOT_READY : 'Not saved. Try again.' }
   }
-  // Re-check after writing, as a request does: a prize request in flight may have used the same free points. The ledger is
-  // append-only, so an overdraw is undone by ONE keyed reversing row (a retry of the same tap then answers "not enough").
-  if (delta < 0 && (await loadPoints(admin, orgId, userId)).available < 0) {
-    const { error: undoError } = await db.from('sisu_points_ledger').insert({ user_id: userId, delta: -delta, reason: `Adjustment undone (not enough free points): ${reason}`, source: 'adjustment', source_key: undoKey, created_by: actor.id })
-    if (undoError && (undoError as { code?: string }).code !== '23505') console.error('[sisu-store] adjustment not undone:', undoError.message)
-    await writeSisuAudit(admin, orgId, actor.id, 'points.adjust_undone', userId, { delta, reason })
-    return NOT_ENOUGH
-  }
+  const undone = await undoIfOverdrawn()
+  if (undone) return undone
   await writeSisuAudit(admin, orgId, actor.id, 'points.adjusted', userId, { delta, reason })
   return { ok: true }
 }

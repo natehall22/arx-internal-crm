@@ -187,7 +187,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         )}
       </section>
 
-      <section className={card} aria-label="Activity">
+      <section id="activity" className={`${card} scroll-mt-4`} aria-label="Activity">
         <h2 className="text-lg font-bold text-ink">Activity</h2>
         {activity.length === 0 ? (
           <p className="mt-2 text-base text-ink">Points you earn and prizes you ask for show here.</p>
@@ -244,7 +244,9 @@ function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string 
           {!out && it.left != null && it.left <= 5 ? <span className="font-bold"> · {it.left} left</span> : null}
         </p>
         <div className="mt-auto pt-1">
-          {out ? (
+          {it.myOpen ? (
+            <a href="#activity" className={`${slotChip} py-1 text-sm leading-tight`}>{it.myOpen === 'approved' ? 'Approved · on its way' : 'Requested · waiting'}</a>
+          ) : out ? (
             <p className={slotChip}>Out of stock</p>
           ) : short === 0 ? (
             <button type="button" disabled={sending !== null} onClick={() => onRequest(it)} className={`${primaryBtn} w-full`}>{sending === it.id ? 'Sending…' : 'Request'}</button>

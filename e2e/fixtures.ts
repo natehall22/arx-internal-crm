@@ -1556,7 +1556,7 @@ export const HARNESS_SISU_STORE = {
   available: true,
   items: [
     { id: 'i6', name: 'Company hat', points: 100, active: true, image_url: PRIZE_PHOTO('cap'), left: null, short: 0, pct: 100 },
-    { id: 'i1', name: 'Yeti cup', points: 200, active: true, image_url: PRIZE_PHOTO('tumbler'), left: null, short: 0, pct: 100 },
+    { id: 'i1', name: 'Yeti cup', points: 200, active: true, image_url: PRIZE_PHOTO('tumbler'), left: null, short: 0, pct: 100, myOpen: 'requested' },
     { id: 'i7', name: 'Coffee gift card', points: 400, active: true, image_url: PRIZE_PHOTO('gift-card'), left: 5, short: 0, pct: 100 },
     { id: 'i3', name: 'Cooler backpack', points: 600, active: true, image_url: PRIZE_PHOTO('cooler-backpack'), left: 2, short: 160, pct: 73 },
     { id: 'i2', name: 'Half day off on a Friday afternoon of your choosing', points: 1200, active: true, image_url: null, left: null, short: 760, pct: 36 },
@@ -1595,7 +1595,8 @@ export const HARNESS_SISU_STORE = {
   timeZone: 'America/New_York',
   canRunStore: true,
   canEditItems: true,
-  waiting: 2,
+  // Everything that needs the owner: 2 to approve + 1 to deliver (the Requests tab shows the same 3).
+  waiting: 3,
 }
 // The same company from the owner's side: Riley's Yeti cup is in the queue; balances and free points match the rep page.
 export const HARNESS_SISU_STORE_MANAGE = {
@@ -1609,6 +1610,7 @@ export const HARNESS_SISU_STORE_MANAGE = {
     { id: 'i4', name: 'Grill', points: 1500, active: true, image_url: PRIZE_PHOTO('grill'), left: 0, cost_cents: 18000 },
     { id: 'i5', name: 'Old hoodie', points: 300, active: false, image_url: PRIZE_PHOTO('hoodie'), left: null, cost_cents: 2800 },
   ],
+  toDo: 3,
   queue: [
     { id: 'r2', user_id: 'u3', who: 'Jordan Canvasser', item_id: 'i1', item_name: 'Yeti cup', points: 200, status: 'approved', requested_at: '2026-12-14T15:00:00Z', decided_at: '2026-12-14T16:00:00Z', handed_out_at: null, image_url: PRIZE_PHOTO('tumbler') },
     { id: 'r3', user_id: 'u2', who: 'Bartholomew Featherstonehaugh-Smythe', item_id: 'i2', item_name: 'Half day off on a Friday afternoon of your choosing', points: 1200, status: 'requested', requested_at: '2026-12-15T10:00:00Z', decided_at: null, handed_out_at: null, image_url: null },
