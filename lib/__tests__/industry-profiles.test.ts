@@ -58,7 +58,7 @@ describe('roofing profile = the app as it was (the original company is unchanged
     const none = visibleNav(owner())
     const withRoofing = visibleNav(owner({ profile: clientOrgProfile(roof) }))
     expect(withRoofing).toEqual(none)
-    expect(none.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu'])
+    expect(none.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Team'])
     expect(none.sections.find((s) => s.id === 'jobs')!.children[0]).toEqual({ href: '/ops', label: 'Job Board' })
   })
 
@@ -116,7 +116,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
     // Crews are a job's per-trade crews; subcontractors keep their own word (no clash).
     expect(t(lawn, 'subs')).toBe('Crews & subcontractors')
     const nav = visibleNav(owner({ features: lawn.features, profile: clientOrgProfile(lawn) }))
-    expect(nav.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports'])
+    expect(nav.sections.map((s) => s.id)).toEqual(['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports', 'team'])
     expect(nav.sections.find((s) => s.id === 'jobs')!.label).toBe('Projects')
     const hrefs = nav.sections.flatMap((s) => (s.children.length ? s.children.map((c) => c.href) : [s.href]))
     for (const gone of ['/inside-sales', '/ops/checkups', '/projects', '/sisu', '/opportunities']) expect(hrefs).not.toContain(gone)
@@ -313,9 +313,9 @@ describe('definitions stay wired to real things (parity)', () => {
     // Nav: hidden pages exist; order lists every section once.
     const hrefs = new Set(NAV_SECTIONS.flatMap((s) => s.children.map((c) => c.href)))
     for (const h of p.nav.hidden) expect([h, hrefs.has(h)]).toEqual([h, true])
-    // 'quotes' is opt-in (service profiles list it; roofing does not); 'equipment' ("My equipment", More-only, sorted last) is in no
+    // 'quotes' is opt-in (service profiles list it; roofing does not); 'equipment' ("My equipment") and 'team' (both More-only, sorted last) are in no
     // profile's order; every other section is listed exactly once.
-    const optIn = (id: string) => id !== 'quotes' && id !== 'equipment'
+    const optIn = (id: string) => id !== 'quotes' && id !== 'equipment' && id !== 'team'
     expect([...p.nav.order].filter(optIn).sort()).toEqual(NAV_SECTIONS.map((s) => s.id).filter(optIn).sort())
     expect(p.nav.order.filter((id) => id === 'quotes').length).toBeLessThanOrEqual(1)
     // Reports: every starter key is a template.

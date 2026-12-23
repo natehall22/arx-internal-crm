@@ -13,7 +13,7 @@ import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { filesObjectHref } from '@/lib/files/files-object'
+import { signFilesObject } from '@/lib/files/files-object'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
@@ -163,9 +163,11 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
         const visits = rowsOf(await db.from('work_orders').select('id').eq('assigned_sub_id', recordId).order('scheduled_date', { ascending: false }).limit(60)).map((w) => String(w.id))
         if (!visits.length) return []
         const photos = rowsOf(
-          await db.from('photos').select('storage_path, mime_type').in('work_order_id', visits).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG]).is('deleted_at', null).order('created_at', { ascending: false }).limit(8)
+          await db.from('photos').select('storage_path').in('work_order_id', visits).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG]).is('deleted_at', null).order('created_at', { ascending: false }).limit(8)
         )
-        return photos.flatMap((p) => filesObjectHref(p.storage_path as string) ?? [])
+        // Job and visit photos are private files with no generic link: short-lived signed links, for photos already read company-scoped.
+        const links = await Promise.all(photos.map((p) => signFilesObject(admin, p.storage_path as string)))
+        return links.filter((l): l is string => !!l)
       })
     }
     return out
