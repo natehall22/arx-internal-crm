@@ -521,7 +521,7 @@ function harnessHome(empty: boolean, lawn: boolean) {
 
 /** A company with nothing in it yet: the same card keys, all zero, through the real todayTile. */
 const HARNESS_HOME_EMPTY: TodayCardData[] = [
-  { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 0, goal: null, previous: 0, vs: 'vs Nov 1–21' },
+  { kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: 0, goal: null, previous: 0, vs: 'vs Nov 1–21' },
   { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, dialShare: null },
   { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 0, goal: null },
   { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 0, goal: null },
@@ -532,7 +532,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
   const tz = DEFAULT_TIMEZONE
   const newOwner: TodayCardData[] = [
-      { kind: 'tile', key: 'revenue-month', label: 'Revenue this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21', spark: [18200, 21400, 19800, 26100, 24700, 31200, 29400, 35600] },
+      { kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21', spark: [18200, 21400, 19800, 26100, 24700, 31200, 29400, 35600] },
       { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 40364, goal: null, dialShare: 0.324 },
       { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub: '7 quotes out, not signed' },
       { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 9, goal: null },

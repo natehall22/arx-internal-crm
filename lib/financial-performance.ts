@@ -16,9 +16,9 @@ import { TODAY_RANGE_LABEL, daysInMonth, rangeSpan, spanLabel, type DaySpan, typ
 
 export const PERF_METRICS = ['sold', 'collected', 'profit'] as const
 export type PerfMetric = (typeof PERF_METRICS)[number]
-export const PERF_METRIC_LABEL: Record<PerfMetric, string> = { sold: 'Revenue (sold)', collected: 'Collected', profit: 'Gross profit' }
+export const PERF_METRIC_LABEL: Record<PerfMetric, string> = { sold: 'Sold (signed)', collected: 'Collected', profit: 'Gross profit' }
 export const PERF_METRIC_NOTE: Record<PerfMetric, string> = {
-  sold: 'Signed sales, by the day signed',
+  sold: 'Signed agreements, by the day signed. Later change orders are not counted.',
   collected: 'Payments received, refunds taken off',
   profit: 'Profit before commission on jobs finished with costs logged',
 }

@@ -199,8 +199,8 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'unpaid-count', label: 'Unpaid invoices', description: 'How many sent invoices are still owing (Today’s unpaid list, counted; no amounts).', group: 'Money', audience: ['owner', 'office'], money: null, display: 'count', loader: 'unpaidInvoices', measure: 'count' }),
   { key: 'billed-7d', label: 'Billed, last 7 days', description: 'Job contracts and service invoices billed in the last 7 days, sales tax included (the Revenue report). Only people who see company money.', group: 'Money', audience: ['owner', 'office', 'sales'], money: 'financials', display: 'money',
     source: { kind: 'report', read: 'total', range: 'spec', spec: base('revenue', { metric: { kind: 'sum', column: 'billed' }, date: { preset: '7d' } }) } },
-  // Revenue this month (Today's owner card, 2026-12-22): billed, the SAME report and column as "Billed this week", for the calendar month.
-  { key: 'revenue-month', label: 'Revenue this month', description: 'Job contracts and service invoices billed this calendar month, sales tax included (the Revenue report).', group: 'Money', audience: ['owner'], money: 'financials', display: 'money',
+  // Billed this month (Today's owner card, 2026-12-22; named for what it counts so it is not read as "sold"): billed, the SAME report and column as "Billed this week", for the calendar month.
+  { key: 'revenue-month', label: 'Billed this month', description: 'Job prices (signed change orders included) and service invoices billed this calendar month, sales tax included (the Revenue report).', group: 'Money', audience: ['owner'], money: 'financials', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'billed' } }) } },
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
