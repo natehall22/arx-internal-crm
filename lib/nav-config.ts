@@ -266,7 +266,7 @@ export function phoneTabSections<T extends { id: string; moreOnly: boolean }>(se
 // only what `visibleNav` returned can appear, and every page it returned appears exactly once.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-export type MenuGroupId = 'top' | 'sell' | 'run' | 'money' | 'operations'
+export type MenuGroupId = 'top' | 'sell' | 'run' | 'money'
 export type MenuItem = { key: string; href: string; label: string }
 export type MenuGroup = { id: MenuGroupId; label: string | null; items: MenuItem[] }
 
@@ -277,7 +277,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
   { id: 'top', label: null, slots: [{ key: 'today', from: '/today' }, { key: 'dashboard', from: '/dashboard' }] },
   {
     id: 'sell',
-    label: 'Sell',
+    label: 'Sales',
     slots: [
       { key: 'pipeline', from: 'pipeline' },
       { key: 'quotes', from: '/proposals' },
@@ -292,7 +292,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
   },
   {
     id: 'run',
-    label: 'Run',
+    label: 'Operations',
     slots: [
       { key: 'jobs', from: '/ops', label: 'section:jobs' },
       { key: 'lots', from: '/ops/developments', label: 'Lots' },
@@ -304,6 +304,8 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'checkups', from: '/ops/checkups' },
       { key: 'needs-you', from: '/ops/dashboard' },
       { key: 'projects', from: '/projects' },
+      { key: 'equipment', from: '/equipment' },
+      { key: 'inventory', from: '/inventory' },
     ],
   },
   {
@@ -320,7 +322,6 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'pricebook', from: '/pricebook' },
     ],
   },
-  { id: 'operations', label: 'Operations', slots: [{ key: 'equipment', from: '/equipment' }, { key: 'inventory', from: '/inventory' }] },
 ]
 
 /** Menu B entries with no page yet: hidden until built (give the slot a `from`). */
@@ -358,7 +359,7 @@ export function menuGroups(nav: { sections: VisibleSection[]; canvass: boolean }
       return [{ key: slot.key, href: slot.to ?? slot.from, label: slot.label === 'section:jobs' ? (jobsWord ?? label) : (slot.label ?? label) }]
     }),
   }))
-  // A page added to NAV_SECTIONS without a slot here still shows (under Run): the menu can never lose a destination.
+  // A page added to NAV_SECTIONS without a slot here still shows (under Operations): the menu can never lose a destination.
   const run = groups.find((g) => g.id === 'run')!
   pages.forEach((label, href) => { if (!used.has(href)) run.items.push({ key: href, href, label }) })
   if (order && order.join() !== BASE_NAV_ORDER.join()) {
