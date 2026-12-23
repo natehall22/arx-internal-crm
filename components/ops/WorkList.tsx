@@ -90,7 +90,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   // No owner shows a dash under the "Owner" title (the title already says what is missing; aria-label says it in words).
   const shown = id ? label : '—'
   return (
-    <div className="flex w-12 flex-col items-center gap-1">
+    <div className="flex w-14 flex-col items-center gap-1">
       <span className="text-ui-sm leading-none text-ink-muted" aria-hidden="true">Owner</span>
       {owners.canEdit ? (
         <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cn(cls, 'hover:ring-1 hover:ring-accent')}>{shown}</button>
@@ -154,8 +154,8 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
       chevron
       leading={<OwnerChip job={job} owners={ctx.owners} />}
       title={
-        <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="line-clamp-2 hover:underline">
-          {job.priority === 'urgent' ? 'Urgent · ' : ''}{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted">{job.job_number}</span>
+        <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="block hover:underline sm:line-clamp-2">
+          {job.priority === 'urgent' ? 'Urgent · ' : ''}{job.customer?.name || '—'} <span className="block whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted sm:inline">{job.job_number}</span>
         </Link>
       }
       value={job.sale_amount ? formatMoney(job.sale_amount) : null}

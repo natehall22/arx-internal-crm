@@ -394,7 +394,7 @@ export default function OpsClient({
             searchId="ops-job-search"
             searchPlaceholder="Search number, address or customer"
             className="contents sm:flex"
-            searchClassName="sticky top-0 z-20 -my-2 bg-[var(--theme-page,#f6f5f2)] py-2 sm:static sm:my-0 sm:bg-transparent sm:py-0"
+            searchClassName="sticky top-0 z-20 -my-2 bg-[var(--theme-page,#f6f5f2)] py-2 sm:static sm:my-0 sm:max-w-sm sm:bg-transparent sm:py-0"
           >
             <div className="grid grid-cols-3 gap-2 sm:flex">
               <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>

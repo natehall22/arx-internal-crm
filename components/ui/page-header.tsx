@@ -35,8 +35,10 @@ export function PageHeader({
   className?: string
 }) {
   const hasActions = actions || more || primary
+  // A lone overflow menu stays beside the title on a phone instead of taking a row of its own.
+  const onlyMore = Boolean(more) && !actions && !primary
   return (
-    <header className={cn('look-header flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
+    <header className={cn('look-header flex gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', onlyMore ? 'flex-row items-start justify-between' : 'flex-col', className)}>
       <div className="min-w-0 flex-1 sm:min-w-[14rem]">
         {back ? <BackLink href={back.href} label={back.label} /> : null}
         {mark ? (
