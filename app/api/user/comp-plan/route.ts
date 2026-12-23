@@ -3,17 +3,9 @@ import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export const dynamic = 'force-dynamic'
-
-function easternDateToday(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-}
 
 function getSessionFromRequest(req: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -94,7 +86,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
 
-    const todayStr = easternDateToday()
+    const todayStr = await orgTodayYmd(supabase, profile.org_id)
 
     // Get the user's active comp plan assignment using service role (bypasses RLS)
     const { data: userCompPlan, error } = await supabase

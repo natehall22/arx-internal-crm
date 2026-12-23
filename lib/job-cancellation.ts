@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { CANCELLED_JOB_STATUS, jobCancellationReasonLabel } from '@/lib/job-status'
 import { writeJobNote } from '@/lib/threads/job-notes'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 /**
  * Bring a cancelled job back when the customer signs a new sale agreement
@@ -43,7 +44,7 @@ export async function reinstateCancelledJob(
     .from('production_jobs')
     .update({
       status: 'sold',
-      sale_date: new Date().toISOString().split('T')[0],
+      sale_date: await orgTodayYmd(supabase, args.orgId),
       ...(args.saleAmount != null ? { sale_amount: args.saleAmount } : {}),
       cancelled_at: null,
       cancelled_by_user_id: null,

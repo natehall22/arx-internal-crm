@@ -36,6 +36,8 @@ import {
   maskEmail,
   newSigningCode,
   staffContactMatch,
+  OWN_PHONE_AUDIT,
+  OWN_PHONE_REMEMBERED_DAYS,
   type InPersonEvidence,
   type InPersonInput,
   type StaffContact,
@@ -44,6 +46,7 @@ import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import type { EnvelopeRow, SigningEventRow } from '@/lib/signing/types'
 import { isMissingTable } from '@/lib/supabase/errors'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type InPersonSubject = { kind: 'quote' | 'signature-request' | 'contract' | 'change-order'; id: string }
@@ -69,7 +72,19 @@ async function loadStaffContacts(admin: SupabaseClient, orgId: string): Promise<
     }
     return null
   }
-  return (data ?? []) as StaffContact[]
+  // Numbers a staff member changed away from recently, so clearing your own number never frees it to pose as a customer's.
+  const since = new Date(Date.now() - OWN_PHONE_REMEMBERED_DAYS * 86_400_000).toISOString()
+  try {
+    // Every page: many changes must not push an old number out of the answer.
+    const changes = await fetchSupabaseAllPages<{ before_state: string | null; after_state: string | null }>(
+      (from, to) => orgDb(admin, orgId).from('permission_audit').select('before_state, after_state').eq('permission_name', OWN_PHONE_AUDIT).gte('created_at', since).order('id').range(from, to) as never
+    )
+    const earlier = changes.flatMap((c) => [c.before_state, c.after_state]).filter(Boolean) as string[]
+    return [...((data ?? []) as StaffContact[]), ...earlier.map((phone) => ({ email: null, phone }))]
+  } catch (e) {
+    console.error('[in-person] phone history read failed', e)
+    return null
+  }
 }
 
 /** The office bell (owners + admins + operations of THIS company), with a push. Never throws. */

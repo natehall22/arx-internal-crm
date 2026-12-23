@@ -6,6 +6,8 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { addDaysYmd } from '@/lib/service-plans'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,8 +32,10 @@ export async function GET() {
   const allowed = (ALERT_ROLES.has(String(profile.role)) || isSuperAdmin(profile as never)) && !categoryScopeOf(profile as never).limited
   if (!allowed) return NextResponse.json({ referrals: [] })
 
-  const cutoff = new Date(Date.now() - UNPAID_ALERT_DAYS * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-  const { data, error } = await orgDb(createServiceClient(), profile.org_id)
+  const admin = createServiceClient()
+  // Install dates are calendar days: count back from the company's today, not the UTC one.
+  const cutoff = addDaysYmd(await orgTodayYmd(admin, profile.org_id), -UNPAID_ALERT_DAYS)
+  const { data, error } = await orgDb(admin, profile.org_id)
     .from('referrals')
     .select('id, referrer_name, referred_name, bonus_amount, install_date, referrer_customer_id')
     .eq('status', 'installed')

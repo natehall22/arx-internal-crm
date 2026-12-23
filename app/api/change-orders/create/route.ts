@@ -13,6 +13,7 @@ import { getDocumentBrand } from '@/lib/org-brand'
 import { changeOrderDocumentName } from '@/lib/contracts/change-order-wording'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { jobHiddenFrom, projectHiddenFrom } from '@/lib/category-scope'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export async function POST(request: NextRequest) {
   try {
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
     const signedAt = new Date().toISOString()
     // Company identity for the PDF letterhead and the customer email.
     const documentBrand = await getDocumentBrand(createServiceClient(), profile.org_id)
-    const today = new Date().toISOString().split('T')[0]
+    const today = await orgTodayYmd(createServiceClient(), profile.org_id)
 
     // In-person signing: the PDF is made now (a remote change order's PDF is made when the customer signs).
     let pdfUrl: string | null = null

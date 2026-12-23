@@ -18,6 +18,7 @@ import { deriveCalendarAccess } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createRequestScopedClient, getRequestAccessToken } from '@/lib/supabase/request-client'
 import { orgDb } from '@/lib/supabase/org-db'
+import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 
 export const dynamic = 'force-dynamic'
 
@@ -142,8 +143,8 @@ export async function GET(req: NextRequest) {
         `)
         .not('scheduled_date', 'is', null)
         .in('status', ['scheduled', 'in_progress'])
-        .gte('scheduled_date', start.toISOString().split('T')[0])
-        .lte('scheduled_date', end.toISOString().split('T')[0])
+        .gte('scheduled_date', ymdInBusinessTz(start))
+        .lte('scheduled_date', ymdInBusinessTz(end))
         .order('scheduled_date')
       jobs = jobsData || []
     }

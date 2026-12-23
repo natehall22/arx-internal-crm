@@ -30,6 +30,11 @@ export type RecordJobPaymentInput = {
   idempotencyKey?: string | null
   /** False when the caller sends the customer's receipt itself (after applying the payment to an invoice, or once for a split collection). Default true. */
   sendReceipt?: boolean
+  /**
+   * False when the caller puts this payment on a chosen invoice itself (Mark paid on an invoice, an online invoice payment).
+   * Default true: money in goes onto the job's open invoices, oldest due first (applyJobPaymentToOpenInvoices).
+   */
+  applyToInvoices?: boolean
   /** QuickBooks outbox event: money in (default), or money back out by a refund / a lost dispute. */
   eventType?: 'payment.recorded' | 'payment.refunded' | 'payment.disputed' | 'payment.voided'
 }
@@ -97,6 +102,13 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     if (!r.payment) return { ok: false, status: 500, error: 'Failed to add payment' }
     payment = r.payment
     duplicate = !!r.duplicate
+  }
+  // Money in goes onto the job's open invoices, oldest due first, so they read paid (and close in QuickBooks) instead of
+  // staying "sent" on a paid job. Runs on a repeat too (a retry after a crash finishes what is left; the apply is
+  // idempotent per payment). Never throws; what no invoice can take stays on the job.
+  if (p.amountCents > 0 && p.applyToInvoices !== false && (p.eventType ?? 'payment.recorded') === 'payment.recorded') {
+    const { applyJobPaymentToOpenInvoices } = await import('@/lib/invoices')
+    await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy)
   }
   if (duplicate) return { ok: true, payment, duplicate: true, commissionFollowsPayments: false }
 

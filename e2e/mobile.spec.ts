@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
+import { harnessProfile } from './team-fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -250,6 +251,23 @@ const SCREENS: Screen[] = [
       await p.route('**/api/admin/users', (route) => route.fulfill(json({ users: [u('u1', 'Long Name Teammate', 'a.very.long.email.address.for.testing@arxroofingandexteriors.example.com'), u('u2', 'Alex Setter', 'alex@example.com', { active: false, team: null, region: null, manager: null })], teams: [], regions: [], customRoles: [], permissions: [], permissionPresets: [], categories: [], canLimitCategories: false })))
     } },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },
+  // Directory: compact rows with one Call button, one row of chips, and the profile panel (whole screen on a phone).
+  { name: 'team-page', path: '/dev-harness/team-page', ready: 'text=Peak Crew',
+    mock: async (p) => { await p.route('**/api/team/profile**', (route) => route.fulfill(json(harnessProfile(new URL(route.request().url()).searchParams.get('id') ?? '')))) },
+    states: [
+      // Compact rows, so several contacts fit even on the smallest phone. Measured per row: the "What's new" banner loads when it loads.
+      { name: 'rows', run: async (p) => { for (const li of await p.locator('li:has(> [data-card])').all()) { const box = await li.boundingBox(); if (!box || box.height > 80) throw new Error(`a contact row must stay compact, got ${box?.height}`) } } },
+      { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.waitForSelector('text=ABC Supply'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
+      { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No match') } },
+      { name: 'chip-suppliers', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: 'Suppliers 1', exact: true }).click(); await p.waitForSelector('text=ABC Supply') } },
+      { name: 'ask-for-number', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.locator('[role=dialog]').getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
+      { name: 'profile', run: async (p) => { await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.getByRole('button', { name: 'See all 7 deals' }).click(); await p.waitForSelector('[role=dialog] >> text=Frank Ruiz'); if (!p.url().includes('open=staff')) throw new Error('the panel must be in the address') } },
+    ] },
+  { name: 'team-page-field', path: '/dev-harness/team-page-field', ready: 'text=Peak Crew',
+    mock: async (p) => { await p.route('**/api/team/profile**', (route) => route.fulfill(json(harnessProfile(new URL(route.request().url()).searchParams.get('id') ?? '', 'field')))) },
+    states: [
+      { name: 'no-hours', run: async (p) => { await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.waitForSelector('[role=dialog] >> text=Today'); if (await p.getByText(/36\.0 h|Hours clocked|Open deals/).count()) throw new Error('a field role sees no hours or deals') } },
+    ] },
   { name: 'checkups', path: '/dev-harness/checkups', ready: 'text=6-month inspection',
     states: [
       { name: 'result-sheet', run: async (p) => { await p.getByRole('button', { name: 'Record result' }).first().click(); await p.waitForSelector('text=How did the roof look?') } },

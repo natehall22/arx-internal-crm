@@ -34,6 +34,7 @@ export function invoiceStanding(r: Pick<InvoiceListRow, 'status' | 'balanceCents
 export function invoiceStandingLabel(r: Pick<InvoiceListRow, 'status' | 'balanceCents' | 'daysOverdue'>): string {
   const s = invoiceStanding(r)
   if (s === 'overdue') return `Overdue ${r.daysOverdue} day${r.daysOverdue === 1 ? '' : 's'}`
+  if (s === 'paid' && (r.status === 'sent' || r.status === 'partially_paid')) return 'Paid (job collected)'
   return s === 'open' ? 'Open' : s === 'paid' ? 'Paid' : s === 'draft' ? 'Draft' : 'Void'
 }
 

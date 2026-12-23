@@ -17,6 +17,9 @@ import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { addDaysYmd } from '@/lib/service-plans'
+import { parseDateValue } from '@/lib/timezone'
 
 export default async function OpsDashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -33,9 +36,8 @@ export default async function OpsDashboardPage() {
   const canJobBoard = canAccessJobBoardFromPermissionNames(opsPermissions)
 
   // Get today's date for filtering
-  const today = new Date()
-  const todayStr = today.toISOString().split('T')[0]
-  const weekFromNow = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+  const todayStr = await orgTodayYmd(admin, profile.org_id)
+  const weekFromNow = addDaysYmd(todayStr, 7)
 
   // Which jobs have a materials step: all (roofing), none (switch off), or per job (lawn: only what sold something needing an order).
   const { loadMaterialsPolicy, loadMaterialsNeed } = await import('@/lib/job-materials-need')
@@ -190,7 +192,7 @@ export default async function OpsDashboardPage() {
   return (
     <OpsDashboardView
       scheduleBoardHref={(await isOrgFeatureOn(profile.org_id, 'servicePlans')) ? '/ops/schedule?view=board' : '/ops/schedule'}
-      today={today}
+      today={parseDateValue(todayStr)}
       canJobBoard={canJobBoard}
       canFixPayPlans={isOwnerProfile(profile)}
       needsYou={needsYou}

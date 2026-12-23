@@ -7,6 +7,9 @@ import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
 import { resolveHourlyRate } from '@/lib/payroll-hourly-rate'
 import { computeHourlyEarnings } from '@/lib/weekly-payroll/hourly-earnings'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { cutoffYmd } from '@/lib/payroll-week-schedule'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,8 +65,8 @@ export async function GET(
     }
 
     const saleDate = period.cutoff_at
-      ? String(period.cutoff_at).slice(0, 10)
-      : new Date().toISOString().slice(0, 10)
+      ? cutoffYmd(String(period.cutoff_at), { timeZone: await loadOrgTimeZone(supabase, orgId) })
+      : await orgTodayYmd(supabase, orgId)
 
     const [{ data: users }, { data: savedRows }] = await Promise.all([
       supabase
@@ -213,8 +216,8 @@ export async function POST(
       .eq('org_id', orgId)
       .single()
     const saleDate = periodMeta?.cutoff_at
-      ? String(periodMeta.cutoff_at).slice(0, 10)
-      : new Date().toISOString().slice(0, 10)
+      ? cutoffYmd(String(periodMeta.cutoff_at), { timeZone: await loadOrgTimeZone(supabase, orgId) })
+      : await orgTodayYmd(supabase, orgId)
 
     const results: { user_id: string; id: string }[] = []
 

@@ -10,8 +10,8 @@
  *   5. Active X min ago — heartbeat under an hour
  *   6. Offline     — "Last seen <day time>" (company time zone), or just "Offline" when nothing is known
  * Clocked in longer than the company's auto-close hours (timeTracking.autoCloseHours, default 12) = red "Clocked in 11h — forgot to clock out?".
- * Who may see it: owners and office (the job board) only, never field roles, and only while the company setting is on
- * (`mayViewTeamStatus`). Rules: docs/rules/time-clock.md → "Team status (2026-12-22)".
+ * Today's "Team right now": owners and office (the job board) only, never field roles, while the company setting is on
+ * (`mayViewTeamStatus`). The /team page is everyone's, cut per viewer (lib/team-presence.ts). Rules: docs/rules/time-clock.md → "Team status (2026-12-22)".
  */
 import { formatInTimeZone } from 'date-fns-tz'
 
@@ -101,20 +101,6 @@ export function sortTeam<T extends { name: string; status: TeamStatus }>(people:
   return [...people].sort((a, b) => Number(b.status.alert) - Number(a.status.alert) || TIER_ORDER[a.status.tier] - TIER_ORDER[b.status.tier] || a.name.localeCompare(b.name))
 }
 
-/** The chips over the Team page: "3 on a job", "1 check clock-out", ... (only tiers with someone in them). Pure. */
-export function teamSummary(people: ReadonlyArray<{ status: TeamStatus }>): Array<{ key: string; label: string; tone: TeamStatusTone }> {
-  const n = (f: (s: TeamStatus) => boolean) => people.filter((p) => f(p.status)).length
-  const rows: Array<{ key: string; label: string; tone: TeamStatusTone; count: number }> = [
-    { key: 'on_job', label: 'on a job', tone: 'green', count: n((s) => s.tier === 'on_job' && !s.alert) },
-    { key: 'alert', label: 'check clock-out', tone: 'red', count: n((s) => s.alert) },
-    { key: 'on_break', label: 'on break', tone: 'amber', count: n((s) => s.tier === 'on_break') },
-    { key: 'appointment', label: 'at an appointment', tone: 'blue', count: n((s) => s.tier === 'appointment') },
-    { key: 'knocking', label: 'knocking', tone: 'green', count: n((s) => s.tier === 'knocking') },
-    { key: 'online', label: 'online', tone: 'green', count: n((s) => s.tier === 'online') },
-  ]
-  return rows.filter((r) => r.count > 0).map((r) => ({ key: r.key, label: `${r.count} ${r.label}`, tone: r.tone }))
-}
-
 /** "36.0 h"; no clocked time = a dash (blank is not zero). */
 export function hoursLabel(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || seconds <= 0) return '—'
@@ -122,7 +108,7 @@ export function hoursLabel(seconds: number | null | undefined): string {
 }
 
 /**
- * Who may see team status (Today's "Team right now" and the Team page): owners / admins (or the owner) and office staff (the job
+ * Who may see Today's "Team right now": owners / admins (or the owner) and office staff (the job
  * board), and only while the company setting is on. Field roles never: their job-board permissions are stripped before any
  * grant (lib/effective-permissions.ts), so `canJobBoard` is false for them. Pure; the page, the API and the menu all use it.
  */

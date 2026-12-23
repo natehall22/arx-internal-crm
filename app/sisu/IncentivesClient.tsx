@@ -33,6 +33,7 @@ import {
   TIME_FRAME_SELECT_LABELS,
   type TimeFrame,
 } from '@/lib/time-frames'
+import { formatDateShort } from '@/lib/format'
 
 type ApprovedBonus = {
   id: string
@@ -67,9 +68,7 @@ function useSisuWords(): SisuWords {
 function formatBonusChipLabel(bonus: ApprovedBonus): string {
   const amountLabel = `$${bonus.amount.toLocaleString()}`
   const payDateLabel = bonus.scheduled_pay_date
-    ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-        new Date(bonus.scheduled_pay_date),
-      )
+    ? formatDateShort(bonus.scheduled_pay_date)
     : null
   if (bonus.status === 'paid') {
     return payDateLabel

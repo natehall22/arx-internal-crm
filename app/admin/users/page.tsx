@@ -65,6 +65,7 @@ export default function UsersPage() {
   const orgTerms = orgProfile.terms
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   const [users, setUsers] = useState<UserWithDetails[]>([])
+  const editLinkUsed = useRef(false)
   const [teams, setTeams] = useState<Team[]>([])
   const [regions, setRegions] = useState<Region[]>([])
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([])
@@ -365,6 +366,15 @@ export default function UsersPage() {
     setError(null)
     await loadUserPermissions(user.id)
   }
+
+  // /admin/users?edit=<id> (the Team page's "Edit role & permissions") opens that person's edit sheet, once.
+  useEffect(() => {
+    if (editLinkUsed.current || users.length === 0) return
+    editLinkUsed.current = true
+    const wanted = new URLSearchParams(window.location.search).get('edit')
+    const user = wanted ? users.find((u) => u.id === wanted) : null
+    if (user) void handleEdit(user)
+  }, [users]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
     if (!editingUser) return

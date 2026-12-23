@@ -58,6 +58,7 @@ export async function recordJobInvoicePayment(
     createdBy: p.createdBy,
     idempotencyKey: p.idempotencyKey ?? null,
     sendReceipt: false, // sent below, once the payment is on the invoice, so it can name the invoice and what is left
+    applyToInvoices: false, // applied to THIS invoice just below
   })
   if (!rec.ok) return { ok: false, status: rec.status, error: rec.error }
   try {
