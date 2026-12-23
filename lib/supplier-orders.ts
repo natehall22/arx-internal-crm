@@ -112,6 +112,7 @@ export type SupplierOrderContext = {
   jobNumber: string
   jobStatus: string
   primaryTrade: string
+  roofWork?: boolean
   address: string | null
   scheduledDate: string | null
   orgName: string
@@ -375,6 +376,7 @@ export async function loadSupplierOrderContext(
       jobNumber: sheet.jobNumber || sheet.jobId,
       jobStatus: sheet.status,
       primaryTrade,
+      roofWork: sheet.roofWork,
       orgTrades,
       address: sheet.address ?? null,
       scheduledDate: sheet.scheduledDate,
@@ -453,6 +455,7 @@ export type SupplierCard = {
 export type SupplierOrdersView = {
   jobNumber: string
   jobCancelled: boolean
+  roofWork?: boolean
   rollup: MaterialsRollup
   blockers: string[]
   warnings: string[]
@@ -554,6 +557,7 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
   return {
     jobNumber: ctx.jobNumber,
     jobCancelled,
+    roofWork: ctx.roofWork,
     rollup,
     blockers: [
       ...(ctx.pricebookUnavailable ? [PRICEBOOK_UNAVAILABLE_MESSAGE] : []),

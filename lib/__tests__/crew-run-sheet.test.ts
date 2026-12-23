@@ -39,10 +39,11 @@ describe('toCrewRunSheet', () => {
 describe('sub-facing run sheet access', () => {
   const src = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
   it('the sub job page builds it only after the assigned-sub query, for the job’s own company', () => {
+    // The assigned-sub query moved into lib/sub-portal.ts (2026-12-22): the page builds the sheet only after it answered 'ok'.
+    expect(src('lib/sub-portal.ts')).toContain(".eq('assigned_sub_id', sub.subId)")
     const s = src('app/subs/jobs/[id]/page.tsx')
-    expect(s.indexOf(".eq('assigned_sub_id', subId)")).toBeGreaterThan(0)
-    expect(s.indexOf('buildJobRunSheet(')).toBeGreaterThan(s.indexOf(".eq('assigned_sub_id', subId)"))
-    expect(s).toContain('job.org_id')
+    expect(s.indexOf('buildJobRunSheet(')).toBeGreaterThan(s.indexOf("r.kind === 'finished'"))
+    expect(s).toContain('buildJobRunSheet(admin, sub.orgId, r.job.id)')
   })
   it('the crew link page uses the resolved link’s job and company only', () => {
     expect(src('app/crew/[token]/page.tsx')).toContain('buildJobRunSheet(admin, link.ctx.orgId, link.ctx.jobId)')

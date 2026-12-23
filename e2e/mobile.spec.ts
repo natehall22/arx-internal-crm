@@ -655,6 +655,10 @@ const SCREENS: Screen[] = [
   { name: 'supplier-orders', path: '/dev-harness/supplier-orders', ready: 'text=Supplier orders',
     states: [
       { name: 'preview-open', run: async (p) => { await p.getByRole('button', { name: /Send order to ABC Supply/ }).click(); await p.waitForSelector('text=Send to ABC Supply') } },
+      { name: 'add-another-supplier', run: async (p) => {
+        await p.getByRole('button', { name: '+ Add another supplier' }).click()
+        await p.getByRole('dialog', { name: 'New purchase order' }).waitFor()
+      } },
       // One tap: pick another supplier -> one PATCH per trade on the card, never a send, no extra screen.
       { name: 'switch-supplier', run: async (p) => {
         const calls: string[] = []
@@ -1382,7 +1386,7 @@ const SCREENS: Screen[] = [
         await p.getByTestId('finish-job').first().click()
         await p.getByRole('button', { name: 'Same as scope (10)' }).click()
         await p.getByTestId('finish-done').click()
-        await p.waitForSelector('[data-testid=done-stop] >> text=Lot 14')
+        await p.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
         await p.waitForTimeout(800)
         const pal = sent.find((s) => s.url.includes('/pallets'))
         if (!pal || pal.body.used !== '10') throw new Error('pallets used not saved')
@@ -2516,7 +2520,7 @@ test('crew day offline / taps queue with no signal, then send once each', async 
   await page.getByTestId('finish-job').first().click()
   await page.getByRole('button', { name: 'Same as scope (10)' }).click()
   await page.getByTestId('finish-done').click()
-  await page.waitForSelector('[data-testid=done-stop] >> text=Lot 14')
+  await page.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
   const waiting = page.getByTestId('crew-outbox-waiting')
   await waiting.waitFor()
   if (!/saves? waiting — they’ll send when you have signal/.test(await waiting.innerText())) throw new Error(await waiting.innerText())

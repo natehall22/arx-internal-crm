@@ -27,8 +27,8 @@ export default async function JobSheetsPage({ params }: { params: { id: string }
       canEdit={canEditJobs}
       scope={sheet.soldScope}
       coverage={sheet.coverage}
-      // Same gate as the job page's order list and documents banner.
-      showOrder={sheet.jobType === 'roofing'}
+      // Same value as the job page's order list and documents links.
+      showOrder={sheet.roofWork}
     />
   )
 }

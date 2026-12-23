@@ -3,13 +3,12 @@
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { buildMaterialsOrderList } from '@/lib/materials-order-list'
-import { addOnKeptBothNotes, applyAddOnReplacements, buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { buildCompanyMaterialOrder, materialOrderInput } from '@/lib/company-material-order'
+import { addOnKeptBothNotes, isAddOnLineKey } from '@/lib/materials-order-addons'
 import { fetchSupplierOrders } from '@/lib/supplier-orders-client'
 import { MATERIAL_SOURCE_LABELS, type MaterialSource } from '@/lib/material-sourcing'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
 import {
-  applyMaterialOrderOverrides,
   dispatchMaterialOrderUpdated,
   MATERIAL_ORDER_UPDATED_EVENT,
   materialQtyDiffers,
@@ -40,6 +39,8 @@ const NON_SUPPLIER_SOURCES: MaterialSource[] = ['installer', 'customer', 'stock'
 type Props = {
   scope: JobSoldScope
   jobId: string
+  /** The server's one answer for this job (`loadJobRoofWork`): off = sold add-on lines only. */
+  roofWork: boolean
   coverageOverrides?: MaterialsCoverageOverrides | null
   /** Off on the job sheets page itself, where the link would point at the page you are on. */
   showSheetLink?: boolean
@@ -52,6 +53,7 @@ type Props = {
 export default function MaterialsOrderCard({
   scope,
   jobId,
+  roofWork,
   coverageOverrides,
   showSheetLink = true,
 }: Props) {
@@ -63,24 +65,11 @@ export default function MaterialsOrderCard({
   // list existed, let alone that it was the thing to send a supplier.
   const [expanded, setExpanded] = useState(false) // closed on load (Nathan); the summary line shows the count
 
-  const computedItems = useMemo(
-    () =>
-      buildMaterialsOrderList({
-        totalSquaresWithWaste: scope.total_squares,
-        linear: scope.roof_measurement_linear,
-        ridgeSegmentCount: scope.materials_extras?.ridge_segment_count ?? null,
-        lowSlopeAreaSqft: scope.materials_extras?.low_slope_area_sqft ?? null,
-        lowSlopeFacetCount: scope.materials_extras?.low_slope_facet_count ?? null,
-        penetrationCount: scope.materials_extras?.penetration_count ?? null,
-        coverageOverrides,
-      }).concat(buildAddOnOrderItems(Array.isArray(scope.line_items) ? scope.line_items : [])),
-    [scope, coverageOverrides]
-  )
-
-  // Same list as the server's (buildCompanyMaterialOrder): ops edits, then a mapped sold add-on replaces its computed line.
+  // The server's own builder (lib/company-material-order.ts), so the card and Supplier orders list the same lines.
   const items = useMemo(
-    () => applyAddOnReplacements(applyMaterialOrderOverrides(computedItems, overrides), overrides, coverageOverrides?.addOnReplaces),
-    [computedItems, overrides, coverageOverrides]
+    () =>
+      buildCompanyMaterialOrder(true, materialOrderInput(scope, coverageOverrides), overrides, Array.isArray(scope.line_items) ? scope.line_items : [], roofWork),
+    [scope, coverageOverrides, overrides, roofWork]
   )
   // A computed line still ordered while a sold add-on looks like the same thing: staff-only note, never on the supplier sheet.
   const overlap = useMemo(() => addOnKeptBothNotes(items, coverageOverrides?.addOnReplaces), [items, coverageOverrides])
@@ -110,7 +99,7 @@ export default function MaterialsOrderCard({
   // Per-line supplier picks for sold add-ons: read once the card is opened (the same plan the Supplier orders card shows).
   const [plan, setPlan] = useState<SupplierPlan | null>(null)
   const [pickingKey, setPickingKey] = useState<string | null>(null)
-  const hasAddOns = computedItems.some((i) => isAddOnLineKey(i.key))
+  const hasAddOns = items.some((i) => isAddOnLineKey(i.key))
   const loadPlan = useCallback(async () => {
     try {
       const res = await fetchSupplierOrders(jobId)
@@ -198,7 +187,8 @@ export default function MaterialsOrderCard({
     }
   }
 
-  if (!scope.roof_measurement_linear && !(scope.total_squares != null && scope.total_squares > 0)) {
+  const nothingMeasured = !scope.roof_measurement_linear && !(scope.total_squares != null && scope.total_squares > 0)
+  if (roofWork ? nothingMeasured : !hasAddOns) {
     return null
   }
 

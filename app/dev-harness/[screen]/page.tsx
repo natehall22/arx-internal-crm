@@ -706,7 +706,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'materials-costs':
       return <div className="p-3"><JobMaterialsCard jobId="job-1" userRole="admin" title="Materials" /></div>
     case 'supplier-orders':
-      return <div className="p-3"><SupplierOrdersCard jobId="job-1" /></div>
+      return <div className="p-3"><SupplierOrdersCard jobId="job-1" /><PurchaseOrdersCard jobId="job-1" /></div>
     case 'insurance-claim':
       return (
         <div className="flex flex-col gap-4 p-3">

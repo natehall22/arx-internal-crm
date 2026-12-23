@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { createServiceClient } from '@/lib/supabase/service'
 import { CREW_PHOTO_TAGS } from '@/lib/final-photo-tags'
-import { CREW_LINK_MAX_PHOTOS, crewCallName, crewLinkPhotoCounts, resolveCrewLink } from '@/lib/crew-link'
+import { CREW_LINK_MAX_PHOTOS, crewCallName, crewLinkPhotoCounts, crewLinkRefusal, resolveCrewLink } from '@/lib/crew-link'
 import { finalizeJobPhotoUpload } from '@/lib/job-photo-upload'
 import { completeTradeFromCrewPhotos } from '@/lib/job-status-events'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
@@ -24,15 +24,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   const admin = createServiceClient()
   const link = await resolveCrewLink(admin, params.token)
   if (!link.ok) {
-    return NextResponse.json(
-      {
-        error:
-          link.reason === 'expired'
-            ? `This photo link has expired — call ${await crewCallName(admin, link.orgId)}.`
-            : 'This photo link is no longer active.',
-      },
-      { status: link.reason === 'expired' ? 410 : 404 }
-    )
+    const refused = await crewLinkRefusal(admin, link)
+    return NextResponse.json(refused.body, { status: refused.status })
   }
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null

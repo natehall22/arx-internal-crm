@@ -14,6 +14,7 @@ import { NO_LOGIN_BAN, writeCrmLoginColumn } from '@/lib/crm-login'
 
 import { actorIsOwner, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE } from '@/lib/role-presets'
 
 /** Who may add people (the Users screen's own door): admins / owners and the two regional manager roles. Never a field role. */
 const ADD_TEAM_MEMBER_EXTRA_ROLES: readonly string[] = ['regional_manager', 'regional_setter_manager']
@@ -76,6 +77,7 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
   }
   const { email, full_name, phone, role, custom_role_id, team_id, region_id, manager_user_id, canvass_pin_visibility, dashboard_view } = input
   const noLogin = input.no_login === true
+  if (role === SUB_LOGIN_ROLE) return { ok: false, status: 400, error: SUB_LOGIN_REFUSAL, reason: 'bad_input' }
   // No login: nobody (not even the person adding them) knows the password, and no permissions are handed out.
   const password = noLogin ? randomBytes(32).toString('base64url') : input.password
   const permission_ids = noLogin ? [] : input.permission_ids

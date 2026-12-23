@@ -6,6 +6,7 @@ import { CREW_VISIT_REQUIRED_PHOTO_CAP, countCrewVisitPhotos } from '@/lib/after
 import { CREW_VISIT_PHOTO_LIMIT, loadCrewVisit } from '@/lib/service-plans-db'
 import { activeCrewDay } from '@/lib/service-plans-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
 
 export const runtime = 'nodejs'
 
@@ -21,6 +22,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!crew) return NextResponse.json({ error: 'This link is no longer active — ask the office for a new one.' }, { status: 404 })
   const visit = await loadCrewVisit(admin, crew, params.id)
   if (!visit) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
+  // A finished visit is closed to the crew (lib/crew-link.ts crewAccessClosed; the money steps, collect and pay link, stay open).
+  if (await crewAccessClosedNow(admin, crew.orgId, { status: visit.status, completedAt: visit.completedAt })) return NextResponse.json({ error: CREW_WORK_FINISHED_MESSAGE, permanent: true }, { status: 410 })
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const photoId = typeof body?.photoId === 'string' ? body.photoId : ''
   if (!UUID_RE.test(photoId)) return NextResponse.json({ error: 'photoId is required' }, { status: 400 })

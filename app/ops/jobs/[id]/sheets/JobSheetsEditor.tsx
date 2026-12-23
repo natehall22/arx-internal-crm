@@ -39,7 +39,7 @@ type Props = {
   /** Null when the job has no measurement or sold scope — nothing to order yet. */
   scope: JobSoldScope | null
   coverage: MaterialsCoverageOverrides
-  /** Roofing jobs only, same gate as the job page's order list. */
+  /** Jobs with roof work only (the sheet's `roofWork`). */
   showOrder: boolean
 }
 
@@ -301,6 +301,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
                 </div>
                 {scope ? (
                   <MaterialsOrderCard
+                    roofWork={sheet.roofWork}
                     scope={scope}
                     jobId={sheet.jobId}
                     coverageOverrides={coverage}

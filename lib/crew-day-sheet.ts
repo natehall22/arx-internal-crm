@@ -48,7 +48,7 @@ type Draft = {
 async function jobStopDrafts(admin: SupabaseClient, orgId: string, subId: string, day: string): Promise<Draft[]> {
   let stops: Awaited<ReturnType<typeof loadCrewProjectStops>> = []
   try {
-    stops = (await loadCrewProjectStops(admin, { orgId, subId }, day)).filter((s) => s.status !== 'completed' && s.status !== 'cancelled')
+    stops = (await loadCrewProjectStops(admin, { orgId, subId }, day)).filter((s) => !s.finished && s.status !== 'completed' && s.status !== 'cancelled')
   } catch (e) {
     console.error('[truck-sheet] project stops failed', e)
     return []

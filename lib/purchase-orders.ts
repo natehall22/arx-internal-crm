@@ -251,3 +251,6 @@ export function dominantCostType(lines: Pick<PoLineInput, 'quantity' | 'unitCost
 export function billCostDescription(poNumber: string, vendorName: string, billNumber: string | null): string {
   return `Vendor bill – ${vendorName}${billNumber ? ` #${billNumber}` : ''} (PO ${poNumber})`.slice(0, 200)
 }
+
+/** Another card on the job page asking the Purchase orders card to open a new order (detail: { jobId }). preventDefault = opened. */
+export const NEW_PURCHASE_ORDER_EVENT = 'capitol:new-purchase-order'

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { parseCrewDayHours, parseWeekStartDay } from '@/lib/crew-day'
+import { MAX_CREW_LINK_GRACE_HOURS, parseCrewDayHours, parseCrewLinkGraceHours, parseWeekStartDay } from '@/lib/crew-day'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -24,7 +24,7 @@ export async function GET() {
   return NextResponse.json({ ...(await loadCrewDaySettings(createServiceClient(), profile.org_id)), canChange: isSuperAdmin(profile) })
 }
 
-/** PUT { hours?, weekStartDay? } — owners. Each key is saved only when sent. */
+/** PUT { hours?, weekStartDay?, linkGraceHours? } — owners. Each key is saved only when sent. */
 export async function PUT(request: NextRequest) {
   let profile
   try {
@@ -34,7 +34,7 @@ export async function PUT(request: NextRequest) {
   }
   if (!isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change this.' }, { status: 403 })
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown }
+  const body = ((await request.json().catch(() => null)) ?? {}) as { hours?: unknown; weekStartDay?: unknown; linkGraceHours?: unknown }
   const patch: Record<string, number> = {}
   if (body.hours !== undefined) {
     const hours = parseCrewDayHours(body.hours)
@@ -46,8 +46,13 @@ export async function PUT(request: NextRequest) {
     if (day === null) return NextResponse.json({ error: 'Pick the day the week starts' }, { status: 400 })
     patch.weekStartDay = day
   }
+  if (body.linkGraceHours !== undefined) {
+    const grace = parseCrewLinkGraceHours(body.linkGraceHours)
+    if (grace === null) return NextResponse.json({ error: `Enter whole hours from 0 to ${MAX_CREW_LINK_GRACE_HOURS}` }, { status: 400 })
+    patch.crewLinkGraceHours = grace
+  }
   if (!Object.keys(patch).length) return NextResponse.json({ error: 'Enter hours from 1 to 24' }, { status: 400 })
   const { error } = await mergeOrgSettings(createServiceClient(), profile.org_id, patch, { path: [SCHEDULING_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}) })
+  return NextResponse.json({ ok: true, ...(patch.crewDayHours !== undefined ? { hours: patch.crewDayHours } : {}), ...(patch.weekStartDay !== undefined ? { weekStartDay: patch.weekStartDay } : {}), ...(patch.crewLinkGraceHours !== undefined ? { linkGraceHours: patch.crewLinkGraceHours } : {}) })
 }
