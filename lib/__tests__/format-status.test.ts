@@ -41,7 +41,7 @@ describe('lib/status', () => {
     expect(statusMeta('job', 'materials').label).toBe('Material Ordering')
   })
   it('known and unknown statuses never throw or mislabel', () => {
-    expect(statusMeta('proposal', 'accepted')).toEqual({ label: 'Accepted', tone: 'success' })
+    expect(statusMeta('proposal', 'accepted')).toEqual({ label: 'Accepted', tone: 'success', status: 'sold' })
     expect(statusMeta('opportunity', 'in_progress').label).toBe('In progress')
     expect(statusMeta('appointment', 'weird_new_state')).toEqual({ label: 'Weird new state', tone: 'neutral' })
     expect(statusMeta('lead', null).label).toBe('Unknown')

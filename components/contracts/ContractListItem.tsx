@@ -1,4 +1,5 @@
 'use client'
+import { statusPillClass } from '@/lib/status'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
@@ -49,10 +50,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-            contract.status === 'completed' ? 'bg-green-100 text-green-700' :
-            contract.status === 'pending_customer' ? 'bg-amber-100 text-amber-700' :
-            contract.status === 'voided' ? 'bg-red-100 text-red-700' :
-            'bg-gray-100 text-gray-700'
+            statusPillClass('contract', contract.status)
           }`}>
             {contract.status === 'completed' ? 'Signed' :
              contract.status === 'pending_customer' ? 'Awaiting Customer' :

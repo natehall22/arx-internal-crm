@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { HUE_CLASS, statusClass, type StatusKey } from '@/lib/color-code'
 import { LOT_STAGE_LABELS, type LotStage } from '@/lib/lot-stage'
 
 /** The board's rounded chip (dark text on a light tint). Shared by the Developments board and the Builders panel. */
@@ -11,17 +12,23 @@ export function Chip({ tone, children, testId }: { tone: string; children: React
   )
 }
 
-const STAGE_CHIP: Record<LotStage, string> = {
-  not_started: 'border-gray-400 bg-gray-100 text-ink',
-  scheduled: 'border-brand-800 bg-brand-50 text-ink',
-  in_progress: 'border-brand-800 bg-brand-100 text-ink',
-  done: 'border-emerald-700 bg-emerald-100 text-ink',
-  mowing: 'border-emerald-700 bg-emerald-100 text-ink',
-  invoiced: 'border-emerald-700 bg-emerald-100 text-ink',
-  paid: 'border-emerald-700 bg-emerald-100 text-ink',
+/** Which color-coding status each lot stage is (lib/color-code.ts); null = nothing has happened yet. */
+export const LOT_STAGE_KEY: Record<LotStage, StatusKey | null> = {
+  not_started: null,
+  scheduled: 'scheduled',
+  in_progress: 'in_progress',
+  done: 'done',
+  mowing: 'done',
+  invoiced: 'done',
+  paid: 'paid',
+}
+
+const stagePill = (stage: LotStage) => {
+  const key = LOT_STAGE_KEY[stage]
+  return key ? statusClass(key).pill : HUE_CLASS.gray.pill
 }
 
 /** A lot's (or one job's) stage: the ONE label set (LOT_STAGE_LABELS). */
 export function StageChip({ stage }: { stage: LotStage }) {
-  return <Chip tone={STAGE_CHIP[stage]} testId="lot-stage">{LOT_STAGE_LABELS[stage]}</Chip>
+  return <Chip tone={stagePill(stage)} testId="lot-stage">{LOT_STAGE_LABELS[stage]}</Chip>
 }

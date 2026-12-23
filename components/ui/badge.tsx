@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import { cn } from '@/lib/cn'
-import { statusMeta, TONE_CLASS, type StatusDomain, type StatusTone } from '@/lib/status'
+import { statusMeta, statusPillClass, TONE_CLASS, type StatusDomain, type StatusTone } from '@/lib/status'
 
 export function Badge({ tone = 'neutral', className, ...props }: React.HTMLAttributes<HTMLSpanElement> & { tone?: StatusTone }) {
   return (
@@ -15,5 +15,5 @@ export function Badge({ tone = 'neutral', className, ...props }: React.HTMLAttri
 /** The status pill: label and color come from lib/status.ts only. */
 export function StatusPill({ domain, value, className }: { domain: StatusDomain; value: string | null | undefined; className?: string }) {
   const { label, tone } = statusMeta(domain, value)
-  return <Badge tone={tone} className={className}>{label}</Badge>
+  return <Badge tone={tone} className={cn(statusPillClass(domain, value), className)}>{label}</Badge>
 }

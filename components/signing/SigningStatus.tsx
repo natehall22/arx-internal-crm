@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useCallback, useEffect, useState } from 'react'
 
 import { clientLinkBase } from '@/lib/app-url'
@@ -24,15 +25,6 @@ type Status = {
   customerEmail?: string | null
   remindersOn?: boolean
   extendDays?: number
-}
-
-const CHIP: Record<string, string> = {
-  sent: 'bg-amber-100 text-amber-900',
-  viewed: 'bg-blue-100 text-blue-900',
-  expired: 'bg-gray-200 text-gray-900',
-  completed: 'bg-green-100 text-green-900',
-  declined: 'bg-red-100 text-red-900',
-  voided: 'bg-gray-200 text-gray-900',
 }
 
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '')
@@ -89,7 +81,7 @@ export default function SigningStatus({ kind, id, refreshKey = 0 }: { kind: 'con
   return (
     <div className="mt-3 border-t border-gray-200 pt-3 text-sm text-[#2c2c2a]" data-testid="signing-status">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full px-2 py-1 text-xs font-semibold ${CHIP[s.status]}`}>{s.statusLabel}</span>
+        <span className={`rounded-full px-2 py-1 text-xs font-semibold ${statusPillClass('signing', s.status)}`}>{s.statusLabel}</span>
         <span>
           {s.sentAt ? `Sent ${day(s.sentAt)}` : ''}
           {s.firstViewedAt ? ` · Opened ${day(s.firstViewedAt)}` : open ? ' · Not opened yet' : ''}

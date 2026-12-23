@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useEffect, useMemo, useState } from 'react'
 import { hourInBusinessTz, minutesInBusinessTz } from '@/lib/calendar-business-tz'
 import PhoneLink from '@/components/PhoneLink'
@@ -78,19 +79,6 @@ function getTopOffset(isoString: string): number {
 function getCardHeight(durationMinutes: number | null): number {
   const safeDuration = durationMinutes && durationMinutes > 0 ? durationMinutes : 60
   return Math.max(28, (safeDuration / 60) * ROW_HEIGHT)
-}
-
-function statusColor(status: string): string {
-  switch (status) {
-    case 'completed':
-      return 'bg-green-100 text-green-800'
-    case 'no_show':
-      return 'bg-red-100 text-red-800'
-    case 'confirmed':
-      return 'bg-blue-100 text-blue-800'
-    default:
-      return 'bg-yellow-100 text-yellow-800'
-  }
 }
 
 export default function TeamLaneView({
@@ -264,7 +252,7 @@ export default function TeamLaneView({
                       </p>
                       <p className="text-[10px] text-gray-700 truncate">{appt.address_text || 'No address'}</p>
                       <span
-                        className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusColor(appt.status)}`}
+                        className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusPillClass('appointment', appt.status)}`}
                       >
                         {appt.status}
                       </span>
@@ -314,7 +302,7 @@ export default function TeamLaneView({
                         </p>
                         <p className="text-[10px] text-gray-700 truncate">{appt.address_text || 'No address'}</p>
                         <span
-                          className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusColor(appt.status)}`}
+                          className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusPillClass('appointment', appt.status)}`}
                         >
                           {appt.status}
                         </span>
@@ -363,7 +351,7 @@ export default function TeamLaneView({
                         </p>
                         <p className="text-[10px] text-gray-700 truncate">{appt.address_text || 'No address'}</p>
                         <span
-                          className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusColor(appt.status)}`}
+                          className={`inline-flex mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${statusPillClass('appointment', appt.status)}`}
                         >
                           {appt.status}
                         </span>
@@ -429,7 +417,7 @@ export default function TeamLaneView({
               </p>
               <p>
                 <span className="text-gray-700">Status:</span>{' '}
-                <span className={`inline-flex rounded-full px-1.5 py-0.5 text-xs font-medium ${statusColor(selectedAppointment.status)}`}>
+                <span className={`inline-flex rounded-full px-1.5 py-0.5 text-xs font-medium ${statusPillClass('appointment', selectedAppointment.status)}`}>
                   {selectedAppointment.status}
                 </span>
               </p>

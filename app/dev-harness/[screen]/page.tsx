@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
 import SendSchedule from '@/components/schedule/SendSchedule'
@@ -1300,6 +1301,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
     case 'appointments':
       return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
+    case 'color-legend':
+      return <ColorLegend />
     case 'ui-kit':
       return <UiKitHarness />
     case 'support-access':

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { categoryColor } from '@/lib/color-code'
 import FileActions from '@/components/customer-file/FileActions'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { Badge, StatusPill } from '@/components/ui'
@@ -19,6 +20,11 @@ import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
+function categoryChipStyle(slug: string | null | undefined, list: ReadonlyArray<{ slug: string }>) {
+  const c = categoryColor('category', slug, list)
+  return { backgroundColor: c.fill, color: c.ink, borderColor: c.line }
+}
+
 export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, builder = null, propertyAdd = null }: { ctx: FileContext; /** "+ Add property" (+ "N properties") beside the address: PropertyHeaderAdd, built by the layout (null = not for this viewer / company). */ propertyAdd?: React.ReactNode; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
@@ -33,7 +39,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="break-words text-ui-xl font-bold text-ink">{customer.name || 'Customer'}</h1>
-            {builder ? <Badge tone="info" data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</Badge> : null}
+            {builder ? <Badge data-testid="category-chip" className="mt-1" style={categoryChipStyle(ctx.category, ctx.categories)}>{categoryLabel(ctx.category, ctx.categories)}</Badge> : null}
             {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
             {maps && (
               <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center break-words text-ui-base text-brand-800 underline">

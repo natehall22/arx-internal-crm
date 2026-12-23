@@ -1,3 +1,4 @@
+import { statusPillClass } from '@/lib/status'
 import type { CSSProperties } from 'react'
 import {
   getInspectionOutcomeConfig,
@@ -21,13 +22,9 @@ export type OpportunityListRow = {
   inspection_date: string | null
 }
 
-export const opportunityStatusColors: Record<string, string> = {
-  open: 'bg-blue-100 text-blue-800',
-  in_progress: 'bg-purple-100 text-purple-800',
-  negotiation: 'bg-orange-100 text-orange-800',
-  won: 'bg-green-100 text-green-800',
-  lost: 'bg-red-100 text-red-800',
-}
+export const opportunityStatusColors: Record<string, string> = Object.fromEntries(
+  ['open', 'in_progress', 'negotiation', 'won', 'lost'].map((s) => [s, statusPillClass('opportunity', s)])
+)
 
 export type OutcomeBadge = { label: string; color: string; style?: CSSProperties }
 
