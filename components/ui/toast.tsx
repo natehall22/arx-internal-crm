@@ -8,8 +8,8 @@ import { Toaster as Sonner, toast as sonnerToast } from 'sonner'
  */
 const UNDO_CLASSES = {
   toast: 'sched-undo-toast !w-full !max-w-[calc(100vw-1.5rem)] !gap-3 !px-4 !py-2 !shadow-lg',
-  // Day · crew · job: up to two lines rather than cutting off the crew or the name.
-  title: '!line-clamp-2 !text-ui-base !font-semibold !leading-5 !text-ink',
+  // Day · crew · job: wraps, never cut off.
+  title: '!break-words !text-ui-base !font-semibold !leading-5 !text-ink',
   content: '!min-w-0 !flex-1',
   description: '!text-ink !opacity-100',
   actionButton: '!min-h-tap !rounded-ui !bg-gray-900 !px-4 !text-ui-base !font-bold !text-white',
@@ -25,9 +25,9 @@ export const toast = Object.assign((message: unknown) => sonnerToast(String(mess
   /** A change that can be taken back: an Undo button for `ms` (default 10 s). Returns the toast id (dismiss it when undone another way). */
   // At the bottom (never over a board's day headers), one line of dark text, two readable 44px buttons (Undo solid, the other
   // outlined); sonner pauses it on hover.
-  // `opts.note`: a smaller second line (warnings, "Best was Wed · Hernandez"); `opts.extra`: one more outlined button under it
+  // `opts.note`: smaller lines under it, one each (warnings, "Best was Wed · Hernandez"; `danger` in red); `opts.extra`: one more outlined button under it
   // ("Let Pat know?"), so a move is always ONE toast (no second toast stacked behind it).
-  undo: (message: unknown, onUndo: () => void, ms = 8_000, also?: { label: string; onClick: () => void }, opts: { note?: string | null; extra?: { label: string; onClick: () => void } | null } = {}) =>
+  undo: (message: unknown, onUndo: () => void, ms = 8_000, also?: { label: string; onClick: () => void }, opts: { note?: ReadonlyArray<{ text: string; danger?: boolean }> | null; extra?: { label: string; onClick: () => void } | null } = {}) =>
     sonnerToast(String(message ?? ''), {
       duration: ms,
       position: 'bottom-center',
@@ -39,7 +39,9 @@ export const toast = Object.assign((message: unknown) => sonnerToast(String(mess
         ? {
             description: (
               <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
-                {opts.note ? <span className="min-w-0 break-words">{opts.note}</span> : null}
+                {opts.note?.map((n) => (
+                  <span key={n.text} className={`w-full min-w-0 break-words ${n.danger ? 'font-semibold text-red-800' : ''}`}>{n.text}</span>
+                ))}
                 {opts.extra ? (
                   <button type="button" onClick={opts.extra.onClick} className="min-h-tap rounded-ui border border-gray-900 bg-white px-3 text-ui-sm font-semibold text-gray-900">
                     {opts.extra.label}

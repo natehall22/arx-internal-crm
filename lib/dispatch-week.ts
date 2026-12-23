@@ -11,7 +11,7 @@
  * Days are the company's calendar days (bare YYYY-MM-DD): no clock math, so DST cannot shift a column.
  */
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
-import { crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type DayVisitRow, type DispatchCard, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
+import { capacityTone, crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type DayVisitRow, type DispatchCard, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import { calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd, daysBetweenYmd, weekdayOfYmd } from '@/lib/service-plans'
@@ -167,7 +167,7 @@ export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: re
   const anyOver = crewIds.some((id) => cellLoad(cards.filter((c) => c.column === id), day, dayHours).over > 0)
   const planned = cards.reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const spare = Math.max(0, capacity - planned)
-  const tone: DayTone = cards.length === 0 ? 'empty' : anyOver || planned > capacity ? 'over' : planned >= capacity * 0.8 ? 'near' : 'fits'
+  const tone: DayTone = cards.length === 0 ? 'empty' : anyOver ? 'over' : capacityTone(planned, capacity)
   return { tone, planned, capacity, spare }
 }
 
@@ -403,6 +403,29 @@ export function monthDrop(
     if (fit) taken.push({ ...card, column: fit.crew, start: day })
     return { card, target: { fromDay: null, day, crew: fit?.crew ?? null }, auto: Boolean(fit) }
   })
+}
+
+/**
+ * Why a waiting trade dropped on a day lands with no crew, in words. "full" only at real capacity: no crew listed for the trade
+ * = "No crew set"; the ones with room are all busy on their calendar = "Calendars busy"; room but hours unknown = "Needs crew".
+ */
+export function crewlessReason(input: {
+  card: DispatchCard
+  crews: readonly FitCrew[]
+  matches: (crew: FitCrew) => boolean
+  busy: (crewId: string) => boolean
+  day: string
+  cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]
+  dayHours?: number
+  tradeName: string
+}): string {
+  const dayHours = input.dayHours ?? DEFAULT_CREW_DAY_HOURS
+  const listed = input.crews.filter(input.matches)
+  if (!listed.length) return 'No crew set'
+  const needed = Math.min(1, installDaysOrDefault(input.card.installDays)) * dayHours
+  const roomy = listed.filter((c) => cellLoad(input.cellCardsOn(input.day, c.id).filter((x) => x.key !== input.card.key), input.day, dayHours).free >= needed)
+  if (!roomy.length) return input.tradeName ? `${input.tradeName} crews full` : 'Crews full'
+  return roomy.every((c) => input.busy(c.id)) ? 'Calendars busy' : 'Needs crew'
 }
 
 export type TrayGroupBy = 'none' | 'builder' | 'town'

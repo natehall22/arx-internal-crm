@@ -16,6 +16,7 @@ import {
   LoadBar,
   useFleetDown,
   MoveSheet,
+  NoCrewIcon,
   NotAssignedTray,
   ResizeHandle,
   isPhone,
@@ -289,9 +290,9 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         }}
         icons={
           <>
-            {rsvp === 'accepted' ? <span role="img" aria-label="Crew accepted the invite" title="Crew accepted the invite" className="font-bold text-emerald-800">✓</span> : null}
-            {rsvp === 'declined' ? <span role="img" aria-label="Crew declined the invite" title="Crew declined the invite" className="font-bold text-danger">✕</span> : null}
-            {shown?.rollEnabled && rolledLabel(sched?.roll_count) ? <span className="truncate text-ink-muted">· {rolledLabel(sched?.roll_count)}</span> : null}
+            {rsvp === 'accepted' ? <span aria-label="Crew accepted the invite" title="Crew accepted the invite" className="font-bold text-emerald-800">· Accepted</span> : null}
+            {rsvp === 'declined' ? <span aria-label="Crew declined the invite" title="Crew declined the invite" className="font-bold text-danger">· Declined</span> : null}
+            {shown?.rollEnabled && rolledLabel(sched?.roll_count) ? <span className="text-ink-muted">· {rolledLabel(sched?.roll_count)}</span> : null}
           </>
         }
       />
@@ -398,13 +399,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
             {days.map((d, di) => {
               const withWork = rows.filter((r) => r.byDay[di].length)
               const open = rows.filter((r) => r.droppable && r.id !== UNASSIGNED && !r.byDay[di].length)
+              // A holiday or weekend says so instead of counting open crews.
+              const offWord = holidays[d] ? 'Holiday' : isWeekend(d) ? 'Weekend' : null
               // An empty day is one line.
               if (!withWork.length)
                 return (
-                  <p key={d} aria-label={dayLabel(d)} className={`flex min-h-tap flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface px-3 text-ui-sm text-ink ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                  <p key={d} aria-label={dayLabel(d)} className={`flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui border border-surface-line bg-surface px-3 py-1 text-ui-sm text-ink ${offWord ? 'sched-cell-off' : ''}`}>
                     <span className="font-bold">{dayLabel(d)}</span>
-                    {holidays[d] ? <span className="font-semibold">{holidays[d]}</span> : null}
-                    <span>· nothing booked{open.length ? ` · ${open.length} crew${open.length === 1 ? '' : 's'} open` : ''}</span>
+                    <span className="font-semibold">{holidays[d] ? `${holidays[d]} · Holiday` : offWord ?? (open.length ? `${open.length} crew${open.length === 1 ? '' : 's'} open` : 'Nothing booked')}</span>
                   </p>
                 )
               return (
@@ -420,14 +422,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       return (
                         <div key={r.id} className="flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-ui-sm font-bold text-ink">{r.name}</span>
+                            <span className="min-w-0 break-words text-ui-sm font-bold text-ink">{r.name}</span>
                             {r.id === UNASSIGNED ? null : <span className={`sched-num whitespace-nowrap text-ui-sm font-semibold ${load.over > 0 ? 'text-danger' : 'text-ink'}`}>{load.freeLabel}</span>}
                           </div>
                           {r.byDay[di].map((c) => <div key={c.key}>{cardFor(c, d, { desktop: false })}</div>)}
                         </div>
                       )
                     })}
-                    {open.length ? (
+                    {open.length && !offWord ? (
                       <details className="text-ui-sm text-ink">
                         <summary className="min-h-tap cursor-pointer py-2 font-semibold">{open.length} crew{open.length === 1 ? '' : 's'} open</summary>
                         <p>{open.map((r) => r.name).join(', ')}</p>
@@ -451,7 +453,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
                         {ymdFmt(d, { day: 'numeric' })}
                       </span>
-                      {holidays[d] ? <span className="max-w-full truncate px-1 text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
+                      {holidays[d] ? <span className="max-w-full break-words px-1 text-center text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
                     </div>
                   ))}
                 </div>
@@ -460,11 +462,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   const avail = availability?.subs.get(row.id)
                   const weekPlanned = days.reduce((a, d, i) => a + cellLoad(row.byDay[i], d, dayHours).planned, 0)
                   const weekCap = workdays * dayHours
-                  // Quiet: one small mark with the words on hover / focus, never red text in the grid.
+                  // Quiet: a short amber label (the full words on hover), never red text in the grid.
                   const warnings = [
-                    crew && !crew.schedulingEmail ? 'No scheduling email: invites won’t reach this crew' : null,
-                    avail && avail.shareStatus !== 'ok' && avail.shareStatus !== 'not_configured' ? (avail.shareStatus === 'error' ? 'Calendar unavailable right now' : 'Calendar not shared: busy days aren’t shown') : null,
-                  ].filter((x): x is string => !!x)
+                    crew && !crew.schedulingEmail ? { label: 'No invite email', title: 'No scheduling email: invites won’t reach this crew' } : null,
+                    avail && avail.shareStatus !== 'ok' && avail.shareStatus !== 'not_configured' ? (avail.shareStatus === 'error' ? { label: 'Calendar unavailable', title: 'Calendar unavailable right now' } : { label: 'Calendar not shared', title: 'Calendar not shared: busy days aren’t shown' }) : null,
+                  ].filter((x): x is { label: string; title: string } => !!x)
                   return (
                     <div
                       key={row.id}
@@ -489,17 +491,17 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       <div className="flex min-w-0 flex-col gap-1.5 px-3 py-3" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
                         <div className="flex items-start gap-2">
                           {row.id === UNASSIGNED ? (
-                            // Not a person: a dashed "?" for work that has a day and no crew.
-                            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-gray-700 text-ui-sm font-bold text-ink">?</span>
+                            <NoCrewIcon />
                           ) : (
                             <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(row.name)}</span>
                           )}
-                          <span className="line-clamp-2 min-w-0 flex-1 text-ui-sm font-bold leading-5 text-ink" title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
-                          {warnings.length ? (
-                            <span role="img" /* ui-ok: warning mark */ aria-label={warnings.join('. ')} title={warnings.join('. ')} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-ui-sm font-bold text-amber-900">!</span>
-                          ) : null}
+                          <span className="min-w-0 flex-1 break-words text-ui-sm font-bold leading-5 text-ink" title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
                         </div>
-                        {crew?.services.length ? <span className="w-fit max-w-full truncate rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
+                        {crew?.services.length ? <span className="w-fit max-w-full break-words rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
+                        {/* Said in words on the row, never a bare "!". */}
+                        {warnings.map((w) => (
+                          <span key={w.label} title={w.title} className="w-fit max-w-full break-words rounded-ui bg-amber-100 px-1.5 text-ui-sm font-semibold text-amber-900">{w.label}</span>
+                        ))}
                         <FleetDownChip names={fleetDown[row.id]} />
                         {row.id === UNASSIGNED ? <span className="text-ui-sm text-ink">Has a day, needs a crew</span> : row.droppable ? <LoadBar planned={weekPlanned} dayHours={weekCap} label={`${Math.round(weekPlanned * 10) / 10}/${weekCap}h`} /> : <span className="text-ui-sm text-ink">{row.id.startsWith('person:') ? 'A person’s own visits' : 'Turned off'}</span>}
                       </div>
@@ -522,7 +524,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                                 ) : hints?.best === `${row.id}|${d}` ? (
                                   <span /* ui-ok: best-day tag while dragging */ className="block rounded-full bg-brand-700 px-2 text-center text-ui-sm font-bold text-white">Best</span>
                                 ) : hints?.at.get(`${row.id}|${d}`) && !goodPreview(hints.at.get(`${row.id}|${d}`) as DropPreview) ? (
-                                  <span className="block truncate text-center text-ui-sm font-semibold text-danger">{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
+                                  <span className="block break-words text-center text-ui-sm font-semibold text-danger">{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
                                 ) : row.byDay[i].length && !lane ? (
                                   <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} />
                                 ) : (
@@ -569,6 +571,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       </Dialog>
 
       <MoveSheet
+        trades={trades}
         holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}
         fromDay={sheet?.fromDay ?? null}

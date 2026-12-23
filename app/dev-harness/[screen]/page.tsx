@@ -828,7 +828,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // The harness's own "today" (the fixtures are dated relative to it); real pages get the company's day from the server.
       const d = new Date()
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return <ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />
+        </>
+      )
     }
     case 'referral-partners':
       return <ReferralPartnersClient types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} canManage />
@@ -1712,7 +1717,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // Like the real page: opens on today (the harness's own clock).
       const d = new Date()
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return <DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+      return (
+        <>
+          <div className="px-4 pt-3"><SendSchedule /></div>
+          <DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+        </>
+      )
     }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>

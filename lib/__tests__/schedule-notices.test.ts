@@ -84,12 +84,40 @@ describe('crews without the app: only Send schedule', () => {
     expect(mails).toHaveLength(0)
 
     const preview = await previewScheduleSends(admin, 'o', later(5))
-    expect(preview).toEqual([{ subId: 'noapp', name: 'Sub Co', channel: 'email', to: 'sub@x.test', lines: ['Added: A stop, Wed 3/17'] }])
-    const [first, second] = await Promise.all([sendSchedule(admin, 'o', 'office', null, later(6)), sendSchedule(admin, 'o', 'office', null, later(6))])
+    expect(preview).toEqual([{ subId: 'noapp', name: 'Sub Co', channel: 'email', to: 'sub@x.test', items: [{ id: 'w1', line: 'Added: A stop, Wed 3/17' }] }])
+    const [first, second] = await Promise.all([sendSchedule(admin, 'o', 'office', preview, later(6)), sendSchedule(admin, 'o', 'office', preview, later(6))])
     expect([...first.sent, ...second.sent]).toEqual(['Sub Co'])
     expect(mails).toHaveLength(1)
     expect(db.tables.schedule_sends.filter((s) => s.kind === 'email')).toHaveLength(1)
-    expect((await sendSchedule(admin, 'o', 'office', 'noapp', later(7))).sent).toEqual([])
+    expect((await sendSchedule(admin, 'o', 'office', preview, later(7))).sent).toEqual([])
+  })
+})
+
+describe('Send schedule sends exactly what was listed', () => {
+  it('a change made after the list was read stays for the next list; one that moved again is not sent', async () => {
+    const { move, admin, db } = setup()
+    await move('w1', { crew: 'noapp', day: '2027-03-17' })
+    await move('w2', { crew: 'noapp', day: '2027-03-17' })
+    const listed = await previewScheduleSends(admin, 'o', later(5))
+    await move('w2', { day: '2027-03-19' }, later(5))
+    await move('w3', { crew: 'noapp', day: '2027-03-18' }, later(5))
+    expect((await sendSchedule(admin, 'o', 'office', listed, later(6))).sent).toEqual(['Sub Co'])
+    expect(mails).toHaveLength(1)
+    expect(mails[0].text).toContain('Wed 3/17')
+    expect(mails[0].text).not.toContain('3/18')
+    expect(mails[0].text).not.toContain('3/19')
+    expect(db.tables.schedule_notices.filter((r) => r.channel === 'send' && r.sub_id === 'noapp').map((r) => r.work_order_id).sort()).toEqual(['w2', 'w3'])
+    // The same list again: nothing left that reads the same, so nothing goes twice.
+    const again = await sendSchedule(admin, 'o', 'office', listed, later(7))
+    expect(again.sent).toEqual([])
+    expect(again.failed).toEqual([{ name: 'Sub Co', reason: 'Changed since you looked. Check the list and send again' }])
+    expect(mails).toHaveLength(1)
+  })
+  it('a crew that was not listed gets nothing', async () => {
+    const { move, admin } = setup()
+    await move('w1', { crew: 'noapp', day: '2027-03-17' })
+    expect((await sendSchedule(admin, 'o', 'office', [], later(6))).sent).toEqual([])
+    expect(mails).toHaveLength(0)
   })
 })
 

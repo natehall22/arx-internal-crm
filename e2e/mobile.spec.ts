@@ -615,7 +615,7 @@ const SCREENS: Screen[] = [
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
   { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned', mock: async (p) => {
-      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', lines: ['Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12'] }] })))
+      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12' }] }] })))
     },
     states: [
       { name: 'send-schedule', run: async (p) => { await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('text=Moved: Golden · Lot 18') } },
@@ -669,7 +669,7 @@ const SCREENS: Screen[] = [
         // The page checks below (tap targets, sideways scroll) are the phone standard: back to the phone's size.
         if (phone) await p.setViewportSize(phone)
       } },
-      // Critique 1: a drop on a company holiday asks first ("… is Founders Day. Book anyway?"), Book books it.
+      // Critique 1: a drop on a company holiday asks first ("Book Bill Cox on Founders Day?"), Book books it.
       { name: 'holiday-confirm', run: async (p) => {
         const label = dayLabelIn(3)
         await statefulBoard(p, { holidays: { [ymdIn(3)]: 'Founders Day' } })
@@ -682,7 +682,7 @@ const SCREENS: Screen[] = [
         await p.locator('[role=dialog] fieldset').first().locator('button', { hasText: md }).filter({ hasText: wd }).click()
         await p.locator('[role=dialog]').getByRole('radio', { name: /Hernandez/ }).click()
         await p.locator('[role=dialog]').getByRole('button', { name: /^Book / }).click()
-        await p.waitForSelector('text=is Founders Day. Book anyway?')
+        await p.waitForSelector('text=on Founders Day?')
         await p.getByRole('button', { name: 'Book', exact: true }).click()
         await p.waitForSelector(`button[aria-label^="${label}: 1 item"]`, { timeout: 10_000 })
       } }] },

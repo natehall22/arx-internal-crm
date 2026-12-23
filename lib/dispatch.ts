@@ -47,6 +47,12 @@ export function crewLoad(hours: ReadonlyArray<number | null>, dayHours = DEFAULT
   }
 }
 
+export type CapacityTone = 'fits' | 'near' | 'over'
+/** One scale for every capacity bar: over the hours = over; 80% of them or more = near (full is near); else fits. */
+export function capacityTone(planned: number, capacity: number): CapacityTone {
+  return planned > capacity ? 'over' : capacity > 0 && planned >= capacity * 0.8 ? 'near' : 'fits'
+}
+
 export type DispatchTone = 'waiting' | 'scheduled' | 'on_site' | 'done' | 'skipped'
 
 export type DispatchCard = {

@@ -13,7 +13,7 @@ jest.mock('@/components/ui/toast', () => ({
     success: jest.fn(),
     error: jest.fn(),
     dismiss: jest.fn(),
-    undo: jest.fn((message: string, onUndo: () => void, _ms?: number, also?: { label: string; onClick: () => void }, opts?: { note?: string | null }) => (undoToasts.push({ message, onUndo, also, note: opts?.note }), 'toast-1')),
+    undo: jest.fn((message: string, onUndo: () => void, _ms?: number, also?: { label: string; onClick: () => void }, opts?: { note?: Array<{ text: string }> | null }) => (undoToasts.push({ message, onUndo, also, note: opts?.note?.map((n) => n.text).join(' · ') }), 'toast-1')),
   }),
 }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: jest.fn(async () => true) }))
@@ -209,7 +209,7 @@ describe('critique 1: optimistic drop, holidays, Best', () => {
     ;(confirmDialog as jest.Mock).mockResolvedValueOnce(false)
     const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), holidays: { '2027-03-17': 'Founders Day' }, postFn: async (r) => (posts.push(r), ok()) }))
     await act(async () => void (await result.current.move([{ card: tradeCard(), target: { fromDay: '2027-03-15', day: '2027-03-17', crew: null } }])))
-    expect(confirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Mar 17 is Founders Day. Book anyway?', confirmLabel: 'Book' }))
+    expect(confirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringMatching(/^Book .+ on Founders Day\?$/), confirmLabel: 'Book' }))
     expect(posts).toEqual([])
     expect(result.current.pending).toEqual({})
     // Book = it goes through.
