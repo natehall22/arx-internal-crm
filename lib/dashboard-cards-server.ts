@@ -646,13 +646,13 @@ export async function saveDashboardRoleSettings(
  * they get the ops preset (office audience + the job board) — the same rule as `roleViewer`. Everyone else's menu item is
  * unchanged by role dashboards (anyone with a preset already sees it; no preset = no change). Fails closed (false).
  */
-export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown): Promise<boolean> {
+export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown, perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<boolean> {
   try {
     if (!readDashboardRoleSettings(orgSettings).roleDashboards) return false
     if (String(profile.role) !== 'operations' || isSuperAdmin(profile)) return false
-    const viewer = await resolveDashboardViewer(admin, profile)
+    const viewer = await resolveDashboardViewer(admin, profile, { perms })
     if (roleForAudiences(viewer.audiences) !== 'ops') return false
-    return (await resolveOpsAccess(admin, profile.id, profile)).canJobBoard
+    return (await resolveOpsAccess(admin, profile.id, profile, perms)).canJobBoard
   } catch (e) {
     console.error('opsHasRoleDashboard failed', e)
     return false

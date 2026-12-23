@@ -23,6 +23,7 @@
  * through `loadOrgFeatures` here; client components get the resolved map from `/api/me/effective-permissions`
  * (`flags.features`, hook `useOrgFeatures`).
  */
+import { oncePerRequest } from '@/lib/per-request'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { INDUSTRY_PROFILES, storedProfileId } from '@/lib/industry-profiles'
@@ -302,6 +303,10 @@ export function parseOrgFeaturesPatch(body: unknown): { set: Partial<OrgFeatures
  */
 let warnedNoPlanColumn = false
 export async function readOrgFeatureSettings(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
+  return oncePerRequest(client, `features|${orgId}`, () => readOrgFeatureSettingsRow(client, orgId))
+}
+
+async function readOrgFeatureSettingsRow(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
   const base = 'features:settings->features, profile:settings->profile'
   let res = await client.from('orgs').select(`${base}, entitlements:plan_entitlements`).eq('id', orgId).maybeSingle()
   if (isMissingColumn(res.error, 'plan_entitlements')) {

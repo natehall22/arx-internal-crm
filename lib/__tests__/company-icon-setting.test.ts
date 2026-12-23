@@ -51,7 +51,8 @@ describe('metadata and card', () => {
   const rest = layout.slice(layout.indexOf('export async function generateMetadata'))
   test('company hosts use /api/company-icon for icon and apple; legacy metadata is unchanged', () => {
     expect(rest).toContain("fence.kind === 'org' ? '/api/company-icon' : null")
-    expect(rest).toContain('icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] }')
+    expect(rest).toContain('icons: { icon: [{ url: iconHref(false) }], apple: [{ url: iconHref(true) }] }')
+    expect(rest).toContain("apple ? 'for=apple' : ''")
     expect(rest).not.toContain('/api/company-logo')
     expect(legacy).toContain("url: '/icon.png'")
     expect(legacy).toContain("url: '/apple-icon.png'")
