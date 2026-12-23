@@ -337,6 +337,24 @@ describe('review fixes (2026-12-23)', () => {
     expect((await view(db)).points.available).toBe(20)
   })
 
+  it('fallback: a lost flip answer never gives the debit back while the request can still be delivered', async () => {
+    const db = world({}, { sql: false })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    const base = db.client as unknown as FakeClient
+    const lossy = {
+      ...base,
+      from: (t: string) => {
+        const b = base.from(t)
+        return t !== 'sisu_prize_redemptions' ? b : new Proxy(b as object, { get: (target, prop) => (prop === 'update' ? () => ({ eq: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: null, error: { message: 'timeout' } }) }) }) }) }) : (target as Record<string | symbol, unknown>)[prop]) })
+      },
+    } as never
+    expect(await actOnRedemption(lossy, ORG, owner, r.id, 'hand_out')).toMatchObject({ ok: false, status: 500 })
+    expect(await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
+    expect(db.tables.sisu_points_ledger.filter((l) => String(l.source_key).startsWith(`redemption:${r.id}`))).toHaveLength(1)
+    expect((await view(db)).points).toMatchObject({ balance: 20, available: 20 })
+  })
+
   it('fallback: declined after a stranded debit gives the points back, once', async () => {
     const db = world({}, { sql: false })
     const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }

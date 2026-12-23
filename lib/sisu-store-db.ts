@@ -570,7 +570,11 @@ async function deliver(admin: SupabaseClient, orgId: string, r: Redemption, acto
   const { data: flipped } = await db.from('sisu_prize_redemptions').update({ status: 'handed_out', handed_out_by: actorId, handed_out_at: nowIso }).eq('id', r.id).eq('status', 'approved').select('id')
   if (flipped?.length) return 'delivered'
   const { data: now } = await db.from('sisu_prize_redemptions').select('status').eq('id', r.id).maybeSingle()
-  if ((now as { status?: string } | null)?.status === 'handed_out') return 'already'
+  const status = (now as { status?: string } | null)?.status
+  if (status === 'handed_out') return 'already'
+  // Still approved (the flip's answer was lost): keep the debit; the next tap flips it. Give it back only once the request
+  // can never be delivered, or a later tap would find the debit key taken and deliver for free.
+  if (status !== 'declined' && status !== 'cancelled') return { ok: false, status: 500, error: 'Not finished. Tap Delivered again.' }
   await returnStrandedDebit(admin, orgId, r, actorId)
   return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
 }
