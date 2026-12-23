@@ -592,7 +592,15 @@ const SCREENS: Screen[] = [
     states: [{ name: 'no-dollars', run: async (p) => { const t = await p.locator('main, body').first().innerText(); if (/\$\d/.test(t)) throw new Error('a rep board must never show dollars') } }] },
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
-  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requests waiting' },
+  { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Earn points',
+    states: [{ name: 'request-confirm', run: async (p) => { await p.getByRole('button', { name: 'Request', exact: true }).first().click(); await p.waitForSelector('text=Request Yeti cup? >> visible=true') } }] },
+  { name: 'sisu-store-empty', path: '/dev-harness/sisu-store-empty', ready: 'text=No prizes yet' },
+  { name: 'sisu-store-manage', path: '/dev-harness/sisu-store-manage', ready: 'text=Requests waiting',
+    states: [
+      { name: 'decline', run: async (p) => { await p.getByRole('button', { name: 'Decline' }).first().click(); await p.waitForSelector('text=will see this >> visible=true') } },
+      { name: 'prizes', run: async (p) => { await p.getByRole('tab', { name: 'Prizes' }).click(); await p.getByRole('button', { name: 'Add a prize' }).click(); await p.waitForSelector('text=New prize >> visible=true') } },
+      { name: 'points', run: async (p) => { await p.getByRole('tab', { name: 'Points' }).click(); await p.waitForSelector('text=Adjust points >> visible=true') } },
+    ] },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [

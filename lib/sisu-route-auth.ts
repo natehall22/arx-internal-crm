@@ -12,10 +12,10 @@ import { contestsAvailable } from '@/lib/sisu-contests-db'
 import type { ContestActor } from '@/lib/sisu-contest-rules'
 import { createServiceClient } from '@/lib/supabase/service'
 
-export type SisuRouteContext = { admin: SupabaseClient; orgId: string; actor: ContestActor & { role: string | null }; available: boolean }
+export type SisuRouteContext = { admin: SupabaseClient; orgId: string; actor: ContestActor & { role: string | null }; available: boolean; customRoleId: string | null }
 
 export async function sisuRouteAuth(): Promise<SisuRouteContext | NextResponse> {
-  let profile: { id: string; org_id: string | null; role: string | null; is_super_admin?: boolean | null; active?: boolean | null }
+  let profile: { id: string; org_id: string | null; role: string | null; is_super_admin?: boolean | null; active?: boolean | null; custom_role_id?: string | null }
   try {
     ;({ profile } = (await requireAuthApi()) as unknown as { profile: typeof profile })
   } catch {
@@ -26,7 +26,7 @@ export async function sisuRouteAuth(): Promise<SisuRouteContext | NextResponse> 
   if (off) return off
   const admin = createServiceClient()
   const actor = { id: profile.id, role: profile.role, is_super_admin: profile.is_super_admin ?? null, active: profile.active ?? null }
-  return { admin, orgId: profile.org_id, actor, available: await contestsAvailable(admin, profile.org_id) }
+  return { admin, orgId: profile.org_id, actor, available: await contestsAvailable(admin, profile.org_id), customRoleId: profile.custom_role_id ?? null }
 }
 
 /** JSON body, or {} when it is not JSON. */

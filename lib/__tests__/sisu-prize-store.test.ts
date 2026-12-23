@@ -1,0 +1,184 @@
+/** @jest-environment node */
+/** The prize store: points held and returned, one request per tap, stock, adjustments, dollars, and who may manage. */
+jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
+
+import { sendPushToUserBackground } from '@/lib/push-apns'
+import { actOnRedemption, adjustPoints, centsFrom, loadStore, loadStoreManage, nextPrize, requestRedemption, saveBudget, saveStoreItem } from '@/lib/sisu-store-db'
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
+
+const ORG = 'aaaaaaaa-0000-4000-8000-000000000001'
+const OTHER = 'aaaaaaaa-0000-4000-8000-000000000002'
+const OWNER = '11111111-0000-4000-8000-000000000001'
+const ADMIN = '11111111-0000-4000-8000-000000000002'
+const REP = '11111111-0000-4000-8000-000000000003'
+const SETTER = '11111111-0000-4000-8000-000000000004'
+const CUP = 'dddddddd-0000-4000-8000-000000000001'
+const GRILL = 'dddddddd-0000-4000-8000-000000000002'
+const owner = { id: OWNER, role: 'owner', active: true }
+const admin = { id: ADMIN, role: 'admin', active: true }
+const rep = { id: REP, role: 'sales_rep', active: true }
+const setter = { id: SETTER, role: 'setter', active: true }
+
+function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
+  let n = 0
+  const person = (a: { id: string; role: string }, name: string) => ({ id: a.id, role: a.role, full_name: name, org_id: ORG, active: true, is_super_admin: false, manager_user_id: null })
+  return createFakeDb(
+    {
+      orgs: [{ id: ORG, timezone: 'America/New_York', settings: {} }],
+      users: [person(owner, 'Olive Owner'), person(admin, 'Ada Admin'), person(rep, 'Rex Rep'), person(setter, 'Sid Setter')],
+      custom_roles: [],
+      sisu_contests: [],
+      sisu_contest_entrants: [],
+      sisu_store_items: [
+        { id: CUP, org_id: ORG, name: 'Cup', points: 80, active: true, image_url: null, stock: null },
+        { id: GRILL, org_id: ORG, name: 'Grill', points: 500, active: true, image_url: null, stock: null },
+      ],
+      sisu_points_ledger: [
+        { id: 'l1', org_id: ORG, user_id: REP, delta: 100, reason: '1st', source: 'contest_place', source_key: 'k1', created_at: '2026-12-15T00:00:00Z' },
+        { id: 'l2', org_id: ORG, user_id: SETTER, delta: 100, reason: '1st', source: 'contest_place', source_key: 'k2', created_at: '2026-12-15T00:00:00Z' },
+        { id: 'l3', org_id: OTHER, user_id: REP, delta: 9000, reason: 'elsewhere', source: 'contest_place', source_key: 'k3', created_at: '2026-12-15T00:00:00Z' },
+      ],
+      sisu_prize_redemptions: [],
+      sisu_prize_costs: [],
+      sisu_audit_log: [],
+      notifications: [],
+      ...over,
+    },
+    {
+      unique: { sisu_points_ledger: [['org_id', 'source_key']], sisu_prize_redemptions: [{ name: 'request_key', cols: ['org_id', 'user_id', 'request_key'] }] },
+      idFactory: () => `bbbbbbbb-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    }
+  )
+}
+const view = async (db: ReturnType<typeof world>, actor = rep) => (await loadStore(db.client, ORG, actor)) as Extract<Awaited<ReturnType<typeof loadStore>>, { available: true }>
+
+describe('request, hold, return', () => {
+  it('short of points: refused, nothing written', async () => {
+    const db = world()
+    expect(await requestRedemption(db.client, ORG, rep, GRILL)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/You need 500/) })
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(0)
+  })
+  it('a request holds the points; declining returns them, and the rep sees why', async () => {
+    const db = world()
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    expect((await view(db)).points).toMatchObject({ balance: 100, held: 80, available: 20 })
+    expect(await actOnRedemption(db.client, ORG, owner, r.id, 'decline', new Date(), 'Out until January')).toMatchObject({ ok: true })
+    const after = await view(db)
+    expect(after.points).toMatchObject({ balance: 100, held: 0, available: 100 })
+    expect(after.mine[0]).toMatchObject({ status: 'declined', reason: 'Out until January' })
+    expect(db.tables.sisu_points_ledger).toHaveLength(3)
+  })
+  it('a double tap (same key, at once or after) gives one request and one owner notice', async () => {
+    const db = world()
+    ;(sendPushToUserBackground as jest.Mock).mockClear()
+    const [a, b] = await Promise.all([requestRedemption(db.client, ORG, rep, CUP, 'key-aaaa-0001'), requestRedemption(db.client, ORG, rep, CUP, 'key-aaaa-0001')])
+    const c = await requestRedemption(db.client, ORG, rep, CUP, 'key-aaaa-0001')
+    expect(db.tables.sisu_prize_redemptions).toHaveLength(1)
+    expect(a).toMatchObject({ ok: true })
+    expect(b).toMatchObject({ ok: true, id: (a as { id: string }).id })
+    expect(c).toMatchObject({ ok: true, id: (a as { id: string }).id })
+    expect(db.tables.notifications.filter((n) => n.type === 'sisu_prize_request').map((n) => [n.recipient_user_id, n.link_url])).toEqual([[OWNER, '/sisu/store/manage']])
+  })
+  it('a field role can request; the rep hears about approval and delivery', async () => {
+    const db = world()
+    const r = (await requestRedemption(db.client, ORG, setter, CUP)) as { ok: boolean; id: string }
+    expect(r.ok).toBe(true)
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve')
+    await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')
+    await actOnRedemption(db.client, ORG, owner, r.id, 'hand_out')
+    expect(db.tables.notifications.filter((n) => n.recipient_user_id === SETTER).map((n) => n.type)).toEqual(['sisu_prize_approved', 'sisu_prize_delivered'])
+    expect((await view(db, setter)).points).toMatchObject({ balance: 20, available: 20 })
+  })
+})
+
+describe('stock', () => {
+  it('the last one goes to one person; declining puts it back', async () => {
+    const db = world()
+    db.tables.sisu_store_items[0].stock = 1
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    expect((await view(db)).items.find((i) => i.id === CUP)?.left).toBe(0)
+    expect(await requestRedemption(db.client, ORG, setter, CUP)).toMatchObject({ ok: false, error: 'That prize is out of stock.' })
+    await actOnRedemption(db.client, ORG, owner, r.id, 'decline')
+    expect(await requestRedemption(db.client, ORG, setter, CUP)).toMatchObject({ ok: true })
+  })
+  it('"left" is stored as a total, so editing keeps what was already claimed', async () => {
+    const db = world()
+    await requestRedemption(db.client, ORG, rep, CUP)
+    expect(await saveStoreItem(db.client, ORG, admin, { id: CUP, name: 'Cup', points: 80, left: '3' })).toMatchObject({ ok: true })
+    expect(db.tables.sisu_store_items[0].stock).toBe(4)
+    await saveStoreItem(db.client, ORG, admin, { id: CUP, name: 'Big cup', points: 80 })
+    expect(db.tables.sisu_store_items[0]).toMatchObject({ name: 'Big cup', stock: 4 })
+  })
+})
+
+describe('managing is owner / admin only', () => {
+  it('a rep or setter cannot add, budget, adjust, approve or open Manage', async () => {
+    const db = world()
+    for (const a of [rep, setter]) {
+      expect(await saveStoreItem(db.client, ORG, a, { name: 'X', points: 1 })).toMatchObject({ ok: false, status: 403 })
+      expect(await saveBudget(db.client, ORG, a, '100', { money: true })).toMatchObject({ ok: false, status: 403 })
+      expect(await adjustPoints(db.client, ORG, a, { userId: a.id, delta: 5, reason: 'x', requestKey: 'key-aaaa-0002' })).toMatchObject({ ok: false, status: 403 })
+      expect(await loadStoreManage(db.client, ORG, a, { money: false })).toBeNull()
+    }
+    expect(await adjustPoints(db.client, ORG, admin, { userId: REP, delta: 5, reason: 'x', requestKey: 'key-aaaa-0003' })).toMatchObject({ ok: false, status: 403 })
+  })
+  it('an adjustment is one new ledger row per tap, with a reason and an audit row; never below the free points', async () => {
+    const db = world()
+    const body = { userId: REP, delta: -30, reason: 'Cancelled sale', requestKey: 'key-aaaa-0004' }
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: true })
+    expect(await adjustPoints(db.client, ORG, owner, body)).toMatchObject({ ok: true })
+    expect(db.tables.sisu_points_ledger.filter((r) => r.source === 'adjustment')).toMatchObject([{ delta: -30, reason: 'Adjustment: Cancelled sale', created_by: OWNER }])
+    expect(db.tables.sisu_audit_log.filter((r) => r.action === 'points.adjusted')).toHaveLength(1)
+    expect(await adjustPoints(db.client, ORG, owner, { ...body, delta: -100, requestKey: 'key-aaaa-0005' })).toMatchObject({ ok: false, status: 409 })
+    expect(await adjustPoints(db.client, ORG, owner, { ...body, reason: ' ', requestKey: 'key-aaaa-0006' })).toMatchObject({ ok: false, status: 400 })
+  })
+})
+
+describe('dollars only for reports:financials', () => {
+  it('without it: no cost or budget in the payload, and a save leaves the cost alone', async () => {
+    const db = world({ sisu_prize_costs: [{ org_id: ORG, ref_id: CUP, cost_cents: 3500 }] })
+    await saveStoreItem(db.client, ORG, admin, { id: CUP, name: 'Cup', points: 80, cost: '' })
+    expect(db.tables.sisu_prize_costs).toHaveLength(1)
+    const m = await loadStoreManage(db.client, ORG, admin, { money: false })
+    expect(JSON.stringify(m)).not.toMatch(/cost_cents|budgetCents|3500/)
+    expect(JSON.stringify(await view(db))).not.toMatch(/cost_cents|3500/)
+  })
+  it('with it: the month counts what was approved this month, at the cost when asked for', async () => {
+    const db = world({ sisu_prize_costs: [{ org_id: ORG, ref_id: CUP, cost_cents: 3500 }] })
+    await saveBudget(db.client, ORG, owner, '200', { money: true })
+    const r = (await requestRedemption(db.client, ORG, rep, CUP)) as { id: string }
+    await actOnRedemption(db.client, ORG, owner, r.id, 'approve', new Date('2026-12-20T12:00:00Z'))
+    await saveStoreItem(db.client, ORG, owner, { id: CUP, name: 'Cup', points: 80, cost: '50' }, { money: true })
+    const m = await loadStoreManage(db.client, ORG, owner, { money: true }, new Date('2026-12-23T12:00:00Z'))
+    expect(m).toMatchObject({ budget: { budgetCents: 20000, approvedCents: 3500, month: 'December' } })
+  })
+  it.each([
+    ['March (clocks forward)', '2027-03-20T12:00:00Z', '2027-03-01T04:59:00Z', '2027-03-01T05:01:00Z'],
+    ['November (clocks back)', '2026-11-20T12:00:00Z', '2026-11-01T03:59:00Z', '2026-11-01T04:01:00Z'],
+  ])('the month starts at company midnight: %s', async (_n, now, before, after) => {
+    const row = (id: string, at: string) => ({ id, org_id: ORG, user_id: REP, item_id: CUP, item_name: 'Cup', points: 80, status: 'approved', requested_at: at, decided_at: at })
+    const db = world({
+      sisu_prize_redemptions: [row('r-before', before), row('r-after', after)],
+      sisu_prize_costs: [{ org_id: ORG, ref_id: 'r-before', cost_cents: 100 }, { org_id: ORG, ref_id: 'r-after', cost_cents: 7 }],
+    })
+    expect(await loadStoreManage(db.client, ORG, owner, { money: true }, new Date(now))).toMatchObject({ budget: { approvedCents: 7 } })
+  })
+  it('reads dollar amounts strictly', () => {
+    expect([centsFrom('$1,200.5'), centsFrom(''), centsFrom('-3'), centsFrom('abc')]).toEqual([120050, null, undefined, undefined])
+  })
+})
+
+describe('next prize', () => {
+  it('is the closest in-stock prize still out of reach', () => {
+    const items = [
+      { id: 'a', name: 'A', points: 100, active: true },
+      { id: 'b', name: 'B', points: 200, active: true, left: 0 },
+      { id: 'c', name: 'C', points: 400, active: true },
+    ]
+    expect(nextPrize(items, 150)).toMatchObject({ id: 'c', need: 250, pct: 37 })
+    expect(nextPrize(items, 500)).toBeNull()
+  })
+  it("another company's points never count", async () => {
+    expect((await view(world())).points.balance).toBe(100)
+  })
+})

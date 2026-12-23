@@ -328,3 +328,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-22 · New hex colors need a dark counterpart; run theme-tokens.test.ts on any UI change.
 - 2026-12-22 · Before CREATE OR REPLACE of a shared policy helper (get_user_org_id, get_user_role), grep every pending migration for the same function and merge the bodies; test the apply order. (0300 would have wiped 0200's sub-login guard; also a CREATE OR REPLACE without SET drops a search_path pinned by an earlier migration.)
 - 2026-12-22 · A results-table DB test that fails on `got <> want` passes when got is NULL (two_step_rls did). Compare with IS DISTINCT FROM, coalesce boolean asserts, and prove each new assert fails on the old code.
+- 2026-12-23 · A balance summed from a ledger read with `.limit(500)` goes wrong on row 501. Sum ledgers with `fetchSupabaseAllPages`; the limit belongs on the history list only.

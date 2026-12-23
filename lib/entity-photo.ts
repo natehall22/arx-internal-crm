@@ -30,7 +30,7 @@ import { PHOTOS_NOT_READY } from '@/lib/photos-copy'
 export { PHOTOS_NOT_READY }
 
 export type PhotoTarget = {
-  table: 'pricebook_items' | 'service_plan_templates'
+  table: 'pricebook_items' | 'service_plan_templates' | 'sisu_store_items'
   /** Added before the row id in the object name, so two kinds of row can never share an object. */
   filePrefix: string
   notFound: string
@@ -39,6 +39,8 @@ export type PhotoTarget = {
 }
 export const PRICEBOOK_ITEM_PHOTO: PhotoTarget = { table: 'pricebook_items', filePrefix: '', notFound: 'Price item not found', returnsUpdatedAt: false }
 export const PLAN_TEMPLATE_PHOTO: PhotoTarget = { table: 'service_plan_templates', filePrefix: 'plan-', notFound: 'Plan not found', returnsUpdatedAt: true }
+
+export const STORE_ITEM_PHOTO: PhotoTarget = { table: 'sisu_store_items', filePrefix: 'prize-', notFound: 'Prize not found', returnsUpdatedAt: false }
 
 export type PhotoOptions = { /** The save version (`updated_at`) the caller holds; a row that has moved on since answers 409. Templates only. */ expectedUpdatedAt?: string | null }
 export type PhotoResult = { ok: true; image_url: string | null; updated_at?: string } | { ok: false; status: number; error: string }

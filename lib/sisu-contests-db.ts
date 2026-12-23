@@ -153,7 +153,7 @@ export const CASH_NEEDS_PAYROLL = 'Cash rewards go on payroll, and this company 
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The company's people and who is on a Sisu board (active, shown, with a lane — custom roles included). */
-async function loadCompetitors(admin: SupabaseClient, orgId: string): Promise<{ people: OrgPerson[]; isCompetitor: (id: string) => boolean; names: Map<string, string> }> {
+export async function loadCompetitors(admin: SupabaseClient, orgId: string): Promise<{ people: OrgPerson[]; isCompetitor: (id: string) => boolean; names: Map<string, string> }> {
   const people = await loadOrgPeople(admin, orgId)
   const customIds = people.some((p) => p.custom_role_id)
   const roles = new Map<string, { name: string | null; display_name: string | null }>()

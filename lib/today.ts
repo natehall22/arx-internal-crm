@@ -535,7 +535,7 @@ export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): 
   const cashCount = cashLines.error ? 0 : cashLines.count ?? 0
   if (cashCount) items.unshift({ id: 'sisu-cash-lines', title: `${cashCount} contest / heat cash line${cashCount === 1 ? '' : 's'} waiting for your approval`, detail: 'Only an owner approves these. A pending one holds the week from being locked.', href: '/admin/bonuses', ref: 'Bonuses', note: '' })
   const requestCount = requests.error ? 0 : requests.count ?? 0
-  if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store', ref: 'Prize store', note: '' })
+  if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store/manage', ref: 'Prize store', note: '' })
   return { ...empty, count: cashCount + review.flags.length + review.cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, LIST_CAP) }
 }
 

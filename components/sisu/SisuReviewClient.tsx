@@ -42,7 +42,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <Link href="/sisu/contests" className="look-chip look-chip-on inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
-        <Link href="/sisu/store" className="look-chip inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store and requests</Link>
+        <Link href="/sisu/store/manage" className="look-chip inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store and requests</Link>
       </div>
       {data.cashWaiting.length > 0 && (
         <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Contest cash waiting">

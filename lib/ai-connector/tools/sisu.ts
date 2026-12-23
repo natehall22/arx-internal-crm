@@ -108,14 +108,14 @@ export const approvePrizeRequestTool = writeTool({
       const r = data as { id: string; item_name: string; points: number; status: string } | null
       if (!r) throw new ToolError('not_found')
       if (r.status !== 'requested') throw new ToolError('bad_input', `That request is ${r.status.replace('_', ' ')}.`, 'not_requested')
-      return { title: 'Approve a prize request', lines: [{ label: 'Prize', value: r.item_name }, { label: 'Points', value: r.points > 0 ? String(r.points) : 'None (won in a heat)' }], links: [link('Prize store', '/sisu/store')], recordIds: [r.id] }
+      return { title: 'Approve a prize request', lines: [{ label: 'Prize', value: r.item_name }, { label: 'Points', value: r.points > 0 ? String(r.points) : 'None (won in a heat)' }], links: [link('Prize store', '/sisu/store/manage')], recordIds: [r.id] }
     },
     async apply(ctx, a) {
       await sisuGate(ctx)
       const { actOnRedemption } = await import('@/lib/sisu-store-db')
       const r = await actOnRedemption(ctx.admin, ctx.orgId, actorOf(ctx), a.request_id, 'approve')
       if (!r.ok) throw new ToolError(r.status === 404 ? 'not_found' : r.status === 403 ? 'denied' : 'bad_input', r.error, 'redemption_refused')
-      return { summary: 'Prize request approved (hand it out in the app).', links: [link('Prize store', '/sisu/store')], recordIds: [a.request_id] }
+      return { summary: 'Prize request approved (hand it out in the app).', links: [link('Prize store', '/sisu/store/manage')], recordIds: [a.request_id] }
     },
   },
 })

@@ -190,7 +190,7 @@ async function notifyQualified(admin: SupabaseClient, heat: HeatLite, userId: st
  * Best effort: a failure is logged and never undoes what the caller decided. Callers send only after a conditional flip
  * changed a row, so a retry or a second runner never sends twice.
  */
-export async function sendSisuNotice(admin: SupabaseClient, orgId: string, userId: string, n: { type: string; title: string; body: string; push?: Record<string, unknown> }): Promise<void> {
+export async function sendSisuNotice(admin: SupabaseClient, orgId: string, userId: string, n: { type: string; title: string; body: string; push?: Record<string, unknown>; link?: string }): Promise<void> {
   const { error } = await admin.from('notifications').insert({
     org_id: orgId,
     recipient_user_id: userId,
@@ -198,6 +198,7 @@ export async function sendSisuNotice(admin: SupabaseClient, orgId: string, userI
     type: n.type,
     title: n.title,
     body: n.body,
+    ...(n.link ? { link_url: n.link } : {}),
   })
   if (error) {
     console.error('[sisu] notification failed:', n.type, error)

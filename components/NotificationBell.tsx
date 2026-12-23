@@ -143,7 +143,7 @@ export default function NotificationBell() {
                     key={notification.id}
                     onClick={() => {
                       if (!notification.read_at) markAsRead([notification.id])
-                      if (notification.link_url?.startsWith('/') && /^(referral_partner|partner_owner|thread_)/.test(notification.type)) {
+                      if (notification.link_url?.startsWith('/') && /^(referral_partner|partner_owner|thread_|sisu_prize)/.test(notification.type)) {
                         window.location.assign(notification.link_url)
                       }
                     }}

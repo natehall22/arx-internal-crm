@@ -95,10 +95,11 @@ import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
-import { HARNESS_INCENTIVES, HARNESS_PROJECTS, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, HARNESS_PROJECTS, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
+import StoreManageClient from '@/components/sisu/StoreManageClient'
 import InsideSalesPage from '@/app/inside-sales/page'
 import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
 import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClient'
@@ -808,7 +809,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'sisu-contests':
       return <div className="mx-auto max-w-2xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div>
     case 'sisu-store':
-      return <div className="mx-auto max-w-2xl p-4"><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
+      return <div className="mx-auto max-w-3xl p-4"><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
+    case 'sisu-store-empty':
+      return <div className="mx-auto max-w-3xl p-4"><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div>
+    case 'sisu-store-manage':
+      return <div className="mx-auto max-w-3xl p-4"><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div>
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':
