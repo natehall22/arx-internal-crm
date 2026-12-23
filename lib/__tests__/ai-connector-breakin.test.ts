@@ -68,6 +68,7 @@ const ATTACKS: Array<[string, unknown]> = [
   ['development_summary', { development: 'ALPHA_SECRET' }],
   ['development_summary', { development: 'Oak Ridge', builder_customer_id: VICTIM_ID }],
   ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-12-31' }],
+  ['gopher_findings', {}],
 ]
 
 describe('every read tool is read-only and registered', () => {
@@ -138,7 +139,7 @@ describe('AI insights add-on: field roles and people without the financials perm
     expect(res.text).toMatch(/financials permission/)
   })
   it('the insights tools are read-only and marked as needing the add-on', () => {
-    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source']) {
+    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source', 'gopher_findings']) {
       expect(byName(n).readOnly).toBe(true)
       expect(byName(n).needsFeature).toBe('aiInsights')
     }
@@ -151,7 +152,7 @@ describe('AI insights add-on: field roles and people without the financials perm
   it('add-on off: every insights tool refuses even when called directly', async () => {
     const { w, ctx } = build('admin')
     for (const o of w.db.tables.orgs) o.plan_entitlements = { ...(o.plan_entitlements as object), aiInsights: false }
-    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }]] as Array<[string, unknown]>) {
+    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }], ['gopher_findings', {}]] as Array<[string, unknown]>) {
       const res = await run(byName(n), ctx, a)
       expect(`${n}: ${res.error} ${res.text}`).toMatch(/: true .*not turned on/)
     }

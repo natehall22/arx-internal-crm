@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Nav from '@/components/Nav'
+import GopherSuggestion from '@/components/gopher/GopherSuggestion'
 import Link from 'next/link'
 import type { Notification } from '@/lib/types/database'
 
@@ -206,7 +207,7 @@ export default function NotificationsPage() {
                             )}
                           </div>
                         </div>
-                        {notification.body && (
+                        {notification.type.startsWith('gopher_') ? <GopherSuggestion n={notification} /> : notification.body && (
                           <div className="mt-2 text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-lg">
                             {notification.body}
                           </div>

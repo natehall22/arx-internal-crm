@@ -26,11 +26,12 @@ import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadMySuggestion } from '@/lib/gopher/suggestions'
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams?: { q?: string; view?: string; won?: string }
+  searchParams?: { q?: string; view?: string; won?: string; area?: string }
 }) {
   const { profile, authUser } = await requireAuth()
   const supabase = createClient()
@@ -65,6 +66,7 @@ export default async function CustomersPage({
 
   let customers: any[] = []
   let wonWindow: 'won_week' | 'won_prev' | null = null
+  let areaName: string | null = null
   if (rep) {
     // Reps / closers see only their own customers: a deal or job of theirs (lib/closer-scope.ts, the one rule).
     const own = await closerCustomerIds(adminForCategories, { ...ownScopeOfProfile(profile), scoped: true })
@@ -113,6 +115,12 @@ export default async function CustomersPage({
           customerQuery = customerQuery.in('id', custIds.size ? Array.from(custIds) : ['00000000-0000-0000-0000-000000000000'])
         }
       }
+    }
+    // A Gopher suggestion's "See customers": the homes it counted, from the person's own suggestion. Not theirs / hidden = the usual list.
+    const area = searchParams?.area ? await loadMySuggestion(createServiceClient(), profile, searchParams.area) : null
+    if (area?.name && area.customerIds?.length) {
+      areaName = area.name
+      customerQuery = customerQuery.in('id', area.customerIds.slice(0, 400))
     }
     const { data } = await customerQuery.order('created_at', { ascending: false }).limit(3000)
     const ids = (data ?? []).map((c) => c.id as string)
@@ -196,6 +204,7 @@ export default async function CustomersPage({
         tiles={tiles}
         view={customerViewFromParam(searchParams?.view)}
         wonWindow={wonWindow}
+        areaName={areaName}
         headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
       />
     </PageShell>

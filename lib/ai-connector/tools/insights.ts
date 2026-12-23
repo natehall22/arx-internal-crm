@@ -1,11 +1,12 @@
 /**
- * The paid AI insights add-on (`aiInsights`, owner 2026-12-22; its name is AI_ADDON_NAME in lib/product.ts). Three READ tools,
+ * The paid AI insights add-on (`aiInsights`, owner 2026-12-22; its name is AI_ADDON_NAME in lib/product.ts). READ tools only,
  * listed and answered only while the company switch is on (mcp.ts hides and refuses them; each tool checks again here). Every
  * tool acts AS the person and calls the loaders the screens use — no second query, no second rule:
  *  - what_needs_doing → resolveTodayViewer + loadTodayQueues + queuesToNeeds (Today's Needs doing and Needs you).
  *  - development_summary → loadDevelopmentBoard (the Developments board) + loadJobNotes (the job page's notes).
  *  - revenue_by_service_and_source → runReport over the existing report datasets (rpt_revenue, rpt_jobs, rpt_visits, rpt_leads)
- *    + loadServicePlans with recurringPlanInForceOn. Every number is computed in code; the AI only explains them.
+ *    + loadServicePlans with recurringPlanInForceOn.
+ *  - gopher_findings → the area watcher (lib/gopher), as the nightly suggestions run it, for this person. Every number is computed in code; the AI only explains them.
  */
 import { z } from 'zod'
 
@@ -18,9 +19,11 @@ import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { listDevelopments } from '@/lib/developments-db'
 import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
+import { doorsWorthIt } from '@/lib/gopher/area-watcher'
+import { areaMapPath, doorsAt, gopherAudience, loadCompanyWork, lookFor } from '@/lib/gopher/suggestions'
 import { loadTodayQueues, queuesToNeeds, resolveTodayViewer } from '@/lib/needs-doing'
 import { canReadJobNotes, resolveOpsAccess } from '@/lib/ops-access'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { AI_ADDON_NAME } from '@/lib/product'
 import { lotLabel } from '@/lib/properties'
@@ -318,4 +321,66 @@ async function recurringTrend(ctx: ToolContext, rctx: ReportContext, from: strin
   }
 }
 
-export const INSIGHTS_TOOLS: readonly McpTool[] = [whatNeedsDoing, developmentSummary, revenueBySourceAndService]
+// ---------------------------------------------------------------------------------------------------------------------
+// gopher_findings
+// ---------------------------------------------------------------------------------------------------------------------
+
+const findingsSchema = z.object({}).strict()
+
+export const gopherFindings: McpTool = {
+  name: 'gopher_findings',
+  title: 'What the Gopher is seeing',
+  description: `${AI_ADDON_NAME}: where recent work is concentrating (the same look the CRM's own suggestions come from): each area's distinct homes, visits, date window, share of recent homes against the weeks before, homes coming up, and, when the company knocks doors, whether it was knocked lately and whose work area it is. Owners and sales managers only. With no finding it says why, including when too few homes have a map location: then say the location data is missing, never guess an area. All numbers are computed by the CRM; explain them, never recompute them. Suggestions only: nothing is sent, assigned or changed.`,
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  schema: findingsSchema,
+  readOnly: true,
+  needsFeature: AI_INSIGHTS_FEATURE,
+  async run(ctx): Promise<ToolResult> {
+    await assertInsightsOn(ctx)
+    const who = await gopherAudience(ctx.admin, ctx.profile)
+    if (!who) throw new ToolError('denied', 'These findings are for owners and sales managers.', 'not_audience')
+    const features = await getOrgFeatures(ctx.orgId)
+    const scope = categoryScopeOf(ctx.profile as never)
+    if (who === 'sales_manager' && !features.canvassing) throw new ToolError('denied', 'Door knocking is not used by this company.', 'feature_off')
+    const work = await loadCompanyWork(ctx.admin, ctx.orgId, new Date(ctx.now ?? Date.now()), features)
+    const look = lookFor(work, scope)
+    const areas = await Promise.all(
+      look.findings.map(async (f) => {
+        const doors = features.canvassing ? await doorsAt(ctx.admin, work, f) : null
+        return {
+          area: wrapUntrusted(f.name, 120),
+          pattern: f.kind === 'surge' ? 'more than the company’s normal share' : 'busy through the weeks before too',
+          homes: f.homes,
+          visits: f.visits,
+          from: f.from,
+          to: f.to,
+          share_of_recent_homes_pct: f.sharePct,
+          share_in_the_weeks_before_pct: f.usualSharePct,
+          homes_coming_up: f.comingUp,
+          ...(who === 'owner' ? { marketing: 'worth considering' } : {}),
+          door_knocking: doors
+            ? {
+                worth_considering: doorsWorthIt(doors, work.settings),
+                doors_logged: doors.doors,
+                in_last_days: work.settings.knockDays,
+                last_knocked: doors.lastDay,
+                work_area: doors.workArea ? { name: wrapUntrusted(doors.workArea.name, 120), assigned_to: doors.workArea.people.map((p) => wrapUntrusted(p, 80)) } : null,
+                map: link(ctx, areaMapPath(f.center)),
+              }
+            : null,
+        }
+      })
+    )
+    return {
+      data: {
+        areas,
+        ...(look.nothing ? { no_finding_because: look.nothing } : {}),
+        map_coverage: { recent_homes: look.coverage.recentHomes, with_a_map_location: look.coverage.recentMapped, location_came_from: look.coverage.locatedFrom, homes_in_the_weeks_before: look.coverage.earlierHomes, of_those_with_a_map_location: look.coverage.earlierMapped },
+        scope: scope.limited ? 'only the work categories this person may see' : 'whole company',
+        about: `Homes with work done in the last ${work.settings.recentDays} days against the ${work.settings.baselineWeeks} weeks before. Builder lots, cancelled work and the company's own address are left out.`,
+      },
+    }
+  },
+}
+
+export const INSIGHTS_TOOLS: readonly McpTool[] = [whatNeedsDoing, developmentSummary, revenueBySourceAndService, gopherFindings]

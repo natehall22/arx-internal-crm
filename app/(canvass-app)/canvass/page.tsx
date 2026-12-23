@@ -19,6 +19,7 @@ import { useViewportLeads, ViewportPin, FullPinData } from './lib/useViewportLea
 import type { AssignedTerritoryMapPayload } from '@/lib/canvass-territories'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { formatPhone } from '@/lib/format'
+import { coord } from '@/lib/crew-flow'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { registerCanvassServiceWorker, hasWaitingUpdate, applyWaitingUpdate } from '@/lib/service-worker-scope'
 
@@ -100,6 +101,13 @@ export default function CanvassPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const workAreasParam = searchParams.get('areas') === '1'
+
+  // `/canvass?at=<lat>,<lng>` (a Gopher suggestion's map link): open the map there.
+  const atParam = searchParams.get('at')
+  const mapFocus = useMemo(() => {
+    const [lat, lng] = (atParam ?? '').split(',')
+    return coord(lat, lng)
+  }, [atParam])
 
   const [selectedPin, setSelectedPin] = useState<CanvassPin | null>(null)
   const [showLeadModal, setShowLeadModal] = useState(false)
@@ -770,6 +778,7 @@ export default function CanvassPage() {
           <CanvassMap
             pins={displayPins}
             currentPosition={position}
+            focus={mapFocus}
             onMapClick={handleMapClick}
             onStormPeek={(lat, lng) => setPeekLocation({ lat, lng })}
             onPinClick={handlePinClick}
