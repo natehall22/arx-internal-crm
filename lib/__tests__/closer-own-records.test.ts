@@ -308,6 +308,14 @@ describe('id doors and lists on the screens: a grant never opens another rep’s
     expect([await customerHiddenFrom(db, closerProfile, 'c1'), await customerHiddenFrom(db, closerProfile, 'c2')]).toEqual([false, true])
     for (const who of [officeProfile, boss, repOwner]) expect(await hidden(visitInScope, ['v-own', 'v-other', 'v-sold-by-b'], who)).toEqual([false, false, false])
   })
+  it('a closer who takes over a deal sees the plan the earlier rep sold on it, and its visits; the earlier rep’s other plans stay hidden', async () => {
+    const db = (await records()) as unknown as { from: (t: string) => { insert: (r: unknown) => Promise<unknown> } }
+    await db.from('quote_approvals').insert([{ id: 'qa1', org_id: ORG, opportunity_id: 'd1', job_id: null }, { id: 'qa2', org_id: ORG, opportunity_id: 'd2', job_id: null }])
+    await db.from('service_plans').insert([{ id: 'pl-taken', org_id: ORG, customer_id: 'c1', sold_by_user_id: B, quote_approval_id: 'qa1' }, { id: 'pl-theirs', org_id: ORG, customer_id: 'c1', sold_by_user_id: B, quote_approval_id: 'qa2' }])
+    await db.from('work_orders').insert([{ id: 'v-taken', org_id: ORG, job_id: null, customer_id: 'c1', service_plan_id: 'pl-taken' }, { id: 'v-theirs', org_id: ORG, job_id: null, customer_id: 'c1', service_plan_id: 'pl-theirs' }])
+    expect(await Promise.all(['pl-taken', 'pl-theirs'].map((id) => recordHiddenFrom(db as never, closerProfile, id, servicePlanInScope)))).toEqual([false, true])
+    expect(await Promise.all(['v-taken', 'v-theirs'].map((id) => recordHiddenFrom(db as never, closerProfile, id, visitInScope)))).toEqual([false, true])
+  })
   it('office, admins and an owner who sells cost no extra query and see everything', async () => {
     const never = { from: () => { throw new Error('queried') } } as never
     for (const who of [officeProfile, boss, repOwner]) {

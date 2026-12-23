@@ -27,7 +27,7 @@ export type ToolContext = {
 export type ToolResult = {
   data: Record<string, unknown>
   recordIds?: string[]
-  /** The customers this answer shows (their ids; `job:<id>` or `lineRecord` where there is none): counted against the connection's daily limit. */
+  /** The customers this answer shows (their ids; `job:<id>` or `lineRecord` where there is none): counted against the person's daily limit. */
   customerRecords?: string[]
 }
 

@@ -267,8 +267,10 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
     ['app/api/proposals/[id]/route.ts', /proposalHiddenFrom/],
     ['app/api/customers/[id]/route.ts', /customerInScope/],
     ['app/api/appointments/[id]/route.ts', /filterByLeadScope/],
-    ['app/api/invoice-batches/route.ts', /categoryScopeOf/],
-    ['app/api/invoice-batches/billable/route.ts', /categoryScopeOf/],
+    ['app/api/invoice-batches/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/api/invoice-batches/[batchId]/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/invoice-batches/[batchId]/print/page.tsx', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/api/invoice-batches/billable/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
   ]
   it.each(gated)('%s keeps its gate', (file, re) => {
     const src = read(file)

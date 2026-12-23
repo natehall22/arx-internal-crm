@@ -91,7 +91,7 @@ export const RATE_LIMITS = {
 } as const
 
 /* ---- security limits (2026-12-23) ---- */
-/** Different customer records one connection may read in a day. A company's own number is `settings.aiConnector.dailyRecordCap` (owners). */
+/** Different customer records one person's AI apps may read in a day, however often they reconnect. A company's own number is `settings.aiConnector.dailyRecordCap` (owners). */
 export const DAILY_RECORD_CAP = { default: 500, min: 50, max: 5000 } as const
 /** Requests of one connection in an hour (all of them / the refused ones) after which the owners are told. Nothing is blocked by these. */
 export const VOLUME_ALERT = { callsPerHour: 300, refusedPerHour: 40 } as const

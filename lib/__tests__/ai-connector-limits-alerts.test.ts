@@ -124,7 +124,7 @@ describe('M3: every string is fenced at the one output', () => {
   })
 })
 
-describe('M5: different customers per connection per day', () => {
+describe('M5: different customers per person per day', () => {
   const ids = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `cust-${from + i}`)
   it('the default is roomy, a saved number is used, junk is not', () => {
     expect(readRecordCap(undefined)).toBe(DAILY_RECORD_CAP.default)
@@ -139,8 +139,9 @@ describe('M5: different customers per connection per day', () => {
     // Already seen still opens; the refused one stays refused however often it is asked for.
     await countCustomerRecords(ctx({ now: NOW + 9000 }), ['cust-3'])
     expect((await caught(countCustomerRecords(ctx({ now: NOW + 9001 }), ['cust-new'])))?.reason).toBe('daily_record_cap')
-    // Another connection has its own count.
-    await countCustomerRecords(ctx({ grantId: 'g2', now: NOW + 9002 }), ['cust-new'])
+    // Disconnecting and connecting again does not start a new count; another person has their own.
+    expect((await caught(countCustomerRecords(ctx({ grantId: 'g2', now: NOW + 9002 }), ['cust-new'])))?.reason).toBe('daily_record_cap')
+    await countCustomerRecords(ctx({ grantId: 'g3', userId: OWNER, now: NOW + 9003 }), ['cust-new'])
     expect(t.notifications).toHaveLength(1)
     expect(t.notifications[0]).toMatchObject({ recipient_user_id: OWNER, org_id: ORG, type: 'ai_connector_alert', link_url: '/admin/ai-connector' })
     expect(String(t.notifications[0].body)).toContain('Claude, connected by Uma User')
@@ -258,6 +259,17 @@ describe('M6 + L1: connections end with the password and with the person', () =>
     // Another person's session in this browser is not the resetting person's: never used, never kept as theirs.
     expect(await (await call(RESET, { access_token: 'someone', refresh_token: 'r', expires_at: soon })).json()).toEqual({ ok: true, signedInHere: false })
     expect(signOut).toHaveBeenLastCalledWith(RESET, 'others')
+  })
+  it('ending the AI apps is tried again inside the route when the first try fails', async () => {
+    const { t } = world()
+    auth.user = { id: USER }
+    const client = db.client as unknown as { from: (n: string) => unknown }
+    const from = client.from
+    let failed = 0
+    client.from = (n: string) => { if (n === 'ai_oauth_codes' && failed++ === 0) throw new Error('blip'); return from(n) }
+    expect((await call(RESET)).status).toBe(200)
+    expect(failed).toBe(2)
+    expect(t.ai_oauth_grants.filter((g) => !g.revoked_at).map((g) => g.id)).toEqual(['g3'])
   })
   it('a session here that ran out is refreshed, kept and written back', async () => {
     world()

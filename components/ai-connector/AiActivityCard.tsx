@@ -96,7 +96,7 @@ export default function AiActivityCard() {
             <CardTitle>Daily customer limit</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-ui-base text-ink">How many different customers one connected app may look up in a day. When an app reaches it, new customers are refused until tomorrow and the owners are told.</p>
+            <p className="text-ui-base text-ink">How many different customers one person’s AI apps may look up in a day. When they reach it, new customers are refused until tomorrow and the owners are told.</p>
             <div className="mt-2 flex flex-wrap items-end gap-3">
               <input type="number" inputMode="numeric" min={limits.min} max={limits.max} step={1} className={`${field} max-w-[140px]`} value={cap} onChange={(e) => setCap(e.target.value)} aria-label="Different customers per day" />
               <Button className="min-h-tap" onClick={() => void saveCap()}>

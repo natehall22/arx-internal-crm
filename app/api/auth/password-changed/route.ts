@@ -39,7 +39,9 @@ export async function POST(request: NextRequest) {
   const signedOut = await admin.auth.admin.signOut(here?.token ?? token, 'others').then((r) => !r.error, () => false)
   if (!signedOut) console.error('password-changed: other sessions not ended', data.user.id)
   const me = row as { id: string; org_id: string | null } | null
-  const ended = !me?.org_id || (await endAllConnections(admin, me.org_id, me.id, 'password_changed'))
+  // Tried twice here: once the other sessions are gone the page's own token may be too, so it cannot ask again.
+  const endAi = async () => !me?.org_id || endAllConnections(admin, me.org_id, me.id, 'password_changed')
+  const ended = (await endAi()) || (await endAi())
 
   const res = signedOut && ended ? NextResponse.json({ ok: true, signedInHere: !!here }) : NextResponse.json({ error: 'Try again' }, { status: 503 })
   if (here?.refreshed) writeSessionCookies(res, request.cookies.getAll().map((c) => c.name), here.refreshed, request.url.startsWith('https'))
