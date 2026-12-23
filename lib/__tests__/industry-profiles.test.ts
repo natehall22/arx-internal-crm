@@ -420,7 +420,6 @@ describe('review fixes', () => {
   })
 
   it('board, job page and subs page use the profile words (roofing keeps today’s text)', () => {
-    expect(read('app/ops/OpsClient.tsx')).toContain('subtitle="From sold to paid."')
     // server pages hand the resolved profile down, so the words are right on first paint
     expect(read('app/ops/page.tsx')).toContain('const orgProfilePromise = loadOrgProfile(admin, profile.org_id)')
     expect(read('app/ops/page.tsx')).toContain('orgProfile={clientOrgProfile(await orgProfilePromise)}')

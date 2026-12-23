@@ -577,13 +577,13 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
     )
   if (isNeedsCrew(card)) return <Badge data-status-word tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold [overflow-wrap:normal]">Needs crew</Badge>
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 text-ink">
       {card.status === 'Scheduled' ? (
         <span aria-hidden="true" data-mark="scheduled" className={`shrink-0 font-bold ${statusClass('scheduled').ink}`}>✓</span>
       ) : (
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
       )}
-      <span data-status-word className="min-w-0 [overflow-wrap:normal]">{card.status}</span>
+      <span data-status-word className="max-w-full [overflow-wrap:normal]">{card.status}</span>
     </span>
   )
 }

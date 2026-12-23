@@ -61,7 +61,7 @@ describe('Work board: rows keep what the old cards had', () => {
   it('an on-hold row has a Resume button; a To-collect row keeps Email certificate', () => {
     const html = render()
     const row = (id: string) => { const i = html.indexOf(`data-job-id="${id}"`); return html.slice(i, html.indexOf('</li>', i)) }
-    expect(row('hold')).toContain('Resume →')
+    expect(row('hold')).toContain('>Resume<')
     expect(row('collect')).toContain('Email certificate')
     expect(row('collect')).toContain('Collect payment')
   })

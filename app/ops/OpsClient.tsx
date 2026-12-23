@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
@@ -13,7 +13,6 @@ import { handoffPreviewForJobBoard } from '@/lib/project-review'
 import { CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
 import { toast } from '@/components/ui/toast'
-import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { PageShell } from '@/components/ui/page-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
@@ -263,15 +262,15 @@ export default function OpsClient({
     () => (canViewProfitability ? searched.filter((j) => j.status !== 'collected' && Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor)) : null),
     [searched, canViewProfitability]
   )
-  // A money tile only when there is a number to show: nothing sold or nothing costed yet = no tile.
+  // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.
   const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`
-  const moneyTiles: StatTile[] = []
+  const money: Array<{ label: string; value: string }> = []
   if (canViewCompanyTotals && openSales) {
-    moneyTiles.push({ label: 'Pipeline value', money: true, value: dollars(openSales) })
+    money.push({ label: 'Pipeline value', value: dollars(openSales) })
   }
   if (costedJobs?.length) {
     const profit = costedJobs.reduce((sum, j) => sum + ((j.sale_amount || 0) - jobDirectCost(j.job_costs, j.dealer_fee_amount)), 0)
-    moneyTiles.push({ label: 'Gross profit (known)', money: true, value: dollars(profit) })
+    money.push({ label: 'Gross profit (known)', value: dollars(profit) })
   }
 
   const openJobCrews = useCallback(
@@ -349,6 +348,17 @@ export default function OpsClient({
   }, [])
   const stageGroups = stage ? groups.filter((g) => g.key === stage) : groups
   const filterCount = [mineOnly, stuckOnly, holdOnly, filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
+  // The filter row has no box of its own; it takes the page's color only once it is stuck over the list.
+  const filtersRef = useRef<HTMLDivElement>(null)
+  const [stuckTop, setStuckTop] = useState(false)
+  useEffect(() => {
+    const el = filtersRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const watch = new IntersectionObserver(([e]) => setStuckTop(e.intersectionRatio < 1 && e.boundingClientRect.top < 1), { threshold: [1] })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [jobs.length])
+  const clearFilters = () => { setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
   const shownCount = stageGroups.reduce((n, g) => n + (g.key === 'done' && !stage ? 0 : g.jobs.length), 0)
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
@@ -376,7 +386,6 @@ export default function OpsClient({
 
         <PageHeader
           title={terms.jobs}
-          subtitle="From sold to paid."
           className="pb-0"
           meta={catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
           // Schedule, its Visits and Calendar views are one tap away in the menu; crews & subs is not in the menu.
@@ -384,17 +393,17 @@ export default function OpsClient({
           more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
-        <StageStrip tiles={strip} onJump={jump} selected={stage} />
-
-        {moneyTiles.length > 0 ? (
-          <>
-            {/* A phone gets one quiet line, so the first job stays on screen. */}
-            <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-sm text-ink sm:hidden">
-              {moneyTiles.map((t) => <span key={t.label}>{t.label} <span className="font-semibold tabular-nums">{t.value}</span></span>)}
+        {/* Stage tabs with the money as one quiet line: at the right end of the row on a wide screen, under it on a phone. */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1 sm:border-b sm:border-surface-line">
+          <div className="min-w-0 max-w-full">
+            <StageStrip tiles={strip} onJump={jump} selected={stage} />
+          </div>
+          {money.length > 0 ? (
+            <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-sm text-ink sm:ml-auto sm:py-2">
+              {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
             </p>
-            <div className="hidden sm:block"><StatTiles tiles={moneyTiles} /></div>
-          </>
-        ) : null}
+          ) : null}
+        </div>
 
         {forecastKey ? (
           <p className="flex flex-wrap items-center gap-2 text-sm text-ink" data-testid="forecast-chip">
@@ -406,14 +415,15 @@ export default function OpsClient({
           </p>
         ) : null}
         {/* The search box stays in reach while the list scrolls; on a phone the other filters sit behind "Filters" beside it. */}
-        <div data-testid="work-filters" className="sticky top-0 z-20 -my-2 bg-[var(--theme-page,#f6f5f2)] py-2 [&:has([data-sheet-open])]:z-50">
+        {jobs.length > 0 ? (
+        <div ref={filtersRef} data-testid="work-filters" className={`sticky -top-px z-20 -mx-4 -my-2 px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&:has([data-sheet-open])]:z-50 ${stuckTop ? 'bg-[var(--theme-page,#f6f5f2)]' : ''}`}>
           <FilterBar
             search={searchQuery}
             onSearch={setSearchQuery}
             searchId="ops-job-search"
-            searchPlaceholder="Name, address or number"
+            searchPlaceholder="Name or address"
             searchClassName="sm:max-w-sm"
-            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: () => { setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') } }}
+            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters }}
           >
             <div className="grid grid-cols-3 gap-2 sm:flex">
               <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>
@@ -443,8 +453,9 @@ export default function OpsClient({
             </div>
           </FilterBar>
         </div>
+        ) : null}
 
-        <WorkList groups={stageGroups} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
+        <WorkList groups={stageGroups} onClearFilters={filterCount > 0 || searching ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
 
         {cancelledJobs.length > 0 && (
           <details>

@@ -57,6 +57,7 @@ export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', sear
               <Button className="flex-1" onClick={close}>{collapse.done}</Button>
             </div>
           </div>
+          {collapse.count > 0 ? <Button variant="ghost" className="hidden sm:inline-flex" onClick={collapse.onClear}>Clear</Button> : null}
         </>
       ) : children}
     </div>

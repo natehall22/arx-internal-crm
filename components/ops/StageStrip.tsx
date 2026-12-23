@@ -25,10 +25,11 @@ export function StageStrip({ tiles, onJump, selected = null }: { tiles: StripTil
     if (list && tab) list.scrollLeft = Math.max(0, tab.offsetLeft - list.clientWidth / 2 + tab.clientWidth / 2)
   }, [selected])
   const tabClass = (on: boolean, stripe: string) =>
-    cn('flex min-h-tap shrink-0 items-center gap-2 whitespace-nowrap border-b-[3px] px-3 text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', on ? cn('font-bold', stripe) : 'border-transparent font-medium')
+    cn('flex min-h-tap shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] px-2 text-ui-sm sm:gap-2 sm:px-3 sm:text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', on ? cn('font-bold', stripe) : 'border-transparent font-medium')
   return (
     <nav aria-label="Stages">
-      <ol ref={row} className="relative flex overflow-x-auto border-b border-surface-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* A phone fades the right edge: there is more to scroll to. */}
+      <ol ref={row} className="relative flex overflow-x-auto border-b border-surface-line pr-10 [mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] [scrollbar-width:none] sm:[mask-image:none] sm:border-b-0 sm:pr-0 [&::-webkit-scrollbar]:hidden">
         <li className="flex">
           <button type="button" aria-current={selected === null ? 'true' : undefined} onClick={() => onJump(null)} className={tabClass(selected === null, 'border-accent')}>All</button>
         </li>
