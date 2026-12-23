@@ -11,6 +11,16 @@ import AuthShell, {
   type AuthShellCompany,
 } from '@/components/AuthShell'
 
+/** Disconnects every AI app of the person (the server checks the token). Three tries; false = it could not be done. */
+async function endAiConnections(accessToken: string): Promise<boolean> {
+  for (let i = 0; i < 3; i++) {
+    const res = await fetch('/api/auth/password-changed', { method: 'POST', headers: { authorization: `Bearer ${accessToken}` }, keepalive: true }).catch(() => null)
+    if (res?.ok) return true
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  return false
+}
+
 export default function ResetPasswordForm({ company }: { company: AuthShellCompany | null }) {
   const router = useRouter()
   const [password, setPassword] = useState('')
@@ -21,6 +31,7 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
   const [tokenError, setTokenError] = useState(false)
+  const [aiLeft, setAiLeft] = useState(false)
 
   useEffect(() => {
     // Supabase puts the recovery tokens in the URL hash after verifying the link
@@ -73,8 +84,11 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
       const { error: updateError } = await supabase.auth.updateUser({ password })
       if (updateError) throw updateError
 
+      // Whoever had the account may have connected their own AI app: all of this person's AI connections end with the old password.
+      const ended = await endAiConnections(accessToken)
+      setAiLeft(!ended)
       setDone(true)
-      setTimeout(() => router.push('/login'), 2500)
+      setTimeout(() => router.push('/login'), ended ? 2500 : 9000)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
@@ -89,7 +103,9 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
           This reset link is invalid or has expired. Ask your administrator to send a new one.
         </div>
       ) : done ? (
-        <div className={authNoticeClass.success}>Password updated! Redirecting to sign in…</div>
+        <div className={authNoticeClass.success}>
+          {aiLeft ? 'Password updated. We could not disconnect your AI apps: sign in and check Settings, Connect your AI.' : 'Password updated! Redirecting to sign in…'}
+        </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">
           {error && (

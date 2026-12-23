@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
+import AiActivityCard from '@/components/ai-connector/AiActivityCard'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
@@ -15,11 +16,9 @@ type Data = {
   extraRedirectUris: string[]
   changes: Array<{ id: string; when: string; person: string; tool: string; summary: string; links: Array<{ label: string; path: string }>; failed: boolean; stuck: boolean; saving: boolean }>
   connections: Array<{ id: string; userId: string; person: string; app: string; canWrite: boolean; connectedAt: string; lastUsedAt: string | null }>
-  audit: Array<{ id: number; when: string; person: string | null; tool: string; result: string; records: number; detail: string | null }>
 }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never')
-const RESULT_WORDS: Record<string, string> = { ok: 'Done', denied: 'Not allowed', error: 'Error', rate_limited: 'Too many requests' }
 
 export default function AiConnectorClient() {
   const [data, setData] = useState<Data | null>(null)
@@ -153,22 +152,7 @@ export default function AiConnectorClient() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Activity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {data.audit.length === 0 ? <p className="text-ui-base text-ink">Nothing yet.</p> : null}
-          <ul className="divide-y divide-surface-line">
-            {data.audit.map((a) => (
-              <li key={a.id} className="py-2 text-ui-sm text-ink">
-                <span className="font-semibold">{when(a.when)}</span> · {a.person ?? 'System'} · {a.tool} · {RESULT_WORDS[a.result] ?? a.result}
-                {a.records > 0 ? ` · ${a.records} record${a.records === 1 ? '' : 's'}` : ''}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+      <AiActivityCard />
 
       <Card>
         <CardHeader>

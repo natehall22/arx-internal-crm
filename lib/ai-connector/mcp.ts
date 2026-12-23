@@ -124,8 +124,11 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
     case 'tools/call': {
       const name = typeof msg.params?.name === 'string' ? msg.params.name : ''
       const tool = toolByName(name)
+      // Refused requests are logged too: probing for tools or arguments is exactly what an owner should be able to see.
+      if (!tool) await writeAudit(deps.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: auth.grant.client_id, tool: `unknown:${/^[A-Za-z0-9_.-]{1,60}$/.test(name) ? name : 'unreadable'}`, result: 'denied', detail: 'unknown_tool' }).catch(() => undefined)
       if (!tool) return rpcError(id, -32602, `Unknown tool: ${name.slice(0, 60)}`)
       const parsed = tool.schema.safeParse(msg.params?.arguments ?? {})
+      if (!parsed.success) await writeAudit(deps.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: auth.grant.client_id, tool: name, result: 'error', detail: `invalid_arguments:${Array.from(new Set(parsed.error.issues.map((i) => i.path.filter((p) => typeof p === 'string').join('.') || 'arguments'))).join(',')}` }).catch(() => undefined)
       if (!parsed.success) return rpcError(id, -32602, 'Invalid arguments: ' + parsed.error.issues.map((i) => `${i.path.join('.') || 'arguments'} ${i.message}`).join('; ').slice(0, 300))
 
       let reply: ReturnType<typeof toolText>

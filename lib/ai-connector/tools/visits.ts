@@ -52,6 +52,7 @@ export const listVisits: McpTool = {
         })),
       },
       recordIds: page.visits.map((v) => v.id),
+      customerRecords: page.visits.map((v) => v.customerId ?? `visit:${v.id}`),
     }
   },
 }

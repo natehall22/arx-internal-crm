@@ -246,6 +246,7 @@ export const addPriceBookItem = writeTool({
           ...(r.description ? [{ label: 'Description', value: String(r.description) }] : []),
           { label: 'Sales tax by default', value: yesNo(r.is_taxable) },
           { label: 'Shown to the customer', value: yesNo(r.show_to_customer) },
+          { label: 'Commissionable', value: yesNo(r.is_commissionable) },
           ...COST_FIELD_LIST.filter((f) => r[f] !== undefined).map((f) => ({ label: ITEM_LABELS[f], value: showItemValue(f, r[f], 'fixed') })),
         ],
         links: [link('Open the price book', '/admin/proposals')],
@@ -468,12 +469,12 @@ const isPackage = (t: Pick<ServicePlanTemplate, 'included_services'>) => (t.incl
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const tiersText = (p: PlanPricing | null | undefined) => (p?.tiers?.length ? p.tiers.map((t) => `${t.label} ${money(t.price)} ${BILLING_BASIS_LABELS[t.billingBasis] ?? ''}${t.conditions.length ? ' (when the home matches)' : ''}`.trim()).join('; ') : 'No set price (priced when sold)')
 const seasonsText = (s: Season[] | null | undefined) => (s ?? []).map((x) => `${monthDayLabel(x.from)}–${monthDayLabel(x.to)} ${SERVICE_FREQUENCY_LABELS[x.frequency] ?? x.frequency}`).join('; ') || '(none)'
-const includedText = (l: IncludedService[] | null | undefined) => (l ?? []).map((s) => `${s.name} ${s.per_year}×/yr (${s.months.map((m) => MONTHS[m - 1]).join(', ')})`).join('; ') || '(none)'
+const includedText = (l: IncludedService[] | null | undefined, items: Map<string, string>) => (l ?? []).map((s) => `${s.name} ${s.per_year}×/yr (${s.months.map((m) => MONTHS[m - 1]).join(', ')})${s.item_id ? ` [price book item: ${items.get(s.item_id) ?? 'not found'}]` : ''}`).join('; ') || '(none)'
 
-function showTemplateValue(field: string, v: unknown, trades: Map<string, string>): string {
+function showTemplateValue(field: string, v: unknown, trades: Map<string, string>, items: Map<string, string>): string {
   if (field === 'pricing') return tiersText(v as PlanPricing)
   if (field === 'seasons') return seasonsText(v as Season[])
-  if (field === 'included_services') return includedText(v as IncludedService[])
+  if (field === 'included_services') return includedText(v as IncludedService[], items)
   if (field === 'billing_basis') return BILLING_BASIS_LABELS[v as BillingBasis] ?? String(v)
   if (field === 'trade') return trades.get(String(v)) ?? String(v)
   if (field === 'taxable' || field === 'active') return yesNo(v)
@@ -482,6 +483,13 @@ function showTemplateValue(field: string, v: unknown, trades: Map<string, string
   return v === null || v === undefined || v === '' ? '(empty)' : String(v)
 }
 
+/** Names of the price-book items a package's services point at (this company's only), so a changed link is visible in the preview. */
+async function itemNames(ctx: ToolContext, ...lists: Array<IncludedService[] | null | undefined>): Promise<Map<string, string>> {
+  const ids = Array.from(new Set(lists.flatMap((l) => (l ?? []).map((s) => s.item_id)).filter((x): x is string => !!x)))
+  if (!ids.length) return new Map()
+  const { data } = await orgDb(ctx.admin, ctx.orgId).from('pricebook_items').select('id, name').in('id', ids)
+  return new Map(((data ?? []) as Array<{ id: string; name: string | null }>).map((r) => [r.id, r.name ?? 'Unnamed']))
+}
 const tradeNames = async (ctx: ToolContext) => new Map((await loadOrgTrades(ctx.admin, ctx.orgId)).map((t) => [t.slug, t.label]))
 const keyOf = (label: string, taken: Set<string>) => {
   const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^([^a-z])/, 't_$1').slice(0, 34) || 'tier'
@@ -497,6 +505,7 @@ async function templatePreview(ctx: ToolContext, kind: 'template' | 'package', i
   if (!planned.ok) throw refusal(planned, 'template_refused')
   const plan = planned.plan
   const trades = await tradeNames(ctx)
+  const items = await itemNames(ctx, plan.old?.included_services, plan.pkgServices)
   const word = kind === 'package' ? 'package' : 'plan template'
   const editPath = kind === 'package' ? (plan.old ? `/admin/packages/${plan.old.id}` : '/admin/s/jobs#packages') : '/admin/s/jobs'
   if (plan.old) {
@@ -506,7 +515,7 @@ async function templatePreview(ctx: ToolContext, kind: 'template' | 'package', i
       plan,
       preview: {
         title: `Change a ${word}`,
-        lines: [{ label: kind === 'package' ? 'Package' : 'Template', value: plan.old.name }, ...plan.changes.map((c) => ({ label: c.label, value: `${showTemplateValue(c.field, c.old, trades)} → ${showTemplateValue(c.field, c.new, trades)}` }))],
+        lines: [{ label: kind === 'package' ? 'Package' : 'Template', value: plan.old.name }, ...plan.changes.map((c) => ({ label: c.label, value: `${showTemplateValue(c.field, c.old, trades, items)} → ${showTemplateValue(c.field, c.new, trades, items)}` }))],
         links: [link(`Open the ${word}`, editPath)],
         recordIds: [plan.old.id],
         warnings: [
@@ -519,15 +528,15 @@ async function templatePreview(ctx: ToolContext, kind: 'template' | 'package', i
   const v = { ...plan.values, included_services: plan.pkgServices, term_months: plan.pkgTerm }
   const lines = [
     { label: 'Name', value: String(v.name ?? '') },
-    { label: 'Service type', value: showTemplateValue('trade', v.trade, trades) },
+    { label: 'Service type', value: showTemplateValue('trade', v.trade, trades, items) },
     ...(kind === 'package'
       ? [
           { label: 'Monthly price', value: tiersText(v.pricing) },
           { label: 'Term', value: `${v.term_months ?? DEFAULT_TERM_MONTHS} months` },
-          { label: 'Included services', value: includedText(v.included_services) },
+          { label: 'Included services', value: includedText(v.included_services, items) },
         ]
       : [
-          { label: 'Billed', value: showTemplateValue('billing_basis', v.billing_basis, trades) },
+          { label: 'Billed', value: showTemplateValue('billing_basis', v.billing_basis, trades, items) },
           { label: 'Prices', value: tiersText(v.pricing) },
           { label: 'Seasons', value: seasonsText(v.seasons) },
           ...(v.service_lines?.length ? [{ label: 'What\'s included', value: v.service_lines.join(', ') }] : []),

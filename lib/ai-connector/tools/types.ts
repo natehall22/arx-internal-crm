@@ -24,7 +24,12 @@ export type ToolContext = {
   now?: number
 }
 
-export type ToolResult = { data: Record<string, unknown>; recordIds?: string[] }
+export type ToolResult = {
+  data: Record<string, unknown>
+  recordIds?: string[]
+  /** The customers this answer shows (their ids; `job:<id>` or `lineRecord` where there is none): counted against the connection's daily limit. */
+  customerRecords?: string[]
+}
 
 export type ToolErrorCode = 'not_found' | 'denied' | 'bad_input' | 'unavailable'
 

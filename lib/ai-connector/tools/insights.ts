@@ -10,6 +10,7 @@
 import { z } from 'zod'
 
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
+import { lineRecord } from '@/lib/ai-connector/record-cap'
 import { ToolError, type McpTool, type ToolContext, type ToolResult } from '@/lib/ai-connector/tools/types'
 import { runTasksCapped } from '@/lib/capped-tasks'
 import { categoryScopeOf } from '@/lib/category-scope'
@@ -86,6 +87,7 @@ export const whatNeedsDoing: McpTool = {
         needs_you: needsYou ? { view: needsYouAudience, count: needsYou.count, problems: problems.slice(0, MAX_NEEDS) } : null,
         ...(needs.items.length > MAX_NEEDS || problems.length > MAX_NEEDS ? { cut: `Showing the ${MAX_NEEDS} most urgent of each list.` } : {}),
       },
+      customerRecords: [...items.map((i) => lineRecord(i.title)), ...problems.slice(0, MAX_NEEDS).map((p) => lineRecord([p.record, p.address]))],
     }
   },
 }
@@ -186,6 +188,7 @@ export const developmentSummary: McpTool = {
         ...(board.lots.length > LOTS_CAP || board.truncated ? { cut: `Showing ${Math.min(LOTS_CAP, board.lots.length)} of ${board.total} lots.` } : {}),
       },
       recordIds: withJobs.map((l) => l.jobId as string),
+      customerRecords: board.lots.slice(0, LOTS_CAP).map((l) => l.customerId),
     }
   },
 }

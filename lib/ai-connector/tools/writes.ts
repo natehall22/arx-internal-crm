@@ -314,10 +314,18 @@ export const createCustomer = writeTool({
           recordIds: [],
         }
       }
-      const fills = [!m.email && a.email ? 'email' : null, !m.phone && a.phone ? 'phone' : null, !m.address_text && a.address ? 'address' : null, !m.name && a.name ? 'name' : null].filter((x): x is string => !!x)
+      // Every value the save writes, in full (upsertCustomer fills only blank fields): the person must see what they approve.
+      const fills = (
+        [
+          ['Name', m.name, a.name],
+          ['Email', m.email, a.email],
+          ['Phone', m.phone, a.phone],
+          ['Address', m.address_text, a.address],
+        ] as const
+      ).filter(([, now, next]) => !now && !!next)
       return {
         title: 'Customer already on file',
-        lines: [{ label: 'Existing customer', value: m.name ?? 'Unnamed' }, { label: 'Will fill if blank', value: fills.length ? fills.join(', ') : 'nothing (no new details)' }],
+        lines: [{ label: 'Existing customer', value: m.name ?? 'Unnamed' }, ...(fills.length ? fills.map(([label, , next]) => ({ label, value: `blank → ${next}` })) : [{ label: 'Will be filled in', value: 'Nothing (no blank details to fill)' }])],
         links: [link('Open the customer', `/c/${m.id}`)],
         recordIds: [m.id],
         warnings: ['No new customer is created. Nothing already on the record is changed.'],
@@ -463,15 +471,17 @@ async function invoiceGate(ctx: ToolContext, a: z.infer<typeof invoiceSchema>) {
   if (!customer) throw new ToolError('not_found')
   // A person limited to some work categories drafts invoices only for customers inside them (same answer as not found).
   if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), a.customer_id))) throw new ToolError('not_found')
+  let property: string | null = null
   if (a.property_id) {
     const { data: prop } = await db.from('properties').select('id, address_text').eq('id', a.property_id).eq('customer_id', a.customer_id).maybeSingle()
     if (!prop) throw new ToolError('not_found')
+    property = (prop as { address_text: string | null }).address_text || 'No address on file'
   }
   const lines = a.lines.map((l) => ({ description: l.description, qty: l.qty, unit_price_cents: Math.round(l.unit_price * 100), taxable: l.taxable === true }))
   const tax = await computeCustomerSalesTax(ctx.admin, ctx.orgId, a.customer_id, lines.map((l) => ({ amountCents: lineTotalCents(l.qty, l.unit_price_cents), taxable: l.taxable })))
   const total = tax.subtotalCents + tax.taxCents
   if (total <= 0) throw new ToolError('bad_input', 'The invoice total must be above zero.', 'zero_total')
-  return { customer: customer as { id: string; name: string | null }, lines, tax, total }
+  return { customer: customer as { id: string; name: string | null }, property, lines, tax, total }
 }
 
 export const draftInvoice = writeTool({
@@ -506,6 +516,7 @@ export const draftInvoice = writeTool({
         title: 'Start a draft invoice',
         lines: [
           { label: 'Customer', value: g.customer.name ?? 'Customer' },
+          ...(g.property ? [{ label: 'Property', value: g.property }] : []),
           ...g.lines.map((l, i) => ({ label: `Line ${i + 1}`, value: `${l.description} — ${l.qty} × ${formatMoney(l.unit_price_cents)} = ${formatMoney(lineTotalCents(l.qty, l.unit_price_cents))}${l.taxable ? ' (taxable)' : ''}` })),
           { label: 'Subtotal', value: formatMoney(g.tax.subtotalCents) },
           { label: 'Sales tax', value: formatMoney(g.tax.taxCents) },
@@ -589,7 +600,7 @@ export const draftPurchaseOrder = writeTool({
         lines: [
           { label: 'Job', value: [g.target.reference, g.target.address].filter(Boolean).join(' — ') },
           { label: 'Vendor', value: g.vendor.name ?? 'Vendor' },
-          ...g.draft.lines.map((l, i) => ({ label: `Item ${i + 1}`, value: `${l.description} — ${l.quantity}${l.unit ? ` ${l.unit}` : ''}${l.unitCostCents ? ` × ${formatMoney(l.unitCostCents)}` : ''}` })),
+          ...g.draft.lines.map((l, i) => ({ label: `Item ${i + 1}`, value: `${l.description} — ${l.quantity}${l.unit ? ` ${l.unit}` : ''}${l.unitCostCents ? ` × ${formatMoney(l.unitCostCents)}` : ''} (cost type: ${l.costType})` })),
           { label: 'Total', value: formatMoney(poTotalCents(g.draft.lines)) },
           ...(g.draft.date ? [{ label: 'Delivery', value: g.draft.date }] : []),
           ...(g.draft.note ? [{ label: 'Note', value: g.draft.note }] : []),
@@ -680,7 +691,7 @@ export const makeLotJobsTool = writeTool({
           { label: 'Builder', value: g.customer.name ?? 'Builder' },
           { label: 'Development', value: plan.development },
           { label: 'Work types', value: plan.trades.map((t) => t.label).join(', ') },
-          { label: 'Jobs to make', value: `${names.length}: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` +${names.length - 20} more` : ''}` },
+          { label: 'Jobs to make', value: `${names.length}: ${names.join(', ')}` },
           ...(hasJob ? [{ label: 'Skipped', value: `${hasJob} lot${hasJob === 1 ? '' : 's'} already ${hasJob === 1 ? 'has' : 'have'} a job` }] : []),
         ],
         links: [link('Open the board', developmentBoardHref(plan.customerId, plan.development))],

@@ -9,7 +9,8 @@
  * Arguments are hashed and re-checked at approval so a changed row never applies.
  */
 import { writeAudit } from '@/lib/ai-connector/audit'
-import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
+import { appLabelForRedirect } from '@/lib/ai-connector/clients'
+import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, DECLINE_COOLDOWN, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { stripInvisibleDeep, wrapUntrusted } from '@/lib/ai-connector/untrusted'
@@ -74,6 +75,13 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
   const nowIso = new Date(nowOf(ctx)).toISOString()
   const { count } = await db.from('ai_changes').select('id', { count: 'exact', head: true }).eq('user_id', ctx.userId).eq('status', 'pending').gt('expires_at', nowIso)
   if ((count ?? 0) >= MAX_PENDING_CHANGES) throw new ToolError('bad_input', `There are too many changes waiting for the person. Ask them to approve or decline some first (they expire in ${CHANGE_TTL_MINUTES} minutes).`, 'too_many_pending')
+
+  // A "no" is an answer: the same change is not offered again for an hour, and several in a row pause this connection's proposals.
+  const declinedSince = (minutes: number) => new Date(nowOf(ctx) - minutes * 60_000).toISOString()
+  const { data: said } = await db.from('ai_changes').select('tool, args_hash, grant_id, finished_at').eq('user_id', ctx.userId).eq('status', 'declined').gt('finished_at', declinedSince(DECLINE_COOLDOWN.sameChangeMinutes)).order('finished_at', { ascending: false }).limit(50)
+  const declined = (said ?? []) as Array<{ tool: string; args_hash: string; grant_id: string | null; finished_at: string }>
+  if (declined.some((d) => d.tool === tool.name && d.args_hash === hashArgs(args))) throw new ToolError('denied', 'The person already declined this exact change. Do not ask for it again unless they tell you what to do differently.', 'declined_before')
+  if (declined.filter((d) => d.grant_id === (ctx.grantId ?? null) && d.finished_at > declinedSince(DECLINE_COOLDOWN.pauseMinutes)).length >= DECLINE_COOLDOWN.pauseAfter) throw new ToolError('unavailable', `The person declined several changes just now. New changes are paused for ${DECLINE_COOLDOWN.pauseMinutes} minutes; ask them what they want first.`, 'decline_cooldown')
 
   // Permission, validity and the exact preview. Writes nothing.
   const preview = await tool.write.prepare(ctx, args)
@@ -165,10 +173,12 @@ async function grantLive(ctx: ToolContext, grantId: string | null): Promise<bool
 
 async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<string> {
   if (!clientId) return 'an AI app'
-  const { data } = await ctx.admin.from('ai_oauth_clients').select('client_name').eq('client_id', clientId).maybeSingle()
-  // The app chose this name when it registered: treat it as untrusted text.
+  const { data } = await ctx.admin.from('ai_oauth_clients').select('client_name, redirect_uris').eq('client_id', clientId).maybeSingle()
+  // Named by where it sends the person back (never by what it calls itself): an app cannot call itself "Claude" on the approval page.
+  const label = appLabelForRedirect((data as { redirect_uris?: string[] | null } | null)?.redirect_uris ?? [])
+  if (label) return label
   const name = String((data as { client_name?: string } | null)?.client_name ?? '').replace(/<[^>]*>/g, '').replace(/[^\w .'-]/g, '').trim().slice(0, 40)
-  return name || 'an AI app'
+  return name ? `an app that calls itself "${name}"` : 'an AI app'
 }
 
 /** The person's own decision. `ctx` is built from THEIR session (never from an AI connection). */

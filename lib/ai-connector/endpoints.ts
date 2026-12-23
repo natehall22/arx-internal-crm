@@ -1,10 +1,12 @@
 /** The OAuth endpoints as plain functions (token, register, revoke, consent) so tests call them directly; routes are one-liners. */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { waitUntil } from '@vercel/functions'
 
 import { writeAudit } from '@/lib/ai-connector/audit'
 import { authorizeRedirect, checkAuthorizeRequest } from '@/lib/ai-connector/authorize'
 import { loadClient, loadExtraRedirectUris, registerClient, validateRegistration, type MetadataFetcher } from '@/lib/ai-connector/clients'
 import { AI_CONNECTOR_FEATURE, AI_WRITES_FEATURE, RATE_LIMITS, UNUSED_CLIENT_DAYS, WRITE_SCOPE } from '@/lib/ai-connector/config'
+import { sendAiAppConnectedEmail } from '@/lib/ai-connector/connected-email'
 import { randomToken, signConsentTicket, verifyConsentTicket } from '@/lib/ai-connector/crypto'
 import { createAuthCode, exchangeCode, refreshTokens, revokeByToken, revokeGrant, type OAuthFailure } from '@/lib/ai-connector/store'
 import { corsHeaders, mcpResource, requestOrigin } from '@/lib/ai-connector/urls'
@@ -24,6 +26,8 @@ export type EndpointDeps = {
   /** Counters (default: the database, so limits hold across instances). */
   rate?: RateGate
   once?: OnceGate
+  /** Tells the person a new app was connected (tests pass their own; nothing real is sent). */
+  connectedEmail?: typeof sendAiAppConnectedEmail
 }
 
 const rateOf = (d: EndpointDeps): RateGate => d.rate ?? dbRateGate(d.admin, d.now)
@@ -115,10 +119,11 @@ export async function handleToken(request: Request, d: EndpointDeps): Promise<Re
   const claimed = tokenClientId(p)
   if (!claimed.ok) return oauthError('invalid_client', claimed.description, 401)
   const extra = await loadExtraRedirectUris(d.admin, f.orgId)
-  const client = await loadClient(d.admin, claimed.clientId, extra, d.fetcher)
-  if (!client) return oauthError('invalid_client', 'Unknown client', 401)
-  const byClient = await rate(`oauth:token:client:${client.client_id}`, RATE_LIMITS.clientTokenPerMinute, 60)
+  // The per-app limit first; and only an app already on file is looked at: a sign-in stored it, so a caller-named address is never fetched here.
+  const byClient = await rate(`oauth:token:client:${String(claimed.clientId ?? '').slice(0, 200)}`, RATE_LIMITS.clientTokenPerMinute, 60)
   if (!byClient.ok) return tooMany(byClient)
+  const client = await loadClient(d.admin, claimed.clientId, extra, d.fetcher, { knownOnly: true })
+  if (!client) return oauthError('invalid_client', 'Unknown client', 401)
   const resource = p.resource ? p.resource : null
   // The resource, when sent, must be THIS address's MCP endpoint.
   if (resource !== null && resource !== mcpResource(requestOrigin(request))) return oauthError('invalid_target', 'resource must be this MCP server address')
@@ -144,6 +149,11 @@ export async function handleToken(request: Request, d: EndpointDeps): Promise<Re
     return oauthError('invalid_grant', 'This connection is no longer allowed')
   }
   await auditEvent(d, { orgId: outcome.grant.orgId, userId: outcome.grant.userId, clientId: client.client_id }, p.grant_type === 'refresh_token' ? 'oauth.refresh' : 'oauth.token_issued', 'ok', outcome.grant.id)
+  if (p.grant_type === 'authorization_code') {
+    const { orgId, userId } = outcome.grant
+    const scopes = String((outcome.tokens as { scope?: string }).scope ?? '').split(' ')
+    waitUntil((d.connectedEmail ?? sendAiAppConnectedEmail)(d.admin, { orgId, userId, clientId: client.client_id, scopes }).catch(() => false))
+  }
   return Response.json(outcome.tokens, { headers: corsHeaders({ pragma: 'no-cache' }) })
 }
 

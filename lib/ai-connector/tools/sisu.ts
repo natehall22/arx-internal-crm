@@ -66,6 +66,9 @@ export const createContestTool = writeTool({
       const plan = await planContest(ctx.admin, ctx.orgId, actorOf(ctx), { ...a, rewards: (a.rewards ?? []).map((r) => ({ ...r, cash: null })) })
       if (!plan.ok) throw new ToolError(plan.status === 403 ? 'denied' : 'bad_input', plan.error, 'contest_refused')
       const p = plan.input
+      // Who, by name (a count would hide the one person who should not be there). Sorted, so prepare and Approve read the same.
+      const nameOf = (id: string | null) => (id ? plan.names.get(id) ?? 'Unknown' : null)
+      const who = plan.entrants.map((e) => `${nameOf(e.userId)}${e.teamManagerId ? ` (team ${nameOf(e.teamManagerId)})` : ''}`).sort((x, y) => x.localeCompare(y))
       return {
         title: 'Set up a contest',
         lines: [
@@ -73,7 +76,7 @@ export const createContestTool = writeTool({
           { label: 'Format', value: CONTEST_FORMAT_LABELS[p.format] },
           { label: 'Counts', value: CONTEST_METRIC_LABELS[p.metric] },
           { label: 'Window', value: `${a.starts_at.replace('T', ' ')} → ${a.ends_at.replace('T', ' ')} (${plan.zone})` },
-          { label: 'People in', value: String(plan.entrants.length) },
+          { label: 'People in', value: `${who.length}: ${who.join(', ')}` },
           ...p.rewards.map((r) => ({ label: `${ordinal(r.place)} place`, value: [r.points ? `${r.points} points` : null, r.prize].filter(Boolean).join(' · ') })),
         ],
         links: [link('Contests', '/sisu/contests')],
@@ -104,11 +107,12 @@ export const approvePrizeRequestTool = writeTool({
       await sisuGate(ctx)
       const { mayRunStore } = await import('@/lib/sisu-store-db')
       if (!mayRunStore(actorOf(ctx))) throw new ToolError('denied', 'Only the owner approves prize requests.', 'not_owner')
-      const { data } = await orgDb(ctx.admin, ctx.orgId).from('sisu_prize_redemptions').select('id, item_name, points, status').eq('id', a.request_id).maybeSingle()
-      const r = data as { id: string; item_name: string; points: number; status: string } | null
+      const { data } = await orgDb(ctx.admin, ctx.orgId).from('sisu_prize_redemptions').select('id, user_id, item_name, points, status').eq('id', a.request_id).maybeSingle()
+      const r = data as { id: string; user_id: string; item_name: string; points: number; status: string } | null
       if (!r) throw new ToolError('not_found')
       if (r.status !== 'requested') throw new ToolError('bad_input', `That request is ${r.status.replace('_', ' ')}.`, 'not_requested')
-      return { title: 'Approve a prize request', lines: [{ label: 'Prize', value: r.item_name }, { label: 'Points', value: r.points > 0 ? String(r.points) : 'None (won in a heat)' }], links: [link('Prize store', '/sisu/store/manage')], recordIds: [r.id] }
+      const { data: asker } = await orgDb(ctx.admin, ctx.orgId).from('users').select('full_name').eq('id', r.user_id).maybeSingle()
+      return { title: 'Approve a prize request', lines: [{ label: 'Asked for by', value: (asker as { full_name: string | null } | null)?.full_name || 'Unknown' }, { label: 'Prize', value: r.item_name }, { label: 'Points', value: r.points > 0 ? String(r.points) : 'None (won in a heat)' }], links: [link('Prize store', '/sisu/store/manage')], recordIds: [r.id] }
     },
     async apply(ctx, a) {
       await sisuGate(ctx)

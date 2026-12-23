@@ -65,6 +65,7 @@ export const draftQuoteSchema = z
   .strict()
 type Args = z.infer<typeof draftQuoteSchema>
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const money = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const toCents = (v: unknown) => Math.round((Number(v) || 0) * 100)
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -262,9 +263,9 @@ function previewOf(gate: Awaited<ReturnType<typeof quoteGate>>, a: Args): Change
   g.plan.savedLines.forEach((l, i) => {
     const name = String(l.name ?? 'Line')
     if (isRecurringLine(l as { service_plan_template_id?: string | null })) {
-      out.push({ label: `Line ${i + 1} (recurring)`, value: `${name} — ${money(toCents(l.unit_price))} per ${String(l.unit ?? 'visit')}, starts ${String(l.plan_start_date)}` })
+      out.push({ label: `Line ${i + 1} (recurring)`, value: `${name} — ${money(toCents(l.unit_price))} per ${String(l.unit ?? 'visit')}, starts ${String(l.plan_start_date)}${l.plan_weekday == null ? '' : `, visits on ${WEEKDAYS[Number(l.plan_weekday)]}`}` })
     } else {
-      out.push({ label: `Line ${i + 1}${l.auto_kind === 'small_order' ? ' (automatic)' : ''}`, value: `${name} — ${Number(l.quantity)} ${String(l.unit ?? 'each')} × ${money(toCents(l.unit_price))} = ${money(toCents(l.line_total))}${l.pricebook_item_id ? '' : ' (typed)'}` })
+      out.push({ label: `Line ${i + 1}${l.auto_kind === 'small_order' ? ' (automatic)' : ''}`, value: `${name} — ${Number(l.quantity)} ${String(l.unit ?? 'each')} × ${money(toCents(l.unit_price))} = ${money(toCents(l.line_total))}${l.pricebook_item_id ? '' : ' (typed)'}${g.taxSetUp && l.taxable === false ? ' (no sales tax)' : ''}` })
     }
   })
   out.push({ label: 'Subtotal', value: money(toCents(p.subtotal)) })
