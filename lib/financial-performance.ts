@@ -68,6 +68,8 @@ export type PerformanceData = {
   /** Where the monthly goal is typed in, for people who may change it (shown when there is no target). */
   setTargetHref?: string
   group?: CardGroup
+  /** The page filters this card cannot take, said under its name (it has its own periods). */
+  filterNote?: string
 }
 
 export const PERF_DEFAULT = { period: 'month', metric: 'sold' } as const satisfies { period: PerfPeriod; metric: PerfMetric }

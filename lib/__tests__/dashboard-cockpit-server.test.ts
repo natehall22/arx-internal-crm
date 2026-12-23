@@ -16,7 +16,12 @@ const trades = [
 jest.mock('@/lib/org-trades', () => ({ ...jest.requireActual('@/lib/org-trades'), loadOrgTrades: jest.fn(async () => trades) }))
 const visitRows: unknown[] = []
 const loadVisitStatusRows = jest.fn(async (..._a: unknown[]) => visitRows)
-jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadVisitStatusRows: (...a: unknown[]) => loadVisitStatusRows(...a) }))
+const loadServicePlans = jest.fn(async () => ({ ready: true, plans: [] }))
+const loadVisits = jest.fn(async () => [])
+jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadServicePlans: () => loadServicePlans(), loadVisits: () => loadVisits(), loadVisitStatusRows: (...a: unknown[]) => loadVisitStatusRows(...a) }))
+
+const loadUnpaidInvoices = jest.fn(async () => ({ rows: [{ balanceCents: 5000, dueAt: null }], capped: false }))
+jest.mock('@/lib/service-billing-db', () => ({ loadUnpaidInvoices: () => loadUnpaidInvoices(), loadReadyToBill: jest.fn(async () => { throw new Error('not read here') }) }))
 
 // orgDb stand-in that APPLIES eq / in / gte / lte to the rows, so a filter that is not sent changes the count (a real test).
 type Row = Record<string, unknown>
@@ -48,9 +53,9 @@ jest.mock('@/lib/reporting/run', () => {
   return { ...actual, runReport: (...a: unknown[]) => runReport(...a), buildReportContext: jest.fn(async () => ({ orgId: 'o1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null })) }
 })
 
-import { loadDashboardCardData, resolvePageFilters, type ActiveDashboardFilters } from '@/lib/dashboard-cards-server'
+import { loadDashboardCardData, loadRoleDashboard, resolvePageFilters, type ActiveDashboardFilters } from '@/lib/dashboard-cards-server'
 import { DRILL_CAP } from '@/lib/dashboard-role-loaders'
-import { cardsForViewer, dashboardCardByKey, type ChartData, type DashboardAudience, type LeaderboardData, type TileData } from '@/lib/dashboard-cards'
+import { DASHBOARD_CARDS, cardsForViewer, dashboardCardByKey, type ChartData, type DashboardAudience, type LeaderboardData, type TileData } from '@/lib/dashboard-cards'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { zonedDayBounds } from '@/lib/reporting/report-spec'
 
@@ -202,5 +207,50 @@ describe('resolvePageFilters', () => {
     expect(r.divisions).toEqual([{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }])
     expect(r.active).toEqual({ division: { slug: 'gutters', label: 'Gutters' }, span: { from: '2026-12-01', to: '2026-12-31', label: 'Dec 1 – 31' } })
     expect((await resolvePageFilters(admin, 'o1', { division: 'plumbing' }, NOW)).active.division).toBeNull()
+  })
+})
+
+describe('category limits, one card per number, links', () => {
+  const span = { from: '2026-12-01', to: '2026-12-31', label: 'Dec 1 – 31' }
+  const limited = { ...owner, role: 'operations', category_limit: ['residential'] }
+  it('a limited person gets no card from ANY loader; an unlimited one does', async () => {
+    const feats = { ...features, servicePlans: true }
+    const keys = DASHBOARD_CARDS.filter((c) => (c.source.kind === 'loader' && c.source.loader !== 'crewDay') || c.source.kind === 'widget').map((c) => c.key)
+    expect(await load(keys, null, { profile: limited, feats })).toEqual([])
+    expect(loadUnpaidInvoices).not.toHaveBeenCalled()
+    expect(loadServicePlans).not.toHaveBeenCalled()
+    expect(loadVisits).not.toHaveBeenCalled()
+    expect((await load(['unpaid-overdue', 'active-plans', 'visits-done-week'], null, { feats })).map((c) => c.key)).toEqual(['unpaid-overdue', 'active-plans', 'visits-done-week'])
+  })
+  it('a limited crew member keeps their own crew visits', async () => {
+    const viewer = { ...ownerViewer, audiences: new Set<DashboardAudience>(['crew']) as never, financials: false, books: false, ledSubIds: ['s1'] as never }
+    expect((await load(['visits-done-week'], null, { profile: limited, viewer, feats: { ...features, servicePlans: true } })).map((c) => c.key)).toEqual(['visits-done-week'])
+  })
+  it('with role dashboards off, Operations overview is left out for a limited person', async () => {
+    const run = (p: Record<string, unknown>) => loadRoleDashboard(admin, { ...p, dashboard_view: 'ops' } as never, { profile: { id: 'roofing' } }, features, NOW, { standing: true, timeZone: 'America/New_York', filters: { division: null, span } })
+    const free = await run({ ...owner, role: 'operations' })
+    expect(free?.cards.find((c) => c.kind === 'widget')?.filterNote).toBe('Its own dates')
+    const cut = await run(limited)
+    expect(cut).not.toBeNull()
+    expect(cut?.cards.some((c) => c.kind === 'widget')).toBe(false)
+    expect(cut?.layout).not.toContain('ops-overview')
+  })
+  it('classic sections carry the note', async () => {
+    const r = await loadRoleDashboard(admin, owner as never, { profile: { id: 'roofing' } }, features, NOW, { standing: true, timeZone: 'America/New_York', filters: { division: ROOFING.division, span } })
+    expect(r?.cards.find((c) => c.kind === 'classic')?.filterNote).toBe('All divisions · Its own dates')
+  })
+  it('dates picked: one Billed card, one Collected card; without dates all stay', async () => {
+    const keys = ['billed-7d', 'billed-week', 'revenue-month', 'collected-week', 'collected-month']
+    expect((await load(keys, { division: null, span })).map((c) => (c as TileData).label)).toEqual(['Billed', 'Collected'])
+    expect(await load(keys, null)).toHaveLength(5)
+    expect(await load(keys, ROOFING)).toHaveLength(5)
+  })
+  it('a filtered number is marked, Financial performance says it is not filtered, and "See them all" keeps the division', async () => {
+    const out = await load(['billed-week', 'collected-week', 'production-progress'], ROOFING)
+    expect((out[0] as TileData).filtered).toBe(true)
+    expect((out[1] as TileData).filtered).toBeUndefined()
+    expect((out[2] as ChartData).segments[0].allHref).toBe('/ops?trade=roofing')
+    const [all] = (await load(['production-progress'], null)) as ChartData[]
+    expect(all.segments[0].allHref).toBe('/ops')
   })
 })

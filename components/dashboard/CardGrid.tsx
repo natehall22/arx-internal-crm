@@ -26,6 +26,8 @@ import { TODAY_CARD_HREF } from '@/lib/today-cards'
  * The server HTML carries the real numbers.
  */
 const BAR = 'bg-green-500'
+/** The one chart gold (lib/color-code.ts) on single-series bars: the same as the progress and goal rings. */
+const GOLD_BAR = 'bg-cc-gold-solid'
 
 /** The counting format for a tile's display (a percent tile shows whole percents, like formatCardValue). */
 const tileFormat = (d: TileData['display']): CountFormat => (d === 'money' ? 'money' : d === 'percent' ? 'percent' : 'count')
@@ -79,7 +81,7 @@ export function TileNumber({ t }: { t: TileData }) {
 function Tile({ t }: { t: TileData }) {
   const max = Math.max(0, ...(t.parts ?? []).map((p) => p.value ?? 0))
   // Nothing yet: say so instead of "$0", an empty dial and empty bars.
-  const empty = emptyFor(t.key, t.value, t.previous)
+  const empty = t.filtered ? undefined : emptyFor(t.key, t.value, t.previous)
   return (
     <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
       <div className="flex items-start justify-between gap-2">
@@ -106,7 +108,7 @@ function Tile({ t }: { t: TileData }) {
           {t.parts.map((p) => (
             <div key={p.key}>
               <div className="flex justify-between text-sm text-ink"><span>{p.label}</span><span className="font-semibold tabular-nums"><CountTo value={p.value} format={tileFormat(p.display)} /></span></div>
-              <FillBar share={max > 0 && p.value !== null ? p.value / max : 0} barClassName={p.key === 'cost' ? 'bg-amber-700' : 'bg-brand-700'} className="mt-1 h-2" />
+              <FillBar share={max > 0 && p.value !== null ? p.value / max : 0} barClassName={p.key === 'cost' ? 'bg-cc-slate-solid' : GOLD_BAR} className="mt-1 h-2" />
             </div>
           ))}
         </div>
@@ -169,7 +171,7 @@ function BarList({ lb }: { lb: LeaderboardData }) {
   const format = lb.columns[0]?.format === 'money' ? 'money' : 'count'
   const max = Math.max(0, ...lb.rows.map((r) => r.values[0] ?? 0))
   return (
-    <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key}>
+    <Card className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={lb.key}>
       <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
       <FilterNote note={lb.filterNote} />
       {lb.failed ? (
@@ -177,12 +179,13 @@ function BarList({ lb }: { lb: LeaderboardData }) {
       ) : lb.rows.length === 0 ? (
         <p className="mt-1 text-sm text-ink">{lb.empty}</p>
       ) : (
-        <ul className="mt-3 space-y-3">
+        // The name has its own line over the bar, so it is never cut; the rows share the card's height when its neighbor is taller.
+        <ul className="mt-3 flex flex-1 flex-col justify-around gap-3">
           {lb.rows.map((r) => (
-            <li key={r.id} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3">
-              <span className="text-sm font-medium text-ink">{r.name}</span>
-              <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} className="h-2" />
-              <span className="text-sm font-semibold text-ink tabular-nums text-right min-w-[2.5rem]"><CountTo value={r.values[0] ?? null} format={format} /></span>
+            <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5">
+              <span className="text-ui-sm font-medium text-ink">{r.name}</span>
+              <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} className="order-last col-span-2 h-2.5" barClassName={GOLD_BAR} />
+              <span className="text-right text-ui-sm font-semibold tabular-nums text-ink"><CountTo value={r.values[0] ?? null} format={format} /></span>
             </li>
           ))}
         </ul>
@@ -233,16 +236,16 @@ function MarginHistory({ months, target }: { months: NonNullable<TileData['histo
   const lowest = Math.min(...values, target ?? 100)
   const floor = lowest >= 27 ? 25 : Math.floor((lowest - 5) / 5) * 5
   const top = Math.max(floor + 5, ...values, target ?? 0)
-  const px = (pct: number) => Math.max(0, ((pct - floor) / (top - floor)) * 80)
+  const px = (pct: number) => Math.max(0, ((pct - floor) / (top - floor)) * 100)
   return (
-    <div className="mt-4" data-testid="margin-history">
+    <div className="mt-4 flex flex-1 flex-col" data-testid="margin-history">
       <p className="text-sm font-semibold text-ink">Margin, last 6 months</p>
       <p className="text-ui-sm text-ink">{target === null ? '' : `Dashed line: ${target}% goal · `}chart starts at {floor}%</p>
-      <div className="relative mt-2 h-20">
-        <div aria-hidden="true" className="flex h-full items-end gap-2">
-          {months.map((m) => <span key={m.label} className="home-fill-good min-w-0 flex-1" style={{ height: `${m.margin === null ? 0 : px(m.margin * 100)}px` }} />)}
+      <div className="relative mt-2 min-h-20 flex-1">
+        <div aria-hidden="true" className="absolute inset-0 flex items-end gap-2">
+          {months.map((m) => <span key={m.label} className="home-fill-good min-w-0 flex-1" style={{ height: `${m.margin === null ? 0 : px(m.margin * 100)}%` }} />)}
         </div>
-        {target === null ? null : <span aria-hidden="true" data-testid="margin-target" className="absolute inset-x-0 border-t-2 border-dashed border-gray-900" style={{ bottom: `${px(target)}px` }} />}
+        {target === null ? null : <span aria-hidden="true" data-testid="margin-target" className="absolute inset-x-0 border-t-2 border-dashed border-gray-900" style={{ bottom: `${px(target)}%` }} />}
       </div>
       <ol className="mt-1 flex gap-2">
         {months.map((m) => (
@@ -323,7 +326,7 @@ export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; sco
               : c.kind === 'list' ? <ListCard list={c} />
               : c.kind === 'chart' ? <ChartCard chart={c} />
               : c.kind === 'goal' ? <GoalCard g={c} />
-              : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
+              : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><FilterNote note={c.filterNote} className="mb-2 px-1" /><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Financial performance (moved from Today, 2026-12-23): the same panel, loading its other periods itself.
               : c.kind === 'performance' ? <div className="sm:col-span-2" data-card={c.key}><FinancialPerformance data={c} /></div>
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid; the pulse is Today-only.

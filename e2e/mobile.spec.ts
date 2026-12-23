@@ -1751,7 +1751,7 @@ const SCREENS: Screen[] = [
       if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
-  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=Nothing yet:' },
+  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: '[data-empty-start]' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
   { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',

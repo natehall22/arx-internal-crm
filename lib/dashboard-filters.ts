@@ -174,7 +174,7 @@ const OWN_DATES: Record<string, string> = {
   'my-quotes-out': 'Open now', 'ar-aging': 'Open now', 'unpaid-overdue': 'Open now', 'unpaid-count': 'Open now', 'deals-by-stage': 'Open now',
   'needs-you': 'Today', 'my-appointments-today': 'Today', 'office-crews-today': 'Today', 'visits-left-today': 'Today', 'office-not-assigned': 'Open now',
   'billed-7d': 'Last 7 days', 'won-vs-lost': 'Last 30 days', 'win-rate': 'This month', 'monthly-goal': 'This month', 'profit-month': 'This month',
-  'active-plans': 'Open now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Open now',
+  'active-plans': 'Open now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
 }
 export function ownDatesNote(card: Pick<DashboardCard, 'key' | 'label'>): string {
   if (OWN_DATES[card.key]) return OWN_DATES[card.key]

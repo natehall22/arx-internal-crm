@@ -358,3 +358,11 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
 - 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.
 - 2026-12-23 · A plain responsive padding (sm:pb-12) beats an unprefixed conditional one (pb-28) from that width up: put the base and the conditional padding in ONE either/or, and push to CI early because only the phone suite measures it.
+- 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
+- 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
+- When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
+- One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · URL state that only opens a sheet uses `window.history.replaceState`; `router.replace` reruns the whole server page (47 reads per tap on the Dashboard).
+- 2026-12-23 · Every card kind draws its own filter note; a server test that the note exists is not enough. Render and test each kind.
+- 2026-12-23 · Check the work-category limit in EVERY loader, not only the shared one: three dashboard loaders sat outside the gate and one showed company-wide money.

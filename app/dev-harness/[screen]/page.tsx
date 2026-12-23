@@ -66,7 +66,7 @@ import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
-import type { CardData as TodayCardData } from '@/lib/dashboard-cards'
+import { dashboardCardByKey, type CardData as TodayCardData } from '@/lib/dashboard-cards'
 import WhatsNewView from '@/components/WhatsNewView'
 import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
@@ -137,7 +137,7 @@ import SupportPlans from '@/app/support/SupportPlans'
 import { ORG_FEATURE_KEYS as PLAN_HARNESS_KEYS, resolveOrgEntitlements as planHarnessEntitlements } from '@/lib/org-features'
 import SupportBannerView from '@/components/support/SupportBannerView'
 import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES, HARNESS_CHART_PROGRESS, HARNESS_CHART_DIVISIONS, HARNESS_DIVISIONS } from '@/e2e/fixtures'
-import { filterSpan, parseDashboardFilters } from '@/lib/dashboard-filters'
+import { cardFilterSupport, filterNoteFor, periodFreeLabel, filterSpan, parseDashboardFilters } from '@/lib/dashboard-filters'
 import { buildPerfView } from '@/lib/financial-performance'
 import JobSheetsEditor from '@/app/ops/jobs/[id]/sheets/JobSheetsEditor'
 import DashboardClient from '@/app/dashboard/DashboardClient'
@@ -516,7 +516,7 @@ const HARNESS_EMPTY_ROLE: TodayCardData[] = [
   { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 0, goal: null },
   { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 0, goal: null },
   { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 0, goal: null }, sales: { value: 0, goal: null }, setHref: '#' },
-  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Sold', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
+  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Price of finished jobs', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
 ]
 
 function harnessHome(empty: boolean, lawn: boolean) {
@@ -1148,7 +1148,17 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const f = role === 'owner' ? { ...base, cards: [...base.cards.slice(0, 6), perf, ...more, ...base.cards.slice(6)], layout: [...base.layout.slice(0, 6), 'financial-performance', ...base.layout.slice(6)] } : base
       // The cockpit's filters come from the URL like the real page (?division=, ?dates=, ?focus=1); the numbers are the fixture's.
       const hf = parseDashboardFilters(searchParams ?? {}, HARNESS_DIVISIONS.map((d) => d.slug))
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }}
+      // ?overview=1: the ops preset with the operations screen under it, as ops staff get it.
+      const overview = role === 'ops' && !!searchParams?.overview
+      // Notes and names under a filter, by the page's own rules (the numbers stay the fixture's).
+      const seen = (c: TodayCardData): TodayCardData => {
+        const def = dashboardCardByKey(c.key)
+        if (!def || (!hf.division && !hf.dates)) return c
+        const n = filterNoteFor(def, { division: !!hf.division, dates: !!hf.dates })
+        return { ...c, ...(hf.dates && cardFilterSupport(def).dates ? { label: periodFreeLabel(c.label) } : {}), ...(n ? { filterNote: n } : {}) } as TodayCardData
+      }
+      const shownCards: TodayCardData[] = [...f.cards, ...(overview ? [{ kind: 'widget' as const, key: 'ops-overview', label: 'Operations overview', widget: 'ops-dashboard' as const }] : [])].map(seen)
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={shownCards} ops={overview ? { profile: {} as never, canJobBoard: true } : undefined} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }}
         filters={hf} divisions={HARNESS_DIVISIONS} spanLabel={filterSpan(hf, '2026-12-23')?.label ?? null} showFilters={role !== 'sales'} shortcuts={HARNESS_SHORTCUTS} /></div>
     }
     case 'dashboard-cards-editor':

@@ -2,13 +2,14 @@ import Link from 'next/link'
 
 import CardGrid, { MoreNumbers, TileNumber } from '@/components/dashboard/CardGrid'
 import CompanyCockpit, { type CompanyEditor } from '@/components/dashboard/CompanyCockpit'
+import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { emptyFor } from '@/lib/home-actions'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
-import { SHORT_LABELS, TODAY_CARD_HREF } from '@/lib/today-cards'
+import { SHORT_LABELS, TILE_ICON, TODAY_CARD_HREF } from '@/lib/today-cards'
 import { foldEmptyCards, formatCardValue, splitPlainNumbers, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
-import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
+import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -16,7 +17,7 @@ import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
  */
 
 /** What a brand-new company sees instead of rows of zeros: the next steps, not numbers. */
-function EmptyStart() {
+export function EmptyStart() {
   return (
     <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-5 sm:p-6" data-empty-start>
       <h2 className="text-lg font-semibold text-ink">Nothing to report yet — let’s get you started</h2>
@@ -26,7 +27,7 @@ function EmptyStart() {
         <li>Add a customer and a quote or a plan.</li>
         <li>Schedule the first visit or job.</li>
       </ol>
-      <Link href="/today" className="mt-4 inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-brand-700 text-white text-sm font-semibold">Finish setup</Link>
+      <Button asChild className="mt-4"><Link href="/today">Finish setup</Link></Button>
     </div>
   )
 }
@@ -42,14 +43,14 @@ export function tickerTile(t: TileData): StatTile {
     value: t.value === null ? null : formatCardValue(t.display, t.value),
     // The number counts up from 0 on every open (the text above is what it ends on).
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),
-    icon: t.display === 'money' ? 'money' : 'count',
+    icon: TILE_ICON[t.key] ?? (t.display === 'money' ? 'money' : 'count'),
     // The same short names as Today, so half a phone never cuts a label off.
     // Not the ones that name a period ("Sold · mo") once the page's dates replaced it (the label then has no period words).
     ...(SHORT_LABELS[t.key] && (!SHORT_LABELS[t.key].includes(' · ') || /this (week|month)|7 days/i.test(t.label)) ? { shortLabel: SHORT_LABELS[t.key] } : {}),
     ...(t.spark ? { spark: t.spark } : {}),
     ...(t.previous !== undefined && t.value !== null ? { compare: { current: t.value, previous: t.previous, vs: t.vs ?? '' } } : {}),
     // "Nothing to measure yet" is said in words, never a lone dash (a failed read has no `unavailable` and stays a dash).
-    ...(t.value === null && t.unavailable ? { empty: { text: t.unavailable } } : emptyFor(t.key, t.value, t.previous) ? { empty: emptyFor(t.key, t.value, t.previous) } : {}),
+    ...(t.value === null && t.unavailable ? { empty: { text: t.unavailable } } : !t.filtered && emptyFor(t.key, t.value, t.previous) ? { empty: emptyFor(t.key, t.value, t.previous) } : {}),
     hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
     tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
   }
@@ -70,7 +71,7 @@ export default function CardDashboard({ cards, canEdit, emptyStart = false, filt
   /** The person's daily places (moved from Today). */
   shortcuts?: HomeShortcut[]
 }) {
-  const { shown, empty } = foldEmptyCards(cards)
+  const { shown, empty } = foldEmptyCards(cards, hasActiveFilters(filters))
   const { tickers, rest: afterTop } = splitTickers(shown)
   const { numbers, rest } = splitPlainNumbers(afterTop)
   return (

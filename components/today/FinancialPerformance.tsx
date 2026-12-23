@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { cn } from '@/lib/cn'
+import { hueColor } from '@/lib/color-code'
 import {
   PERF_METRICS,
   PERF_METRIC_LABEL,
@@ -88,6 +89,7 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
           {PERF_METRICS.map((m) => <option key={m} value={m}>{PERF_METRIC_LABEL[m]}</option>)}
         </select>
       </div>
+      {data.filterNote ? <p className="text-ui-sm font-medium text-ink" data-filter-note>{data.filterNote}</p> : null}
       <Segmented label="Period" className="mt-3 w-full sm:w-auto" value={period} items={PERF_PERIODS.map((p) => ({ value: p, label: PERF_PERIOD_LABEL[p] }))} onChange={(p) => choose(p, metric)} />
       {empty && s ? (
         <p className="mt-2 flex min-h-tap flex-wrap items-center gap-x-1.5 text-ui-sm font-semibold text-ink">
@@ -119,16 +121,16 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${PERF_METRIC_LABEL[metric]} ${perfMoney(s.total)}${s.targetTotal !== null ? ` against a target of ${perfMoney(s.targetTotal)}` : ''}, ${view?.rangeLabel ?? ''}`}>
             <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} stroke="currentColor" strokeOpacity={0.25} className="text-ink-muted" />
             {target ? <path d={linePath(target, max)} fill="none" stroke="currentColor" strokeWidth={2} strokeDasharray="5 4" className="text-ink-muted" vectorEffect="non-scaling-stroke" /> : null}
-            <path d={linePath(values, max)} fill="none" stroke="currentColor" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" className="text-brand-700" vectorEffect="non-scaling-stroke" />
+            <path d={linePath(values, max)} fill="none" stroke="currentColor" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" style={{ color: hueColor('gold') }} vectorEffect="non-scaling-stroke" />
             {todayPoint !== null && todayPoint !== undefined ? (
-              <circle cx={points.length <= 1 ? W / 2 : PAD + (todayIndex * (W - 2 * PAD)) / (points.length - 1)} cy={H - PAD - (Math.max(0, todayPoint) / max) * (H - 2 * PAD)} r={4} fill="currentColor" className="text-brand-700" />
+              <circle cx={points.length <= 1 ? W / 2 : PAD + (todayIndex * (W - 2 * PAD)) / (points.length - 1)} cy={H - PAD - (Math.max(0, todayPoint) / max) * (H - 2 * PAD)} r={4} style={{ color: hueColor('gold') }} fill="currentColor" />
             ) : null}
           </svg>
           <div className="flex justify-between text-ui-sm font-medium text-ink" aria-hidden="true">
             <span>{firstLabel}</span><span>{mid}</span><span>{last}</span>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-ui-sm font-semibold text-ink">
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-5 bg-current text-brand-700" />Actual</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-5 bg-cc-gold-solid" />Actual</span>
             {target ? <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2 border-dashed border-ink" />Target</span> : null}
           </div>
         </div>

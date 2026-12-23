@@ -205,7 +205,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
   L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
-  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: sold, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
+  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: their price, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
   L({ key: 'needs-you', label: 'Needs you today', description: 'The lists on Today with something in them, and how many: the same lists, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'list', loader: 'needsYou', measure: 'today' }),
   L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs on today’s schedule that are not finished or cancelled, including the second day of a crew booked over two days.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
   L({ key: 'jobs-done-week', label: 'Jobs finished this week', description: 'Jobs marked complete this week.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', goal: true, loader: 'jobsBoard', measure: 'doneWeek' }),
@@ -378,7 +378,9 @@ export type TileData = {
   group?: CardGroup
   /** The page filters this card cannot honor, said in small text ("All divisions · This month"). Absent = it honors every active one. */
   filterNote?: string
-  /** Numbers behind the main one, drawn as bars (Profit and margin: sold vs job costs). Same display rules as `value`. */
+  /** The page filters changed this number: a 0 is drawn as 0, never as "nothing yet". */
+  filtered?: boolean
+  /** Numbers behind the main one, drawn as bars (Profit and margin: price vs job costs). Same display rules as `value`. */
   parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
   /**
    * The same number over the same span one period earlier (Today's trend line: "▲ 12% vs Nov 1–21"), from the same report with
@@ -530,10 +532,12 @@ export function splitTickers(cards: readonly CardData[]): { tickers: TileData[];
 export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
   if (cards.length === 0) return false
   return cards.every((c) => {
-    if (c.kind === 'tile') return !c.unavailable ? c.value === 0 : c.value === null
+    // Something last period (or in the last months) is a quiet month, not a new company.
+    if (c.kind === 'tile') return (!c.unavailable ? c.value === 0 : c.value === null) && !c.previous && !c.spark?.some((v) => v !== 0) && !c.history?.some((m) => m.margin !== null)
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
     if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
-    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance') return true
+    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return true
+    if (c.kind === 'performance') return !!c.initial.series && !c.initial.truncated && c.initial.series.total === 0
     if (c.kind === 'pulse') return c.total === 0
     if (c.kind === 'chart') return !c.failed && c.total === 0
     return !c.failed && c.count === 0 && c.rows.length === 0
@@ -598,11 +602,13 @@ export function splitPlainNumbers(cards: readonly CardData[]): { numbers: TileDa
 /**
  * Numbers with nothing in them yet, folded into ONE calm line instead of a dash and a sentence on every tile (Nathan 2026-12-23).
  * Empty = a real 0 with no earlier non-zero (never a failed read: that stays a dash on its own card), a number with nothing to
- * measure yet (`unavailable`), a chart with nothing counted, or a bar list with no rows. Pure; order kept.
+ * measure yet (`unavailable`), a chart with nothing counted, or a bar list with no rows. With a page filter on (`filtering`) nothing
+ * is folded: 0 is then an answer, and each card says what it could not filter. Pure; order kept.
  */
-export function foldEmptyCards(cards: readonly CardData[]): { shown: CardData[]; empty: Array<{ key: string; label: string }> } {
+export function foldEmptyCards(cards: readonly CardData[], filtering = false): { shown: CardData[]; empty: Array<{ key: string; label: string }> } {
   const shown: CardData[] = []
   const empty: Array<{ key: string; label: string }> = []
+  if (filtering) return { shown: [...cards], empty }
   for (const c of cards) {
     const isEmpty =
       c.kind === 'tile' ? ((c.value === 0 && !c.previous) || (c.value === null && !!c.unavailable))

@@ -283,7 +283,7 @@ function plainTile(card: CardData, opts: { marginTarget: number | null; href?: s
 export const TODAY_LABELS: Readonly<Record<string, string>> = { 'deals-by-stage': 'Pipeline · open deals', 'open-pipeline': 'Quotes out' }
 
 /** The icon by what the number is about (components/home/HomeIcon.tsx): money is gold, people and crews are sage. */
-const TILE_ICON: Readonly<Record<string, string>> = {
+export const TILE_ICON: Readonly<Record<string, string>> = {
   'profit-month': 'margin', 'open-pipeline': 'quotes', 'deals-by-stage': 'pipeline', 'projects-active': 'jobs', 'jobs-today': 'schedule', 'visits-left-today': 'schedule',
   'office-not-assigned': 'team', 'unpaid-count': 'invoices', 'unpaid-overdue': 'invoices', 'sits-week': 'customers', 'sales-week': 'sisu', 'win-rate': 'sisu',
   'appointments-week': 'appointments', 'inspections-set-week': 'canvass',

@@ -104,7 +104,9 @@ export default function OpsClient({
   // A company that is not roofing has the step per job (`needs_materials`, from what was sold): when no job on the board needs
   // one, there is no column either. Roofing / any job needing one: unchanged.
   const materialsOn = orgFeatures.materialOrdering && !(jobs.length > 0 && jobs.every((j) => j.needs_materials === false))
-  const [filterType, setFilterType] = useState<string>('all')
+  // A link can open the board on one trade (/ops?trade=roofing, from the Dashboard's division filter); a trade no job has = all.
+  const startTrade = searchParams?.get('trade') ?? null
+  const [filterType, setFilterType] = useState<string>(() => (startTrade && initialJobs.some((j) => j.trades?.some((t) => t.slug === startTrade)) ? startTrade : 'all'))
   const [filterCategory, setFilterCategory] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
   // Chips (a link from Today can open the board with one on: /ops?filter=stuck).

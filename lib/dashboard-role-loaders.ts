@@ -899,6 +899,8 @@ const finishedWhen = (inPlay: JobsInPlay, span: FilterSpan | null | undefined) =
  */
 function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], done: JobLite[], inPlay: JobsInPlay, materialsOn: boolean): ChartData {
   const columns = boardColumnStatuses(materialsOn)
+  // "See them all" opens the board on the division picked here.
+  const division = ctx.filters?.division?.slug ?? null
   const byCol = new Map<string, JobLite[]>(columns.map((c) => [c, []]))
   for (const j of open) {
     const col = boardColumnForStatus(j.status, materialsOn)
@@ -908,7 +910,7 @@ function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], 
   const sortDone = (a: JobLite, b: JobLite) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')
   const segments = columns.map((c) => {
     const jobs = c === 'complete' ? [...done].sort(sortDone) : (byCol.get(c) ?? []).sort(sortOpen)
-    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, statusColor(JOB_STATUS_KEY[c]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), '/ops')
+    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, statusColor(JOB_STATUS_KEY[c]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), division ? `/ops?trade=${division}` : '/ops')
   })
   const total = segments.reduce((t, s) => t + s.count, 0)
   const share = total > 0 ? done.length / total : null
@@ -916,7 +918,7 @@ function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], 
     kind: 'chart', chart: 'progress', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
     sub: `Open jobs now, and jobs finished ${finishedWhen(inPlay, ctx.filters?.span)}. Tap a stage to see its jobs.`,
     center: { value: share === null ? null : Math.round(share * 100), text: 'finished', share },
-    empty: 'No open or finished jobs yet. Jobs show here once a quote is signed.',
+    empty: division || ctx.filters?.span ? 'No jobs match these filters.' : 'No open or finished jobs yet. Jobs show here once a quote is signed.',
   }
 }
 
@@ -1044,7 +1046,7 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     // The same ratio the subtitle already prints (the Jobs report). The dial does not recompute it.
     dialShare: margin === null ? null : margin / 100,
     parts: [
-      { key: 'sold', label: 'Sold', value: jobs ? n(row.sum_sale_amount) : 0, display: 'money' },
+      { key: 'sold', label: 'Price of finished jobs', value: jobs ? n(row.sum_sale_amount) : 0, display: 'money' },
       { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },
     ],
   }

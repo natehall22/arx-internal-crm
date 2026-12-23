@@ -2,14 +2,14 @@
 
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { useRef } from 'react'
 
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { CountTo, countPre, useCountMotion } from '@/components/ui/count-to'
 import { cn } from '@/lib/cn'
-import { seriesColor } from '@/lib/color-code'
+import { hueColor, seriesColor } from '@/lib/color-code'
 import type { ChartData, ChartSegment } from '@/lib/dashboard-cards'
 
 /**
@@ -18,10 +18,10 @@ import type { ChartData, ChartSegment } from '@/lib/dashboard-cards'
  * comes from the server; this file only draws. Tap a stage, a slice or a legend row: the jobs (and visits) behind it open in a
  * sheet, each linking to its record. The open sheet is in the URL (`open=<card>.<segment>`), so Back from a job lands here with
  * it still open. Color follows meaning (lib/color-code.ts, set on the server): a stage wears its status color, a division its trade's
- * color, the ring the company's accent. Every word and number stays ink.
+ * color, the ring the one chart gold (as the goal ring and the rep and price bars). Every word and number stays ink.
  */
 const segmentColor = (s: ChartSegment, i: number) => s.color ?? seriesColor(i)
-const RING_COLOR = 'var(--theme-accent-ink, #6a6119)'
+const RING_COLOR = hueColor('gold')
 const TRACK_COLOR = 'var(--ui-inset, #f6f5f2)'
 
 /** The donut's arcs in order, starting at 12 o'clock: one per segment with a count. Pure (tested). */
@@ -177,17 +177,16 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
 }
 
 export default function ChartCard({ chart }: { chart: ChartData }) {
-  const router = useRouter()
-  const pathname = usePathname()
   const params = useSearchParams()
   const openId = openSegmentOf(params?.get('open') ?? null, chart.key)
   const open = openId ? chart.segments.find((s) => s.id === openId && s.count > 0) ?? null : null
   const setOpen = (id: string | null) => {
-    const q = new URLSearchParams(params?.toString() ?? '')
+    // The URL only remembers the open sheet: history.replaceState, never router.replace (that loads the whole page's numbers again).
+    const q = new URLSearchParams(window.location.search)
     if (id) q.set('open', `${chart.key}.${id}`)
     else q.delete('open')
     const s = q.toString()
-    router.replace(`${pathname}${s ? `?${s}` : ''}`, { scroll: false })
+    window.history.replaceState(null, '', `${window.location.pathname}${s ? `?${s}` : ''}`)
   }
 
   return (

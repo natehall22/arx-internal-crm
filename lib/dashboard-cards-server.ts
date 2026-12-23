@@ -278,6 +278,21 @@ export function filteredCard(card: DashboardCard, goal: number | null, filters: 
   return { card: next, goal: datesFiltered ? null : goal, datesFiltered, note: filterNoteFor(card, { division: !!filters.division, dates: !!filters.span }) }
 }
 
+/**
+ * With dates picked, "Billed this week", "Billed this month" and "Billed, last 7 days" are one number: keep the first card that takes
+ * the dates and drop the rest. Totals only, matched on what they add up; without a date filter every card stays. Pure.
+ */
+export function oneCardPerNumber<T extends { card: DashboardCard; datesFiltered: boolean }>(cards: T[]): T[] {
+  const numberOf = (c: DashboardCard) => {
+    if (c.source.kind !== 'report' || c.source.read !== 'total') return null
+    const { dataset, metric, filters } = c.source.spec
+    return JSON.stringify([dataset, metric, filters])
+  }
+  const kept = new Map<string, T>()
+  for (const x of cards) { const n = x.datesFiltered ? numberOf(x.card) : null; if (n && !kept.has(n)) kept.set(n, x) }
+  return cards.filter((x) => { const n = numberOf(x.card); return !n || !kept.has(n) || kept.get(n) === x })
+}
+
 /** The report runner for one viewer: a salesperson (not an owner) only ever reads their own deals — narrowing, never widening. */
 function narrowCtx(ctx: ReportContext, viewer: DashboardViewerInfo): ReportContext {
   return viewer.audiences.has('owner') ? ctx : { ...ctx, scope: 'own', scopedUserIds: [viewer.userId] }
@@ -342,7 +357,7 @@ export async function loadDashboardCardData(
   const visibleCards = args.cards.filter(({ card }) => cardsForViewer([{ key: card.key, goal: null }], viewer, features).length > 0)
   // The page filters: each card as they make it (trade filter, period words), and which cards read the filter's dates.
   const filters = args.filters ?? null
-  const shaped = visibleCards.map(({ card, goal }) => filteredCard(card, goal, filters))
+  const shaped = oneCardPerNumber(visibleCards.map(({ card, goal }) => filteredCard(card, goal, filters)))
   const allowed = shaped.map(({ card, goal }) => ({ card, goal }))
   const datesFiltered = new Set(shaped.filter((x) => x.datesFiltered).map((x) => x.card.key))
   const notes = new Map(shaped.flatMap((x) => (x.note ? [[x.card.key, x.note] as const] : [])))
@@ -352,9 +367,10 @@ export async function loadDashboardCardData(
   const viewerReportCtx = once(() => buildReportContext(admin, profile, args.perms))
   const reportCtx = once(async () => narrowCtx(await viewerReportCtx(), viewer))
   // Visits this week, narrowed to the crews a crew lead leads (office staff and owners see every crew).
+  const ownCrewsOnly = !!viewer.ledSubIds && !viewer.audiences.has('owner') && !viewer.audiences.has('office')
   const visits = once(async (): Promise<VisitView[]> => {
     const all = (await loadVisits(admin, orgId, { from: win.from, to: win.weekEnd, accessNotes: false })).filter((v) => v.status !== 'cancelled')
-    return viewer.ledSubIds && !viewer.audiences.has('owner') && !viewer.audiences.has('office') ? all.filter((v) => !!v.subId && viewer.ledSubIds!.includes(v.subId)) : all
+    return ownCrewsOnly ? all.filter((v) => !!v.subId && viewer.ledSubIds!.includes(v.subId)) : all
   })
   // One scan per (dataset, week, grouping, filters) for cards that sum different columns of it (billed + collected share rpt_revenue):
   // the first card's run also sums its siblings' columns (the runner's `alsoSum`).
@@ -448,7 +464,10 @@ export async function loadDashboardCardData(
     const r = await oneInner(item)
     if (!r) return r
     const note = notes.get(item.card.key)
-    return r.kind === 'performance' ? { ...r, group: item.card.group } : { ...r, group: item.card.group, ...(note ? { filterNote: note } : {}) }
+    // A number the page filters changed: a 0 is the answer ("$0"), not "nothing yet".
+    const support = cardFilterSupport(item.card)
+    const filtered = r.kind === 'tile' && (datesFiltered.has(item.card.key) || (!!filters?.division && !!support.division))
+    return { ...r, group: item.card.group, ...(note ? { filterNote: note } : {}), ...(filtered ? { filtered: true } : {}) } as CardData
   }
   async function oneInner({ card, goal }: { card: DashboardCard; goal: number | null }): Promise<CardData | null> {
     const src = card.source
@@ -505,6 +524,9 @@ export async function loadDashboardCardData(
       if (src.kind === 'widget') return categoryScopeOf(profile as never).limited ? null : { kind: 'widget', key: card.key, label: card.label, widget: src.widget }
       if (src.kind !== 'loader') return null
       if (ROLE_LOADERS.has(src.loader)) return await loadRoleCard(roleCtx, card, goal)
+      // The loaders below read the whole company and are not split by work category: a person limited to some categories gets none of
+      // them (the same rule as loadRoleCard). Only a crew's own visits stay, and those are already cut to their crews (`visits`).
+      if (categoryScopeOf(profile as never).limited && !(src.loader === 'visits' && ownCrewsOnly)) return null
 
       if (src.loader === 'unpaidInvoices') {
         const loaded = await unpaid()
@@ -722,25 +744,30 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
   const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings, compare: true, charts: true, filters: opts.filters ?? null, ...(opts.timeZone ? { timeZone: opts.timeZone } : {}) })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
   const cards: CardData[] = []
+  // The cards drawn by another screen (scoreboard, classic sections, Operations overview) take no page filter: each says so.
+  const noteOf = (k: string): { filterNote?: string } => {
+    const def = dashboardCardByKey(k)
+    const note = def && opts.filters ? filterNoteFor(def, { division: !!opts.filters.division, dates: !!opts.filters.span }) : null
+    return note ? { filterNote: note } : {}
+  }
   for (const k of layout) {
     const def = dashboardCardByKey(k)
-    if (k === SCOREBOARD_CARD_KEY) {
-      const note = def && opts.filters ? filterNoteFor(def, { division: !!opts.filters.division, dates: !!opts.filters.span }) : null
-      cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard', ...(note ? { filterNote: note } : {}) })
-    }
-    else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section })
+    if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard', ...noteOf(k) })
+    else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section, ...noteOf(k) })
     else { const c = byKey.get(k); if (c) cards.push(c.kind === 'tile' && c.history ? { ...c, target: readTodaySettings(orgSettings).marginTarget } : c) }
   }
+  // The operations screen's numbers are company-wide: not for a person limited to some work categories (its API refuses them too).
+  const standingOps = !!standing?.opsView && !categoryScopeOf(profile as never).limited
   if (standing) {
     // A rep on a team: the classic numbers below are the team's, so their own are named as theirs.
     if (standing.ownNumbers) for (const c of cards) if (c.kind === 'tile' && / this week$|^Appointments$|^Inspections set$/.test(c.label)) c.label = `Your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`
     // The classic dashboard draws all of its kept sections itself, in their own order (the scoreboard too).
-    if (standing.sections.length) cards.push({ kind: 'classic', key: `classic-${standing.sections[0]}`, label: 'Field numbers', section: standing.sections[0] })
-    if (standing.opsView) cards.push({ kind: 'widget', key: 'ops-overview', label: 'Operations overview', widget: 'ops-dashboard' })
+    if (standing.sections.length) cards.push({ kind: 'classic', key: `classic-${standing.sections[0]}`, label: 'Field numbers', section: standing.sections[0], ...noteOf('classic-quick-stats') })
+    if (standingOps) cards.push({ kind: 'widget', key: 'ops-overview', label: 'Operations overview', widget: 'ops-dashboard', ...noteOf('ops-overview') })
   }
   const classicSections = standing ? standing.sections : cards.flatMap((c) => (c.kind === 'classic' ? [c.section] : []))
   const offered = DASHBOARD_CARDS.filter((c) => allowed.has(c.key)).map((c) => ({ key: c.key, label: c.label, description: c.description }))
-  return { role: who.role, cards, layout: standing?.opsView ? [...layout, 'ops-overview'] : layout, offered, custom, settings, classicSections, ...(standing ? { standing: { opsView: standing.opsView } } : {}) }
+  return { role: who.role, cards, layout: standingOps ? [...layout, 'ops-overview'] : layout, offered, custom, settings, classicSections, ...(standing ? { standing: { opsView: standing.opsView } } : {}) }
 }
 
 /**

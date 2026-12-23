@@ -3,8 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 
-import { tickerTile } from '@/components/dashboard/CardDashboard'
-import CardGrid, { MoreNumbers, type ScoreboardContext } from '@/components/dashboard/CardGrid'
+import { EmptyStart, tickerTile } from '@/components/dashboard/CardDashboard'
+import CardGrid, { FilterNote, MoreNumbers, type ScoreboardContext } from '@/components/dashboard/CardGrid'
 import OpsDashboard from '@/components/dashboard/OpsDashboard'
 import { RoleFrameBottom, RoleFrameTop, type RoleFrameData } from '@/components/dashboard/RoleFrame'
 import CustomizePanel from '@/components/dashboard/CustomizePanel'
@@ -12,7 +12,7 @@ import DashboardCockpit from '@/components/dashboard/DashboardCockpit'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
 import { Card } from '@/components/ui/card'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { foldEmptyCards, splitPlainNumbers, splitTickers, type CardData } from '@/lib/dashboard-cards'
+import { dashboardIsEmpty, foldEmptyCards, splitPlainNumbers, splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
 import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
@@ -46,15 +46,15 @@ export type RoleDashboardProps = {
   settingsHref?: string | null
 }
 
-type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic' } | { kind: 'widget'; key: string }
+type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic'; note?: string } | { kind: 'widget'; key: string; note?: string }
 
 /** The cards below the number strip, in order: runs of grid cards, the classic block (once), and whole screens. Pure. */
 export function segmentCards(cards: readonly CardData[]): Segment[] {
   const out: Segment[] = []
   let classicDone = false
   for (const c of cards) {
-    if (c.kind === 'classic') { if (!classicDone) { out.push({ kind: 'classic' }); classicDone = true } continue }
-    if (c.kind === 'widget') { out.push({ kind: 'widget', key: c.key }); continue }
+    if (c.kind === 'classic') { if (!classicDone) { out.push({ kind: 'classic', ...(c.filterNote ? { note: c.filterNote } : {}) }); classicDone = true } continue }
+    if (c.kind === 'widget') { out.push({ kind: 'widget', key: c.key, ...(c.filterNote ? { note: c.filterNote } : {}) }); continue }
     const last = out[out.length - 1]
     if (last && last.kind === 'grid') last.cards.push(c)
     else out.push({ kind: 'grid', cards: [c] })
@@ -79,7 +79,10 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
   const [saved, setSaved] = useState<'saved' | 'reset' | null>(null)
   const label = new Map(offered.map((o) => [o.key, o.label]))
   // Numbers with nothing in them yet are said once, in one line, not as a dash on every tile.
-  const { shown, empty } = foldEmptyCards(cards)
+  const filtering = hasActiveFilters(filters)
+  // A new company (owner / office): what to do next, not a lone goal card. Whole screens and classic sections it keeps still follow.
+  const emptyStart = role !== 'sales' && !filtering && dashboardIsEmpty(cards)
+  const { shown, empty } = foldEmptyCards(emptyStart ? cards.filter((c) => c.kind === 'classic' || c.kind === 'widget') : cards, filtering)
   const { tickers, rest: afterTop } = splitTickers(shown)
   const { numbers, rest } = splitPlainNumbers(afterTop)
   const segments = segmentCards(rest)
@@ -103,7 +106,7 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
         divisions={divisions}
         spanLabel={spanLabel}
         // With nothing to filter yet there is no filter bar; with a filter on it stays, so it can be taken off.
-        showFilters={showFilters && (hasActiveFilters(filters) || shown.some((c) => c.kind !== 'goal'))}
+        showFilters={showFilters && (filtering || (!emptyStart && shown.some((c) => c.kind !== 'goal')))}
         customizing={editing}
         onCustomize={settingsHref === undefined ? () => { setSaved(null); setEditing(true) } : undefined}
         customizeHref={settingsHref}
@@ -128,15 +131,20 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
       ) : null}
 
       {cards.length === 0 ? (
-        <Card className="p-6 text-ink">Every card is hidden. Tap Customize dashboard to add some back.</Card>
+        <Card className="p-6 text-ink">{settingsHref === undefined ? 'Every card is hidden. Tap Customize dashboard to add some back.' : 'There are no dashboard numbers for your account.'}</Card>
       ) : (
         <>
+          {emptyStart ? <div className="mb-4 sm:mb-6"><EmptyStart /></div> : null}
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t))} /></section> : null}
           {numbersAt === 0 ? <MoreNumbers numbers={numbers} empty={empty} /> : null}
           {segments.map((seg, i) =>
             seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} scoreboard={{ ...scoreboard, userId }} />{i === 0 ? <div className="mt-4 sm:mt-6"><MoreNumbers numbers={numbers} empty={empty} /></div> : null}</div>
-            : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
-            : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
+            : seg.kind === 'classic' ? <div key="classic" data-card="classic"><FilterNote note={seg.note} className="mb-2 px-1" />{classicNode ?? null}</div>
+            : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}>
+              <h2 className="text-ui-lg font-semibold text-ink">Operations overview</h2>
+              <FilterNote note={seg.note} />
+              <div className="mt-3"><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div>
+            </div> : null
           )}
         </>
       )}

@@ -29,7 +29,7 @@ import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashb
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
-import { anyCardTakesFilters } from '@/lib/dashboard-filters'
+import { anyCardTakesFilters, hasActiveFilters } from '@/lib/dashboard-filters'
 import { withDashboardExtras } from '@/lib/today-cards'
 import { loadDashboardShortcuts } from '@/lib/home-server'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
@@ -161,7 +161,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       custom: dashboard.custom,
     } : null
     // A new company's owner / office sees "what to do next" instead of rows of zeros.
-    const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && dashboardIsEmpty(cards)
+    const emptyStart = (viewer.audiences.has('owner') || viewer.audiences.has('office')) && !hasActiveFilters(page.filters) && dashboardIsEmpty(cards)
     return (
       <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
         {page.filters.focus ? null : <Nav />}
