@@ -47,7 +47,7 @@ function buildTokens(): Token[] {
   const add = (role: Role, family: string, shade: string, light: string, dark: string) => out.push({ role, family, shade, light, dark })
   // Text
   add('t', 'ink', 'DEFAULT', '#2c2c2a', DARK.ink)
-  add('t', 'ink', 'muted', '#55544f', DARK.muted)
+  add('t', 'ink', 'muted', '#454440', '#c3cfcd')
   add('t', 'black', 'DEFAULT', '#000000', DARK.ink)
   add('t', 'danger', 'DEFAULT', '#b42318', '#fca5a5')
   for (const f of NEUTRALS) {

@@ -1,34 +1,54 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
+
 import { cn } from '@/lib/cn'
 import { CountTo } from '@/components/ui/count-to'
+import { statusClass, type StatusKey } from '@/lib/color-code'
 import { WORK_GROUPS, type WorkGroupKey } from '@/lib/ops-groups'
 
 export type StripTile = { key: WorkGroupKey; count: number; /** Jobs in the stage that are stuck (red chip). null = not counted for this stage. */ stuck: number | null }
 
+/** Each stage's color (lib/color-code.ts), shared by its tab and its section heading. The word is always there too. */
+export const STAGE_STATUS: Record<WorkGroupKey, StatusKey> = { to_schedule: 'sold', scheduled: 'scheduled', in_progress: 'in_progress', to_collect: 'done', done: 'paid' }
+
 /**
- * The Work board's stage strip: ONE card with a segment per stage — its job count and, when something needs a person, "n stuck".
- * It IS the jump list: a tap goes to that stage's section. Counts are what the list below shows. A stage with nothing in it
- * stays quiet. Phone: three across, then two, so nothing scrolls sideways or is left alone on a line.
+ * The Work board's stage tabs: ONE row (it scrolls sideways on a phone) with each stage's job count and, when something needs a
+ * person, "n stuck". A tap shows only that stage; "All" shows every stage again. Counts are what the list below shows.
  */
-export function StageStrip({ tiles, onJump }: { tiles: StripTile[]; onJump: (key: WorkGroupKey) => void }) {
+export function StageStrip({ tiles, onJump, selected = null }: { tiles: StripTile[]; onJump: (key: WorkGroupKey | null) => void; selected?: WorkGroupKey | null }) {
+  const row = useRef<HTMLOListElement>(null)
+  // The chosen tab stays in view on a phone (a /ops?stage= link can pick one that starts off screen).
+  useEffect(() => {
+    const list = row.current
+    const tab = list?.querySelector<HTMLElement>('[aria-current="true"]')
+    if (list && tab) list.scrollLeft = Math.max(0, tab.offsetLeft - list.clientWidth / 2 + tab.clientWidth / 2)
+  }, [selected])
+  const tabClass = (on: boolean, stripe: string) =>
+    cn('flex min-h-tap shrink-0 items-center gap-2 whitespace-nowrap border-b-[3px] px-3 text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', on ? cn('font-bold', stripe) : 'border-transparent font-medium')
   return (
     <nav aria-label="Stages">
-      <ol className="look-card grid grid-cols-6 gap-px overflow-hidden rounded-card border border-surface-line bg-surface-line shadow-card sm:grid-cols-5">
-        {tiles.map((t, i) => {
+      <ol ref={row} className="relative flex overflow-x-auto border-b border-surface-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <li className="flex">
+          <button type="button" aria-current={selected === null ? 'true' : undefined} onClick={() => onJump(null)} className={tabClass(selected === null, 'border-accent')}>All</button>
+        </li>
+        {tiles.map((t) => {
           const label = WORK_GROUPS.find((g) => g.key === t.key)?.label ?? t.key
+          const color = statusClass(STAGE_STATUS[t.key])
           return (
-            <li key={t.key} className={cn('bg-surface sm:col-span-1', i < 3 ? 'col-span-2' : 'col-span-3')}>
+            <li key={t.key} className="flex">
               <a
                 href={`#work-group-${t.key}`}
+                aria-current={selected === t.key ? 'true' : undefined}
                 onClick={(e) => {
                   e.preventDefault()
                   onJump(t.key)
                 }}
-                className="flex h-full min-h-tap flex-col px-3 py-3 hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 sm:py-4"
+                className={tabClass(selected === t.key, color.stripe)}
               >
-                <span className={cn('text-ui-value tabular-nums', t.count > 0 ? 'text-ink' : 'text-ink-muted')}><CountTo value={t.count} /></span>
-                <span className="text-balance text-ui-sm font-medium text-ink-muted">{label}</span>
+                <span aria-hidden="true" className={cn('h-2.5 w-2.5 shrink-0 rounded-full', color.solid)} />
+                <span>{label}</span>
+                <span className="font-bold tabular-nums"><CountTo value={t.count} /></span>
                 {t.stuck !== null && t.stuck > 0 ? <span data-testid="stage-stuck" className="text-ui-sm font-semibold text-red-800"><CountTo value={t.stuck} /> stuck</span> : null}
               </a>
             </li>

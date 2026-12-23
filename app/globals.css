@@ -602,3 +602,6 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 
 /* Color coding: a warning pill carries a mark, so amber never passes for Sold's gold (lib/color-code.ts). */
 .cc-warn::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; margin-right: 0.3em; }
+
+/* A warning pill's mark takes the place of the kit pill's dot (components/ui/badge.tsx), at its own size. */
+.cc-warn::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; width: auto; height: auto; background: none; }

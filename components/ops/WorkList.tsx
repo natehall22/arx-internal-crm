@@ -9,6 +9,9 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ListCard, ListRow } from '@/components/ui/list'
 import { useState } from 'react'
 
+import { STAGE_STATUS } from '@/components/ops/StageStrip'
+import { alertClass, statusClass } from '@/lib/color-code'
+
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatMoney } from '@/lib/format'
@@ -23,8 +26,8 @@ import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
 
 const BUTTON = buttonVariants({ variant: 'secondary' })
-/** A second action on a row: quieter than the first. */
-const QUIET = buttonVariants({ variant: 'ghost' })
+/** Collecting money is the one gold button. */
+const MONEY_BUTTON = buttonVariants()
 
 export type WorkOwners = {
   /** Active office / production people, for the owner picker and the initials. */
@@ -91,7 +94,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   const shown = id ? label : '—'
   return (
     <div className="flex w-14 flex-col items-center gap-1">
-      <span className="text-ui-sm leading-none text-ink-muted" aria-hidden="true">Owner</span>
+      <span className="text-ui-sm leading-none text-ink" aria-hidden="true">Owner</span>
       {owners.canEdit ? (
         <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cn(cls, 'hover:ring-1 hover:ring-accent')}>{shown}</button>
       ) : (
@@ -134,16 +137,16 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
     ) : needsSchedule(job, group) ? (
       <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
     ) : group === 'to_collect' && !paid ? (
-      <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
+      <Link href={`/ops/jobs/${job.id}#payments-section`} className={MONEY_BUTTON}>Collect payment</Link>
     ) : paid ? (
       <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>Close out</Link>
     ) : null
   const certificate = group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status)
   // ONE status pill per row: the thing to act on first. A missing next step is said in words beside it.
   const pill =
-    job.status === 'on_hold' ? <Badge tone="warning">On hold</Badge>
-    : paid ? <Badge tone="success">Paid — close out</Badge>
-    : aging.label && aging.level !== 'none' ? <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'}>{aging.label}</Badge>
+    job.status === 'on_hold' ? <Badge className={statusClass('on_hold').pill}>On hold</Badge>
+    : paid ? <Badge className={statusClass('paid').pill}>Paid — close out</Badge>
+    : aging.label && aging.level !== 'none' ? <Badge data-aging={aging.level} className={alertClass(aging.level === 'red' ? 'problem' : 'warning').pill}>{aging.label}</Badge>
     : null
   const days = aging.label && aging.level === 'none' ? aging.label : null
   return (
@@ -155,7 +158,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
       leading={<OwnerChip job={job} owners={ctx.owners} />}
       title={
         <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} className="block hover:underline sm:line-clamp-2">
-          {job.priority === 'urgent' ? 'Urgent · ' : ''}{job.customer?.name || '—'} <span className="block whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted sm:inline">{job.job_number}</span>
+          {job.priority === 'urgent' ? 'Urgent · ' : ''}{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
         </Link>
       }
       value={job.sale_amount ? formatMoney(job.sale_amount) : null}
@@ -163,27 +166,31 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
         action || certificate ? (
           <>
             {action}
-            {certificate ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={QUIET}>Email certificate</Link> : null}
+            {certificate ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link> : null}
           </>
         ) : null
       }
     >
       <p className="line-clamp-2 break-words">{job.address_text}</p>
-      {job.scheduled_date ? (
-        <p className="flex flex-wrap items-center gap-x-3 text-ink">
-          <span className={overdue ? 'font-medium text-red-800' : ''}>{formatDate(job.scheduled_date)}</span>
-          <Link href={ctx.scheduleHref} className="-my-2 inline-flex min-h-tap items-center font-semibold text-accent hover:underline">Open schedule<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>
-        </p>
-      ) : group === 'scheduled' || group === 'to_schedule' ? (
-        <p>Not scheduled</p>
-      ) : null}
-      {pill || days || gap ? (
-        <p className="flex flex-wrap items-center gap-2 pt-1">
-          {pill}
-          {days ? <span data-aging="none" className="font-medium text-ink">{days}</span> : null}
-          {gap ? <span className="font-medium text-red-800">{gap}</span> : null}
-        </p>
-      ) : null}
+      {/* Date, schedule link and pill share one line on a wide screen. */}
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+        {job.scheduled_date ? (
+          <p className="flex flex-wrap items-center gap-x-3">
+            <span className={overdue ? 'font-medium text-red-800' : ''}>{formatDate(job.scheduled_date)}</span>
+            <Link href={ctx.scheduleHref} className="-my-2 inline-flex min-h-tap items-center font-semibold text-accent hover:underline">Open schedule<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>
+          </p>
+        ) : group === 'scheduled' || group === 'to_schedule' ? (
+          <p>Not scheduled</p>
+        ) : null}
+        {pill || days || gap ? (
+          <p className="flex flex-wrap items-center gap-2 pt-1 sm:pt-0">
+            {pill}
+            {days ? <span data-aging="none" className="font-medium">{days}</span> : null}
+            {/* Waiting on a crew or a date is amber; red is for overdue, stuck or a problem. */}
+            {gap ? <span className={cn('font-medium', job.catch_up?.stuck ? 'text-red-800' : alertClass('warning').ink)}>{gap}</span> : null}
+          </p>
+        ) : null}
+      </div>
       {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1" /> : null}
     </ListRow>
   )
@@ -244,9 +251,10 @@ export function WorkList({
       {showEmpty && open.length === 0 && done.length === 0 ? <EmptyState title="No jobs match." /> : null}
       {open.map((g) => (
         <section key={g.key} id={`work-group-${g.key}`} aria-labelledby={`work-group-h-${g.key}`} data-group={g.key} className="scroll-mt-20">
-          <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-baseline gap-2 text-ui-lg font-semibold text-ink">
+          <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-center gap-2 text-ui-lg font-semibold text-ink">
+            <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', statusClass(STAGE_STATUS[g.key]).solid)} />
             {g.label}
-            <span data-testid="group-count" className="text-ui-sm font-normal tabular-nums text-ink-muted">{g.jobs.length}</span>
+            <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{g.jobs.length}</span>
           </h2>
           <Rows jobs={g.jobs} group={g.key} ctx={ctx} />
         </section>
@@ -262,7 +270,8 @@ export function WorkList({
       >
         <summary className="flex min-h-tap cursor-pointer select-none list-none flex-wrap items-center gap-x-2 text-ui-lg font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <ChevronDown aria-hidden="true" className="h-5 w-5 -rotate-90 text-ink-muted group-open:rotate-0" strokeWidth={1.75} />
-          Done <span data-testid="group-count" className="text-ui-sm font-normal tabular-nums text-ink-muted">{done.length}</span>
+          <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', statusClass(STAGE_STATUS.done).solid)} />
+          Done <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{done.length}</span>
           <span className="text-ui-sm font-normal text-ink-muted">closed in the last 30 days{doneOlder > 0 ? ` · ${doneOlder} older, search to find them` : ''}</span>
         </summary>
         {done.length === 0 ? (
@@ -280,12 +289,12 @@ export function WorkList({
                     if (ctx.onOpen) ctx.onOpen(job.id)
                     else router.push(`/ops/jobs/${job.id}`)
                   }}
-                  title={<Link href={`/ops/jobs/${job.id}`} onClick={open} className="line-clamp-2 hover:underline">{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted">{job.job_number}</span></Link>}
+                  title={<Link href={`/ops/jobs/${job.id}`} onClick={open} className="line-clamp-2 hover:underline">{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span></Link>}
                   value={job.sale_amount ? formatMoney(job.sale_amount) : null}
                   actions={
                     <>
                       <Button asChild variant="secondary"><Link href={`/ops/jobs/${job.id}`} onClick={open}>Open</Link></Button>
-                      {job.status === 'collected' ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={QUIET}>Email certificate</Link> : null}
+                      {job.status === 'collected' ? <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link> : null}
                     </>
                   }
                 >

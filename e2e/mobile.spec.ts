@@ -771,8 +771,8 @@ const SCREENS: Screen[] = [
     states: [
       // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
       { name: 'stage-jump', run: async (p) => { await p.getByRole('link', { name: /Scheduled/ }).first().click(); await p.waitForTimeout(300) } },
-      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
-      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'done-fold', run: async (p) => { await p.getByRole('link', { name: /Done/ }).first().click(); await p.locator('#work-group-done summary').waitFor() } },
       // A row opens in the side panel (the list stays); the address carries it, and Back closes it.
       { name: 'job-panel', run: async (p) => {
@@ -2009,10 +2009,12 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
       { name: 'stuck-chip', run: async (p) => {
+        await p.getByRole('button', { name: /^Filters/ }).click()
         await p.getByRole('button', { name: 'Stuck', exact: true }).click()
         await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
       { name: 'mine-chip', run: async (p) => {
+        await p.getByRole('button', { name: /^Filters/ }).click()
         await p.getByRole('button', { name: 'Mine', exact: true }).click()
         await p.waitForTimeout(200)
         if (await p.locator("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true").count()) throw new Error('Mine shows a job owned by someone else')

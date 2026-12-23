@@ -23,7 +23,7 @@ const config: Config = {
         background: 'var(--background)',
         foreground: 'var(--foreground)',
         // Ink: all text. #2c2c2a on white = 13.9:1; ink-muted = 7.4:1 (both AAA). No lighter text tone exists on purpose.
-        ink: { DEFAULT: '#2c2c2a', muted: '#55544f' },
+        ink: { DEFAULT: '#2c2c2a', muted: '#454440' },
         surface: { DEFAULT: '#ffffff', subtle: '#f6f5f2', line: '#e3e1db' },
         // Brand accent (olive-gold). On white: 700 = 6.29:1, 800 = 8.57:1, 900 = 11.5:1 (AA); 600 = 4.37:1 and 500 = 2.87:1 FAIL AA, so
         // 500/600 are for large non-text shapes only (never white text on them, never as text on white). Light text on a 700+ fill
