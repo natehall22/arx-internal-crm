@@ -15,6 +15,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/field'
 import { filterUsers } from '@/lib/users-filter'
+import { Search } from 'lucide-react'
 import { defaultsToNoLogin } from '@/lib/crm-login-rule'
 import { roofingOr } from '@/lib/org-profile'
 import { activeCategories, type Category } from '@/lib/categories'
@@ -502,6 +503,10 @@ export default function UsersPage() {
 
   const filteredUsers = filterUsers(users, { role: filterRole, team: filterTeam, query: search })
   const searching = search.trim() !== ''
+  const filtered = searching || filterRole !== '' || filterTeam !== ''
+  // A search shows its matches as a list (the org chart would hide people under a manager who does not match).
+  const shownView = searching ? 'list' : viewMode
+  const userWord = (n: number) => (n === 1 ? 'user' : 'users')
   const clearFilters = () => {
     setSearch('')
     setFilterRole('')
@@ -511,8 +516,8 @@ export default function UsersPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-8">
+        <div className="flex items-end sm:items-center justify-between gap-3 mb-3 sm:mb-6">
           <div>
             <SettingsBackLink />
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
@@ -520,7 +525,7 @@ export default function UsersPage() {
           </div>
           <button
             onClick={openCreateModal}
-            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
+            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex shrink-0 items-center justify-center gap-2"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -530,24 +535,27 @@ export default function UsersPage() {
         </div>
 
         {/* Filters */}
-        <div className="bg-white rounded-xl shadow-sm border p-4 mb-6">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 sm:gap-4">
-            <div role="search" className="w-full sm:w-72">
-              <label htmlFor="user-search" className="block text-xs font-medium text-gray-700 mb-1">Search</label>
-              <Input
-                id="user-search"
-                type="search"
-                autoComplete="off"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onClear={() => setSearch('')}
-                placeholder="Name, email or phone"
-              />
-            </div>
-            <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4">
-              <div className="flex-1 sm:flex-initial">
-                <label className="block text-xs font-medium text-gray-700 mb-1">Role</label>
+        <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-4 mb-3 sm:mb-6">
+          <div className="flex flex-col lg:flex-row lg:items-end gap-2 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4 lg:flex-1">
+              <div role="search" className="col-span-2 sm:col-span-1 min-w-0">
+                <label htmlFor="user-search" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Search</label>
+                <Input
+                  id="user-search"
+                  type="search"
+                  autoComplete="off"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onClear={() => setSearch('')}
+                  icon={<Search className="h-5 w-5" />}
+                  placeholder="Search name, email, phone"
+                  className="placeholder:!text-ink-muted"
+                />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="user-role" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Role</label>
                 <select
+                  id="user-role"
                   value={filterRole}
                   onChange={(e) => setFilterRole(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
@@ -571,9 +579,10 @@ export default function UsersPage() {
                   )}
                 </select>
               </div>
-              <div className="flex-1 sm:flex-initial">
-                <label className="block text-xs font-medium text-gray-700 mb-1">Team</label>
+              <div className="min-w-0">
+                <label htmlFor="user-team" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Team</label>
                 <select
+                  id="user-team"
                   value={filterTeam}
                   onChange={(e) => setFilterTeam(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
@@ -587,20 +596,25 @@ export default function UsersPage() {
                 </select>
               </div>
             </div>
-            <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 sm:ml-auto">
-              <span className="text-sm text-gray-700 whitespace-nowrap">
-                {filteredUsers.length} user{filteredUsers.length !== 1 ? 's' : ''}
+            <div className="flex items-center justify-between lg:justify-end gap-3 sm:gap-4">
+              <span className="text-sm font-medium text-ink whitespace-nowrap">
+                {filtered ? `${filteredUsers.length} of ${users.length} ${userWord(users.length)}` : `${users.length} ${userWord(users.length)}`}
               </span>
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  aria-pressed={shownView === 'list'}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   List
                 </button>
                 <button
-                  onClick={() => setViewMode('hierarchy')}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  onClick={() => {
+                    setSearch('')
+                    setViewMode('hierarchy')
+                  }}
+                  aria-pressed={shownView === 'hierarchy'}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
                 >
                   Org
                 </button>
@@ -619,14 +633,14 @@ export default function UsersPage() {
           <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
             Loading users...
           </div>
-        ) : filteredUsers.length === 0 && (searching || filterRole || filterTeam) ? (
+        ) : filteredUsers.length === 0 && filtered ? (
           <EmptyState
-            className="bg-white"
+            className="bg-white border-gray-400 py-6 sm:py-10"
             title={searching ? `No users match “${search.trim()}”` : 'No users match these filters'}
-            body={searching && (filterRole || filterTeam) ? 'The Role and Team filters are also on.' : undefined}
-            action={<Button variant="secondary" onClick={clearFilters}>Clear</Button>}
+            body={[searching ? 'Check the spelling, or try an email or phone number.' : 'Try another role or team.', searching && (filterRole || filterTeam) ? 'Role or Team filters are also on.' : ''].filter(Boolean).join(' ')}
+            action={<Button variant="secondary" onClick={clearFilters}>Clear search &amp; filters</Button>}
           />
-        ) : viewMode === 'hierarchy' && !searching ? (
+        ) : shownView === 'hierarchy' ? (
           /* Org Chart View */
           <div className="bg-white rounded-xl shadow-sm border p-6">
             <div className="space-y-6">
@@ -746,8 +760,8 @@ export default function UsersPage() {
         ) : (
           /* List View - Cards on mobile, table on desktop */
           <>
-            {viewMode === 'hierarchy' && (
-              <p role="status" className="mb-3 text-sm text-ink">Search results show as a list. Clear the search to see the org chart.</p>
+            {searching && viewMode === 'hierarchy' && (
+              <p role="status" className="mb-3 text-sm text-ink">Showing matches as a list.</p>
             )}
             {/* Mobile Card View */}
             <div className="lg:hidden space-y-3">

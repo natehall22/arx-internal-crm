@@ -8,14 +8,16 @@ const control =
 type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
   /** Shows a 44px clear (×) button inside the box while it has a value. Controlled inputs only. */
   onClear?: () => void
+  /** A decorative icon inside the left edge (e.g. a magnifier). */
+  icon?: React.ReactNode
 }
 
-export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, onClear, ...p }, ref) => {
-  if (!onClear) return <input ref={ref} className={cn(control, className)} {...p} />
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, onClear, icon, ...p }, ref) => {
+  if (!onClear && !icon) return <input ref={ref} className={cn(control, className)} {...p} />
   return (
     <div className="relative w-full">
-      <input ref={ref} className={cn(control, 'pr-11 [&::-webkit-search-cancel-button]:hidden', className)} {...p} />
-      {p.value ? (
+      <input ref={ref} className={cn(control, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)} {...p} />
+      {onClear && p.value ? (
         <button
           type="button"
           aria-label="Clear search"
@@ -28,6 +30,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className
           ×
         </button>
       ) : null}
+      {/* After the button, so the input stays the button's previous sibling. */}
+      {icon ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink">{icon}</span> : null}
     </div>
   )
 })
