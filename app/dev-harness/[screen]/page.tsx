@@ -441,6 +441,7 @@ const HARNESS_QUOTE_VIEW: QuoteView = {
   title: 'Spring lawn and beds',
   number: 'P-00042',
   scope: 'Weekly mowing, edging and bed cleanup.',
+  hideLinePrices: true,
   required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', cents: 120000, quantity: 30, unit: 'visit' }],
   options: [
     { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', cents: 48000, defaultOn: true },

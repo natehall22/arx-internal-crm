@@ -15,6 +15,8 @@ import { recurringValueLines } from '@/lib/quotes/recurring'
 
 export type QuoteApprovalPdfData = {
   company: { name: string; phone?: string; email?: string; address?: string }
+  /** `false` = no price per line and no subtotal (the company's "Show line prices" setting at signing). Absent = prices print. */
+  linePrices?: false
   number: string | null
   title: string | null
   customerName: string
@@ -80,7 +82,8 @@ function NoticeCopy({ n }: { n: DoorSaleCancelNotice }) {
 export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
   const chosen = data.lines.filter((l) => l.chosen)
   const left = data.lines.filter((l) => !l.chosen)
-  const qty = (l: QuoteApprovalPdfData['lines'][number]) => { const t = quantityWithUnit(l.quantity, l.unit); return t ? ` (${t})` : '' }
+  const hide = data.linePrices === false
+  const qty = (l: QuoteApprovalPdfData['lines'][number]) => { const t = hide && l.unit === 'percent' ? '' : quantityWithUnit(l.quantity, l.unit); return t ? ` (${t})` : '' }
   const c = data.company
   // A recurring-only quote has no one-time lines: no one-time heading, subtotal or total.
   const hasOneTime = chosen.length > 0 || !(data.recurring && data.recurring.length > 0)
@@ -101,7 +104,7 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
               <Text>{l.name}{qty(l)}{l.optional ? '  (optional, selected)' : ''}</Text>
               {l.description ? <Text style={styles.desc}>{l.description}</Text> : null}
             </View>
-            <Text>{formatCents(l.cents)}</Text>
+            {hide && l.cents >= 0 ? null : <Text>{formatCents(l.cents)}</Text>}
           </View>
         ))}
         {left.length > 0 ? (
@@ -114,7 +117,7 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
         ) : null}
 
         {hasOneTime ? <View style={{ marginTop: 12 }}>
-          <View style={styles.row}><Text>Subtotal</Text><Text>{formatCents(data.subtotalCents)}</Text></View>
+          {hide ? null : <View style={styles.row}><Text>Subtotal</Text><Text>{formatCents(data.subtotalCents)}</Text></View>}
           {data.discountCents > 0 ? <View style={styles.row}><Text>Discount</Text><Text>-{formatCents(data.discountCents)}</Text></View> : null}
           {data.taxLines.length > 0
             ? data.taxLines.map((t, i) => <View key={i} style={styles.row}><Text>{t.name} ({t.percent}%)</Text><Text>{formatCents(t.amount_cents)}</Text></View>)

@@ -179,13 +179,11 @@ describe('parseProposalContentPatch', () => {
 describe('show line prices setting', () => {
   const roofD = defaultProposalContent('roofing')
   const line = { id: 'l1', category: 'x', name: 'Tear off', unit: 'sq', quantity: 20, unit_price: 437, line_total: 8740, is_adder: false, show_to_customer: true }
-  it('default per profile: off for roofing, on for every other profile', () => {
-    expect(resolve({}).linePrices).toBe(false)
-    for (const id of INDUSTRY_PROFILE_IDS.filter((i) => i !== 'roofing')) expect('linePrices' in resolve({ profile: { id, version: 1 } })).toBe(false)
+  it('default: off for every profile', () => {
+    for (const id of INDUSTRY_PROFILE_IDS) expect(resolve({ profile: { id, version: 1 } }).linePrices).toBe(false)
   })
-  it('an owner override works in both directions', () => {
+  it('the owner switches it on; anything else reads as off', () => {
     expect('linePrices' in resolve({ proposalContent: { showLinePrices: true } })).toBe(false)
-    expect(resolve({ profile: { id: 'lawn_landscape', version: 1 }, proposalContent: { showLinePrices: false } }).linePrices).toBe(false)
     expect(resolve({ proposalContent: { showLinePrices: 'yes' } }).linePrices).toBe(false) // junk reads as not set
     const on = text({ ...base, lineItems: [line], content: resolve({ proposalContent: { showLinePrices: true } }) })
     const off = text({ ...base, lineItems: [line], content: resolve({}) })
@@ -193,11 +191,10 @@ describe('show line prices setting', () => {
     expect(off).not.toContain('8,740')
     expect(off).toContain('Tear off')
   })
-  it('the save parser: whitelisted boolean, equal to the profile default clears it, junk refused', () => {
-    expect(parseProposalContentPatch({ settings: { showLinePrices: true } }, roofD, false)).toEqual({ set: { showLinePrices: true }, remove: [] })
-    expect(parseProposalContentPatch({ settings: { showLinePrices: false } }, roofD, false)).toEqual({ set: {}, remove: ['showLinePrices'] })
-    expect(parseProposalContentPatch({ settings: { showLinePrices: false } }, roofD, true)).toEqual({ set: { showLinePrices: false }, remove: [] })
-    expect(parseProposalContentPatch({ settings: { showLinePrices: 'no' } }, roofD, false)).toHaveProperty('error')
+  it('the save parser: whitelisted boolean, off (the default) clears it, junk refused', () => {
+    expect(parseProposalContentPatch({ settings: { showLinePrices: true } }, roofD)).toEqual({ set: { showLinePrices: true }, remove: [] })
+    expect(parseProposalContentPatch({ settings: { showLinePrices: false } }, roofD)).toEqual({ set: {}, remove: ['showLinePrices'] })
+    expect(parseProposalContentPatch({ settings: { showLinePrices: 'no' } }, roofD)).toHaveProperty('error')
   })
   it('the route: owner saves it for its own org only; a non-owner cannot write it', async () => {
     const mk = (superAdmin: boolean) => {

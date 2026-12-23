@@ -17,6 +17,7 @@ import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { showsLinePrices } from '@/lib/proposal-content'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { isRecurringLine, recurringFacts, recurringKey, templateOfferedOnQuote, type RecurringFacts, type RecurringTemplateFacts } from '@/lib/quotes/recurring'
@@ -76,6 +77,8 @@ export type QuoteContext = {
   lines: QuoteLineRow[]
   tax: QuoteTaxMode
   settings: QuoteApprovalSettings
+  /** The company shows a price on each line to customers (`showsLinePrices`). Absent = no. */
+  showLinePrices?: boolean
   customerId: string | null
   /** Today in the company's time zone (YYYY-MM-DD): recurring estimates count visits from max(line start, today). */
   today: string
@@ -211,6 +214,7 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     lines: quoteLines,
     tax,
     settings: readQuoteApprovalSettings(orgSettings),
+    showLinePrices: showsLinePrices(orgSettings),
     customerId,
     today,
     recurring,
@@ -296,6 +300,8 @@ export type QuoteView = {
   title: string
   number: string
   scope: string
+  /** Line prices are off (the default): items show by name, quantity and description; only the total, tax and deposit are priced. */
+  hideLinePrices?: true
   /** Every required line, by name: a customer must see what they are approving. (`show_to_customer` is the roofing proposal PDF's own flag and is not read here; price-book add-ons default it to false.) */
   required: Array<{ id: string; name: string; description: string; cents: number; quantity?: number | null; unit?: string; imageUrl?: string }>
   options: Array<{ id: string; name: string; description: string; cents: number; defaultOn: boolean; quantity?: number | null; unit?: string; imageUrl?: string }>
@@ -385,6 +391,7 @@ export function buildQuoteView(args: {
     title: p.title ?? 'Quote',
     number: p.proposal_number ?? '',
     scope: p.scope_of_work ?? '',
+    ...(ctx.showLinePrices ? {} : { hideLinePrices: true as const }),
     required,
     options,
     recurring,

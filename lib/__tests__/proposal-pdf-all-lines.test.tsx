@@ -1,8 +1,8 @@
 /** @jest-environment node */
 /**
  * One document, one line list: a non-roofing company's proposal PDF lists every line like its quote page does (whatever the
- * line's show_to_customer says); roofing keeps the flag. Roofing's default is no per-line prices (`linePrices: false`, an owner setting), so its content
- * carries that key; other profiles and snapshots saved before it have no key and print prices as always.
+ * line's show_to_customer says); roofing keeps the flag. The default is no per-line prices (`linePrices: false`, an owner setting), so content
+ * carries that key; a company that turned prices on, and snapshots saved before it, have no key and print them.
  */
 jest.mock('@react-pdf/renderer', () => ({ Document: 'document', Page: 'page', Text: 'text', View: 'view', StyleSheet: { create: (s: unknown) => s }, Image: 'image' }))
 
@@ -52,9 +52,9 @@ describe('proposal PDF per-line prices', () => {
     expect(out).not.toMatch(/>Total</)
     expect(out).toContain('800')
   })
-  it('lawn and cleaning keep the per-line price', () => {
+  it('lawn and cleaning print the per-line price once the owner turns it on', () => {
     for (const id of ['lawn_landscape', 'exterior_cleaning']) {
-      const d = priced({ profile: { id, version: 1 } })
+      const d = priced({ profile: { id, version: 1 }, proposalContent: { showLinePrices: true } })
       expect('linePrices' in (d.content ?? {})).toBe(false)
       const out = html(d)
       expect(out).toContain('437')

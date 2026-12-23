@@ -17,6 +17,9 @@ import { shrinkImage } from '@/lib/photo-shrink'
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
 
+/** With line prices off a percent line shows no quantity either: the rate gives the amount away (same as the proposal PDF). */
+const lineQty = (l: { quantity?: number | null; unit?: string }, hide?: boolean) => (hide && l.unit === 'percent' ? '' : qtyLabel(l.quantity, l.unit))
+
 const money = usd
 
 /**
@@ -200,8 +203,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <ul className="mt-2 divide-y divide-[#e5e3dc] rounded-xl border border-[#d6d3c9]">
             {view.required.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 p-3">
-                <LineWithPhoto src={l.imageUrl} alt={l.name}><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{qtyLabel(l.quantity, l.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(l.quantity, l.unit)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span></LineWithPhoto>
-                <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>
+                <LineWithPhoto src={l.imageUrl} alt={l.name}><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{lineQty(l, view.hideLinePrices) ? <span data-testid="line-qty" className="block text-sm">Quantity: {lineQty(l, view.hideLinePrices)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span></LineWithPhoto>
+                {view.hideLinePrices && l.cents >= 0 ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>}
               </li>
             ))}
           </ul>
@@ -231,8 +234,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                         })
                       }
                     />
-                    <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{qtyLabel(o.quantity, o.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(o.quantity, o.unit)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
-                    <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>
+                    <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{lineQty(o, view.hideLinePrices) ? <span data-testid="line-qty" className="block text-sm">Quantity: {lineQty(o, view.hideLinePrices)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
+                    {view.hideLinePrices && o.cents >= 0 ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>}
                   </label>
                 </li>
               )
@@ -245,8 +248,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <section className="mt-6 rounded-xl bg-[#f1efe8] p-4" aria-label="Total" aria-live="polite">
         {a ? null : (
           <>
-            {price.autoLines.map((l) => <Row key={l.id} label={l.name} value={money(l.cents)} />)}
-            <Row label="Subtotal" value={money(price.subtotalCents)} />
+            {price.autoLines.map((l) => <Row key={l.id} label={l.name} value={view.hideLinePrices ? 'Included' : money(l.cents)} />)}
+            {view.hideLinePrices ? null : <Row label="Subtotal" value={money(price.subtotalCents)} />}
             {price.discountCents > 0 ? <Row label="Discount" value={`-${money(price.discountCents)}`} /> : null}
             {taxRows.map((r) => <Row key={r.label} label={r.label} value={money(r.cents)} />)}
           </>
