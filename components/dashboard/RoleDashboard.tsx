@@ -81,7 +81,8 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
   // Numbers with nothing in them yet are said once, in one line, not as a dash on every tile.
   const filtering = hasActiveFilters(filters)
   // A new company (owner / office): what to do next, not a lone goal card. Whole screens and classic sections it keeps still follow.
-  const emptyStart = role !== 'sales' && !filtering && dashboardIsEmpty(cards)
+  // A layout someone chose is never replaced: its zeros are their answer, not a missing setup.
+  const emptyStart = !custom && role !== 'sales' && !filtering && dashboardIsEmpty(cards)
   const { shown, empty } = foldEmptyCards(emptyStart ? cards.filter((c) => c.kind === 'classic' || c.kind === 'widget') : cards, filtering)
   const { tickers, rest: afterTop } = splitTickers(shown)
   const { numbers, rest } = splitPlainNumbers(afterTop)

@@ -79,6 +79,8 @@ describe('a new company', () => {
   it('a quiet month (numbers last month), a sales rep and a filtered page do not', () => {
     expect(dash([...none, { ...tile, key: 'x', value: 0, previous: 9 }]).container.querySelector('[data-empty-start]')).toBeNull()
     cleanup()
+    // A layout someone chose stays, zeros and all.
+    expect(dash(none, { custom: true }).container.querySelector('[data-empty-start]')).toBeNull()
     expect(dash(none, { role: 'sales' }).container.querySelector('[data-empty-start]')).toBeNull()
     cleanup()
     expect(dash(none, { filters: { ...NO_FILTERS, division: 'roofing' } }).container.querySelector('[data-empty-start]')).toBeNull()
