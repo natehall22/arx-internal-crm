@@ -23,7 +23,7 @@ export default async function PayrollPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-        <SettingsBackLink />
+        <SettingsBackLink href="/today" label="Today" />
         <Suspense fallback={null}>
           <PayWeekClient />
         </Suspense>

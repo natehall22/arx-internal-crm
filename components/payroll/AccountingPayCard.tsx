@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/cn'
 import type { AccountingState, RecipientsView } from '@/lib/payroll-accounting-email'
 
 const API = '/api/admin/payroll/pay-week/accounting'
@@ -16,7 +17,7 @@ const API = '/api/admin/payroll/pay-week/accounting'
  * "Couldn't send" + Resend) or a "Send to accounting" button; every week shows who gets it, with Change (payroll admins: this
  * screen is payroll-admin only). `refreshKey` changes after Approve so the status reloads.
  */
-export default function AccountingPayCard({ periodId, approved, refreshKey }: { periodId: string; approved: boolean; refreshKey: string }) {
+export default function AccountingPayCard({ periodId, approved, refreshKey, className }: { periodId: string; approved: boolean; refreshKey: string; className?: string }) {
   const [state, setState] = React.useState<AccountingState | null>(null)
   const [loaded, setLoaded] = React.useState(false)
   const [sending, setSending] = React.useState(false)
@@ -66,7 +67,7 @@ export default function AccountingPayCard({ periodId, approved, refreshKey }: { 
   const who = state?.toWords || ''
 
   return (
-    <section aria-labelledby="acct-h" className="rounded-ui border border-surface-line bg-surface p-4 text-ink">
+    <section aria-labelledby="acct-h" className={cn('rounded-ui border border-surface-line bg-surface p-4 text-ink', className)}>
       <h2 id="acct-h" className="text-ui-base font-semibold text-ink">Approved pay email</h2>
       {approved && state ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">

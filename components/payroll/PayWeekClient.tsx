@@ -7,7 +7,6 @@ import * as React from 'react'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
-import { StatTiles } from '@/components/ui/stat-tiles'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -17,6 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import { formatDateWeekday, formatMoney } from '@/lib/format'
+import { neighbourWeeks, payWeekScreen, plansHeadline, weekHeadline } from '@/lib/payroll-pay-week-view'
+import { DEFAULT_TIMEZONE, ymdInZone } from '@/lib/timezone'
 import type { PayWeek as PayWeekData, PayWeekLine, PayWeekNeed, PayWeekPerson } from '@/lib/payroll-pay-week'
 
 import AccountingPayCard from './AccountingPayCard'
@@ -33,7 +34,10 @@ type PayWeek = PayWeekData & { viewer?: { canApprove: boolean; canEditSchedule: 
 
 const API = '/api/admin/payroll/pay-week'
 
-/** One screen for payroll: Needs you → people → waiting → Approve. All numbers come from the server's single calculation. */
+/**
+ * One screen for payroll: the week in plain words, then ONE state (fix before approving / who gets paid / nothing to pay), then the
+ * one Approve. All numbers come from the server's single calculation; one-time settings sit under "Payroll settings".
+ */
 export default function PayWeekClient() {
   const params = useSearchParams()
   const periodParam = params.get('period')
@@ -151,120 +155,131 @@ export default function PayWeekClient() {
   if (!week) return <div className="flex flex-col gap-3"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-40" /><Skeleton className="h-64" /></div>
 
   const draft = week.state === 'draft'
-  const openNeeds = week.needs.filter((n) => !(n.kind === 'bonus' && later[n.id]))
+  // One reading of the week decides the page: approved / fix before approving / ready / nothing to pay (lib/payroll-pay-week-view.ts).
+  const screenView = payWeekScreen(week, later)
+  const openNeeds = screenView.openNeeds
   // A weekly-minimum question never "waits": it blocks Approve until answered (week.blockedBy).
   const waitingNeeds = openNeeds.filter((n) => n.kind !== 'minimum')
   const missingHours = week.needs.filter((n): n is Extract<PayWeekNeed, { kind: 'hours' }> => n.kind === 'hours')
   const noRateWarnings = week.warnings.filter((w) => w.code === 'clock_no_rate')
   const clockLookWarnings = week.warnings.filter((w) => w.code === 'clock_needs_look')
   const csvHref = `${API}/csv?period=${week.period.id}`
+  // The company's date (never the phone's calendar) tells whether this week's payday has already gone by.
+  const head = weekHeadline(week, ymdInZone(new Date(), week.period.clock?.timeZone || DEFAULT_TIMEZONE))
+  const near = neighbourWeeks(week)
+  const peopleWord = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+  const approveLabel = week.totals.amount > 0 ? `Approve ${formatMoney(week.totals.amount)} for ${peopleWord(week.totals.people)}` : 'Approve this week'
 
   return (
-    <div className="flex flex-col gap-4 pb-32">
-      <PageHeader
-        title="Pay this week"
-        subtitle={`${formatDateWeekday(week.period.weekStart)} – ${formatDateWeekday(week.period.weekEnding)} · Payday ${formatDateWeekday(week.period.payDate)}`}
-        meta={(
-          <>
-            {!draft ? <Badge tone="success" className="mr-2">Approved</Badge> : null}
-            Pay week: {week.schedule.words}
-            {week.viewer?.canEditSchedule ? <> · <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-tap font-semibold text-brand-700 underline underline-offset-2">Change</button></> : null}
-          </>
-        )}
-        actions={(
-          <>
-            <PaySheetButton periodId={week.period.id} draft={draft} />
-            <PayWeekExports periodId={week.period.id} draft={draft} provider={provider} canEditCodes={!!week.viewer?.canEditSchedule} csvHref={csvHref} onHelp={() => setHelp(true)} onProviderChanged={setProvider} />
-          </>
-        )}
-        className="pb-0"
-      />
+    <div className="flex flex-col gap-5 pb-40">
+      <PageHeader title="Payroll" className="pb-0" />
 
-      {/* The numbers the server already computed (one calculation): nothing is re-added here. */}
-      <StatTiles
-        tiles={[
-          { key: 'total', label: draft ? 'Total to pay' : 'Total paid', value: formatMoney(week.totals.amount) },
-          { key: 'people', label: 'People', value: week.totals.people },
-          ...(draft ? [
-            { key: 'waiting', label: 'Waiting', value: week.waiting.length, hint: 'rolls to next week' },
-            { key: 'needs', label: 'Needs you', value: openNeeds.length, tone: openNeeds.length > 0 ? 'warn' as const : 'neutral' as const, href: openNeeds.length > 0 ? '#needs-h' : undefined },
-          ] : []),
-        ]}
-      />
+      {/* The week in plain words, with the weeks either side one tap away. */}
+      <nav aria-label="Pay week" className="flex items-center gap-2">
+        <WeekArrow id={near.prev} dir="prev" />
+        <div className="min-w-0 flex-1 text-center" data-testid="pay-week-headline">
+          <p className="text-ui-lg font-semibold text-ink">{head.range}</p>
+          <p className="text-ui-base text-ink">{head.payday}</p>
+          {head.overdue ? <Badge tone="warning" className="mt-1">Not approved yet</Badge> : null}
+          {!draft ? <Badge tone="success" className="mt-1">Approved</Badge> : null}
+        </div>
+        <WeekArrow id={near.next} dir="next" />
+      </nav>
 
       {done ? (
         <div className="rounded-ui border border-emerald-300 bg-emerald-50 p-4 text-ink" role="status">
-          <p className="text-ui-lg font-semibold">Approved: {formatMoney(done.total)} to {done.people} {done.people === 1 ? 'person' : 'people'}.</p>
+          <p className="text-ui-lg font-semibold">Approved: {formatMoney(done.total)} to {peopleWord(done.people)}.</p>
           {emailing ? <p className="text-ui-base">Emailing statements…</p> : emailed ? <p className="text-ui-base">Statements emailed: {emailed.sent}{emailed.skipped ? ` · not emailed (no address or inactive): ${emailed.skipped}` : ''}{emailed.failed ? ` · failed: ${emailed.failed}` : ''}.</p> : null}
         </div>
       ) : null}
+
+      {screenView.state === 'fix' ? (
+        <section className="look-card rounded-ui border border-amber-400 bg-amber-50 text-ink" aria-labelledby="needs-h" data-testid="pay-week-fix">
+          <div className="px-4 pt-4">
+            <h2 id="needs-h" className="text-ui-lg font-semibold text-ink">{screenView.showApprove ? 'Fix before approving' : 'Needs a fix'}</h2>
+            {screenView.showApprove ? <p className="text-ui-base text-ink">Skipped items wait for next week.</p> : null}
+          </div>
+          <ul className="mt-2 divide-y divide-amber-200">
+            {openNeeds.map((n, i) => (
+              <li key={i} className="px-4 py-4"><Need n={n} onHours={async (userId, hrs) => { try { await post('hours', { periodId: week.period.id, userId, regularHours: hrs }); toast.success('Hours added'); await load() } catch (e) { toast.error((e as Error).message) } }} onBonus={async (id) => { if (bonusBusy) return; setBonusBusy(true); try { await post('bonus', { id, periodId: week.period.id, action: 'approve' }); await load() } catch (e) { toast.error((e as Error).message) } finally { setBonusBusy(false) } }} onLater={(id) => setLater((l) => ({ ...l, [id]: true }))} onReply={async (id, reply) => { try { await post('dispute', { id, action: 'reply', reply }); toast.success('Sent'); await load() } catch (e) { toast.error((e as Error).message) } }} onDisputeFix={(d) => { setFixDispute(d.id); setFixUser(d.userId); setFixAmount(''); setFixDir(null); setFixReason(''); setFixing(true) }} onMinimum={async (userId, met) => { try { await post('minimum', { periodId: week.period.id, userId, met }); await load() } catch (e) { toast.error((e as Error).message) } }} /></li>
+            ))}
+            {week.warnings.map((w, i) => (
+              <li key={`w${i}`} className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-ui-base text-ink">{w.text}</p>
+                {w.href ? <Button asChild variant="secondary" size="sm" className="self-start sm:self-auto"><Link href={w.href}>{w.linkText ?? 'Set the pay rate'}</Link></Button> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {draft && Object.keys(later).length ? <p className="text-ui-sm text-ink">Skipped bonuses wait for next week.</p> : null}
+
+      {week.people.length === 0 ? (
+        <div className="look-card rounded-ui border border-surface-line bg-surface px-4 py-8 text-center" data-testid="pay-week-nothing">
+          <p className="text-ui-lg font-semibold text-ink">{draft ? 'Nothing to pay this week' : 'Nothing was paid this week'}</p>
+          <p className="mx-auto mt-1 max-w-sm text-ui-base text-ink">No job is ready to pay and no hours or bonuses are in.</p>
+        </div>
+      ) : (
+        <section aria-labelledby="pay-h">
+          <h2 id="pay-h" className="sr-only">Who gets paid</h2>
+          <Tabs defaultValue="people">
+            <TabsList>
+              <TabsTrigger value="people">By person</TabsTrigger>
+              <TabsTrigger value="jobs">By job</TabsTrigger>
+            </TabsList>
+            <TabsContent value="people" className="pt-3">
+              <div className="look-card rounded-ui border border-surface-line bg-surface">
+                {week.people.map((p) => <Person key={p.userId} p={p} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
+                {!draft ? (
+                  <div className="flex items-center justify-between gap-3 border-t-2 border-surface-line px-4 py-3">
+                    <span className="font-semibold text-ink">Total paid</span>
+                    <span className="text-ui-lg font-bold tabular-nums text-ink">{formatMoney(week.totals.amount)}</span>
+                  </div>
+                ) : null}
+              </div>
+            </TabsContent>
+            <TabsContent value="jobs" className="pt-3">
+              {week.jobs.length === 0 ? <EmptyState title="No jobs this week" body="Everything this week is hours, bonuses or fixes." /> : (
+                <div className="look-card rounded-ui border border-surface-line bg-surface">
+                  {week.jobs.map((j) => (
+                    <div key={j.jobId} className="border-b border-surface-line p-4 last:border-b-0">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <Link href={`/ops/jobs/${j.jobId}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-2">Job {j.jobNumber}</Link>
+                        <span className="tabular-nums font-semibold text-ink">{formatMoney(j.total)}</span>
+                      </div>
+                      <p className="break-words text-ui-sm text-ink-muted">{[j.customer, streetOf(j.address)].filter(Boolean).join(' · ')}{j.customer || j.address ? ' · ' : ''}sale amount (before tax) {formatMoney(j.commissionBase)}</p>
+                      {draft ? <button type="button" onClick={() => setSplitJob(j.jobId)} className="min-h-tap text-ui-base font-semibold text-brand-700 underline underline-offset-2">Change who gets what</button> : null}
+                      <ul className="mt-2 flex flex-col gap-1">
+                        {j.paid.map((x, i) => (
+                          <li key={i} className="flex justify-between gap-3 text-ui-base">
+                            <span className="min-w-0 text-ink">{x.name} <span className="text-ink-muted">· {x.roleLabel}</span><span className="block text-ui-sm text-ink-muted">{x.math}</span></span>
+                            <span className="shrink-0 tabular-nums text-ink">{formatMoney(x.amount)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </section>
+      )}
 
       {!draft ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" loading={emailing} onClick={() => sendEmails(week.period.id)}>Email statements{emailed ? ' again' : ''}</Button>
         </div>
       ) : null}
-
-      {draft ? <PayPreviewCard periodId={week.period.id} people={week.people} refreshKey={`${week.state}:${week.totals.amount}`} /> : null}
-      <AccountingPayCard periodId={week.period.id} approved={!draft} refreshKey={week.state} />
-
-      {draft && (openNeeds.length > 0 || week.warnings.length > 0) ? (
-        <section className="rounded-ui border border-amber-400 bg-amber-50" aria-labelledby="needs-h">
-          <h2 id="needs-h" className="px-4 pt-3 text-ui-lg font-semibold text-ink">{openNeeds.length ? `Needs you (${openNeeds.length})` : 'Check these'}</h2>
-          <ul className="divide-y divide-amber-200">
-            {openNeeds.map((n, i) => (
-              <li key={i} className="px-4 py-3"><Need n={n} onHours={async (userId, hrs) => { try { await post('hours', { periodId: week.period.id, userId, regularHours: hrs }); toast.success('Hours added'); await load() } catch (e) { toast.error((e as Error).message) } }} onBonus={async (id) => { if (bonusBusy) return; setBonusBusy(true); try { await post('bonus', { id, periodId: week.period.id, action: 'approve' }); await load() } catch (e) { toast.error((e as Error).message) } finally { setBonusBusy(false) } }} onLater={(id) => setLater((l) => ({ ...l, [id]: true }))} onReply={async (id, reply) => { try { await post('dispute', { id, action: 'reply', reply }); toast.success('Sent'); await load() } catch (e) { toast.error((e as Error).message) } }} onDisputeFix={(d) => { setFixDispute(d.id); setFixUser(d.userId); setFixAmount(''); setFixDir(null); setFixReason(''); setFixing(true) }} onMinimum={async (userId, met) => { try { await post('minimum', { periodId: week.period.id, userId, met }); await load() } catch (e) { toast.error((e as Error).message) } }} /></li>
-            ))}
-            {week.warnings.map((w, i) => (
-              <li key={`w${i}`} className="px-4 py-3 text-ui-base text-ink">{w.text}{w.href ? <> <Link href={w.href} className="font-semibold text-brand-700 underline">{w.linkText ?? 'Set the pay rate'}</Link></> : null}</li>
-            ))}
-          </ul>
-          {Object.keys(later).length ? <p className="px-4 pb-3 text-ui-sm text-ink-muted">Skipped bonuses wait for next week.</p> : null}
-        </section>
-      ) : null}
-
-      <Tabs defaultValue="people">
-        <TabsList>
-          <TabsTrigger value="people">By person ({week.totals.people})</TabsTrigger>
-          <TabsTrigger value="jobs">By job ({week.jobs.length})</TabsTrigger>
-        </TabsList>
-        <TabsContent value="people" className="pt-3">
-          {week.people.length === 0 ? <EmptyState title="Nothing to pay this week" body="No job is ready to pay and no hours or bonuses are in." /> : (
-            <div className="rounded-ui border border-surface-line bg-surface">
-              {week.people.map((p) => <Person key={p.userId} p={p} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
-            </div>
-          )}
-        </TabsContent>
-        <TabsContent value="jobs" className="pt-3">
-          {week.jobs.length === 0 ? <EmptyState title="No jobs in this week" /> : (
-            <div className="rounded-ui border border-surface-line bg-surface">
-              {week.jobs.map((j) => (
-                <div key={j.jobId} className="border-b border-surface-line p-4 last:border-b-0">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <Link href={`/ops/jobs/${j.jobId}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-2">Job {j.jobNumber}</Link>
-                    <span className="tabular-nums font-semibold text-ink">{formatMoney(j.total)}</span>
-                  </div>
-                  <p className="break-words text-ui-sm text-ink-muted">{[j.customer, streetOf(j.address)].filter(Boolean).join(' · ')}{j.customer || j.address ? ' · ' : ''}sale amount (before tax) {formatMoney(j.commissionBase)}</p>
-                  {draft ? <button type="button" onClick={() => setSplitJob(j.jobId)} className="min-h-tap text-ui-base font-semibold text-brand-700 underline underline-offset-2">Change who gets what</button> : null}
-                  <ul className="mt-2 flex flex-col gap-1">
-                    {j.paid.map((x, i) => (
-                      <li key={i} className="flex justify-between gap-3 text-ui-base">
-                        <span className="min-w-0 text-ink">{x.name} <span className="text-ink-muted">· {x.roleLabel}</span><span className="block text-ui-sm text-ink-muted">{x.math}</span></span>
-                        <span className="shrink-0 tabular-nums text-ink">{formatMoney(x.amount)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
+      {/* An approved week shows where the approved-pay email stands (sent / resend); an open week keeps it under Payroll settings. */}
+      {!draft ? <AccountingPayCard periodId={week.period.id} approved refreshKey={week.state} /> : null}
 
       {draft && week.waiting.length > 0 ? (
         <section aria-labelledby="wait-h">
-          <h2 id="wait-h" className="mb-2 text-ui-lg font-semibold text-ink">Waiting — rolls to next week</h2>
-          <div className="rounded-ui border border-surface-line bg-surface">
+          <h2 id="wait-h" className="text-ui-lg font-semibold text-ink">Not ready yet</h2>
+          <p className="mb-2 text-ui-base text-ink">These jobs pay in the week they are ready.</p>
+          <div className="look-card rounded-ui border border-surface-line bg-surface">
             {week.waiting.map((w) => (
               <div key={w.jobId} className="flex items-start justify-between gap-3 border-b border-surface-line p-4 last:border-b-0">
                 <div className="min-w-0">
@@ -283,7 +298,7 @@ export default function PayWeekClient() {
       {week.nextWeek && week.nextWeek.fixes.length > 0 ? (
         <section aria-labelledby="nextfix-h">
           <h2 id="nextfix-h" className="mb-2 text-ui-lg font-semibold text-ink">Fixes on next week&apos;s check ({formatDateWeekday(week.nextWeek.payDate)})</h2>
-          <div className="rounded-ui border border-surface-line bg-surface">
+          <div className="look-card rounded-ui border border-surface-line bg-surface">
             {week.nextWeek.fixes.map((f) => (
               <div key={f.id} className="flex items-start justify-between gap-3 border-b border-surface-line p-4 last:border-b-0">
                 <div className="min-w-0"><p className="font-semibold text-ink">{f.name}</p><p className="text-ui-base text-ink-muted">{f.reason}</p></div>
@@ -294,34 +309,49 @@ export default function PayWeekClient() {
         </section>
       ) : null}
 
+      {draft ? <PayPreviewCard periodId={week.period.id} people={week.people} refreshKey={`${week.state}:${week.totals.amount}`} /> : null}
+
       <AdvancesSection advances={week.advances ?? []} directory={week.directory} canEdit={!!week.viewer?.canApprove} draft={draft} onChanged={load} />
 
+      {/* Secondary tools, together and below the work: pay sheets, exports, a one-off fix. */}
       <div>
-        <Button variant="secondary" onClick={() => { setFixAmount(''); setFixDir(null); setFixing(true) }}>Fix a mistake</Button>
-        {!draft ? <p className="mt-1 text-ui-sm text-ink-muted">This week is paid and stays as it is. A fix goes on next week&apos;s check.</p> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => { setFixAmount(''); setFixDir(null); setFixing(true) }}>Fix a mistake</Button>
+          <PaySheetButton periodId={week.period.id} draft={draft} />
+          <PayWeekExports periodId={week.period.id} draft={draft} provider={provider} canEditCodes={!!week.viewer?.canEditSchedule} csvHref={csvHref} onHelp={() => setHelp(true)} onProviderChanged={setProvider} />
+        </div>
+        {!draft ? <p className="mt-1 text-ui-sm text-ink">This week is approved and stays as it is. A fix goes on next week&apos;s check.</p> : null}
       </div>
 
-      {week.earlier.length > 0 ? (
-        <section aria-labelledby="earlier-h">
-          <h2 id="earlier-h" className="mb-2 text-ui-lg font-semibold text-ink">Earlier weeks</h2>
-          <ul className="flex flex-wrap gap-2">
-            {week.earlier.map((e) => (
-              <li key={e.id}><Link href={`/admin/payroll?period=${e.id}`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line bg-surface px-3 text-ui-sm text-ink">{formatDateWeekday(e.weekEnding)} · {e.status === 'open' ? 'open' : e.status}</Link></li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {/* One-time settings: out of the way, one tap to open. */}
+      <details className="group rounded-ui border border-surface-line bg-surface" data-testid="payroll-settings">
+        <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 text-ui-base font-semibold text-ink">
+          Payroll settings
+          <span aria-hidden className="text-ink transition-transform group-open:rotate-90">›</span>
+        </summary>
+        <div className="flex flex-col gap-3 border-t border-surface-line p-4">
+          <div>
+            <p className="text-ui-sm font-semibold text-ink">Pay week</p>
+            <p className="text-ui-base text-ink">
+              {week.schedule.words}
+              {week.viewer?.canEditSchedule ? <> · <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-tap font-semibold text-brand-700 underline underline-offset-2">Change</button></> : null}
+            </p>
+          </div>
+          {draft ? <AccountingPayCard periodId={week.period.id} approved={false} refreshKey={week.state} className="border-0 p-0" /> : null}
+        </div>
+      </details>
 
-      {draft ? (
+      {screenView.showApprove ? (
         <BottomBar nav inlineAt="never">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
             {week.viewer?.canApprove ? (
-              <Button size="md" className="min-h-[3.5rem] w-full text-ui-lg" disabled={!week.canApprove} onClick={() => setConfirming(true)}>Approve {formatMoney(week.totals.amount)}</Button>
+              <Button size="md" className="min-h-[3.5rem] w-full text-ui-lg" disabled={!week.canApprove} onClick={() => setConfirming(true)}>{approveLabel}</Button>
             ) : (
-              <p className="flex min-h-[3.5rem] w-full items-center justify-center rounded-ui border border-surface-line bg-surface-subtle px-3 text-center text-ui-lg font-semibold text-ink">{formatMoney(week.totals.amount)} · an owner approves</p>
+              <p className="flex min-h-[3.5rem] w-full items-center justify-center rounded-ui border border-surface-line bg-surface-subtle px-3 text-center text-ui-lg font-semibold text-ink">{formatMoney(week.totals.amount)} for {peopleWord(week.totals.people)} · an owner approves</p>
             )}
             {week.blockedBy ? <p className="text-center text-ui-base font-semibold text-ink" role="status">{week.blockedBy.text}</p> : null}
-            <p className="text-center text-ui-sm text-ink-muted">{waitingNeeds.length ? `${waitingNeeds.length} item${waitingNeeds.length > 1 ? 's' : ''} above not done — they wait for next week. ` : ''}{week.totals.people} {week.totals.people === 1 ? 'person' : 'people'} · payday {formatDateWeekday(week.period.payDate)}</p>
+            {waitingNeeds.length ? <p className="text-center text-ui-sm text-ink">{waitingNeeds.length} item{waitingNeeds.length > 1 ? 's' : ''} above not done — {waitingNeeds.length > 1 ? 'they wait' : 'it waits'} for next week.</p> : null}
+            {week.totals.amount <= 0 && week.canApprove ? <p className="text-center text-ui-sm text-ink">No money goes out. Approving records the week.</p> : null}
           </div>
         </BottomBar>
       ) : null}
@@ -404,6 +434,14 @@ export default function PayWeekClient() {
   )
 }
 
+/** ‹ › to the week before / after; an empty square keeps the headline centred when there is none. */
+function WeekArrow({ id, dir }: { id: string | null; dir: 'prev' | 'next' }) {
+  const label = dir === 'prev' ? 'Previous week' : 'Next week'
+  const box = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-ui-xl'
+  if (!id) return <span aria-hidden className={box} />
+  return <Link href={`/admin/payroll?period=${id}`} aria-label={label} className={cn(box, 'border border-surface-line bg-surface font-semibold text-ink')}>{dir === 'prev' ? '‹' : '›'}</Link>
+}
+
 function Person({ p, open, toggle, onChange, onRemove }: { p: PayWeekPerson; open: boolean; toggle: () => void; onChange?: (p: PayWeekPerson, l: PayWeekLine) => void; onRemove?: (id: string) => void }) {
   return (
     <div className="border-b border-surface-line last:border-b-0">
@@ -480,11 +518,14 @@ function Need({ n, onHours, onBonus, onLater, onReply, onDisputeFix, onMinimum }
     )
   }
   if (n.kind === 'plans') {
+    const h = plansHeadline(n)
     return (
-      <div>
-        <p className="font-semibold text-ink">{n.text}</p>
-        <p className="text-ui-base text-ink-muted">{n.names.join(', ')}</p>
-        <Button asChild variant="secondary" size="sm" className="mt-2"><Link href={n.href}>Choose a plan</Link></Button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="font-semibold text-ink">{h.text}</p>
+          {h.names.length ? <p className="text-ui-base text-ink">{h.names.join(', ')}</p> : null}
+        </div>
+        <Button asChild variant="secondary" size="sm" className="self-start sm:self-auto"><Link href={n.href}>Choose a plan</Link></Button>
       </div>
     )
   }

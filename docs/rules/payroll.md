@@ -92,3 +92,8 @@ Pay-plan rule `comp_plans.recurring_commission` = `{ mode: 'percent' | 'flat_per
 - The rollback is not exact once adjustment rows exist: they are kept (balances include them) and the old source rule returns NOT VALID.
 - Prize dollars (cost per prize, monthly budget) live in `sisu_prize_costs` (no signed-in access) and reach only `reports:financials` holders. The budget informs; it never blocks a request.
 - Photos, stock limit, adjustments and dollars need migration `202612230100` (rollback in `supabase/rollbacks/`); the store works without it.
+
+## Pay this week screen layout (2026-12-23, Nathan: "complex and not user friendly")
+- Top line in plain words: "Pay week Dec 10–16" + "Payday Fri Dec 18", ‹ › to the weeks either side (from the server's `earlier` list). An open week whose payday has gone by (company date, `ymdInZone`) says "Payday was …" + "Not approved yet". The page opens on the last CLOSED week (`lastCutoffAtOrBefore`), so on a Wednesday before the cutoff it shows last week; that is by design, not a date bug.
+- ONE state, read by `payWeekScreen` (`lib/payroll-pay-week-view.ts`, pure): fix list ("Fix before approving", or "Needs a fix" when there is nothing to approve) / who gets paid / "Nothing to pay this week". Approve shows only when the server's `canApprove` or `blockedBy` says so: no $0 tiles, no disabled $0.00 button. Open items never block Approve (they wait for next week, as before); only `blockedBy` does.
+- No stat tiles (they repeated the list and the Approve button). Pay sheets, exports and Fix a mistake sit together below the work; pay week + "Approved pay email" recipients are under the folded "Payroll settings" (an approved week still shows the email's sent/resend status inline).
