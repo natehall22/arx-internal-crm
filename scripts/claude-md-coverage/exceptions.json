@@ -195,5 +195,13 @@
   {
     "old": "The 3-email allow-list is deleted (`lib/ai/chat-access.ts`).",
     "reason": "In-CRM AI assistant chat retired 2026-12-22 (owner decision: AI is used from each person's own app); the chat-only wording was removed from docs/rules."
+  },
+  {
+    "old": "- **Phase 2 not built (decided):** the owner setting \"Let people approve notes and contact logs from the AI chat\" (MCP elicitation) — our stateless JSON endpoint cannot send the server-to-client request elicitation needs",
+    "reason": "Retired 2026-12-23 (owner decision, Nathan): approving in the AI chat is now built with MCP 2026-07-28 multi round-trip requests, which work on the stateless JSON endpoint; see docs/rules/ai-connector.md 'Approve in the AI chat'."
+  },
+  {
+    "old": "revisit with streaming.",
+    "reason": "Retired 2026-12-23 (owner decision, Nathan): approving in the AI chat is now built with MCP 2026-07-28 multi round-trip requests, which work on the stateless JSON endpoint; see docs/rules/ai-connector.md 'Approve in the AI chat'."
   }
 ]

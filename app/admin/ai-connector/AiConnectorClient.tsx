@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
+import { Checkbox } from '@/components/ui/checkbox'
 
 type Data = {
   enabled: boolean
@@ -13,6 +14,8 @@ type Data = {
   writesEnabled: boolean
   builtinRedirectUris: string[]
   extraRedirectUris: string[]
+  chatApproveTools: string[]
+  chatApproveChoices: Array<{ tool: string; label: string }>
   changes: Array<{ id: string; when: string; person: string; tool: string; summary: string; links: Array<{ label: string; path: string }>; failed: boolean; stuck: boolean; saving: boolean }>
   connections: Array<{ id: string; userId: string; person: string; app: string; canWrite: boolean; connectedAt: string; lastUsedAt: string | null }>
   audit: Array<{ id: number; when: string; person: string | null; tool: string; result: string; records: number; detail: string | null }>
@@ -67,6 +70,16 @@ export default function AiConnectorClient() {
     void load()
   }
 
+  async function saveChatTools(next: string[]) {
+    setBusy('chat')
+    const res = await fetch('/api/admin/ai-connector', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatApproveTools: next }) }).catch(() => null)
+    setBusy(null)
+    const j = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {}
+    if (!res || !res.ok) return toast.error(j.error || 'Could not save')
+    toast.success('Saved')
+    void load()
+  }
+
   async function saveExtra() {
     setBusy('extra')
     const uris = extra.split('\n').map((s) => s.trim()).filter(Boolean)
@@ -104,6 +117,34 @@ export default function AiConnectorClient() {
           <Link href="/admin/s/company#features" className="ml-4 mt-3 inline-flex min-h-tap items-center text-ui-sm text-ink underline">
             All feature switches
           </Link>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Approve in the AI chat</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-ui-base text-ink">
+            For these changes, a person's AI app (Claude, where it supports it) can ask them to approve right in the chat, so they don't have to open the CRM. The person still decides; the AI cannot approve. Anything that moves money, changes contract terms or messages a customer always opens the sign-in page instead.
+          </p>
+          <ul className="mt-3 grid gap-1 sm:grid-cols-2">
+            {data.chatApproveChoices.map((c) => {
+              const on = data.chatApproveTools.includes(c.tool)
+              return (
+                <li key={c.tool}>
+                  <label className="flex min-h-tap cursor-pointer items-center gap-3 text-ui-base text-ink">
+                    <Checkbox
+                      checked={on}
+                      disabled={busy === 'chat'}
+                      onChange={() => void saveChatTools(on ? data.chatApproveTools.filter((t) => t !== c.tool) : [...data.chatApproveTools, c.tool])}
+                    />
+                    {c.label}
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
         </CardContent>
       </Card>
 

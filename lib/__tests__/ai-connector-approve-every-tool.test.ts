@@ -6,7 +6,7 @@
  * person-side door (`approveAiChange`, the one the review page and its API call), never a lookup passed in by the test.
  */
 import { ATTACKER_ID, BRAVO_ROW_ID, ORG_B, companyTables, createWorld, tablesInCode, type World } from '@/lib/test-helpers/breakin-harness'
-import { approveAiChange } from '@/lib/ai-connector/changes-review'
+import { approveAiChange, decideBatch, listPendingChanges } from '@/lib/ai-connector/changes-review'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { MCP_TOOLS, changeToolByName } from '@/lib/ai-connector/tools'
 import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
@@ -24,6 +24,8 @@ function build(role: string) {
   world = createWorld(tables, orgTables, role)
   const t = world.db.tables as Record<string, Row[]>
   for (const r of t.pricebooks ?? []) if (r.org_id === ORG_B) Object.assign(r, { name: 'Default Pricebook', is_default: true, retired_at: null })
+  // Only the changes each test makes (the harness seeds one row per company table).
+  t.ai_changes = []
   t.ai_oauth_grants = [...(t.ai_oauth_grants ?? []).filter((g) => g.id !== 'g-b'), { id: 'g-b', org_id: ORG_B, user_id: ATTACKER_ID, revoked_at: null }]
   const profile = t.users.find((u) => u.id === ATTACKER_ID) as never
   const base = { admin: world.db.client as never, profile, userId: ATTACKER_ID, orgId: ORG_B, writesAllowed: true, rate: async () => ({ ok: true as const }) }
@@ -98,5 +100,52 @@ describe("Evan's case: an admin prepares and approves add_price_book_item", () =
     t.ai_changes = [{ id, org_id: ORG_B, user_id: ATTACKER_ID, grant_id: 'g-b', client_id: null, tool: tool.name, args, args_hash: hashArgs(args), preview: { title: 'x', lines: [], links: [], recordIds: [] }, preview_hash: 'x', status: 'pending', expires_at: new Date(T0 + 30 * 60_000).toISOString(), confirmed_at: null, attempts: 0, result: null, error: null }]
     expect(await reason(approveAiChange(me, id))).not.toBe('ok')
     expect((t.pricebook_items ?? []).filter((r) => r.name === 'Slab grade')).toHaveLength(0)
+  })
+})
+
+describe('approve several together (batch)', () => {
+  const pend = (t: Record<string, Row[]>, id: string, tool: string, args: Record<string, unknown>, user = ATTACKER_ID) => {
+    t.ai_changes = [...(t.ai_changes ?? []), { id, org_id: ORG_B, user_id: user, grant_id: 'g-b', client_id: null, tool, args, args_hash: hashArgs(args), preview: { title: 'x', lines: [], links: [], recordIds: [] }, preview_hash: 'x', status: 'pending', expires_at: new Date(T0 + 30 * 60_000).toISOString(), created_at: new Date(T0).toISOString(), confirmed_at: null, attempts: 0, result: null, error: null }]
+  }
+  it('each low-risk item goes through the one engine; money items are left for their own page; another person\'s id is refused', async () => {
+    const { t, ai, me } = build('admin')
+    const tool = changeToolByName('add_price_book_item')!
+    const ids: string[] = []
+    for (const [n, name] of ['Slab grade', 'Pad', 'Curb cut'].entries()) {
+      const out = await tool.run(ai, tool.schema.parse({ name, price: 100 + n }) as never)
+      const fake = (out.data as { change_id: string }).change_id
+      const id = `3d8958e4-16a6-41e3-865c-6040b9b5030${n}`
+      Object.assign((t.ai_changes ?? []).find((r) => r.id === fake)!, { id, created_at: new Date(T0 + n).toISOString() })
+      ids.push(id)
+    }
+    const money = '4d8958e4-16a6-41e3-865c-6040b9b503a6'
+    pend(t, money, 'draft_invoice', { customer_id: 'x' })
+    const notMine = '5d8958e4-16a6-41e3-865c-6040b9b503a6'
+    pend(t, notMine, 'add_price_book_item', { name: 'Theirs', price: 1 }, 'someone-else')
+
+    const listed = await listPendingChanges(me)
+    expect(listed.map((x) => [x.tool, x.batchable])).toEqual([['add_price_book_item', true], ['add_price_book_item', true], ['add_price_book_item', true], ['draft_invoice', false]])
+    expect(listed[0].summary).toMatch(/^Add "Slab grade" — \$100\.00 per .+ to Default Pricebook$/)
+
+    const res = await decideBatch(me, [...ids, money, notMine, ids[0]], 'approve')
+    expect(res.filter((r) => r.status === 'saved')).toHaveLength(3)
+    expect(res.find((r) => r.id === money)).toMatchObject({ ok: false, status: 'one_at_a_time' })
+    expect(res.find((r) => r.id === notMine)).toMatchObject({ ok: false, status: 'refused' })
+    expect((t.pricebook_items ?? []).filter((r) => ['Slab grade', 'Pad', 'Curb cut'].includes(String(r.name)))).toHaveLength(3)
+    expect((t.ai_changes ?? []).find((r) => r.id === money)?.status).toBe('pending')
+    expect((t.ai_changes ?? []).find((r) => r.id === notMine)?.status).toBe('pending')
+    expect((t.ai_audit_log ?? []).filter((a) => a.tool === 'change.add_price_book_item')).toHaveLength(3)
+
+    // Sent again (double tap): nothing new is written.
+    await decideBatch(me, ids, 'approve')
+    expect((t.pricebook_items ?? []).filter((r) => ['Slab grade', 'Pad', 'Curb cut'].includes(String(r.name)))).toHaveLength(3)
+  })
+  it('decline several: nothing written, each closed', async () => {
+    const { t, me } = build('admin')
+    pend(t, '6d8958e4-16a6-41e3-865c-6040b9b503a6', 'add_note', { customer_id: 'x', text: 'y' })
+    pend(t, '7d8958e4-16a6-41e3-865c-6040b9b503a6', 'add_price_book_item', { name: 'Z', price: 1 })
+    const res = await decideBatch(me, ['6d8958e4-16a6-41e3-865c-6040b9b503a6', '7d8958e4-16a6-41e3-865c-6040b9b503a6'], 'decline')
+    expect(res.every((r) => r.ok && r.status === 'declined')).toBe(true)
+    expect((t.ai_changes ?? []).every((r) => r.status === 'declined')).toBe(true)
   })
 })

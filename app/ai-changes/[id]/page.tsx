@@ -1,7 +1,9 @@
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
 import { CHANGE_TTL_MINUTES } from '@/lib/ai-connector/config'
-import { loadAiChange, personContext } from '@/lib/ai-connector/changes-review'
+import { listPendingChanges, loadAiChange, personContext } from '@/lib/ai-connector/changes-review'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { formatTimeInTimezone } from '@/lib/timezone'
 import { ToolError } from '@/lib/ai-connector/tools/types'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -20,10 +22,13 @@ export default async function AiChangePage({ params }: { params: { id: string } 
   } catch (e) {
     if (!(e instanceof ToolError)) throw e
   }
+  // The approve-by time on the company's clock, and the person's other low-risk changes that can be approved together.
+  const [zone, pending] = view ? await Promise.all([loadOrgTimeZone(ctx.admin, ctx.orgId), listPendingChanges(ctx).catch(() => [])]) : ['', []]
+  const othersWaiting = pending.filter((p) => p.batchable && p.id !== view?.row.id).length
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <main className="mx-auto max-w-xl px-4 py-6 text-ink">
+      <main className="mx-auto max-w-xl px-4 py-4 text-ink sm:py-6">
         {!view ? (
           <>
             <h1 className="text-2xl font-bold">Change not found</h1>
@@ -36,6 +41,10 @@ export default async function AiChangePage({ params }: { params: { id: string } 
             personName={profile.full_name ?? null}
             ttlMinutes={CHANGE_TTL_MINUTES}
             title={view.row.preview.title}
+            summary={view.row.preview.summary ?? null}
+            expiresAt={view.row.expires_at}
+            expiresLabel={formatTimeInTimezone(view.row.expires_at, zone)}
+            othersWaiting={othersWaiting}
             lines={view.row.preview.lines}
             links={view.row.preview.links}
             warnings={view.row.preview.warnings ?? []}

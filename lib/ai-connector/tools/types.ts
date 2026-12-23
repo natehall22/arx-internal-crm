@@ -60,6 +60,8 @@ export const ID = /^[0-9a-fA-F-]{36}$/
 /** What a person is shown before a change, and what the owner screen shows afterwards. Deterministic: no clock, no randomness. */
 export type ChangePreview = {
   title: string
+  /** Optional one-line plain summary shown big on the review page and in the chat form ("Add "Slab grade" — $400.00 per lot to Default Pricebook"). Hashed when present. */
+  summary?: string
   /** label/value rows; values are raw text (fenced for the AI at the edge, shown as plain text on screens) */
   lines: Array<{ label: string; value: string }>
   /** in-app pages (relative paths) for the records this touches */

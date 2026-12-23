@@ -41,7 +41,8 @@ const COLS = 'id, user_id, grant_id, client_id, tool, args, args_hash, preview, 
 
 /** Same text, same hash: the preview is hashed so approval can tell whether the world changed under it. */
 export function previewHash(p: ChangePreview): string {
-  return hashArgs({ t: p.title, l: p.lines, k: p.links, r: p.recordIds, w: p.warnings ?? [] })
+  // `s` only when a summary exists, so previews without one keep the hash they always had.
+  return hashArgs({ t: p.title, l: p.lines, k: p.links, r: p.recordIds, w: p.warnings ?? [], ...(p.summary ? { s: p.summary } : {}) })
 }
 
 const nowOf = (ctx: ToolContext) => ctx.now ?? Date.now()
@@ -57,6 +58,7 @@ export function assertWritesAllowed(ctx: ToolContext): void {
 function previewForAi(p: ChangePreview) {
   return {
     title: p.title,
+    ...(p.summary ? { summary: wrapUntrusted(p.summary, 300) } : {}),
     changes: p.lines.map((l) => ({ label: l.label, value: wrapUntrusted(l.value, 600) })),
     ...(p.warnings && p.warnings.length ? { warnings: p.warnings.map((w) => wrapUntrusted(w, 300)) } : {}),
   }
@@ -107,7 +109,7 @@ export async function proposeChange<A>(tool: McpTool & { write: WriteSpec<A> }, 
       review_link: `${ctx.origin ?? ''}${REVIEW_PATH(id)}`,
       preview: previewForAi(preview),
       expires_in_seconds: CHANGE_TTL_SECONDS,
-      next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
+      next_step: `Nothing has been saved and you cannot save it. Tell the person in plain words what you prepared. ${APPROVE_LINK_INSTRUCTION} On that page they check the exact change and tap Approve or Decline. If you prepared several changes, they can also approve them together at ${ctx.origin ?? ''}/ai-changes. You can call confirm_change with change_id to see whether they did. Do not ask them to paste anything back, and do not retry.`,
     },
     // The change id leads, so the proposal's audit row links to its outcome rows (`change.<tool>` / `change.declined` /
     // `change.refused`, detail = this id). None of those later = it expired unapproved (groundwork for The Gopher).
@@ -153,7 +155,9 @@ export async function checkChange(ctx: ToolContext, changeId: string): Promise<T
 
 export type ChangeLookup = (name: string) => (McpTool & { write?: WriteSpec<never> }) | undefined
 
-type Approver = { ctx: ToolContext; lookup: ChangeLookup }
+/** Where the person said yes: the review page (signed-in browser) or their AI chat (elicitation form, low-risk changes only). */
+export type ApproveVia = 'page' | 'chat'
+type Approver = { ctx: ToolContext; lookup: ChangeLookup; via: ApproveVia }
 
 async function grantLive(ctx: ToolContext, grantId: string | null): Promise<boolean> {
   if (!grantId) return false
@@ -161,7 +165,7 @@ async function grantLive(ctx: ToolContext, grantId: string | null): Promise<bool
   return !!data && !(data as { revoked_at: string | null }).revoked_at
 }
 
-async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<string> {
+export async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<string> {
   if (!clientId) return 'an AI app'
   const { data } = await ctx.admin.from('ai_oauth_clients').select('client_name').eq('client_id', clientId).maybeSingle()
   // The app chose this name when it registered: treat it as untrusted text.
@@ -170,9 +174,9 @@ async function clientNameOf(ctx: ToolContext, clientId: string | null): Promise<
 }
 
 /** The person's own decision. `ctx` is built from THEIR session (never from an AI connection). */
-export async function approveChange(ctx: ToolContext, changeId: string, lookup: ChangeLookup): Promise<ToolResult> {
+export async function approveChange(ctx: ToolContext, changeId: string, lookup: ChangeLookup, opts: { via?: ApproveVia } = {}): Promise<ToolResult> {
   try {
-    return await approveInner({ ctx, lookup }, changeId)
+    return await approveInner({ ctx, lookup, via: opts.via ?? 'page' }, changeId)
   } catch (e) {
     if (e instanceof ToolError) {
       await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: null, tool: 'change.refused', result: e.code === 'denied' || e.code === 'not_found' ? 'denied' : 'error', detail: `${changeId}:${e.reason ?? e.code}` }).catch(() => undefined)
@@ -190,7 +194,7 @@ async function loadMine(ctx: ToolContext, changeId: string): Promise<ChangeRow> 
   return row
 }
 
-async function approveInner({ ctx, lookup }: Approver, changeId: string): Promise<ToolResult> {
+async function approveInner({ ctx, lookup, via }: Approver, changeId: string): Promise<ToolResult> {
   assertWritesAllowed(ctx)
   const row = await loadMine(ctx, changeId)
 
@@ -273,10 +277,11 @@ async function approveInner({ ctx, lookup }: Approver, changeId: string): Promis
     console.error('[ai-connector] change failed', row.tool, e)
     throw new ToolError('unavailable', 'Not saved. Something went wrong; check the record and ask again if needed.', 'apply_failed')
   }
-  const done = await setStatus(ctx, row.id, 'applying', { status: 'applied', result: outcome, record_ids: outcome.recordIds.slice(0, 50), finished_at: new Date(nowOf(ctx)).toISOString() })
+  // `approved_via` records where the person said yes ('chat' = in their AI app's form; 'page' = the review page).
+  const done = await setStatus(ctx, row.id, 'applying', { status: 'applied', result: { ...outcome, approved_via: via }, record_ids: outcome.recordIds.slice(0, 50), finished_at: new Date(nowOf(ctx)).toISOString() })
   if (!done) console.error('[ai-connector] change saved but its row could not be closed', row.id)
   // A permanent line in the audit log that names the change and the person who approved it.
-  await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: row.client_id, tool: `change.${row.tool}`, recordIds: outcome.recordIds, result: 'ok', detail: row.id })
+  await writeAudit(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: row.client_id, tool: `change.${row.tool}`, recordIds: outcome.recordIds, result: 'ok', detail: via === 'chat' ? `${row.id}:chat` : row.id })
   return { data: { status: 'saved', summary: outcome.summary, records: outcome.links }, recordIds: outcome.recordIds }
 }
 
