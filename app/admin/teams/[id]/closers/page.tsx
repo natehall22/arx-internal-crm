@@ -3,7 +3,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import Nav from '@/components/Nav'
 import BackLink from '@/components/BackLink'
-import { createClientBrowser } from '@/lib/supabase/client'
 import type { Team, User, TeamCloserQueue } from '@/lib/types/database'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -30,8 +29,6 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
   }, [teamId])
 
   const loadData = async () => {
-    const supabase = createClientBrowser()
-
     // Use API to load team (bypasses RLS issues)
     try {
       const response = await fetch(`/api/admin/data?resource=teams`)
@@ -58,7 +55,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       }
       
       setTeam(team)
-      await loadQueueData(supabase, teamId)
+      await loadQueueData(teamId)
     } catch (e) {
       console.error('Closer queue - Failed to load team:', e)
       setError('Failed to load team')
@@ -66,7 +63,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
     }
   }
   
-  const loadQueueData = async (_supabase: any, teamIdToLoad: string) => {
+  const loadQueueData = async (teamIdToLoad: string) => {
     try {
       console.log('Closer queue - Loading queue data for team:', teamIdToLoad)
       
@@ -75,6 +72,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       
       if (!queueResponse.ok) {
         console.error('Closer queue - Failed to fetch queue:', queueResponse.status)
+        setError('Could not load this queue. Refresh to try again.')
         setLoading(false)
         return
       }
@@ -163,20 +161,22 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
     if (draggedIndex === null) return
     setDraggedIndex(null)
 
-    // Save new priorities
+    // Save new priorities through the queue route (team admins; this company's queue rows only).
     setSaving(true)
-    const supabase = createClientBrowser()
-
+    let failed = false
     for (let i = 0; i < closers.length; i++) {
       const closer = closers[i]
       if (closer.queue && closer.queue.priority !== i) {
-        await supabase
-          .from('team_closer_queue')
-          .update({ priority: i })
-          .eq('id', closer.queue.id)
+        const res = await fetch('/api/admin/team-closer-queue', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: closer.queue.id, priority: i }),
+        }).catch(() => null)
+        if (!res || !res.ok) failed = true
       }
     }
-
+    if (failed) setError('Could not save the new order. Refresh and try again.')
+    await loadQueueData(teamId)
     setSaving(false)
   }
 

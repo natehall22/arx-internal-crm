@@ -73,7 +73,7 @@
   "app/admin/inspection-feedback/page.tsx": {
     "card": 3,
     "h1": 1,
-    "radius": 9,
+    "radius": 10,
     "solid": 1
   },
   "app/admin/job-profit-tracker/page.tsx": {
@@ -139,11 +139,11 @@
     "shadow": 1
   },
   "app/admin/proposals/page.tsx": {
-    "card": 5,
+    "card": 3,
     "h1": 1,
-    "pill": 6,
-    "radius": 62,
-    "shadow": 2
+    "pill": 5,
+    "radius": 48,
+    "shadow": 1
   },
   "app/admin/regions/page.tsx": {
     "card": 3,
@@ -1077,7 +1077,7 @@
   "components/ops/SoldScopeCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 16
+    "radius": 13
   },
   "components/ops/SupplierOrdersCard.tsx": {
     "radius": 10

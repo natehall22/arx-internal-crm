@@ -434,6 +434,25 @@ export default async function JobView({ params, embedded = false, initialTab = n
     soldScope = null
   }
 
+  // The Sold scope card's proposal extras (accepted date, free-text scope, $ total), read here with the job: the card used to
+  // read them from the browser, which holds no database session. Company-scoped; the total only for job financials.
+  let soldProposalMeta: { total: number | null; scope_of_work: string | null; accepted_at: string | null } | null = null
+  if (soldScope?.proposal_id) {
+    const { data: pm } = await orgDb(supabaseService, profile.org_id)
+      .from('proposals')
+      .select('total, scope_of_work, accepted_at')
+      .eq('id', soldScope.proposal_id)
+      .maybeSingle()
+    if (pm) {
+      const total = Number(pm.total)
+      soldProposalMeta = {
+        total: canViewJobFinancials && Number.isFinite(total) ? total : null,
+        scope_of_work: typeof pm.scope_of_work === 'string' ? pm.scope_of_work : null,
+        accepted_at: typeof pm.accepted_at === 'string' ? pm.accepted_at : null,
+      }
+    }
+  }
+
   const materialsNeed = await loadMaterialsNeed(admin, profile.org_id, [jobRes.data as { id: string } & Record<string, unknown>])
   const transformedJob = redactProductionJobFinancialSummaryFields(
     {
@@ -462,6 +481,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       payroll_attribution: payrollAttribution,
       roof_report: roofReport,
       sold_scope: soldScope,
+      sold_proposal_meta: soldProposalMeta,
       roof_work: await loadJobRoofWork(supabaseService, profile.org_id, jobRes.data, soldScope?.line_items ?? []).catch(() => false),
       // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
       ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),

@@ -117,7 +117,6 @@ export const SUPPORT_NO_WRITE_PATHS: readonly string[] = ['/api/admin/support-ac
  * added here (or, better, moved onto requireAuthApi and taken off).
  */
 export const SUPPORT_OWN_TOKEN_ROUTES: readonly string[] = [
-  '/admin/campaigns',
   '/api/admin/canvass-territories',
   '/api/admin/canvass-territories/[id]',
   '/api/admin/crews',
@@ -158,8 +157,6 @@ export const SUPPORT_OWN_TOKEN_ROUTES: readonly string[] = [
   '/api/proposals/builder',
   '/api/referrals',
   '/api/user/comp-plan',
-  '/canvass/stats',
-  '/commissions/estimator',
 ]
 
 const routeRegex = (pattern: string) => new RegExp(`^${pattern.split('/').map((seg) => (/^\[.+\]$/.test(seg) ? '[^/]+' : seg.replace(/[.*+?^${}()|\\]/g, '\\$&'))).join('/')}/?$`)
