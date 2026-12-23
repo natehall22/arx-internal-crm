@@ -23,6 +23,8 @@ const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json
 const PENDING = {
   user_mfa_backup_codes: 'migration 202612220600 (two-step) is waiting for the owner; lib/mfa-server.ts handles the missing table',
   time_tap_holds: 'migration 202612220400 is waiting for the owner; lib/time-tracking-db.ts falls back without it',
+  rpt_signed_change_orders: 'migration 202612220700 (Sold includes change orders) is waiting for the owner; lib/job-commission-base.ts falls back to job_change_orders',
+  'rpt_sales.is_change_order': 'migration 202612220700 is waiting for the owner; lib/reporting/catalog.ts marks the column pendingMigration and the runner re-reads without it',
 }
 
 const columns = new Map(Object.entries(S.tables).map(([t, c]) => [t, new Set(c)]))

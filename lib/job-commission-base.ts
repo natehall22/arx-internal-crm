@@ -211,15 +211,17 @@ export async function loadSignedSaleInputs(
   }
 
   // A CO saved against the project before the job existed has no job_id; it still counts.
-  let coQuery = admin
-    .from('job_change_orders')
-    .select('id, original_amount, updated_total, is_commissionable, created_at')
-    .eq('org_id', orgId)
-    .eq('status', 'completed')
-  coQuery = job.project_id
-    ? coQuery.or(`job_id.eq.${jobId},and(job_id.is.null,project_id.eq.${job.project_id})`)
-    : coQuery.eq('job_id', jobId)
-  const { data: coRows, error: coError } = await coQuery
+  // Signed change orders come from `rpt_signed_change_orders`, the ONE definition that Sold (rpt_sales) also reads
+  // (migration 202612220700, KR-134 closed). Until it is applied, the same rows from job_change_orders (status completed).
+  const readCos = (source: 'rpt_signed_change_orders' | 'job_change_orders') => {
+    let q = admin.from(source).select('id, original_amount, updated_total, is_commissionable, created_at').eq('org_id', orgId)
+    if (source === 'job_change_orders') q = q.eq('status', 'completed')
+    return job.project_id
+      ? q.or(`job_id.eq.${jobId},and(job_id.is.null,project_id.eq.${job.project_id})`)
+      : q.eq('job_id', jobId)
+  }
+  let { data: coRows, error: coError } = await readCos('rpt_signed_change_orders')
+  if (coError && isMissingTable(coError)) ({ data: coRows, error: coError } = await readCos('job_change_orders'))
   if (coError) return { error: coError }
 
   // Tax comes from the job's own proposal (the one its sale amount was built from — for financed
