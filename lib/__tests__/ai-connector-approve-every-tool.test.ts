@@ -1,0 +1,102 @@
+/** @jest-environment node */
+/**
+ * 2026-12-23 bug (Precision, Evan, role admin): every Approve of an AI-prepared price book item failed with `tool_unknown`.
+ * The review page's lookup searched only WRITE_TOOLS (9 tools); the price book, scheduling, team, forms, quote and contest
+ * change tools live elsewhere in MCP_TOOLS, so they could be PREPARED but never APPROVED. These tests go through the REAL
+ * person-side door (`approveAiChange`, the one the review page and its API call), never a lookup passed in by the test.
+ */
+import { ATTACKER_ID, BRAVO_ROW_ID, ORG_B, companyTables, createWorld, tablesInCode, type World } from '@/lib/test-helpers/breakin-harness'
+import { approveAiChange } from '@/lib/ai-connector/changes-review'
+import { hashArgs } from '@/lib/ai-connector/crypto'
+import { MCP_TOOLS, changeToolByName } from '@/lib/ai-connector/tools'
+import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
+
+let world: World
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => world.db.client }))
+
+const ROOT = process.cwd()
+const tables = tablesInCode(ROOT)
+const orgTables = companyTables(ROOT)
+type Row = Record<string, unknown>
+const T0 = Date.UTC(2026, 11, 23, 17, 14, 0)
+
+function build(role: string) {
+  world = createWorld(tables, orgTables, role)
+  const t = world.db.tables as Record<string, Row[]>
+  for (const r of t.pricebooks ?? []) if (r.org_id === ORG_B) Object.assign(r, { name: 'Default Pricebook', is_default: true, retired_at: null })
+  t.ai_oauth_grants = [...(t.ai_oauth_grants ?? []).filter((g) => g.id !== 'g-b'), { id: 'g-b', org_id: ORG_B, user_id: ATTACKER_ID, revoked_at: null }]
+  const profile = t.users.find((u) => u.id === ATTACKER_ID) as never
+  const base = { admin: world.db.client as never, profile, userId: ATTACKER_ID, orgId: ORG_B, writesAllowed: true, rate: async () => ({ ok: true as const }) }
+  const ai: ToolContext = { ...base, grantId: 'g-b', clientId: 'aic_x', now: T0 }
+  const me: ToolContext = { ...base, now: T0 + 60_000 }
+  return { t, ai, me }
+}
+const reason = async (p: Promise<unknown>) => {
+  try {
+    await p
+    return 'ok'
+  } catch (e) {
+    return e instanceof ToolError ? (e.reason ?? e.code) : `EXC ${String(e)}`
+  }
+}
+
+describe('every change tool can reach Approve', () => {
+  const changeTools = MCP_TOOLS.filter((x) => x.needsWrites && x.name !== 'confirm_change')
+  it('the registry has the change tools the docs name (guards a silent drop)', () => {
+    const names = changeTools.map((x) => x.name)
+    for (const n of ['add_note', 'add_price_book_item', 'change_price_book_item', 'retire_price_book_item', 'save_plan_template', 'save_package', 'book_one_off_visit', 'schedule_job_crew', 'assign_visit_crew', 'set_visit_time', 'add_team_member', 'draft_saved_form', 'draft_quote', 'create_contest', 'approve_prize_request']) expect(names).toContain(n)
+  })
+  it.each(MCP_TOOLS.filter((x) => x.needsWrites && x.name !== 'confirm_change').map((x) => [x.name]))('%s resolves through the review lookup', (name) => {
+    expect(changeToolByName(name)?.name).toBe(name)
+  })
+  it.each(MCP_TOOLS.filter((x) => x.needsWrites && x.name !== 'confirm_change').map((x) => [x.name]))('%s: a stored change gets past the tool lookup in approveAiChange (never tool_unknown)', async (name) => {
+    const { t, me } = build('admin')
+    const id = '0d8958e4-16a6-41e3-865c-6040b9b503a6'
+    // Arguments the tool's schema refuses: the engine must FIND the tool, then stop at args_invalid (nothing written).
+    const args = { __not_an_arg__: true }
+    t.ai_changes = [{ id, org_id: ORG_B, user_id: ATTACKER_ID, grant_id: 'g-b', client_id: null, tool: name, args, args_hash: hashArgs(args), preview: { title: 'x', lines: [], links: [], recordIds: [] }, preview_hash: 'x', status: 'pending', expires_at: new Date(T0 + 30 * 60_000).toISOString(), confirmed_at: null, attempts: 0, result: null, error: null }]
+    expect(await reason(approveAiChange(me, id))).toBe('args_invalid')
+  })
+  it('read tools and confirm_change are never approvable', () => {
+    for (const x of MCP_TOOLS.filter((m) => !m.needsWrites || m.name === 'confirm_change')) expect(changeToolByName(x.name)).toBeUndefined()
+  })
+})
+
+describe("Evan's case: an admin prepares and approves add_price_book_item", () => {
+  it('prepare → Approve saves the item once on the default list, audited as the person', async () => {
+    const { t, ai, me } = build('admin')
+    const tool = changeToolByName('add_price_book_item') as McpTool
+    const before = (t.pricebook_items ?? []).length
+    const out = await tool.run(ai, tool.schema.parse({ name: 'Slab grade', price: 400, unit: 'lot' }) as never).catch((e) => e)
+    // Some profiles do not offer the unit "lot": fall back to the item's default unit.
+    const prepared = out instanceof ToolError ? await tool.run(ai, tool.schema.parse({ name: 'Slab grade', price: 400 }) as never) : out
+    const fakeId = (prepared.data as { change_id: string }).change_id
+    // The fake database mints short ids; production ids are UUIDs (the engine refuses anything else).
+    const changeId = '2d8958e4-16a6-41e3-865c-6040b9b503a6'
+    Object.assign((t.ai_changes ?? []).find((r) => r.id === fakeId)!, { id: changeId })
+    expect((t.ai_changes ?? []).find((r) => r.id === changeId)?.status).toBe('pending')
+
+    const saved = await approveAiChange(me, changeId)
+    expect(saved.data.status).toBe('saved')
+    expect((t.ai_changes ?? []).find((r) => r.id === changeId)?.status).toBe('applied')
+    const items = (t.pricebook_items ?? []).filter((r) => r.name === 'Slab grade')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ org_id: ORG_B, unit_price: 400, pricebook_id: BRAVO_ROW_ID })
+    expect((t.pricebook_items ?? []).length).toBe(before + 1)
+    expect((t.ai_audit_log ?? []).some((a) => a.tool === 'change.add_price_book_item' && a.user_id === ATTACKER_ID && a.result === 'ok')).toBe(true)
+
+    // A second tap returns the first result and writes nothing more.
+    const again = await approveAiChange(me, changeId)
+    expect(again.data).toMatchObject({ status: 'saved', already_saved: true })
+    expect((t.pricebook_items ?? []).filter((r) => r.name === 'Slab grade')).toHaveLength(1)
+  })
+  it.each(['setter', 'canvasser', 'field_tech'])('a field role (%s) still cannot approve a price book change', async (role) => {
+    const { t, me } = build(role)
+    const tool = changeToolByName('add_price_book_item')!
+    const id = '1d8958e4-16a6-41e3-865c-6040b9b503a6'
+    const args = { name: 'Slab grade', price: 400 }
+    t.ai_changes = [{ id, org_id: ORG_B, user_id: ATTACKER_ID, grant_id: 'g-b', client_id: null, tool: tool.name, args, args_hash: hashArgs(args), preview: { title: 'x', lines: [], links: [], recordIds: [] }, preview_hash: 'x', status: 'pending', expires_at: new Date(T0 + 30 * 60_000).toISOString(), confirmed_at: null, attempts: 0, result: null, error: null }]
+    expect(await reason(approveAiChange(me, id))).not.toBe('ok')
+    expect((t.pricebook_items ?? []).filter((r) => r.name === 'Slab grade')).toHaveLength(0)
+  })
+})
