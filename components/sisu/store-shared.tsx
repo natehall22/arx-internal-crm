@@ -13,10 +13,17 @@ const STATUS_TONE: Record<string, string> = {
   cancelled: 'border-surface-line bg-gray-100 text-ink',
 }
 
-export const card = 'look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm'
+/** Store cards stay plain white (a product grid), whatever the company's look; the look's colors come in through the tokens. */
+export const card = 'look-card look-plain rounded-ui border border-surface-line bg-white p-4 shadow-sm'
 export const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
-export const primaryBtn = 'look-btn-primary min-h-[44px] rounded-ui bg-brand-700 px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink'
-export const secondaryBtn = 'look-btn-secondary min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink disabled:bg-gray-200 disabled:text-ink'
+/** The company's main color (a theme token, never one company's hex), so every company sees its own look. */
+export const primaryFill = 'bg-theme-primary text-theme-on-primary hover:bg-theme-primary hover:brightness-95'
+export const primaryBtn = `min-h-[44px] rounded-ui px-4 text-base font-semibold ${primaryFill} disabled:bg-gray-200 disabled:text-ink disabled:hover:brightness-100`
+export const secondaryBtn = 'min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink'
+/** The one accent (progress, "You can get this"): the company's accent token. */
+export const accentFill = 'bg-theme-accent-fill text-theme-on-accent'
+/** A text button (low-risk secondary steps: Decline, Cancel). */
+export const linkBtn = 'min-h-[44px] px-1 text-base font-semibold text-ink underline underline-offset-4'
 
 export const pts = (n: number) => (Number(n) || 0).toLocaleString('en-US')
 
@@ -30,12 +37,12 @@ export function StatusChip({ status }: { status: string }) {
   return <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-sm font-semibold ${STATUS_TONE[status] ?? STATUS_TONE.cancelled}`}>{STATUS_WORDS[status] ?? status}</span>
 }
 
-/** A prize's picture, or a gift tile with its first letter when there is none. `className` sets the size. */
-export function PrizeImage({ url, name, className }: { url?: string | null; name: string; className: string }) {
-  if (url) return <img src={url} alt="" loading="lazy" className={`${className} bg-gray-100 object-cover`} />
+/** A prize's photo (4:3, cover, white behind it), or a small gift mark for a row without one. `className` sets the size. */
+export function PrizeImage({ url, name, className, dim }: { url?: string | null; name: string; className: string; dim?: boolean }) {
+  if (url) return <img src={url} alt="" loading="lazy" className={`${className} bg-white object-cover ${dim ? 'opacity-50 grayscale' : ''}`} />
   return (
-    <div aria-hidden="true" className={`${className} flex items-center justify-center bg-gradient-to-br from-amber-50 to-amber-200 text-amber-950`}>
-      <svg className="h-1/2 max-h-12 w-1/2 max-w-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div aria-hidden="true" className={`${className} flex items-center justify-center border border-surface-line bg-surface-subtle text-ink`}>
+      <svg className="h-1/2 max-h-10 w-1/2 max-w-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <title>{name}</title>
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
       </svg>

@@ -3,7 +3,7 @@
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
 
 import { sendPushToUserBackground } from '@/lib/push-apns'
-import { actOnRedemption, adjustPoints, centsFrom, loadStore, loadStoreManage, nextPrize, requestRedemption, saveBudget, saveStoreItem } from '@/lib/sisu-store-db'
+import { activityRows, actOnRedemption, adjustPoints, canGetPrize, centsFrom, loadStore, loadStoreManage, nextPrize, requestRedemption, saveBudget, saveStoreItem, storeOrder } from '@/lib/sisu-store-db'
 import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
 import { keyFor } from '@/components/sisu/store-shared'
 
@@ -381,5 +381,38 @@ describe('review fixes (2026-12-23)', () => {
     expect(keyFor(a, JSON.stringify([REP, 10, 'Bonus'])).key).toBe(a.key)
     expect(keyFor(a, JSON.stringify([SETTER, 10, 'Bonus'])).key).not.toBe(a.key)
     expect(keyFor(a, JSON.stringify([REP, 20, 'Bonus'])).key).not.toBe(a.key)
+  })
+})
+
+describe('what the rep sees first (design pass 2026-12-23)', () => {
+  it('prizes they can get come first, then by points; out of stock last; the hero offers the priciest one they can get', async () => {
+    const db = world()
+    db.tables.sisu_store_items.push({ id: 'dddddddd-0000-4000-8000-000000000003', org_id: ORG, name: 'Hat', points: 50, active: true, image_url: null, stock: 0 })
+    const v = (await view(db)) as unknown as { items: Array<{ name: string; short: number; pct: number }>; canGet: { name: string } | null; next: { name: string } | null }
+    expect(v.items.map((i) => i.name)).toEqual(['Cup', 'Grill', 'Hat'])
+    expect(v.items.map((i) => i.pct)).toEqual([100, 20, 100])
+    expect(v.canGet).toMatchObject({ name: 'Cup' })
+    expect(v.next).toMatchObject({ name: 'Grill' })
+    expect(canGetPrize([{ id: 'a', name: 'A', points: 10, active: true, left: 0 }], 100)).toBeNull()
+    expect(storeOrder([{ id: 'b', name: 'B', points: 5, active: true, short: 3 }, { id: 'a', name: 'A', points: 90, active: true, short: 0 }]).map((i) => i.id)).toEqual(['a', 'b'])
+  })
+  it('one Activity list: requests as they stand, earned points, never a request and its own debit twice', () => {
+    const req = { id: 'r1', user_id: REP, item_name: 'Cup', points: 80, status: 'handed_out' as const, requested_at: '2026-12-01T00:00:00Z', decided_at: '2026-12-02T00:00:00Z', handed_out_at: '2026-12-03T00:00:00Z' }
+    const rows = activityRows([req], [
+      { id: 'l1', delta: 100, reason: '1st', created_at: '2026-11-30T00:00:00Z', source: 'contest_place', redemption_id: null },
+      { id: 'l2', delta: -80, reason: 'Prize: Cup', created_at: '2026-12-03T00:00:00Z', source: 'redemption', redemption_id: 'r1' },
+    ])
+    expect(rows.map((r) => r.id)).toEqual(['r:r1', 'l:l1'])
+  })
+  it('Earn points lists live contests only (not ended, not upcoming)', async () => {
+    const now = new Date('2026-12-23T12:00:00Z')
+    const contest = (id: string, starts: string, ends: string) => ({ id, org_id: ORG, name: id, metric: 'doors_knocked', starts_at: starts, ends_at: ends, status: 'open', parent_id: null, rewards: [{ place: 1, points: 300 }] })
+    const db = world({
+      sisu_contests: [contest('live', '2026-12-20T00:00:00Z', '2026-12-31T00:00:00Z'), contest('ended', '2026-12-10T00:00:00Z', '2026-12-18T00:00:00Z'), contest('soon', '2026-12-28T00:00:00Z', '2027-01-05T00:00:00Z')],
+      sisu_contest_entrants: ['live', 'ended', 'soon'].map((c) => ({ org_id: ORG, contest_id: c, user_id: REP })),
+    })
+    const v = (await loadStore(db.client, ORG, rep, now)) as unknown as { earn: Array<{ id: string }>; earnTop: number }
+    expect(v.earn.map((c) => c.id)).toEqual(['live'])
+    expect(v.earnTop).toBe(300)
   })
 })

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { card, input, keyFor, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, StatusChip } from '@/components/sisu/store-shared'
+import { card, input, keyFor, linkBtn, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, secondaryBtn, shortDate, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -31,6 +31,9 @@ export type ManagePayload =
 
 /** Sends one change, says what happened, reloads. True when it was saved. */
 type Send = (body: Record<string, unknown>, done: string) => Promise<{ ok: boolean; lost?: boolean; id?: string }>
+
+/** Tabs: every label dark ink; the selected one is bold with an underline in the company's main color. Radix moves focus and selection together, so that underline is the focus mark (no box after a tap). */
+const TAB = 'text-base font-medium text-ink focus:outline-none focus-visible:ring-0 data-[state=active]:border-theme-primary data-[state=active]:font-bold'
 
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
 const centsText = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace(/\.00$/, ''))
@@ -64,7 +67,7 @@ export default function StoreManageClient({ initial, initialTab = 'requests' }: 
   }
 
   if (!data) return <p className="p-4 text-base text-ink">Loading…</p>
-  if (!data.available) return <p className="rounded-ui border border-amber-200 bg-amber-50 p-4 text-base text-amber-950">{data.message}</p>
+  if (!data.available) return <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink">{data.message}</p>
 
   const toDo = data.queue.length
   return (
@@ -72,9 +75,9 @@ export default function StoreManageClient({ initial, initialTab = 'requests' }: 
       <PageHeader className="pb-0" title="Manage store" />
       <Tabs defaultValue={initialTab}>
         <TabsList>
-          <TabsTrigger value="requests">Requests{toDo ? ` (${toDo})` : ''}</TabsTrigger>
-          <TabsTrigger value="prizes">Prizes</TabsTrigger>
-          <TabsTrigger value="points">Points</TabsTrigger>
+          <TabsTrigger value="requests" className={TAB}>Requests{toDo ? ` (${toDo})` : ''}</TabsTrigger>
+          <TabsTrigger value="prizes" className={TAB}>Prizes</TabsTrigger>
+          <TabsTrigger value="points" className={TAB}>Points</TabsTrigger>
         </TabsList>
         <TabsContent value="requests" className="space-y-4 pt-4">
           <Requests data={data} send={send} />
@@ -95,6 +98,8 @@ type Ready = Extract<ManagePayload, { available: true }>
 function Requests({ data, send }: { data: Ready; send: Send }) {
   const [declining, setDeclining] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  // Free points after their own holds (from the server's one balance reader), so the approver sees context.
+  const free = new Map(data.people.map((p) => [p.id, p.available]))
   return (
     <>
       <section className={card} aria-label="Requests waiting">
@@ -106,20 +111,22 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
           <ul className="mt-2 divide-y divide-surface-line">
             {data.queue.map((r) => (
               <li key={r.id} className="space-y-3 py-3">
-                <div className="flex items-start gap-3">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 break-words text-base font-bold text-ink">{r.who} <StatusChip status={r.status} /></p>
+                <div className="flex items-center gap-3">
                   <PrizeImage url={r.image_url} name={r.item_name} className="h-14 w-14 shrink-0 rounded-ui" />
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-base font-bold text-ink">{r.who}</p>
-                    <p className="break-words text-base text-ink">{r.item_name} · {redemptionCostLabel(r.points)}</p>
-                    <p className="text-sm text-ink">Asked {shortDate(r.requested_at, data.timeZone)}</p>
+                    <p className="break-words text-base text-ink"><span className="font-semibold">{r.item_name}</span> · {redemptionCostLabel(r.points)}</p>
+                    <p className="text-sm text-ink">
+                      Asked {shortDate(r.requested_at, data.timeZone)}
+                      {free.has(r.user_id) ? ` · has ${pts(free.get(r.user_id) as number)} free` : ''}
+                    </p>
                   </div>
-                  <StatusChip status={r.status} />
                 </div>
                 {data.canRunStore && declining !== r.id && (
-                  <div className="flex flex-wrap gap-2">
-                    {r.status === 'requested' && <button type="button" onClick={() => send({ action: 'approve', id: r.id }, 'Approved')} className={`${primaryBtn} flex-1`}>Approve</button>}
-                    {r.status === 'approved' && <button type="button" onClick={() => send({ action: 'hand_out', id: r.id }, r.points > 0 ? 'Delivered · points taken off' : 'Delivered')} className={`${primaryBtn} flex-1`}>Mark delivered</button>}
-                    <button type="button" onClick={() => { setDeclining(r.id); setReason('') }} className={secondaryBtn}>Decline</button>
+                  <div className="space-y-1">
+                    {r.status === 'requested' && <button type="button" onClick={() => send({ action: 'approve', id: r.id }, 'Approved')} className={`${primaryBtn} w-full`}>Approve</button>}
+                    {r.status === 'approved' && <button type="button" onClick={() => send({ action: 'hand_out', id: r.id }, r.points > 0 ? 'Delivered · points taken off' : 'Delivered')} className={`${primaryBtn} w-full`}>Mark delivered</button>}
+                    <button type="button" onClick={() => { setDeclining(r.id); setReason('') }} className={linkBtn}>Decline</button>
                   </div>
                 )}
                 {declining === r.id && (
@@ -136,7 +143,7 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <button type="submit" disabled={!reason.trim()} className={`${primaryBtn} flex-1`}>Decline request</button>
-                      <button type="button" onClick={() => setDeclining(null)} className={secondaryBtn}>Back</button>
+                      <button type="button" onClick={() => setDeclining(null)} className={linkBtn}>Back</button>
                     </div>
                   </form>
                 )}
@@ -172,7 +179,7 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
   const money = data.budget !== null
   return (
     <>
-      {!data.extrasReady && <p className="rounded-ui border border-amber-200 bg-amber-50 p-3 text-base text-amber-950">Photos, stock limits, costs and point adjustments turn on after one database update that is waiting for the owner to approve.</p>}
+      {!data.extrasReady && <p className="rounded-ui border border-surface-line bg-white p-3 text-base text-ink">Photos, stock limits, costs and point adjustments turn on after one database update that is waiting for the owner to approve.</p>}
       {data.budget && <Budget budget={data.budget} send={send} />}
       {open === 'new' ? (
         <PrizeForm extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />
@@ -286,7 +293,8 @@ function PrizeForm({ item, extras, money, send, reload, onDone }: { item?: Store
         {extras && (
           <label className="block text-sm font-semibold text-ink">
             How many left
-            <input className={input} inputMode="numeric" value={left} placeholder="No limit" onChange={(e) => setLeft(e.target.value.replace(/\D/g, ''))} />
+            <input className={input} inputMode="numeric" value={left} aria-describedby="prize-left-help" onChange={(e) => setLeft(e.target.value.replace(/\D/g, ''))} />
+            <span id="prize-left-help" className="mt-1 block text-sm font-normal text-ink">Leave blank for no limit</span>
           </label>
         )}
         {money && (
@@ -350,6 +358,7 @@ function Points({ data, send }: { data: Ready; send: Send }) {
   const [take, setTake] = useState(false)
   const [reason, setReason] = useState('')
   const key = useRef<{ what: string; key: string } | null>(null)
+  const chosen = data.people.find((p) => p.id === userId)
   const armed = useRef(false)
 
   const adjust = async (e: React.FormEvent) => {
@@ -400,13 +409,14 @@ function Points({ data, send }: { data: Ready; send: Send }) {
               {data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Give or take">
-            <button type="button" aria-pressed={!take} onClick={() => setTake(false)} className={!take ? primaryBtn : secondaryBtn}>Give</button>
-            <button type="button" aria-pressed={take} onClick={() => setTake(true)} className={take ? primaryBtn : secondaryBtn}>Take away</button>
+          {chosen && <p className="text-base text-ink">{chosen.name} has <span className="font-bold tabular-nums">{pts(chosen.balance)}</span> pts ({pts(chosen.available)} free).</p>}
+          <div className="grid grid-cols-2 overflow-hidden rounded-ui border border-surface-line" role="group" aria-label="Give or take">
+            <button type="button" aria-pressed={!take} onClick={() => setTake(false)} className={`min-h-[44px] text-base font-semibold ${!take ? 'bg-theme-primary text-theme-on-primary' : 'bg-white text-ink'}`}>Give</button>
+            <button type="button" aria-pressed={take} onClick={() => setTake(true)} className={`min-h-[44px] border-l border-surface-line text-base font-semibold ${take ? 'bg-theme-primary text-theme-on-primary' : 'bg-white text-ink'}`}>Take away</button>
           </div>
           <label className="block text-sm font-semibold text-ink">
             Points
-            <input className={input} inputMode="numeric" value={amount} required onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+            <input className={input} type="number" inputMode="numeric" min={1} step={1} value={amount} required onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
           </label>
           <label className="block text-sm font-semibold text-ink">
             Reason

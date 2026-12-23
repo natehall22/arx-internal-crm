@@ -809,11 +809,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'sisu-contests':
       return <div className="mx-auto max-w-2xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div>
     case 'sisu-store':
-      return <div className="mx-auto max-w-3xl p-4"><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
+      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
     case 'sisu-store-empty':
-      return <div className="mx-auto max-w-3xl p-4"><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div>
+      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div>
     case 'sisu-store-manage':
-      return <div className="mx-auto max-w-3xl p-4"><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div>
+      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div>
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':
@@ -1730,4 +1730,19 @@ function FileSectionsSample() {
       <SectionToggle base="/c/c1/d/d2" tab="job" title="Job" summary="Job 26-0026 · Install Dec 3" open openSet={['job']} />
     </div>
   )
+}
+
+/** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
+function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' }) {
+  useEffect(() => {
+    const el = document.documentElement
+    const vars = lookStyle({ preset })
+    for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
+    el.dataset.look = 'themed'
+    return () => {
+      for (const k of Object.keys(vars)) el.style.removeProperty(k)
+      delete el.dataset.look
+    }
+  }, [preset])
+  return null
 }

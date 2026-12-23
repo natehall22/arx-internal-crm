@@ -36,13 +36,19 @@ export type StoreItem = {
   left?: number | null
   /** Points the viewer is short of this prize (0 = can request). */
   short?: number
+  /** How far the viewer's free points go toward it, 0-100 (100 = can request). */
+  pct?: number
   /** Dollar cost in cents: only in the Manage payload, only for reports:financials holders. */
   cost_cents?: number | null
 }
 export type Redemption = { id: string; user_id: string; item_id?: string | null; item_name: string; points: number; status: RedemptionStatus; requested_at: string; decided_at: string | null; handed_out_at: string | null; reason?: string | null; image_url?: string | null }
 export type NextPrize = { id: string; name: string; points: number; need: number; pct: number; image_url: string | null }
 export type EarnContest = { id: string; name: string; metricLabel: string; upcoming: boolean; startsAt: string; endsAt: string; places: Array<{ place: string; points: number }> }
-export type LedgerRow = { delta: number; reason: string; created_at: string }
+export type LedgerRow = { id?: string; delta: number; reason: string; created_at: string }
+/** The rep's one Activity list: points earned or adjusted, and prize requests (held, delivered, declined, cancelled), newest first. */
+export type ActivityRow = { id: string; at: string; kind: 'points'; delta: number; label: string } | { id: string; at: string; kind: 'request'; request: Redemption }
+/** A prize the rep can request right now (the hero's "You can get"). */
+export type CanGet = { id: string; name: string; points: number; image_url: string | null }
 
 const REDEMPTION_COLS = 'id, user_id, item_id, item_name, points, status, requested_at, decided_at, handed_out_at'
 const ITEM_COLS = 'id, name, points, active'
@@ -64,10 +70,11 @@ const cleanText = (v: unknown, max: number): string =>
     .trim()
     .slice(0, max)
 
-async function ledgerRows(admin: SupabaseClient, orgId: string, userId?: string): Promise<Array<LedgerRow & { id: string; user_id: string }>> {
+type FullLedgerRow = LedgerRow & { id: string; user_id: string; source: string; redemption_id: string | null }
+async function ledgerRows(admin: SupabaseClient, orgId: string, userId?: string): Promise<FullLedgerRow[]> {
   const db = orgDb(admin, orgId)
-  return fetchSupabaseAllPages<LedgerRow & { id: string; user_id: string }>((from, to) => {
-    const q = db.from('sisu_points_ledger').select('id, user_id, delta, reason, created_at')
+  return fetchSupabaseAllPages<FullLedgerRow>((from, to) => {
+    const q = db.from('sisu_points_ledger').select('id, user_id, delta, reason, created_at, source, redemption_id')
     return (userId ? q.eq('user_id', userId) : q).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to)
   })
 }
@@ -98,8 +105,9 @@ export async function loadBalances(admin: SupabaseClient, orgId: string, userId?
 
 export async function loadPoints(admin: SupabaseClient, orgId: string, userId: string) {
   const { ledger, balances } = await loadBalances(admin, orgId, userId)
-  const history: LedgerRow[] = ledger.slice(0, 20).map((r) => ({ delta: r.delta, reason: r.reason, created_at: r.created_at }))
-  return { ...(balances.get(userId) ?? NO_POINTS), history }
+  const recent = ledger.slice(0, 20)
+  const history: LedgerRow[] = recent.map((r) => ({ id: r.id, delta: r.delta, reason: r.reason, created_at: r.created_at }))
+  return { ...(balances.get(userId) ?? NO_POINTS), history, recent }
 }
 
 /** The store's items. `extrasReady` false = migration 202612230100 is not applied (no photo / stock columns yet). */
@@ -141,14 +149,14 @@ async function declineReasons(admin: SupabaseClient, orgId: string, ids: string[
   return out
 }
 
-/** Contests this person is in that pay points, live first. Cash is never part of this. */
+/** Live contests this person is in that pay points (started, not ended), ending soonest first. Cash is never part of this. */
 async function loadEarn(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<EarnContest[]> {
   const db = orgDb(admin, orgId)
   const { data: mine } = await db.from('sisu_contest_entrants').select('contest_id').eq('user_id', userId)
   const ids = ((mine ?? []) as Array<{ contest_id: string }>).map((r) => r.contest_id)
   if (!ids.length) return []
   const rows = await selectIn<{ id: string; name: string; metric: keyof typeof CONTEST_METRIC_LABELS; starts_at: string; ends_at: string; rewards: unknown; parent_id: string | null }>(ids, (chunk) =>
-    db.from('sisu_contests').select('id, name, metric, starts_at, ends_at, rewards, parent_id, status').in('id', chunk).eq('status', 'open').gt('ends_at', now.toISOString())
+    db.from('sisu_contests').select('id, name, metric, starts_at, ends_at, rewards, parent_id, status').in('id', chunk).eq('status', 'open').lte('starts_at', now.toISOString()).gt('ends_at', now.toISOString())
   )
   return rows
     .filter((c) => !c.parent_id)
@@ -164,7 +172,7 @@ async function loadEarn(admin: SupabaseClient, orgId: string, userId: string, no
         .map((r) => ({ place: ordinal(Number(r.place)), points: Number(r.points) })),
     }))
     .filter((c) => c.places.length > 0)
-    .sort((a, b) => Number(a.upcoming) - Number(b.upcoming) || a.endsAt.localeCompare(b.endsAt))
+    .sort((a, b) => a.endsAt.localeCompare(b.endsAt))
     .slice(0, 5)
 }
 
@@ -174,6 +182,28 @@ export function nextPrize(items: readonly StoreItem[], available: number): NextP
   if (!n) return null
   const have = Math.max(0, available)
   return { id: n.id, name: n.name, points: n.points, need: n.points - have, pct: Math.floor((have / n.points) * 100), image_url: n.image_url ?? null }
+}
+
+/** The priciest prize the rep can request now (active, in stock, covered by free points), or null. */
+export function canGetPrize(items: readonly StoreItem[], available: number): CanGet | null {
+  const n = items.filter((i) => i.active && i.left !== 0 && i.points <= available).sort((a, b) => b.points - a.points)[0]
+  return n ? { id: n.id, name: n.name, points: n.points, image_url: n.image_url ?? null } : null
+}
+
+/** The rep's prize order: ones they can get first, then by points; out of stock last. */
+export function storeOrder(items: StoreItem[]): StoreItem[] {
+  const rank = (i: StoreItem) => (i.left === 0 ? 2 : (i.short ?? 0) > 0 ? 1 : 0)
+  return [...items].sort((a, b) => rank(a) - rank(b) || a.points - b.points || a.name.localeCompare(b.name))
+}
+
+/** One Activity list: requests as they stand, plus ledger rows that are not a request's own debit / give-back. */
+export function activityRows(mine: readonly Redemption[], ledger: ReadonlyArray<{ id: string; delta: number; reason: string; created_at: string; source?: string; redemption_id?: string | null }>): ActivityRow[] {
+  const shown = new Set(mine.map((r) => r.id))
+  const rows: ActivityRow[] = [
+    ...mine.map((r) => ({ id: `r:${r.id}`, at: r.handed_out_at ?? r.decided_at ?? r.requested_at, kind: 'request' as const, request: r })),
+    ...ledger.filter((l) => !(l.source === 'redemption' && l.redemption_id && shown.has(l.redemption_id))).map((l) => ({ id: `l:${l.id}`, at: l.created_at, kind: 'points' as const, delta: Number(l.delta) || 0, label: l.reason })),
+  ]
+  return rows.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')))
 }
 
 async function orgZone(admin: SupabaseClient, orgId: string): Promise<string> {
@@ -200,7 +230,8 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     loadEarn(admin, orgId, actor.id, now),
     orgZone(admin, orgId),
   ])
-  const all = items.map((i) => ({ ...i, short: Math.max(0, i.points - Math.max(0, points.available)) }))
+  const free = Math.max(0, points.available)
+  const all = storeOrder(items.map((i) => ({ ...i, short: Math.max(0, i.points - free), pct: Math.min(100, Math.floor((free / i.points) * 100)) })))
   const rows = (mineRes.data ?? []) as Redemption[]
   const reasons = await declineReasons(admin, orgId, rows.filter((r) => r.status === 'declined').map((r) => r.id))
   const images = new Map(items.map((i) => [i.id, i.image_url ?? null]))
@@ -211,13 +242,18 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     const names = await namesFor(admin, orgId, openRows.map((r) => r.user_id))
     queue = openRows.map((r) => ({ ...r, who: names.get(r.user_id) ?? 'Unknown' }))
   }
+  const { recent, ...shownPoints } = points
   return {
     available: true as const,
     items: isContestAdmin(actor) ? all : all.filter((i) => i.active),
     mine,
-    points,
+    points: shownPoints,
     next: nextPrize(all, points.available),
+    canGet: canGetPrize(all, points.available),
+    activity: activityRows(mine, recent),
     earn,
+    /** The most one live contest pays for a place (the "up to N pts" line). */
+    earnTop: earn.reduce((m, c) => Math.max(m, ...c.places.map((p) => p.points)), 0),
     timeZone,
     queue,
     canRunStore: owner,
