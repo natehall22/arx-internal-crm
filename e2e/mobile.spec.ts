@@ -909,8 +909,13 @@ const SCREENS: Screen[] = [
       await p.getByText('Jordan Rivera').first().waitFor() // the scoreboard is on by default for owners
       // the numbers end on the server's values
       await p.getByText('$112,560').first().waitFor()
+    } }, { name: 'stage-opens-its-jobs', run: async (p) => {
+      await expect(async () => {
+        await p.locator('[data-segment="scheduled"]').click()
+        await expect(p.locator('[data-drill="production-progress.scheduled"] a')).toHaveCount(9, { timeout: 2000 })
+      }).toPass()
     } }] },
-  { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Jobs by stage',
+  { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Production progress',
     states: [{ name: 'ops-preset', run: async (p) => {
       await p.getByText('Ordering materials').waitFor()
       await p.getByText('Jobs to schedule').waitFor()
@@ -1746,7 +1751,7 @@ const SCREENS: Screen[] = [
       if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
-  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=No sales yet this month' },
+  { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: 'text=Nothing yet:' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
   { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',

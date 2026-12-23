@@ -54,7 +54,7 @@ export default function GoalCard({ g, className }: { g: GoalData; className?: st
           <p className="text-sm font-medium text-ink">Sold so far</p>
           <p className="text-ui-value text-ink tabular-nums">
             <CountTo key={`n-${mode}`} instant={toggled} value={m.value} format={fmt} />
-            {m.goal !== null ? <span className="text-base font-semibold text-ink"> of {unit(m.goal)}</span> : null}
+            {m.goal !== null ? <span className="block whitespace-nowrap text-ui-base font-semibold text-ink sm:inline"> of {unit(m.goal)}</span> : null}
           </p>
           {m.goal === null ? (
             <p className="text-sm text-ink">

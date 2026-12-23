@@ -12,7 +12,7 @@ export function Segmented<T extends string>({ label, value, items, onChange, cla
           type="button"
           aria-pressed={i.value === value}
           onClick={() => onChange(i.value)}
-          className={cn('min-h-tap min-w-0 flex-1 whitespace-nowrap rounded-ui px-3 text-ui-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-4', i.value === value ? 'bg-surface font-semibold shadow-card' : 'font-medium')}
+          className={cn('min-h-tap min-w-0 flex-1 whitespace-nowrap rounded-ui px-3 text-ui-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-4', i.value === value ? 'border border-surface-line bg-surface font-semibold shadow-card' : 'border border-transparent font-medium')}
         >
           {i.label}
         </button>

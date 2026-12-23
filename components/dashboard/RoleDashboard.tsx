@@ -15,7 +15,7 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { foldEmptyCards, splitPlainNumbers, splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
-import { NO_FILTERS, type DashboardFilters } from '@/lib/dashboard-filters'
+import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
 
 export { moveKey } from '@/components/dashboard/CustomizePanel'
 
@@ -102,7 +102,8 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
         filters={filters}
         divisions={divisions}
         spanLabel={spanLabel}
-        showFilters={showFilters}
+        // With nothing to filter yet there is no filter bar; with a filter on it stays, so it can be taken off.
+        showFilters={showFilters && (hasActiveFilters(filters) || shown.some((c) => c.kind !== 'goal'))}
         customizing={editing}
         onCustomize={settingsHref === undefined ? () => { setSaved(null); setEditing(true) } : undefined}
         customizeHref={settingsHref}

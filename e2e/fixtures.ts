@@ -275,13 +275,13 @@ export const HARNESS_ROLE_OWNER: RoleFixture = {
     { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 86400, goal: null, spark: [15200, 14100, 18900, 17400, 21600, 20300, 24800, 23100] },
     HARNESS_CHART_PROGRESS,
     HARNESS_CHART_DIVISIONS,
-    { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 112560, goal: 190000 }, sales: { value: 9, goal: 14 }, reps: { dollars: 182000, sales: 15, people: 6 }, setHref: '/admin/goals' },
     { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 62600, goal: null, ownersOnly: true, history: [{ label: 'Jul', margin: 0.29 }, { label: 'Aug', margin: 0.31 }, { label: 'Sep', margin: 0.36 }, { label: 'Oct', margin: 0.33 }, { label: 'Nov', margin: 0.38 }, { label: 'Dec', margin: 0.34 }], target: 35, sub: '34% margin · 11 jobs finished this month · 2 with no costs logged left out', parts: [{ key: 'sold', label: 'Sold', value: 184200, display: 'money' }, { key: 'cost', label: 'Job costs', value: 121600, display: 'money' }] },
+    { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 112560, goal: 190000 }, sales: { value: 9, goal: 14 }, reps: { dollars: 182000, sales: 15, people: 6 }, setHref: '/admin/goals' },
     { kind: 'leaderboard', key: 'sold-by-rep-month', label: 'Sold this month by rep', failed: false, empty: 'No sales yet this month.', bars: true, columns: [{ key: 'dollars', label: 'Dollars sold', format: 'money' }], rows: [{ id: 'r1', name: 'Jordan Rivera', values: [48200] }, { id: 'r2', name: 'Casey Morgan', values: [31900] }, { id: 'r3', name: 'Riley Brooks', values: [20460] }, { id: 'r4', name: 'Avery Quinn', values: [12000] }] },
     { kind: 'leaderboard', key: 'ar-aging', label: 'Unpaid by age', failed: false, empty: 'No unpaid invoices.', columns: [{ key: 'n', label: 'Invoices', format: 'count' }, { key: 'owed', label: 'Owed', format: 'money' }], rows: [{ id: 'current', name: 'Not due yet', values: [6, 14200] }, { id: 'd1', name: '1–30 days late', values: [3, 7900] }, { id: 'd31', name: '31–60 days late', values: [0, 0] }, { id: 'd61', name: '61–90 days late', values: [2, 3100] }, { id: 'd90', name: 'Over 90 days late', values: [1, 1340] }] },
     { kind: 'scoreboard', key: 'classic-team-scoreboard', label: 'Team scoreboard' },
   ],
-  layout: ['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'production-progress', 'work-distribution', 'monthly-goal', 'profit-month', 'sold-by-rep-month', 'ar-aging', 'classic-team-scoreboard'],
+  layout: ['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'production-progress', 'work-distribution', 'profit-month', 'monthly-goal', 'sold-by-rep-month', 'ar-aging', 'classic-team-scoreboard'],
   offered: [offer('dollars-sold-month', 'Sold this month'), offer('open-pipeline', 'Quotes out (not signed)'), offer('win-rate', 'Win rate'), offer('collected-month', 'Collected this month'), offer('monthly-goal', 'Monthly goal'), offer('profit-month', 'Profit and margin'), offer('sold-by-rep-month', 'Sold this month by rep'), offer('ar-aging', 'Unpaid by age'), offer('needs-you', 'Needs you today'), offer('jobs-by-stage', 'Jobs by stage', 'Open jobs in each column of the job board.'), offer('classic-team-scoreboard', 'Team scoreboard')],
 }
 export const HARNESS_ROLE_OPS: RoleFixture = {
@@ -291,11 +291,10 @@ export const HARNESS_ROLE_OPS: RoleFixture = {
     { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 6, goal: null },
     HARNESS_CHART_PROGRESS,
     HARNESS_CHART_DIVISIONS,
-    { kind: 'leaderboard', key: 'jobs-by-stage', label: 'Jobs by stage', bars: true, failed: false, empty: 'No open jobs.', columns: [{ key: 'n', label: 'Jobs', format: 'count' }], rows: [{ id: 'sold', name: 'Sold', values: [9] }, { id: 'materials', name: 'Ordering materials', values: [4] }, { id: 'scheduled', name: 'Scheduled', values: [14] }, { id: 'in_progress', name: 'In Progress', values: [6] }] },
     { kind: 'list', key: 'needs-you', label: 'Needs you today', count: 6, failed: false, empty: 'Nothing needs you right now.', rows: [{ id: 'jobs-to-schedule', title: 'Jobs to schedule', detail: '', href: '/today', value: 4, tone: 'warn' }, { id: 'orders-to-send', title: 'Orders to send', detail: '', href: '/today', value: 2, tone: 'warn' }] },
     { kind: 'tile', key: 'job-hours', label: 'Job hours vs estimate', display: 'count', value: 103.5, goal: null, sub: 'of 108 h estimated across 3 jobs · 1 over' },
   ],
-  layout: ['jobs-today', 'jobs-done-week', 'projects-active', 'production-progress', 'work-distribution', 'jobs-by-stage', 'needs-you', 'job-hours'],
+  layout: ['jobs-today', 'jobs-done-week', 'projects-active', 'production-progress', 'work-distribution', 'needs-you', 'job-hours'],
   offered: [offer('jobs-today', 'Jobs on the schedule today'), offer('jobs-done-week', 'Jobs finished this week'), offer('projects-active', 'Jobs in progress'), offer('jobs-by-stage', 'Jobs by stage'), offer('needs-you', 'Needs you today'), offer('job-hours', 'Job hours vs estimate'), offer('classic-team-scoreboard', 'Team scoreboard', 'Setter and closer stats for the team.')],
 }
 export const HARNESS_ROLE_SALES: RoleFixture = {

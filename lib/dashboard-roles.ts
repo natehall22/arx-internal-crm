@@ -120,7 +120,8 @@ const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
     { key: 'production-progress' }, { key: 'work-distribution' },
     // Moved off Today (2026-12-23): unpaid invoices (count, or owed and overdue for the books), billed, Financial performance.
     { key: 'unpaid-overdue' }, { key: 'unpaid-count', when: servicePlans }, { key: 'billed-7d', when: servicePlans }, { key: 'financial-performance' },
-    { key: 'jobs-by-stage' }, { key: 'job-hours' }, { key: 'sales-week', when: noServicePlans },
+    // Jobs by stage is Production progress as plain bars: the same counts, so not both.
+    { key: 'job-hours' }, { key: 'sales-week', when: noServicePlans },
     // The operations dashboard ops staff opened before (Ops view), whole.
     { key: 'ops-overview' },
   ],

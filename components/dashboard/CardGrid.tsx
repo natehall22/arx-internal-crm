@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card'
 import { CountTo, type CountFormat } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
 import { MarginDial } from '@/components/ui/goal-ring'
-import { HEADED_GROUPS, formatCardValue, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
+import { HEADED_GROUPS, formatCardValue, loneHalves, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { emptyFor } from '@/lib/home-actions'
 import { TODAY_CARD_HREF } from '@/lib/today-cards'
@@ -84,7 +84,7 @@ function Tile({ t }: { t: TileData }) {
     <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-ink">{t.label}</p>
-        {t.ownersOnly ? <Badge tone="warning" className="shrink-0">Owners only</Badge> : null}
+        {t.ownersOnly ? <Badge className="shrink-0">Owners only</Badge> : null}
       </div>
       <FilterNote note={t.filterNote} />
       {empty ? <p className="mt-2 text-base font-semibold text-ink">{empty.text}</p> : <>
@@ -308,6 +308,7 @@ export type ScoreboardContext = { role: string; orgProfile: ClientOrgProfile; ca
 
 export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; scoreboard?: ScoreboardContext }) {
   let lastGroup: CardGroup | undefined
+  const lone = loneHalves(cards)
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {cards.map((c) => {
@@ -317,6 +318,7 @@ export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; sco
         return (
           <div key={c.key} className="contents">
             {heading ? <h2 className="col-span-full mt-2 text-ui-lg font-semibold text-ink" data-group-heading>{heading}</h2> : null}
+            <div className={lone.has(c.key) ? 'sm:col-span-2 lg:col-span-4 [&>*]:h-full' : 'contents'}>
             {c.kind === 'leaderboard' ? <Leaderboard lb={c} />
               : c.kind === 'list' ? <ListCard list={c} />
               : c.kind === 'chart' ? <ChartCard chart={c} />
@@ -327,6 +329,7 @@ export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; sco
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid; the pulse is Today-only.
               : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'pulse' ? null
               : <Tile t={c} />}
+            </div>
           </div>
         )
       })}

@@ -43,7 +43,7 @@ describe('presets: each role starts on its standard set', () => {
   it('ops: money only where Today showed it (moved 2026-12-23, each behind its own gate), the scoreboard OFF, and the day follows the company', () => {
     const job = presetCardKeys('ops', roofing)
     const visits = presetCardKeys('ops', lawn)
-    expect(job).toEqual(expect.arrayContaining(['jobs-today', 'jobs-done-week', 'jobs-by-stage', 'job-hours', 'ops-overview']))
+    expect(job).toEqual(expect.arrayContaining(['jobs-today', 'jobs-done-week', 'production-progress', 'job-hours', 'ops-overview']))
     // "Needs you" lives on Today, never twice.
     expect(job).not.toContain('needs-you')
     expect(job).not.toContain('office-crews-today')

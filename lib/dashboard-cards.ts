@@ -567,6 +567,23 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
   })
 }
 
+/**
+ * Which half-width cards would be left alone on their row (a whole-width card or the end comes next): they take the whole row, so the
+ * page never has a hole in it. Plain number tiles (a quarter wide) end a run. Pure.
+ */
+export function loneHalves(cards: readonly CardData[]): Set<string> {
+  const lone = new Set<string>()
+  let run: string[] = []
+  const end = () => { if (run.length % 2) lone.add(run[run.length - 1]); run = [] }
+  for (const c of cards) {
+    const half = c.kind === 'chart' || c.kind === 'list' || c.kind === 'goal' || c.kind === 'performance' || (c.kind === 'tile' && !!c.parts) || (c.kind === 'leaderboard' && (c.bars === true || c.key === 'ar-aging'))
+    if (half) run.push(c.key)
+    else end()
+  }
+  end()
+  return lone
+}
+
 /** The plain numbers after the four on top: drawn as rows of one quiet card, not as more tiles. A number with bars, a dial or a goal keeps its own card. Pure. */
 export function splitPlainNumbers(cards: readonly CardData[]): { numbers: TileData[]; rest: CardData[] } {
   const numbers: TileData[] = []
@@ -588,7 +605,7 @@ export function foldEmptyCards(cards: readonly CardData[]): { shown: CardData[];
   const empty: Array<{ key: string; label: string }> = []
   for (const c of cards) {
     const isEmpty =
-      c.kind === 'tile' ? !c.parts && ((c.value === 0 && !c.previous) || (c.value === null && !!c.unavailable))
+      c.kind === 'tile' ? ((c.value === 0 && !c.previous) || (c.value === null && !!c.unavailable))
       : c.kind === 'chart' ? !c.failed && c.total === 0
       : c.kind === 'leaderboard' ? !!c.bars && !c.failed && c.rows.length === 0
       : false

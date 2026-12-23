@@ -3,7 +3,7 @@
 // role saw on Today must be in that role's standard Dashboard (role dashboards) and in the card dashboard's starting list, for
 // every industry profile — with the SAME money gate (the catalog's audience and money fields are unchanged; a card a viewer may
 // not see is still cut by cardsForViewer).
-import { dashboardCardByKey, foldEmptyCards, resolveDashboard, splitPlainNumbers, type CardData } from '@/lib/dashboard-cards'
+import { dashboardCardByKey, foldEmptyCards, loneHalves, resolveDashboard, splitPlainNumbers, type CardData } from '@/lib/dashboard-cards'
 import { presetCardKeys, DASHBOARD_ROLES } from '@/lib/dashboard-roles'
 import { earlierTodayCards, todayPreset, withDashboardExtras } from '@/lib/today-cards'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -69,4 +69,11 @@ it('the numbers after the first four are rows of one card; a number with bars, a
   const { numbers, rest } = splitPlainNumbers([t('a'), t('b', { goal: 5 }), t('c', { dialShare: 0.3 }), t('d')])
   expect(numbers.map((x) => x.key)).toEqual(['a', 'd'])
   expect(rest.map((x) => x.key)).toEqual(['b', 'c'])
+})
+
+it('a half-width card left alone on its row takes the whole row', () => {
+  const chart = (key: string): CardData => ({ kind: 'chart', key, label: key, chart: 'progress', sub: '', center: { value: 1, text: '' }, segments: [], total: 1, empty: '', failed: false })
+  const wide: CardData = { kind: 'scoreboard', key: 'wide', label: 'wide' }
+  expect(Array.from(loneHalves([chart('a'), chart('b'), chart('c'), wide, chart('d'), chart('e')]))).toEqual(['c'])
+  expect(Array.from(loneHalves([chart('a'), wide, chart('b')]))).toEqual(['a', 'b'])
 })
