@@ -1,3 +1,4 @@
+import { readSalesTaxSettings, readStoredTaxLines } from '@/lib/sales-tax'
 import { NextRequest, NextResponse } from 'next/server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
@@ -186,7 +187,8 @@ export async function GET(
     const companyBrand = company ? resolveOrgBrand(company) : null
 
     return NextResponse.json({
-      proposal: proposalForClient,
+      // Sales tax switched off and none on this quote: no "Sales tax (exempt)" row on the page or PDF.
+      proposal: readSalesTaxSettings(company?.settings)?.enabled === false && !readStoredTaxLines(proposalForClient.tax_lines)?.length ? { ...proposalForClient, tax_exempt: false } : proposalForClient,
       lineItems: lineItems || [],
       // Logo as a link through the public logo route (the browser PDF builder fetches it), never a `files` public URL.
       // `settings` is read only to find an older logo value; never send it to the browser.

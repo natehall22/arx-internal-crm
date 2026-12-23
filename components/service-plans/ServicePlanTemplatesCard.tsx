@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import { billsTax } from '@/lib/sales-tax'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
@@ -17,7 +18,7 @@ const ADD_TYPE = '__add_service_type__'
 type TradeRow = { slug: string; label: string; active?: boolean }
 const squeeze = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
 
-type Load = { ready: boolean; canEdit: boolean; photos?: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
+type Load = { ready: boolean; canEdit: boolean; chargesTax?: boolean; photos?: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
 type Draft = { id: string | null; updated_at: string | null; name: string; trade: string; description: string; service_lines: string; seasons: Season[]; billing_basis: BillingBasis; taxable: boolean; pricing: PlanPricing; steps: PlanStep[]; active: boolean }
 type Detail = { template: ServicePlanTemplate; plans: number; behind: number; history: Array<{ id: string; action: string; at: string; by: string | null; lines: string[] }> }
 
@@ -192,7 +193,7 @@ export default function ServicePlanTemplatesCard() {
                   </p>
                   <p className="text-ui-sm text-ink">
                     {d.trades.find((x) => x.slug === t.trade)?.label ?? t.trade} · {BILLING_BASIS_LABELS[t.billing_basis]}
-                    {t.taxable ? ' + tax' : ''} · {t.pricing.tiers.length} price tier{t.pricing.tiers.length === 1 ? '' : 's'}
+                    {billsTax({ enabled: data.chargesTax !== false }, t.taxable) ? ' + tax' : ''} · {t.pricing.tiers.length} price tier{t.pricing.tiers.length === 1 ? '' : 's'}
                     {t.steps.length ? ` · then ${t.steps.map((s) => s.label).join(', ')}` : ''} · version {t.version}
                   </p>
                 </div>

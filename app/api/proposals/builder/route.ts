@@ -17,7 +17,7 @@ import { uiToneOf } from '@/lib/company-look'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines, planStartDefaults } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
-import { readSalesTaxSettings } from '@/lib/sales-tax'
+import { quoteWasSent, readSalesTaxSettings } from '@/lib/sales-tax'
 import { assessQuote, chargeEditsOf, type QuoteAssessment } from '@/lib/quote-pricing'
 import { PRICE_CHECK_UNKNOWN, QuotePricingReadError } from '@/lib/quote-pricing-db'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
@@ -461,7 +461,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: existing, error: existingError } = await adminClient
       .from('proposals')
-      .select('id, org_id, status, sent_at, opportunity_id, updated_at')
+      .select('id, org_id, status, sent_at, opportunity_id, updated_at, tax_lines')
       .eq('id', proposal_id)
       .eq('org_id', profile.org_id)
       .single()
@@ -619,7 +619,7 @@ export async function PUT(request: NextRequest) {
     if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
-    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
+    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [], quoteWasSent(existing) ? existing : null)
     if (taxFields) Object.assign(cleanProposal, taxFields)
     // The server changed a price or added a small-order line and this company has no saved tax rates: recompute the money from the lines.
     else if (priced?.adjusted) Object.assign(cleanProposal, legacyProposalMoneyFields(cleanProposal, priced.lines.filter((li) => !isRecurringLine(li))))

@@ -352,3 +352,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · The AI review page looked tools up in a hand-kept sub-list (WRITE_TOOLS) while tools/list used MCP_TOOLS: 14 change tools could be prepared but never approved, and every engine test passed its own `lookup`. Resolve by the ONE registry, and test the real person-side door (not a lookup injected by the test) for every registered tool.
 - 2026-12-23 · An approval "form" shown by a client app was treated as the person's yes, but our server only ever sees the app's word for it (the test client was a script with no human). Before trusting an answer, ask who could have made it up; if that is an outside app, allow only harmless actions, default off, with fresh consent.
 - 2026-12-23 · A batch list showed 4 lines per item with everything ticked, and a batch of 25 hit a 10-a-minute limit. An approval screen shows every value, starts unticked, and limits are tested at the real size (23 price items).
+- 2026-12-23 · Hiding a value in the UI is not hiding it: page props and API JSON still carry it. Strip it in the server serializer and test the payload's keys and amounts.
+- 2026-12-23 · A total that comes from the server needs a visible failed state (with Retry) and a timeout, wherever that total is shown.
+- 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
+- 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
+- 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.

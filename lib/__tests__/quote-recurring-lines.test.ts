@@ -4,6 +4,7 @@ jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: (...a: unknown[]) => f
 const loadTemplate = jest.fn()
 const loadTemplates = jest.fn()
 jest.mock('@/lib/service-plans-db', () => ({ loadTemplate: (...a: unknown[]) => loadTemplate(...a), loadTemplates: (...a: unknown[]) => loadTemplates(...a) }))
+jest.mock('@/lib/sales-tax-server', () => ({ ...jest.requireActual('@/lib/sales-tax-server'), loadOrgSalesTax: async () => null }))
 
 import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine, recurringFacts, recurringKey, recurringTermsLine, templateOfferedOnQuote } from '@/lib/quotes/recurring'
 import { propertyAddressKey } from '@/lib/service-plans'
