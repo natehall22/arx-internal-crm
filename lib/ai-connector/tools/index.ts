@@ -4,6 +4,7 @@ import { getJobSummary, listSchedule } from '@/lib/ai-connector/tools/jobs'
 import { listVisits } from '@/lib/ai-connector/tools/visits'
 import { listInvoices } from '@/lib/ai-connector/tools/invoices'
 import { getThread } from '@/lib/ai-connector/tools/thread'
+import { findContact } from '@/lib/ai-connector/tools/directory'
 import { listReports, runReportTool } from '@/lib/ai-connector/tools/reports'
 import { confirmChangeTool } from '@/lib/ai-connector/tools/confirm'
 import { WRITE_TOOLS } from '@/lib/ai-connector/tools/writes'
@@ -16,7 +17,7 @@ import { PRICING_READ_TOOLS, PRICING_WRITE_TOOLS } from '@/lib/ai-connector/tool
 import { INSIGHTS_TOOLS } from '@/lib/ai-connector/tools/insights'
 import type { McpTool } from '@/lib/ai-connector/tools/types'
 
-export const READ_TOOLS: readonly McpTool[] = [findCustomer, getCustomer, findJob, getJobSummary, listSchedule, listVisits, listInvoices, getThread, listReports, runReportTool, listCrews]
+export const READ_TOOLS: readonly McpTool[] = [findCustomer, getCustomer, findJob, getJobSummary, listSchedule, listVisits, listInvoices, getThread, listReports, runReportTool, listCrews, findContact]
 
 /**
  * Read tools, then the write tools (each only PREPARES a change) and `confirm_change` (status only; nothing here saves — only the person's Approve on the review page does). Write tools

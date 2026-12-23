@@ -31,8 +31,6 @@ export default function Nav() {
   const [payWeekEnabled, setPayWeekEnabled] = useState(false)
   /** Role dashboards on and this ops-only person has the ops preset: the menu shows "Dashboard" for them (lib/nav-config.ts). */
   const [roleDashboard, setRoleDashboard] = useState(false)
-  /** Team status is on for the company and this person may see it (owners / office): the menu's "Team" (lib/team-status.ts). */
-  const [teamStatus, setTeamStatus] = useState(false)
   const orgBoot = useContext(OrgBootstrapContext)
   const [orgFeatures, setOrgFeatures] = useState<OrgFeatures>(() => firstOrgFeatures(orgBoot))
   // No first-paint flash by construction: the profile only reorders/renames/hides permission-gated entries, and those
@@ -90,7 +88,6 @@ export default function Nav() {
           setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
           setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
           setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
-          setTeamStatus((data as { flags?: { teamStatus?: unknown } }).flags?.teamStatus === true)
           const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
           setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
           setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
@@ -163,7 +160,6 @@ export default function Nav() {
       profile: orgProfile,
       payWeek: payWeekEnabled,
       roleDashboard,
-      teamStatus,
     })
   )
   const activeId = activeSectionId(pathname, nav)

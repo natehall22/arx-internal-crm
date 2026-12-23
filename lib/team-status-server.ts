@@ -151,7 +151,7 @@ export async function recordHeartbeat(admin: SupabaseClient, who: { id: string; 
 /**
  * May this person see team status? `mayViewTeamStatus` over: the owner / an admin, or office (the job board); never a field role
  * (checked by role slug or custom-role name, before any grant); and the company setting (`readTodaySettings(...).teamStatus`,
- * on unless the owner turned it off). One answer for Today, the Team page and the menu. A failed lookup answers false.
+ * on unless the owner turned it off). Today's card (the /team page: lib/team-presence.ts). A failed lookup answers false.
  */
 export async function canViewTeamStatus(
   admin: SupabaseClient,

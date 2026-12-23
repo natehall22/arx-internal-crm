@@ -156,7 +156,7 @@ export default async function TodayPage() {
     needsCount ? `${needsCount} ${needsCount === 1 ? 'thing needs' : 'things need'} you` : null,
   ].filter(Boolean).join(' · ')
   // Quick create and the shortcut tiles: the person's own menu; counts come from the lists already loaded above.
-  const home = await loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile, teamStatus: team !== null }).catch((e) => { console.error('today: shortcuts failed', e); return null })
+  const home = await loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: shortcuts failed', e); return null })
   const counted = (id: string, text: string): ShortcutCount | undefined => { const q = queues.find((x) => x.id === id); return q ? { count: q.count, text } : undefined }
   const unpaid = todayQueues.unpaidInvoices
   const shortcuts = home ? shortcutsFor(kind, home.items, {

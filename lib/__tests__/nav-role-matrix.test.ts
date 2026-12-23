@@ -67,8 +67,8 @@ describe('nav per role (what each role is shown)', () => {
 })
 
 describe('Field Tech', () => {
-  it('sees Today only (a crew member has no sales dashboard, pipeline, customers, jobs board, reports or admin)', () => {
-    expect(navFor('field_tech', true).filter((p) => p !== '/referral-partners')).toEqual(['/today'])
+  it('sees Today and the company Directory only (a crew member has no sales dashboard, pipeline, customers, jobs board, reports or admin)', () => {
+    expect(navFor('field_tech', true).filter((p) => p !== '/referral-partners')).toEqual(['/today', '/team'])
   })
 })
 

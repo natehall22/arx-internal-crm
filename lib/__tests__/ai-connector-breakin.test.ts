@@ -62,6 +62,7 @@ const ATTACKS: Array<[string, unknown]> = [
   ['get_thread', { deal_id: VICTIM_ID }],
   ['list_reports', {}],
   ['list_crews', {}],
+  ['find_contact', { query: 'ALPHA_SECRET' }],
   // AI insights add-on (2026-12-22; build() gives both companies a full plan, so the add-on is on for both).
   ['what_needs_doing', {}],
   ['development_summary', { development: 'ALPHA_SECRET' }],
@@ -71,7 +72,7 @@ const ATTACKS: Array<[string, unknown]> = [
 
 describe('every read tool is read-only and registered', () => {
   it('lists the expected read tools, all read-only with strict schemas', () => {
-    expect(READ_TOOLS.map((t) => t.name).sort()).toEqual(['find_customer', 'find_job', 'get_customer', 'get_job_summary', 'get_thread', 'list_crews', 'list_invoices', 'list_reports', 'list_schedule', 'list_visits', 'run_report'])
+    expect(READ_TOOLS.map((t) => t.name).sort()).toEqual(['find_contact', 'find_customer', 'find_job', 'get_customer', 'get_job_summary', 'get_thread', 'list_crews', 'list_invoices', 'list_reports', 'list_schedule', 'list_visits', 'run_report'])
     for (const t of READ_TOOLS) expect(t.readOnly).toBe(true)
   })
 })
