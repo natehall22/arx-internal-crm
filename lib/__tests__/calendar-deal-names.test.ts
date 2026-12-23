@@ -42,11 +42,11 @@ describe('readCalendarDealNames: only what the calendar level covers', () => {
       { id: 'other-co', org_id: 'org-b', team_id: 't1', region_id: 'r1' },
     ],
     opportunities: [
-      { id: 'd-mate', org_id: ORG, name: 'Mate deal', owner_user_id: 'mate' },
-      { id: 'd-appt', org_id: ORG, name: 'Appt deal', owner_user_id: 'far-rep' },
-      { id: 'd-region', org_id: ORG, name: 'Region deal', setter_user_id: 'region-rep' },
-      { id: 'd-far', org_id: ORG, name: 'Far deal', assigned_user_id: 'far-rep' },
-      { id: 'd-other-co', org_id: 'org-b', name: 'Other company', owner_user_id: 'other-co' },
+      { id: 'd-mate', org_id: ORG, address_text: 'Mate deal', owner_user_id: 'mate' },
+      { id: 'd-appt', org_id: ORG, address_text: 'Appt deal', owner_user_id: 'far-rep' },
+      { id: 'd-region', org_id: ORG, address_text: 'Region deal', setter_user_id: 'region-rep' },
+      { id: 'd-far', org_id: ORG, address_text: 'Far deal', assigned_user_id: 'far-rep' },
+      { id: 'd-other-co', org_id: 'org-b', address_text: 'Other company', owner_user_id: 'other-co' },
     ],
     scheduled_appointments: [{ id: 'a1', org_id: ORG, opportunity_id: 'd-appt', closer_user_id: 'mate', canvasser_user_id: null }],
   })

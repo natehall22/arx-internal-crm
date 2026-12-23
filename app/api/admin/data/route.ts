@@ -294,21 +294,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ campaigns: campaigns || [] })
     }
 
-    // Scheduling
-    if (resource === 'scheduling') {
-      const { data: schedules, error } = await adminClient
-        .from('schedules')
-        .select('*, users(full_name)')
-        .eq('org_id', profile.org_id)
-        .order('created_at', { ascending: false })
-
-      if (error && !error.message.includes('does not exist')) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ schedules: schedules || [] })
-    }
-
-
     // Dashboard Settings
     if (resource === 'dashboard_settings') {
       const { data: org } = await adminClient
@@ -321,20 +306,6 @@ export async function GET(request: NextRequest) {
         dashboardSettings: org?.settings?.dashboard || {},
         orgId: profile.org_id
       })
-    }
-
-    // Proposals/Templates
-    if (resource === 'proposals') {
-      const { data: templates, error } = await adminClient
-        .from('proposal_templates')
-        .select('*')
-        .eq('org_id', profile.org_id)
-        .order('name')
-
-      if (error && !error.message.includes('does not exist')) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ templates: templates || [] })
     }
 
     return NextResponse.json({ error: 'Invalid resource' }, { status: 400 })
@@ -550,18 +521,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
-
-    // Create Proposal Template
-    if (resource === 'proposal_template') {
-      const { error } = await adminClient
-        .from('proposal_templates')
-        .insert({ ...rowFields(data), org_id: profile.org_id })
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ success: true })
-    }
 
     return NextResponse.json({ error: 'Invalid resource' }, { status: 400 })
   } catch (error) {
@@ -937,20 +896,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
-    // Update Proposal Template
-    if (resource === 'proposal_template') {
-      const { error } = await adminClient
-        .from('proposal_templates')
-        .update(rowFields(data))
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ success: true })
-    }
-
     return NextResponse.json({ error: 'Invalid resource' }, { status: 400 })
   } catch (error) {
     console.error('Admin data API error:', error)
@@ -1089,20 +1034,6 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
-
-    // Delete Proposal Template
-    if (resource === 'proposal_template') {
-      const { error } = await adminClient
-        .from('proposal_templates')
-        .delete()
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ success: true })
-    }
 
     return NextResponse.json({ error: 'Invalid resource' }, { status: 400 })
   } catch (error) {

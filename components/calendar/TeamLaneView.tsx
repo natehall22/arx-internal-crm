@@ -2,16 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { hourInBusinessTz, minutesInBusinessTz } from '@/lib/calendar-business-tz'
-import { fetchSalesCalendarSlice } from '@/lib/calendar-sales'
-import { filterAppointmentsByCalendarScope } from '@/lib/calendar-scope-filters'
-import { nyDayRangeUtc } from '@/lib/calendar-business-tz'
-import { createClientBrowser } from '@/lib/supabase/client'
-import type { DbUserRole } from '@/lib/types/database'
 import PhoneLink from '@/components/PhoneLink'
-
-// Typed as DbUserRole: an unknown label makes Postgres reject the entire query
-// (22P02) and the lane view renders empty.
-const LANE_CLOSER_ROLES: DbUserRole[] = ['sales_rep', 'closer', 'sales_manager', 'setter_manager', 'admin']
 
 type CloserRow = {
   id: string
@@ -104,9 +95,6 @@ function statusColor(status: string): string {
 
 export default function TeamLaneView({
   calendarAccess,
-  viewerProfile,
-  viewerRegionId,
-  viewerTeamId,
   regionId,
   teamId,
   memberId,
@@ -114,7 +102,6 @@ export default function TeamLaneView({
   orgId,
   canReassign = false,
 }: TeamLaneViewProps) {
-  const supabase = createClientBrowser()
   const [loading, setLoading] = useState(true)
   const [closers, setClosers] = useState<CloserRow[]>([])
   const [appointments, setAppointments] = useState<DisplayAppointment[]>([])
@@ -123,6 +110,7 @@ export default function TeamLaneView({
   const [reassignCloserId, setReassignCloserId] = useState('')
   const [reassigning, setReassigning] = useState(false)
   const [reassignError, setReassignError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
 
   const isCalendarAdmin = calendarAccess === 'admin'
   const isCalendarRegional = calendarAccess === 'regional'
@@ -139,159 +127,35 @@ export default function TeamLaneView({
       }
 
       setLoading(true)
+      setLoadError(false)
 
-      let closersQuery = supabase
-        .from('users')
-        .select('id, full_name, team_id, region_id')
-        .eq('org_id', orgId)
-        .in('role', LANE_CLOSER_ROLES)
-        .order('full_name')
-
-      if (isCalendarTeamManager && viewerTeamId) {
-        closersQuery = closersQuery.eq('team_id', viewerTeamId)
-      } else if (isCalendarRegional) {
-        if (viewerRegionId) {
-          closersQuery = closersQuery.eq('region_id', viewerRegionId)
-        }
-        if (teamId) {
-          closersQuery = closersQuery.eq('team_id', teamId)
-        }
-      } else if (isCalendarAdmin) {
-        if (regionId) {
-          closersQuery = closersQuery.eq('region_id', regionId)
-        }
-        if (teamId) {
-          closersQuery = closersQuery.eq('team_id', teamId)
-        }
-      }
-
-      if (memberId) {
-        closersQuery = closersQuery.eq('id', memberId)
-      }
-
-      const { data: closersData } = await closersQuery
-      const scopedClosers = (closersData || []) as CloserRow[]
-      setClosers(scopedClosers)
-
-      const { start: rangeStart, end: rangeEnd } = nyDayRangeUtc(date)
-
-      const { data: authUser } = await supabase.auth.getUser()
-      if (!authUser.user) {
+      // One server read (GET /api/calendar/team-lanes): the person's own token on the server, the calendar level derived there.
+      const qs = new URLSearchParams({ date: date.toISOString(), regionId, teamId, memberId })
+      try {
+        const res = await fetch(`/api/calendar/team-lanes?${qs.toString()}`, { cache: 'no-store' })
+        const body = (await res.json().catch(() => ({}))) as { closers?: CloserRow[]; appointments?: DisplayAppointment[]; calendarError?: string | null }
+        if (!res.ok || !Array.isArray(body.closers) || !Array.isArray(body.appointments)) throw new Error(`HTTP ${res.status}`)
+        if (body.calendarError) console.warn('Team lane calendar load:', body.calendarError)
+        setClosers(body.closers)
+        setAppointments(body.appointments)
+      } catch {
+        setLoadError(true)
+        setClosers([])
         setAppointments([])
+      } finally {
         setLoading(false)
-        return
       }
-
-      const { rows: calendarRows, error: calErr } = await fetchSalesCalendarSlice(supabase, {
-        orgId,
-        authUserId: authUser.user.id,
-        profile: viewerProfile,
-        start: rangeStart,
-        end: rangeEnd,
-        canAccessTeamCalendar: true,
-        selectedMemberId: memberId,
-        selectedUserId: 'all',
-        teamLaneFullOrg: true,
-      })
-
-      if (calErr) {
-        console.warn('Team lane calendar load:', calErr)
-      }
-
-      // Full day in org: include unassigned + every assigned inspection (closers outside the lane list too)
-      let appts = (calendarRows || []).filter((a) => a.status !== 'cancelled') as AppointmentRow[]
-
-      const allCloserIds = Array.from(
-        new Set(appts.map((a) => a.closer_user_id).filter(Boolean))
-      ) as string[]
-
-      const closerMetaById: Record<string, CloserMeta> = {}
-      if (allCloserIds.length > 0) {
-        const { data: closerUsers } = await supabase
-          .from('users')
-          .select('id, full_name, region_id, team_id')
-          .eq('org_id', orgId)
-          .in('id', allCloserIds)
-
-        for (const u of closerUsers || []) {
-          closerMetaById[u.id] = {
-            full_name: u.full_name,
-            region_id: u.region_id,
-            team_id: u.team_id,
-          }
-        }
-      }
-
-      const userById = new Map(
-        Object.entries(closerMetaById).map(([id, m]) => [
-          id,
-          { team_id: m.team_id, region_id: m.region_id },
-        ])
-      )
-      appts = filterAppointmentsByCalendarScope(appts, {
-        calendarAccess,
-        viewerRegionId,
-        viewerTeamId,
-        regionId,
-        teamId,
-        memberId,
-        userById,
-      })
-      const leadIds = Array.from(new Set(appts.map((a) => a.lead_id).filter(Boolean))) as string[]
-      const setterIds = Array.from(new Set(appts.map((a) => a.canvasser_user_id).filter(Boolean))) as string[]
-
-      let leadsMap: Record<string, LeadRow> = {}
-      if (leadIds.length > 0) {
-        const { data: leadsData } = await supabase
-          .from('leads')
-          .select('id, homeowner_name, phone')
-          .in('id', leadIds)
-
-        leadsMap = Object.fromEntries(((leadsData || []) as LeadRow[]).map((lead) => [lead.id, lead]))
-      }
-
-      let setterMap: Record<string, string> = {}
-      if (setterIds.length > 0) {
-        const { data: settersData } = await supabase
-          .from('users')
-          .select('id, full_name')
-          .in('id', setterIds)
-          .eq('org_id', orgId)
-
-        setterMap = Object.fromEntries(
-          ((settersData || []) as CloserRow[]).map((setter) => [setter.id, setter.full_name || 'Unknown'])
-        )
-      }
-
-      const displayRows: DisplayAppointment[] = appts.map((appt) => ({
-        ...appt,
-        lead: appt.lead_id ? leadsMap[appt.lead_id] || null : null,
-        closer_name: appt.closer_user_id
-          ? closerMetaById[appt.closer_user_id]?.full_name || null
-          : null,
-        canvasser_name: appt.canvasser_user_id ? setterMap[appt.canvasser_user_id] || null : null,
-      }))
-
-      setAppointments(displayRows)
-      setLoading(false)
     }
 
     loadTeamLanes()
   }, [
     canAccessTeamCalendar,
     date,
-    isCalendarAdmin,
-    isCalendarRegional,
-    isCalendarTeamManager,
     memberId,
     orgId,
     regionId,
     reloadKey,
-    supabase,
-    viewerProfile,
     teamId,
-    viewerRegionId,
-    viewerTeamId,
   ])
 
   async function handleReassign() {
@@ -340,6 +204,13 @@ export default function TeamLaneView({
       <div className="flex-1 overflow-x-auto">
         {loading ? (
           <div className="flex items-center justify-center h-96 text-gray-700">Loading team calendar...</div>
+        ) : loadError ? (
+          <div className="flex h-96 flex-col items-center justify-center gap-3" role="alert">
+            <p className="text-sm text-gray-900">Could not load the team calendar.</p>
+            <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="min-h-[44px] rounded-ui border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
+              Try again
+            </button>
+          </div>
         ) : (
           <div className="flex min-w-full">
             <div className="flex-shrink-0 border-r bg-white" style={{ width: TIME_COL_WIDTH }}>

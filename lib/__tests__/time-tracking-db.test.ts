@@ -644,6 +644,29 @@ describe('backdated taps (security audit M1)', () => {
     expect(e.every((x) => (Date.parse(String(x.ended_at)) - Date.parse(String(x.started_at))) / 3_600_000 === hours)).toBe(true)
   })
 
+  it('before migration 202612220400 (no holds table) a late crew tap is written the pre-S4 way, flagged, never refused and lost', async () => {
+    const db = seed()
+    // The holds table does not exist yet: every call on it answers PostgREST's "not in the schema cache".
+    const missing = { data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.time_tap_holds' in the schema cache" } }
+    const chain: Record<string, unknown> = {}
+    for (const m of ['select', 'insert', 'update', 'eq', 'is', 'in', 'gt', 'lt', 'order', 'limit']) chain[m] = () => chain
+    chain.then = (res: (v: unknown) => unknown) => Promise.resolve(missing).then(res)
+    const realFrom = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'time_tap_holds' ? chain : realFrom(t))
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const now = T('09:00', '2026-06-12')
+    const t = forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 })
+    expect(await applyClockTap(db.client, crew, t, now)).toMatchObject({ ok: true, done: 2 })
+    expect(open(db).every((e) => e.started_at === T('07:00', '2026-06-10').toISOString() && e.needs_review === true && /Came in 50 h after its time/.test(String(e.review_note)))).toBe(true)
+    expect(warn.mock.calls.some((c) => /LATE CREW TAP NOT HELD: time_tap_holds missing/.test(String(c[0])))).toBe(true)
+    // The phone resends: a no-op (the entry carries the tap id).
+    expect(await applyClockTap(db.client, crew, t, T('09:05', '2026-06-12'))).toEqual({ ok: true, done: 0 })
+    expect(open(db)).toHaveLength(2)
+    // Past the 7-day limit is still refused, exactly as before S4.
+    expect(await applyClockTap(db.client, crew, forged('clock_in', T('07:00', '2026-06-01'), now, { workOrderId: WO1 }), now)).toMatchObject({ ok: false, status: 400, permanent: true })
+    warn.mockRestore()
+  })
+
   it('a dismissed late tap is never counted; another company cannot decide it', async () => {
     const db = seed()
     db.tables.time_tap_holds = []
