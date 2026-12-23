@@ -11,6 +11,8 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { roundMoney } from '@/lib/money'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { packageTileOf, type PackageTileData } from '@/lib/quotes/package-quote'
+import { billsTax } from '@/lib/sales-tax'
+import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { isPackageTemplate, isRecurringLine, templateOfferedOnQuote } from '@/lib/quotes/recurring'
 import { packageStartDefault } from '@/lib/service-packages'
 import { BILLING_BASIS_LABELS, addDaysYmd, isYmd, ymdInZone, planScheduleText, type BillingBasis } from '@/lib/service-plans'
@@ -27,7 +29,7 @@ export async function recurringQuoteLinesOn(admin: SupabaseClient, orgId: string
 /** The templates the builder offers (active, not hourly, takes a typed price). Empty when the switches are off. */
 export async function builderPlanTemplates(admin: SupabaseClient, orgId: string): Promise<BuilderPlanTemplate[]> {
   if (!(await recurringQuoteLinesOn(admin, orgId))) return []
-  const { templates } = await loadTemplates(admin, orgId, { activeOnly: true })
+  const [{ templates }, salesTax] = await Promise.all([loadTemplates(admin, orgId, { activeOnly: true }), loadOrgSalesTax(admin, orgId)])
   return templates
     .filter((t) => templateOfferedOnQuote({ active: t.active, billing_basis: t.billing_basis, allowCustom: t.pricing.allowCustom }))
     .map((t) => ({
@@ -39,8 +41,8 @@ export async function builderPlanTemplates(admin: SupabaseClient, orgId: string)
       basisLabel: BILLING_BASIS_LABELS[t.billing_basis],
       schedule: planScheduleText(t.seasons, t.included_services),
       defaultPrice: t.pricing.tiers[0]?.price ?? null,
-      taxable: t.taxable === true,
-      package: isPackageTemplate(t) ? packageTileOf(t) : null,
+      taxable: billsTax(salesTax, t.taxable),
+      package: isPackageTemplate(t) ? packageTileOf(t, salesTax) : null,
     }))
 }
 

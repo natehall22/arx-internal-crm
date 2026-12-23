@@ -1,3 +1,4 @@
+import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { NextResponse } from 'next/server'
 
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
@@ -31,6 +32,8 @@ export async function GET() {
   return NextResponse.json({
     ready,
     canEdit: ctx.templates,
+    /** False = the company switched sales tax off: no screen says "+ tax". */
+    chargesTax: (await loadOrgSalesTax(ctx.admin, ctx.orgId))?.enabled !== false,
     // False only when the photo column is not there yet (the editors then hide the photo control).
     photos: ctx.templates ? await planPhotosReady(ctx.admin, ctx.orgId) : true,
     templates: hidePrices ? templates.map((t) => ({ ...t, pricing: { ...t.pricing, tiers: t.pricing.tiers.map((x) => ({ ...x, price: null })) } })) : templates,

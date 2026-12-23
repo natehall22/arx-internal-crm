@@ -2,7 +2,7 @@
 
 import CompanyMark from '@/components/CompanyMark'
 import { formatDate } from '@/lib/format'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
@@ -18,6 +18,9 @@ import { shrinkImage } from '@/lib/photo-shrink'
 const qtyLabel = quantityWithUnit
 
 const money = usd
+
+/** A price request that has not answered by now is a failure the customer can retry. */
+const PRICE_TIMEOUT_MS = 10_000
 
 /**
  * The customer's quote page (`/q/<token>`, no login, the company's brand only). Tick the optional items and the total, tax
@@ -55,21 +58,65 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const [served, setServed] = useState(() => ({ key: pickedKey, price: view?.price }))
   const [priceTry, setPriceTry] = useState(0)
   const updating = !!view?.hideLinePrices && !view.approval && served.key !== pickedKey
+  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const priceFailed = updating && failedKey === pickedKey
+  // The office edited the quote while this page was open: the page reloads, says so, and keeps the typed name.
+  const [changed, setChanged] = useState(false)
+  useEffect(() => {
+    try {
+      const kept = window.sessionStorage.getItem(`quote-changed:${token}`)
+      if (kept === null) return
+      window.sessionStorage.removeItem(`quote-changed:${token}`)
+      if (kept) setName(kept)
+      setChanged(true)
+    } catch {
+      // No storage: the reloaded page shows the new quote without the note.
+    }
+  }, [token])
+  const typed = useRef(name)
+  typed.current = name
+  const reloadChanged = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(`quote-changed:${token}`, typed.current)
+    } catch {
+      // No storage: reload anyway.
+    }
+    window.location.reload()
+  }, [token])
   useEffect(() => {
     if (!updating) return
     const stop = new AbortController()
+    let left = false
+    const timer = window.setTimeout(() => stop.abort(), PRICE_TIMEOUT_MS)
+    setFailedKey(null)
     void (async () => {
       const res = await fetch(`/api/q/${token}/price`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectedIds: pickedKey ? pickedKey.split(',') : [] }), signal: stop.signal }).catch(() => null)
       const data = res?.ok ? ((await res.json().catch(() => null)) as { price?: CustomerPrice; fingerprint?: string } | null) : null
-      if (stop.signal.aborted) return
-      if (!data?.price) return setError('We could not update the total. Please try again.')
-      // The office changed the quote since this page opened: show the new one.
-      if (data.fingerprint !== view!.fingerprint) return window.location.reload()
-      setError(null)
+      window.clearTimeout(timer)
+      if (left) return
+      // Closed, approved or the link ended: the reloaded page says which.
+      if (res?.status === 409 || res?.status === 404) return window.location.reload()
+      if (!data?.price) return setFailedKey(pickedKey)
+      if (data.fingerprint !== view!.fingerprint) return reloadChanged()
       setServed({ key: pickedKey, price: data.price })
     })()
-    return () => stop.abort()
-  }, [updating, pickedKey, priceTry, token, view])
+    return () => {
+      left = true
+      window.clearTimeout(timer)
+      stop.abort()
+    }
+  }, [updating, pickedKey, priceTry, token, view, reloadChanged])
+
+  /** Ticking changes what is being agreed to, so the agree box is unticked again. */
+  function choose(id: string, on: boolean) {
+    setAgree(false)
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
 
   const local = useMemo(
     () =>
@@ -113,11 +160,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
     if (!res || !res.ok) {
       setBusy(null)
-      if (data.changed) {
-        setError(data.error ?? 'This quote was just updated.')
-        window.setTimeout(() => window.location.reload(), 1500)
-        return
-      }
+      if (data.changed) return reloadChanged()
       return setError(data.error || 'Something went wrong. Please try again.')
     }
     setDone(true)
@@ -183,7 +226,13 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
-  const totalText = updating ? 'Updating…' : money(price.totalCents)
+  const totalText = !updating ? money(price.totalCents) : priceFailed ? 'Not updated' : 'Updating…'
+  const retry = priceFailed ? (
+    <div role="alert" data-testid="price-failed" className="flex flex-wrap items-center justify-between gap-x-3 py-1">
+      <span className="text-base font-semibold text-[#9b1c1c]">We could not update your total.</span>
+      <button type="button" onClick={() => { setFailedKey(null); setPriceTry((n) => n + 1) }} className="min-h-[44px] px-2 text-base font-bold text-[#1d4ed8] underline">Retry</button>
+    </div>
+  ) : null
 
   return (
     <Shell company={view.company} bottomBar={!a}>
@@ -191,6 +240,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <h1 className="mt-1 text-2xl font-bold text-[#2c2c2a]">{view.customerName ? `For ${view.customerName}` : 'Your quote'}</h1>
       {view.address ? <p className="mt-1 text-base text-[#2c2c2a]">{view.address}</p> : null}
       {view.scope ? <p className="mt-3 whitespace-pre-line text-base text-[#2c2c2a]">{view.scope}</p> : null}
+      {changed && !a ? <p role="status" className="mt-4 rounded-ui border-2 border-[#1f2937] bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
 
       {a ? (
         <div className="mt-5 rounded-xl border border-[#1f7a3d] bg-[#e8f5ec] p-4">
@@ -245,14 +295,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                       className="mt-1 h-6 w-6 shrink-0"
                       checked={on}
                       disabled={!!a}
-                      onChange={(e) =>
-                        setPicked((prev) => {
-                          const next = new Set(prev)
-                          if (e.target.checked) next.add(o.id)
-                          else next.delete(o.id)
-                          return next
-                        })
-                      }
+                      onChange={(e) => choose(o.id, e.target.checked)}
                     />
                     <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{qtyLabel(o.quantity, o.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(o.quantity, o.unit)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
                     {o.cents === undefined ? null : <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>}
@@ -268,7 +311,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <section className="mt-6 rounded-xl bg-[#f1efe8] p-4" aria-label="Total" aria-live="polite">
         {a ? null : (
           <>
-            {view.hideLinePrices ? price.autoLines.map((l) => <Row key={l.id} label={l.name} value="Included" />) : local!.autoLines.map((l) => <Row key={l.id} label={l.name} value={money(l.cents)} />)}
+            {view.hideLinePrices ? price.autoLines.map((l) => <Row key={l.id} label={l.name} value="Added to total" />) : local!.autoLines.map((l) => <Row key={l.id} label={l.name} value={money(l.cents)} />)}
             {local ? <Row label="Subtotal" value={money(local.subtotalCents)} /> : null}
             {price.discountCents > 0 ? <Row label="Discount" value={`-${money(price.discountCents)}`} /> : null}
             {updating ? null : price.taxRows.map((r) => <Row key={r.label} label={r.label} value={money(r.cents)} />)}
@@ -278,6 +321,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <span className="text-lg font-bold text-[#2c2c2a]">Total</span>
           <span data-testid="quote-total" className="text-3xl font-bold tabular-nums text-[#2c2c2a]">{a ? money(a.totalCents) : totalText}</span>
         </div>
+        {retry}
         {!a && !updating && due && due.cents > 0 ? <Row label={due.label} value={money(due.cents)} bold /> : null}
       </section>
       ) : null}
@@ -300,14 +344,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                           className="mt-1 h-6 w-6 shrink-0"
                           checked={on}
                           disabled={!!a}
-                          onChange={(e) =>
-                            setPicked((prev) => {
-                              const next = new Set(prev)
-                              if (e.target.checked) next.add(r.id)
-                              else next.delete(r.id)
-                              return next
-                            })
-                          }
+                          onChange={(e) => choose(r.id, e.target.checked)}
                         />
                       ) : null}
                       <span className="flex-1 text-base text-[#2c2c2a]">
@@ -399,11 +436,10 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               </div>
             ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
-              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
-              <span>{quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
+              <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
+              <span>{updating && view.hasOneTime ? `I approve this quote${view.terms ? ' and agree to the terms' : ''}.` : quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-            {updating && error ? <button type="button" onClick={() => setPriceTry((n) => n + 1)} className="mt-1 min-h-[44px] text-base font-semibold text-[#1d4ed8] underline">Update the total</button> : null}
           </section>
         </>
       ) : null}
@@ -412,6 +448,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {!a ? (
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {retry ? <div className="mx-auto max-w-xl">{retry}</div> : null}
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{totalText}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
             <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">

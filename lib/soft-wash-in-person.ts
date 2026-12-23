@@ -144,10 +144,11 @@ export async function softWashInPersonView(admin: SupabaseClient, who: SoftWashA
       recurring: view.recurring.filter((r) => !r.optional || selectedIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description, detail: r.detail })),
       recurringTerms: view.recurringTerms,
       totalCents: price.totalCents,
-      subtotalCents: view.hideLinePrices ? 0 : price.subtotalCents,
+      // Line prices off: no subtotal and no charge lines (both optional in the iPhone model; an AutoLine there requires `cents`).
+      ...(view.hideLinePrices ? {} : { subtotalCents: price.subtotalCents }),
       discountCents: price.discountCents,
       taxRows: quoteTaxRows(price, view.tax),
-      autoLines: price.autoLines.map((l) => ({ name: l.name, ...(view.hideLinePrices ? {} : { cents: l.cents }) })),
+      ...(view.hideLinePrices ? {} : { autoLines: price.autoLines.map((l) => ({ name: l.name, cents: l.cents })) }),
       hasOneTime: view.hasOneTime,
       dueText: quoteDueLine(quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })),
       terms: view.terms,

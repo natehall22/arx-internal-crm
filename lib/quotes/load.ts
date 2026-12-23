@@ -3,6 +3,7 @@
  * customer's page (`buildQuoteView`, client-safe JSON). Both the page and the approval go through here, so what the
  * customer saw and what the server checks are the same numbers.
  */
+import { createHmac, randomBytes } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { DoorSaleCancelNotice } from '@/lib/contracts/terms'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
@@ -10,7 +11,7 @@ import type { ConsentDisclosure } from '@/lib/signing/consent'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-server'
-import { taxRatesByIds } from '@/lib/sales-tax'
+import { billsTax, keptTaxRates, readSalesTaxSettings, readStoredTaxLines, taxRatesByIds } from '@/lib/sales-tax'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { loadPhotoUrls } from '@/lib/entity-photo'
@@ -184,7 +185,7 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
       const t = ln.service_plan_template_id ? byId.get(ln.service_plan_template_id) : null
       if (!t) continue
       const oneVisit = isSoftWashQuote
-      const template: RecurringTemplateFacts = { id: t.id, version: t.version, name: t.name, billing_basis: t.billing_basis, seasons: t.seasons, allowCustom: t.pricing.allowCustom, active: t.active, included_services: t.included_services ?? [], term_months: t.term_months ?? null, taxable: t.taxable === true, ...(oneVisit ? { oneVisit: true } : {}) }
+      const template: RecurringTemplateFacts = { id: t.id, version: t.version, name: t.name, billing_basis: t.billing_basis, seasons: t.seasons, allowCustom: t.pricing.allowCustom, active: t.active, included_services: t.included_services ?? [], term_months: t.term_months ?? null, taxable: billsTax(readSalesTaxSettings(orgSettings), t.taxable), ...(oneVisit ? { oneVisit: true } : {}) }
       recurring[ln.id] = { template, facts: recurringFacts(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null }, today) }
       ln.recurring_key = recurringKey(template, ln as { unit_price: number; plan_start_date: string | null; plan_weekday: number | null })
     }
@@ -206,9 +207,11 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     const ids = (proposal.tax_lines as unknown[])
       .map((x) => (x && typeof x === 'object' ? (x as { id?: unknown }).id : null))
       .filter((id): id is string => typeof id === 'string' && id.length > 0)
-    tax = { kind: 'rates', rates: taxRatesByIds(salesTax, ids), exempt: exemption.exempt }
+    // A link only exists for a sent quote: switching the company's tax off never moves the total the customer was sent.
+    const rates = keptTaxRates(salesTax, readStoredTaxLines(proposal.tax_lines)) ?? taxRatesByIds(salesTax, ids)
+    tax = { kind: 'rates', rates, exempt: exemption.exempt, ...(salesTax.enabled ? {} : { off: true as const }) }
   } else {
-    tax = { kind: 'legacy', percent: Number(proposal.tax_rate) || 0 }
+    tax = { kind: 'legacy', percent: Number(proposal.tax_rate) || 0, ...(salesTax?.enabled === false ? { off: true as const } : {}) }
   }
   return {
     proposal,
@@ -273,6 +276,14 @@ export function recurringForSelection(ctx: QuoteContext, selected: Iterable<stri
   return { chosen, unsupported }
 }
 
+/** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */
+const spareKey = randomBytes(32)
+function keyedDigest(body: string): string {
+  const root = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const key = root ? createHmac('sha256', root).update('quote-fingerprint-v1').digest() : spareKey
+  return createHmac('sha256', key).update(body).digest('hex').slice(0, 32)
+}
+
 export function fingerprintOf(ctx: QuoteContext): string {
   const d = effectiveDeposit(ctx.proposal, ctx.settings)
   return quoteFingerprint({
@@ -284,7 +295,7 @@ export function fingerprintOf(ctx: QuoteContext): string {
     terms: quoteTerms(ctx),
     scope: ctx.proposal.scope_of_work ?? '',
     smallOrderRules: ctx.smallOrderRules,
-  })
+  }, keyedDigest)
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ *

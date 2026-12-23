@@ -9,6 +9,8 @@ const opened = jest.fn()
 jest.mock('@/lib/quotes/customer-quote', () => ({ openCustomerQuote: (...a: unknown[]) => opened(...a) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/portal/server', () => ({ takePortalAttempt: async () => true }))
+const approved = jest.fn()
+jest.mock('@/lib/quotes/approve', () => ({ loadApproval: (...a: unknown[]) => approved(...a) }))
 
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -76,6 +78,32 @@ const approval = (linePrices?: false) => ({
 const pdf = (linePrices?: false) => text(<QuoteApprovalPDF data={approvalPdfData(approval(linePrices), { name: 'Precision' }, { name: 'Pat', address: '1 Oak' })} />)
 
 describe('customer line prices', () => {
+  it('the price API refuses a quote that is expired, closed or already approved', async () => {
+    const ask = async (patch: Record<string, unknown>, approval: unknown = null) => {
+      const c = context()
+      Object.assign(c.proposal, patch)
+      opened.mockResolvedValue({ link: { org_id: 'o' }, ctx: c })
+      approved.mockResolvedValue(approval)
+      return (await POST(new Request('http://x', { method: 'POST', body: '{"selectedIds":[]}' }), { params: { token: 't' } })).status
+    }
+    expect(await ask({})).toBe(200)
+    expect(await ask({ expires_at: '2020-01-01' })).toBe(409)
+    expect(await ask({ status: 'accepted' })).toBe(409)
+    expect(await ask({}, { id: 'a' })).toBe(409)
+    approved.mockResolvedValue(null)
+  })
+
+  it('the fingerprint sent to the browser is keyed with the server secret, not a plain hash of the prices', () => {
+    const before = process.env.SUPABASE_SERVICE_ROLE_KEY
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'key-one'
+    const one = view().fingerprint
+    expect(view().fingerprint).toBe(one)
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'key-two'
+    expect(view().fingerprint).not.toBe(one)
+    process.env.SUPABASE_SERVICE_ROLE_KEY = before
+    expect(one).toMatch(/^[0-9a-f]{32}$/)
+  })
+
   it('off: the page data holds no line or unit price at all', () => {
     const v = view()
     expect(v.lines).toEqual([])
