@@ -56,7 +56,7 @@ function Row({ entry, live, active, onOpen, onAsk }: { entry: DirectoryEntry; li
         </span>
       </button>
       {entry.phone ? (
-        <button type="button" onClick={() => copyNumber(formatPhoneDashed(entry.phone))} aria-label={`Copy ${entry.name}'s number`} className="hidden min-h-tap shrink-0 rounded-ui px-2 text-ui-base font-semibold tabular-nums text-ink hover:bg-surface-subtle lg:inline-flex lg:items-center">
+        <button type="button" onClick={() => copyNumber(formatPhoneDashed(entry.phone))} aria-label={`Copy ${entry.name}'s number`} className="hidden min-h-tap shrink-0 rounded-ui px-2 text-ui-base font-semibold text-ink hover:bg-surface-subtle lg:inline-flex lg:items-center">
           {formatPhoneDashed(entry.phone)}
         </button>
       ) : null}
@@ -83,9 +83,10 @@ export default function TeamDirectory({ directory, statuses }: { directory: Dire
   const [kind, setKind] = useState<DirectoryKind | null>(null)
   const panel = useSidePanelUrl()
   const chips = useRef<HTMLDivElement>(null)
-  const kinds = DIRECTORY_KINDS.filter((k) => directory.entries.some((e) => e.kind === k))
   const q = query.trim()
   const found = searchDirectory(directory.entries, query)
+  // No empty chips; during a search only lists with a match show, plus the one selected.
+  const kinds = DIRECTORY_KINDS.filter((k) => k === kind || found.some((e) => e.kind === k))
   const shown = kind ? found.filter((e) => e.kind === kind) : found
   // Counts follow the search, so no number on the screen is stale.
   const count = q ? shown.length : directory.entries.length
@@ -102,7 +103,7 @@ export default function TeamDirectory({ directory, statuses }: { directory: Dire
       <div role="search">
         <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, company or number" aria-label="Search name, company or number" className="w-full placeholder:!text-gray-600 sm:max-w-md" />
       </div>
-      {kinds.length > 1 ? (
+      {kinds.length > 0 && new Set(directory.entries.map((e) => e.kind)).size > 1 ? (
         <div className="relative">
           <div ref={chips} className="flex gap-2 overflow-x-auto py-1 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Show">
             {([null, ...kinds] as Array<DirectoryKind | null>).map((k) => (
