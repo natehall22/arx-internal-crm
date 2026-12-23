@@ -325,3 +325,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-22 · lib modules loaded by cron/db code must not import next/server; run a node-env jest suite that imports them.
 - 2026-12-22 · A lib file imported by a client component must not import server modules; when moving a helper, run next build or check the import chain (drawings.ts → crew-link → cron-orgs → auth/next/headers broke the build; the rule moved to lib/crew-access-window.ts).
 - 2026-12-22 · A DB test that `\i`s a migration with its own BEGIN/COMMIT ends the test's transaction; every later SET LOCAL ROLE then silently runs as the superuser and RLS asserts lie. Apply such files before BEGIN, and assert `current_user` after switching roles.
+- 2026-12-22 · New hex colors need a dark counterpart; run theme-tokens.test.ts on any UI change.

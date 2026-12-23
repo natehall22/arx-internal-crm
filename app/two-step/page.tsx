@@ -22,11 +22,11 @@ export default async function TwoStepPage({ searchParams }: { searchParams?: { n
   if (!a) redirect(`/login?next=${encodeURIComponent(next)}`)
   if (a.context.support) redirect('/today')
   return (
-    <div data-light-only className="min-h-screen bg-[#f5f4f1] text-[#1a1917]">
+    <div data-light-only className="min-h-screen bg-[#f6f5f2] text-[#1A1917]">
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4 py-8">
         <PageHeader title="Two-step sign-in" subtitle={`Signed in as ${a.context.profile.email || a.context.authUser.email || ''}`} />
         <TwoStepPanel mode="gate" next={next} />
-        <a href="/api/auth/logout" className="min-h-[44px] py-2 text-[16px] font-semibold text-[#1a1917] underline">
+        <a href="/api/auth/logout" className="min-h-[44px] py-2 text-[16px] font-semibold text-[#1A1917] underline">
           Sign out
         </a>
       </main>

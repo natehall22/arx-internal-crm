@@ -8,7 +8,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, confirmDialog, toast 
 type Person = { id: string; name: string; role: string | null; required: boolean; enrolled: boolean }
 type Data = { graceDays: number; requireInApp: boolean; graceEndsAt: string | null; graceEndsLabel: string | null; maxGraceDays: number; people: Person[] }
 
-const INK = 'text-[#1a1917]'
+const INK = 'text-[#1A1917]'
 
 export default function TwoStepAdminCard() {
   const [data, setData] = useState<Data | null>(null)
@@ -73,7 +73,7 @@ export default function TwoStepAdminCard() {
                 value={days}
                 onChange={(e) => setDays(e.target.value)}
                 aria-label="Days to set it up"
-                className={`w-24 rounded-ui border border-[#8a8780] bg-white px-3 py-2 text-[16px] ${INK}`}
+                className={`w-24 rounded-ui border border-[#8a877d] bg-white px-3 py-2 text-[16px] ${INK}`}
               />
               <span className={`text-[16px] ${INK}`}>days</span>
               <Button className="min-h-[44px]" loading={busy === 'days'} onClick={() => send('days', 'PUT', { graceDays: Number(days) }, 'Saved')}>

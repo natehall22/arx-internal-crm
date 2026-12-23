@@ -21,8 +21,8 @@ type Status = {
 
 type Setup = { factorId: string; secret: string; uri: string | null }
 
-const INK = 'text-[#1a1917]'
-const inputCls = `w-full rounded-ui border border-[#8a8780] bg-white px-4 py-3 text-[20px] tracking-[0.2em] ${INK} placeholder:text-[#57534e] focus:outline-none focus:ring-2 focus:ring-[#2c2c2a]`
+const INK = 'text-[#1A1917]'
+const inputCls = `w-full rounded-ui border border-[#8a877d] bg-white px-4 py-3 text-[20px] tracking-[0.2em] ${INK} placeholder:text-[#5A544A] focus:outline-none focus:ring-2 focus:ring-[#2c2c2a]`
 
 async function call(body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
   const res = await fetch('/api/auth/mfa', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
@@ -147,7 +147,7 @@ export default function TwoStepPanel({ mode, next = '/today' }: { mode: 'gate' |
       maxLength={numeric ? 7 : 11}
     />
   )
-  const errorLine = error ? <p role="alert" className="text-[16px] font-semibold text-[#9f1239]">{error}</p> : null
+  const errorLine = error ? <p role="alert" className="text-[16px] font-semibold text-[#9b1c1c]">{error}</p> : null
 
   // 1. Backup codes, shown once.
   if (codes) {
@@ -159,7 +159,7 @@ export default function TwoStepPanel({ mode, next = '/today' }: { mode: 'gate' |
         <CardContent>
           <div className="flex flex-col gap-4">
             <p className={`text-[16px] leading-relaxed ${INK}`}>If you lose your phone, each code lets you in once so you can set up a new one. Keep them somewhere safe, like your password manager. You will not see them again.</p>
-            <ul className={`grid grid-cols-2 gap-2 rounded-ui border border-[#8a8780] bg-white p-4 font-mono text-[17px] ${INK}`}>
+            <ul className={`grid grid-cols-2 gap-2 rounded-ui border border-[#8a877d] bg-white p-4 font-mono text-[17px] ${INK}`}>
               {codes.map((c) => (
                 <li key={c}>{c}</li>
               ))}
