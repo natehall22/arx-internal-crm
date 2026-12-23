@@ -655,6 +655,10 @@ const SCREENS: Screen[] = [
   { name: 'supplier-orders', path: '/dev-harness/supplier-orders', ready: 'text=Supplier orders',
     states: [
       { name: 'preview-open', run: async (p) => { await p.getByRole('button', { name: /Send order to ABC Supply/ }).click(); await p.waitForSelector('text=Send to ABC Supply') } },
+      { name: 'add-another-supplier', run: async (p) => {
+        await p.getByRole('button', { name: '+ Add another supplier' }).click()
+        await p.getByRole('dialog', { name: 'New purchase order' }).waitFor()
+      } },
       // One tap: pick another supplier -> one PATCH per trade on the card, never a send, no extra screen.
       { name: 'switch-supplier', run: async (p) => {
         const calls: string[] = []

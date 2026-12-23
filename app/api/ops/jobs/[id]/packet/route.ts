@@ -7,6 +7,8 @@ import { filesObjectHref } from '@/lib/files/files-object'
 import { requireAuthApi } from '@/lib/auth'
 import { generateJobPacketPDF } from '@/lib/pdf/job-packet'
 import { getOrgBrand } from '@/lib/org-brand'
+import { jobPacketPhotoChecklist } from '@/lib/industry-profiles'
+import { buildJobRunSheet } from '@/lib/job-run-sheet'
 
 export async function POST(
   request: NextRequest,
@@ -96,6 +98,9 @@ export async function POST(
     // Fetch notes marked as share_with_sub
     const sharedNotes = await loadJobNotes(supabase, job.org_id, params.id, { crewOnly: true, limit: 5 })
 
+    // The same roof-work answer as the job page and run sheet (a failed read keeps the roof shots).
+    const sheet = await buildJobRunSheet(createServiceClient(), profile.org_id, params.id).catch(() => null)
+
     // Transform data for PDF generation
     const customer = Array.isArray(job.customer) ? job.customer[0] : job.customer
     const crew = Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew
@@ -119,17 +124,7 @@ export async function POST(
       assigned_to: crew?.name || sub?.company_name || 'Unassigned',
       permit_required: job.permit_required,
       permit_number: job.permit_number,
-      photo_checklist: [
-        'Front of house',
-        'Back of house',
-        'Left side',
-        'Right side',
-        'Slope detail 1',
-        'Slope detail 2',
-        'Flashing details',
-        'Pipe boots',
-        'Cleanup complete',
-      ],
+      photo_checklist: jobPacketPhotoChecklist(sheet?.roofWork ?? true),
     }
 
     // Generate PDF

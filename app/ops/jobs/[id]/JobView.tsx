@@ -13,6 +13,7 @@ import { notFound, redirect } from 'next/navigation'
 import JobDetailClient from './JobDetailClient'
 import { livePlanCountForProposal } from '@/lib/quotes/recurring-plans'
 import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
+import { loadJobRoofWork } from '@/lib/job-run-sheet'
 import { buildJobSoldScope, resolveJobOpportunityId, resolveJobProposalId, type JobSoldScope } from '@/lib/job-sold-scope'
 import { findJobSaleContracts, jobContractSeedTotal } from '@/lib/job-contract'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -459,6 +460,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       payroll_attribution: payrollAttribution,
       roof_report: roofReport,
       sold_scope: soldScope,
+      roof_work: await loadJobRoofWork(supabaseService, profile.org_id, jobRes.data, soldScope?.line_items ?? []).catch(() => false),
       // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
       ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),
     } as Record<string, unknown>,

@@ -47,6 +47,7 @@ import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import { type JobSoldScope } from '@/components/ops/JobSoldScopeSummary'
 import MaterialsOrderCard from '@/components/ops/MaterialsOrderCard'
+import { dispatchMaterialOrderUpdated } from '@/lib/materials-order-overrides'
 import FinalPhotosCard from '@/components/ops/FinalPhotosCard'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
 import JobFileWorkspaceCard from '@/components/ops/JobFileWorkspaceCard'
@@ -169,6 +170,8 @@ interface Job {
   installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
+  /** This job gets the computed roof list (`loadJobRoofWork`). */
+  roof_work?: boolean
 }
 
 /** DB/JSON may surface cents as number or numeric string — keep workflow math + enable checks reliable. */
@@ -617,6 +620,9 @@ export default function JobDetailClient({
   const resolvedProfile = clientProfile
   const orgTerms = clientProfile.terms
   const roofMaterials = profileHasRoofMaterials(clientProfile)
+  // The server's page-load answer, replaced by each Supplier orders load (a crew added or removed on this page changes it).
+  const [liveRoofWork, setLiveRoofWork] = useState<boolean | null>(null)
+  const roofWork = liveRoofWork ?? job.roof_work ?? false
   const isRoofingProfile = roofingOr(resolvedProfile, true, false)
   /** The job cost ledger summary (`lib/job-cost-ledger.ts`), reported by the Materials card. */
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
@@ -1028,6 +1034,7 @@ export default function JobDetailClient({
           opportunity_id: job.opportunity_id,
           roof_report: job.roof_report,
           sold_scope: job.sold_scope,
+          roof_work: job.roof_work,
         }
         setJob(transformedJob)
       }
@@ -1042,8 +1049,11 @@ export default function JobDetailClient({
   const handleTradesChange = useCallback((trades: JobTradeView[], changed: boolean) => {
     setJobTrades(trades)
     setTradesLoaded(true)
-    if (changed) void reloadJobRef.current()
-  }, [])
+    if (changed) {
+      void reloadJobRef.current()
+      dispatchMaterialOrderUpdated(job.id) // the order lists follow the crews
+    }
+  }, [job.id])
 
   /** "Order materials" for a company that is not roofing: open the Materials tab, where "Order what was sold" starts the purchase order. */
   const goToMaterials = () => {
@@ -2130,15 +2140,16 @@ export default function JobDetailClient({
                   )}
                 </div>
               )}
-              {job.sold_scope && job.job_type === 'roofing' && orgFeatures.squaresPricing ? (
+              {job.sold_scope && roofMaterials ? (
                 <MaterialsOrderCard
+                  roofWork={roofWork}
                   scope={job.sold_scope}
                   jobId={job.id}
                   coverageOverrides={materialsCoverageOverrides ?? null}
                 />
               ) : null}
               {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
-              {roofMaterials && <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
+              {roofMaterials && <SupplierOrdersCard jobId={job.id} onRoofWork={setLiveRoofWork} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
               <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
             </div>
 
@@ -2643,7 +2654,7 @@ export default function JobDetailClient({
           <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-[340px] lg:shrink-0 ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
               {embedded ? notesSlot : (
                 <div className="space-y-3">
-                  <JobQuickLinks job={job} orgProfile={serverOrgProfile} />
+                  <JobQuickLinks job={{ ...job, roof_work: roofWork }} orgProfile={serverOrgProfile} />
                   {legacyNotes}
                 </div>
               )}
