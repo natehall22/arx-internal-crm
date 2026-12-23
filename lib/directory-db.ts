@@ -23,7 +23,7 @@ import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
-import { isFieldRole } from '@/lib/threads/visibility'
+import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
 import type { UserRole } from '@/lib/types/database'
 
 type Profile = ViewerProfile & { org_id: string; role: string; custom_role_id?: string | null }
@@ -43,10 +43,13 @@ const rowsOf = (r: { data: unknown; error: { message: string } | null }): Row[] 
   return (r.data ?? []) as Row[]
 }
 
-async function loadStaff(admin: SupabaseClient, orgId: string): Promise<DirectoryEntry[]> {
+/** `only` = read the one record (a profile being opened) instead of the whole list; same columns, same gates. */
+async function loadStaff(admin: SupabaseClient, orgId: string, only?: string): Promise<DirectoryEntry[]> {
   const db = orgDb(admin, orgId)
+  let q = db.from('users').select('id, full_name, role, custom_role_id, team_id, phone, email, is_test_account').eq('active', true)
+  if (only !== undefined) q = q.eq('id', only)
   const [users, roles, teams]: Row[][] = await Promise.all([
-    db.from('users').select('id, full_name, role, custom_role_id, team_id, phone, email, is_test_account').eq('active', true).order('full_name').limit(1000).then(rowsOf),
+    q.order('full_name').limit(1000).then(rowsOf),
     db.from('custom_roles').select('id, display_name').then((r: { data: unknown }) => (r.data ?? []) as Row[]),
     db.from('teams').select('id, name').then((r: { data: unknown }) => (r.data ?? []) as Row[]),
   ])
@@ -65,11 +68,16 @@ async function loadStaff(admin: SupabaseClient, orgId: string): Promise<Director
     }))
 }
 
-async function loadCrews(admin: SupabaseClient, orgId: string): Promise<DirectoryEntry[]> {
+async function loadCrews(admin: SupabaseClient, orgId: string, only?: string): Promise<DirectoryEntry[]> {
   const db = orgDb(admin, orgId)
+  const legacy = only?.startsWith('legacy-') ? only.slice('legacy-'.length) : undefined
+  let subQuery = db.from('sub_contractors').select('id, company_name, contact_name, phone, email, scheduling_email, tracks_time').eq('active', true)
+  if (only !== undefined && !legacy) subQuery = subQuery.eq('id', only)
+  let crewQuery = db.from('crews').select('id, name, phone').eq('active', true)
+  if (legacy) crewQuery = crewQuery.eq('id', legacy)
   const [subs, crews]: Row[][] = await Promise.all([
-    db.from('sub_contractors').select('id, company_name, contact_name, phone, email, scheduling_email, tracks_time').eq('active', true).order('company_name').limit(500).then(rowsOf),
-    db.from('crews').select('id, name, phone').eq('active', true).order('name').limit(200).then(rowsOf),
+    legacy ? Promise.resolve([] as Row[]) : subQuery.order('company_name').limit(500).then(rowsOf),
+    only !== undefined && !legacy ? Promise.resolve([] as Row[]) : crewQuery.order('name').limit(200).then(rowsOf),
   ])
   return [
     ...subs.map((s) => ({
@@ -85,10 +93,12 @@ async function loadCrews(admin: SupabaseClient, orgId: string): Promise<Director
   ]
 }
 
-async function loadSuppliers(admin: SupabaseClient, orgId: string): Promise<DirectoryEntry[]> {
+async function loadSuppliers(admin: SupabaseClient, orgId: string, only?: string): Promise<DirectoryEntry[]> {
   const db = orgDb(admin, orgId)
+  let q = db.from('vendors').select('id, name, contact_name, phone, email, order_email, sub_contractor_id').eq('active', true).is('deleted_at', null)
+  if (only !== undefined) q = q.eq('id', only)
   const [vendors, subs]: Row[][] = await Promise.all([
-    db.from('vendors').select('id, name, contact_name, phone, email, order_email, sub_contractor_id').eq('active', true).is('deleted_at', null).order('name').limit(500).then(rowsOf),
+    q.order('name').limit(500).then(rowsOf),
     db.from('sub_contractors').select('id').eq('active', true).limit(500).then(rowsOf),
   ])
   // A vendor that is one of the listed subs is already there under Crews / Subs.
@@ -105,10 +115,10 @@ async function loadSuppliers(admin: SupabaseClient, orgId: string): Promise<Dire
     }))
 }
 
-async function loadBuilders(admin: SupabaseClient, profile: Profile, authUserId: string): Promise<DirectoryEntry[]> {
+async function loadBuilders(admin: SupabaseClient, profile: Profile, authUserId: string, only?: string): Promise<DirectoryEntry[]> {
   const access = await resolveBuilderViewAccess(admin, profile, authUserId)
   if (!access) return []
-  const builders = await loadBuilderContactRows(admin, access)
+  const builders = await loadBuilderContactRows(admin, access, only === undefined ? undefined : [only.split(':')[0]])
   return builders.flatMap((b) => {
     const company = text(b.name) ?? 'Builder'
     const href = `/customers/${b.id}`
@@ -126,15 +136,15 @@ async function loadBuilders(admin: SupabaseClient, profile: Profile, authUserId:
   })
 }
 
-async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId: string): Promise<DirectoryEntry[]> {
+async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId: string, only?: string): Promise<DirectoryEntry[]> {
   const access = await getPartnerAccess(admin, authUserId, profile)
-  const rows = rowsOf(
-    await orgDb(admin, profile.org_id)
-      .from('referral_partners')
-      .select('id, name, company, phone, email, assigned_user_id, status, assignee:users!referral_partners_assigned_user_id_fkey(full_name)')
-      .order('name')
-      .limit(1000)
-  )
+  // Contacts are partners someone holds. Unclaimed ('open') ones are leads to claim, on the Referral Partners screen.
+  let q = orgDb(admin, profile.org_id)
+    .from('referral_partners')
+    .select('id, name, company, phone, email, assigned_user_id, status, assignee:users!referral_partners_assigned_user_id_fkey(full_name)')
+    .in('status', ['assigned', 'company_relationship'])
+  if (only !== undefined) q = q.eq('id', only)
+  const rows = rowsOf(await q.order('name').limit(1000))
   return rows.map((r) => {
     const shown = redactPartner({ phone: text(r.phone), email: text(r.email), notes: null, assigned_user_id: (r.assigned_user_id as string | null) ?? null, status: r.status as never }, authUserId, access)
     const assignee = (Array.isArray(r.assignee) ? r.assignee[0] : r.assignee) as { full_name?: string | null } | null | undefined
@@ -147,17 +157,25 @@ async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId:
       phone: shown.phone,
       email: shown.email,
       note: hidden ? (assignee?.full_name ? `Ask ${assignee.full_name} for the number` : 'Ask the office for the number') : null,
+      noteId: hidden && assignee?.full_name && r.assigned_user_id ? `staff:${r.assigned_user_id}` : null,
     }
   })
 }
 
-/** null = this sign-in gets no directory at all (a subcontractor's own login). */
-export async function loadDirectory(admin: SupabaseClient, profile: Profile, authUserId: string): Promise<Directory | null> {
+/**
+ * null = this sign-in gets no directory at all (a subcontractor's own login). `only` = one card's id: just that record is read
+ * (the entries hold it or nothing). `viewer` = the caller's already-resolved thread viewer.
+ */
+export async function loadDirectory(admin: SupabaseClient, profile: Profile, authUserId: string, opts: { viewer?: ThreadViewer; only?: string } = {}): Promise<Directory | null> {
   if (profile.role === SUB_LOGIN_ROLE && !isSuperAdmin(profile)) return null
-  const [viewer, perms] = await Promise.all([resolveThreadViewer(admin, profile), resolveEffectivePermissionNames(admin, authUserId, profile)])
+  const [viewer, perms] = await Promise.all([opts.viewer ?? resolveThreadViewer(admin, profile), resolveEffectivePermissionNames(admin, authUserId, profile)])
   const field = viewer.fieldRoleLike === true || isFieldRole(viewer)
   const failed: DirectoryKind[] = []
+  const [onlyKind, ...rest] = (opts.only ?? '').split(':')
+  const record = opts.only === undefined ? undefined : rest.join(':')
   const load = async (kind: DirectoryKind, run: () => Promise<DirectoryEntry[]>) => {
+    // One card: only its own list is read ("crew" and "sub" come from the same reader).
+    if (opts.only !== undefined && kind !== (onlyKind === 'sub' ? 'crew' : onlyKind)) return []
     try {
       return await run()
     } catch (e) {
@@ -168,11 +186,12 @@ export async function loadDirectory(admin: SupabaseClient, profile: Profile, aut
   }
   const partnersAllowed = perms.fullAccess || perms.permissionNames.has('referral_partners:view')
   const lists = await Promise.all([
-    load('staff', () => loadStaff(admin, profile.org_id)),
-    load('crew', () => loadCrews(admin, profile.org_id)),
-    load('supplier', async () => (field ? [] : loadSuppliers(admin, profile.org_id))),
-    load('builder', async () => (field ? [] : loadBuilders(admin, profile, authUserId))),
-    load('partner', async () => (partnersAllowed ? loadPartners(admin, profile, authUserId) : [])),
+    load('staff', () => loadStaff(admin, profile.org_id, record)),
+    load('crew', () => loadCrews(admin, profile.org_id, record)),
+    load('supplier', async () => (field ? [] : loadSuppliers(admin, profile.org_id, record))),
+    load('builder', async () => (field ? [] : loadBuilders(admin, profile, authUserId, record))),
+    load('partner', async () => (partnersAllowed ? loadPartners(admin, profile, authUserId, record) : [])),
   ])
-  return { entries: lists.flat(), customersLink: !field && canAccessCustomerRecordsFromPermissionNames(perms), failed }
+  const entries = lists.flat()
+  return { entries: opts.only === undefined ? entries : entries.filter((e) => e.id === opts.only), customersLink: !field && canAccessCustomerRecordsFromPermissionNames(perms), failed }
 }

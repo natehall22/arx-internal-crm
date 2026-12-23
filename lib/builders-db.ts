@@ -122,8 +122,8 @@ async function readableBuilders(admin: SupabaseClient, viewer: ThreadViewer, ids
 }
 
 /** The viewer's readable builders with their saved contacts, for the Directory. Same list and rule as the Builders view. */
-export async function loadBuilderContactRows(admin: SupabaseClient, access: BuilderViewAccess): Promise<BuilderRow[]> {
-  const rows = await readableBuilders(admin, access.viewer)
+export async function loadBuilderContactRows(admin: SupabaseClient, access: BuilderViewAccess, only?: string[]): Promise<BuilderRow[]> {
+  const rows = await readableBuilders(admin, access.viewer, only)
   if (rows.length === 0) return rows
   const saved = new Map<string, unknown>()
   for (const ids of chunks(rows.map((r) => r.id))) {

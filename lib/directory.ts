@@ -22,6 +22,8 @@ export type DirectoryEntry = {
   href?: string | null
   /** Why there is no number here (a referral partner another rep holds). */
   note?: string | null
+  /** The card the note points at (the rep who holds the number). */
+  noteId?: string | null
 }
 
 export const KIND_LABELS: Record<DirectoryKind, string> = { staff: 'Staff', crew: 'Crews', sub: 'Subs', supplier: 'Suppliers', builder: 'Builders', partner: 'Referral partners' }
@@ -45,4 +47,27 @@ export function searchDirectory<T extends Pick<DirectoryEntry, 'name' | 'detail'
     const hay = `${e.name} ${e.detail} ${e.email ?? ''}`.toLowerCase()
     return words.every((w) => hay.includes(w))
   })
+}
+
+/** Doing something right now (not just "has the app open" or offline): pinned under "Working now" and shown on the row. */
+export function isWorkingNow(status: { tier: string; alert: boolean } | undefined): boolean {
+  return !!status && (status.alert || ['on_job', 'on_break', 'appointment', 'knocking'].includes(status.tier))
+}
+
+export type DirectoryGroup<T> = { title: string | null; rows: T[] }
+
+/** A-Z by name. On the whole list: "Working now" first, then one group per first letter. Filtered or searched: one plain A-Z list. */
+export function directoryGroups<T extends { id: string; name: string }>(entries: readonly T[], opts: { sections: boolean; working: (entry: T) => boolean }): DirectoryGroup<T>[] {
+  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name))
+  if (!opts.sections) return [{ title: null, rows: sorted }]
+  const now = sorted.filter(opts.working)
+  const groups: DirectoryGroup<T>[] = now.length ? [{ title: 'Working now', rows: now }] : []
+  for (const e of sorted) {
+    if (opts.working(e)) continue
+    const letter = /^[a-z]/i.test(e.name) ? e.name[0].toUpperCase() : '#'
+    const group = groups.find((g) => g.title === letter)
+    if (group) group.rows.push(e)
+    else groups.push({ title: letter, rows: [e] })
+  }
+  return groups
 }

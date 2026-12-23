@@ -109,8 +109,8 @@ describe('menu B', () => {
   it('Team (who’s where + company directory) shows under Operations for every staff member, never a sub’s own login or a bottom tab', () => {
     for (const who of [owner, closer, setter, crew]) {
       const run = menuGroups(visibleNav(who)).find((g) => g.id === 'run')!
-      expect(run.items.map((i) => i.label)).toContain('Team')
-      expect(bar(who)).not.toContain('Team')
+      expect(run.items.map((i) => i.label)).toContain('Directory')
+      expect(bar(who)).not.toContain('Directory')
     }
     expect(rows(ctx({ role: 'sub', flags: { customerRecords: false } }))).not.toContain('/team')
   })

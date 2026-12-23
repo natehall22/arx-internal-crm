@@ -28,6 +28,7 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => dbRef.cu
 import { teamAccessOf } from '@/lib/team-access'
 import { loadTeamProfile } from '@/lib/team-profile'
 import { PATCH } from '@/app/api/me/phone/route'
+import { refuseStaffContact } from '@/lib/signing/in-person'
 
 const ORG = 'org-a'
 const ME = '11111111-1111-4111-8111-111111111111'
@@ -160,8 +161,20 @@ describe('PATCH /api/me/phone', () => {
   it('writes only your own row, whatever the request names', async () => {
     authRef.current = { profile: { id: ME, org_id: ORG } }
     expect((await call({ phone: '(704) 555-0188', id: REP })).status).toBe(200)
-    expect(phoneOf(ME)).toBe('(704) 555-0188')
+    expect(phoneOf(ME)).toBe('704-555-0188')
     expect(phoneOf(REP)).toBe('7045550101')
+  })
+  it('records old and new, and a number you removed still counts as staff for the signing guard', async () => {
+    authRef.current = { profile: { id: ME, org_id: ORG } }
+    expect((await call({ phone: '' })).status).toBe(200)
+    expect(phoneOf(ME)).toBeNull()
+    expect(dbRef.current!.tables.permission_audit).toEqual([expect.objectContaining({ target_user_id: ME, actor_user_id: ME, permission_name: 'own_phone', before_state: '7045550100', after_state: null })])
+    // The guard's history read is by time; the fake database has no column default for it.
+    dbRef.current!.tables.permission_audit[0].created_at = new Date().toISOString()
+    const ring = { actorUserId: ME, actorName: 'Me', link: '/x', what: 'a form' }
+    const out = await refuseStaffContact(dbRef.current!.client as never, ORG, { email: null, phone: '(704) 555-0100' }, ring)
+    expect(out).toMatchObject({ ok: false, code: 'staff_contact' })
+    expect(await refuseStaffContact(dbRef.current!.client as never, ORG, { email: null, phone: '7045550155' }, ring)).toEqual({ ok: true })
   })
   it('refuses junk and a support session', async () => {
     authRef.current = { profile: { id: ME, org_id: ORG } }

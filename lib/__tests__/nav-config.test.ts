@@ -85,7 +85,7 @@ describe('nav config', () => {
     })
     it('top-level order: Today, Dashboard, Pipeline, Jobs, Customers, Money, Reports, Sisu (then Canvass)', () => {
       const n = visibleNav(ctx({ role: 'owner', fullAccess: true, flags: { canSeeOpsDashboard: true, canSeeJobBoard: true, canSeeInsideSales: true, isPayrollAdmin: true } }))
-      expect(n.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Team'])
+      expect(n.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Directory'])
       expect(n.canvass).toBe(true)
     })
     it('Dashboard keeps its rule (not for ops-only); Reports keeps its rule (report permission or role helper)', () => {

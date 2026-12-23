@@ -101,20 +101,6 @@ export function sortTeam<T extends { name: string; status: TeamStatus }>(people:
   return [...people].sort((a, b) => Number(b.status.alert) - Number(a.status.alert) || TIER_ORDER[a.status.tier] - TIER_ORDER[b.status.tier] || a.name.localeCompare(b.name))
 }
 
-/** The chips over the Team page: "3 on a job", "1 check clock-out", ... (only tiers with someone in them). Pure. */
-export function teamSummary(people: ReadonlyArray<{ status: TeamStatus }>): Array<{ key: string; label: string; tone: TeamStatusTone }> {
-  const n = (f: (s: TeamStatus) => boolean) => people.filter((p) => f(p.status)).length
-  const rows: Array<{ key: string; label: string; tone: TeamStatusTone; count: number }> = [
-    { key: 'on_job', label: 'on a job', tone: 'green', count: n((s) => s.tier === 'on_job' && !s.alert) },
-    { key: 'alert', label: 'check clock-out', tone: 'red', count: n((s) => s.alert) },
-    { key: 'on_break', label: 'on break', tone: 'amber', count: n((s) => s.tier === 'on_break') },
-    { key: 'appointment', label: 'at an appointment', tone: 'blue', count: n((s) => s.tier === 'appointment') },
-    { key: 'knocking', label: 'knocking', tone: 'green', count: n((s) => s.tier === 'knocking') },
-    { key: 'online', label: 'online', tone: 'green', count: n((s) => s.tier === 'online') },
-  ]
-  return rows.filter((r) => r.count > 0).map((r) => ({ key: r.key, label: `${r.count} ${r.label}`, tone: r.tone }))
-}
-
 /** "36.0 h"; no clocked time = a dash (blank is not zero). */
 export function hoursLabel(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || seconds <= 0) return '—'

@@ -57,7 +57,7 @@ import { navContextFor } from '@/lib/nav-context'
 import { menuGroups } from '@/lib/nav-config'
 import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
-import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES } from '@/e2e/team-fixtures'
+import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_STATUSES } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
@@ -1086,7 +1086,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'dashboard-home-empty':
       return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" cards={HARNESS_EMPTY_ROLE} layout={HARNESS_EMPTY_ROLE.map((c) => c.key)} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
-      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Team" /><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Directory" className="pb-0" meta={<span className="text-gray-700">10 contacts</span>} /><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
+    case 'team-page-field':
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><PageHeader title="Directory" className="pb-0" meta={<span className="text-gray-700">7 contacts</span>} /><TeamDirectory directory={HARNESS_FIELD_DIRECTORY} statuses={HARNESS_FIELD_STATUSES} /></main></div>
     case 'dashboard-empty':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_EMPTY_DASHBOARD} canEdit emptyStart /></div>
     case 'dashboard-role-owner':

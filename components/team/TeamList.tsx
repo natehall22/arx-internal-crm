@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { initialsOf, type TeamStatusTone } from '@/lib/team-status'
@@ -6,10 +7,22 @@ import type { TeamPerson } from '@/lib/team-status-server'
 
 export const TEAM_TONE: Record<TeamStatusTone, string> = { green: 'text-green-800', amber: 'text-amber-900', blue: 'text-blue-800', red: 'text-red-800', muted: 'text-ink-muted' }
 
-export function Avatar({ name, online, size }: { name: string; online: boolean; size: 'sm' | 'md' }) {
+/** Dark enough for white initials (4.5:1 or better). */
+const TINTS = ['bg-blue-700', 'bg-emerald-700', 'bg-amber-700', 'bg-purple-700', 'bg-rose-700', 'bg-teal-700', 'bg-indigo-700', 'bg-slate-700']
+const SIZES = { sm: 'h-9 w-9 text-ui-sm', md: 'h-11 w-11 text-ui-base', xl: 'h-20 w-20 text-2xl' }
+
+/** The same id always gets the same color. */
+export function avatarTint(key: string): string {
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0
+  return TINTS[h % TINTS.length]
+}
+
+/** Initials, or a glyph for a company or crew. `tintKey` = a per-record color (Directory); without it, the one dark disc. */
+export function Avatar({ name, online, size, tintKey, glyph }: { name: string; online: boolean; size: keyof typeof SIZES; tintKey?: string; glyph?: ReactNode }) {
   return (
-    <span className={cn('relative inline-flex shrink-0 items-center justify-center rounded-full bg-stone-800 font-bold text-amber-100', size === 'md' ? 'h-11 w-11 text-ui-sm' : 'h-9 w-9 text-ui-sm')}>
-      {initialsOf(name)}
+    <span className={cn('relative inline-flex shrink-0 items-center justify-center rounded-full font-bold', tintKey ? cn(avatarTint(tintKey), 'text-white') : 'bg-stone-800 text-amber-100', SIZES[size])}>
+      {glyph ?? initialsOf(name)}
       {online ? <span aria-label="Screen open" title="Screen open" className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-green-600" /> : null}
     </span>
   )

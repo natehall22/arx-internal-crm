@@ -58,7 +58,7 @@ describe('roofing profile = the app as it was (the original company is unchanged
     const none = visibleNav(owner())
     const withRoofing = visibleNav(owner({ profile: clientOrgProfile(roof) }))
     expect(withRoofing).toEqual(none)
-    expect(none.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Team'])
+    expect(none.sections.map((s) => s.label)).toEqual(['Today', 'Dashboard', 'Pipeline', 'Jobs', 'Customers', 'Money', 'Reports', 'Sisu', 'Directory'])
     expect(none.sections.find((s) => s.id === 'jobs')!.children[0]).toEqual({ href: '/ops', label: 'Job Board' })
   })
 

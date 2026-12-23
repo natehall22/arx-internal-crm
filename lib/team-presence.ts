@@ -28,3 +28,11 @@ export async function loadTeamPresence(
     : team.people.map((p) => (p.status.alert ? { ...p, status: { ...p.status, text: 'Clocked in', tone: 'green' as const, alert: false } } : p))
   return { people, byUser: new Map(people.map((p) => [p.userId, p.status])) }
 }
+
+/**
+ * The list's status and hours per staff card id, from the same load the profile panel and its crew list read (`byUser` /
+ * `people`), so one person reads the same in all three places.
+ */
+export function cardStatuses(presence: TeamPresence | null): Record<string, { status: TeamStatus; hours: string | null }> {
+  return Object.fromEntries((presence?.people ?? []).map((p) => [`staff:${p.userId}`, { status: p.status, hours: p.hours }]))
+}

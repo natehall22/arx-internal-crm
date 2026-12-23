@@ -171,7 +171,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: 'equipment', label: 'My fleet & equipment', href: '/equipment', children: [], moreOnly: true, show: (c) => c.features?.equipment === true && c.permsReady && !STOCK_MANAGER(c) },
   // Team (who's where + the company directory): every signed-in staff member, field roles included; never a subcontractor's own
   // login. What each person sees inside is decided on the server (lib/directory-db.ts, lib/team-profile.ts). More-only: no phone tab.
-  { id: 'team', label: 'Team', href: '/team', children: [], moreOnly: true, show: (c) => c.permsReady && c.role !== 'sub' },
+  { id: 'team', label: 'Directory', href: '/team', children: [], moreOnly: true, show: (c) => c.permsReady && c.role !== 'sub' },
   // TODO(feat/crew-incentives, not merged): add { id: 'crew-bonuses', label: 'Crew bonuses', href: '/crew-bonuses', children: [],
   //   moreOnly: true, show: crewIncentives feature on AND the user is a crew member } here, after Sisu. Do not add until that
   //   branch lands (the page and the 'crewIncentives' feature key do not exist yet).

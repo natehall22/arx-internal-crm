@@ -12,7 +12,6 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { signFilesObject } from '@/lib/files/files-object'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
@@ -35,12 +34,14 @@ export type TeamProfile = {
   self: boolean
   /** null = the company turned team status off, or this card is not a person or crew. */
   presence: TeamStatus | null
+  /** A person's paid hours this pay week; null = none, or this viewer may not see hours. */
+  hours: string | null
   /** null = not a person or crew. */
   schedule: ScheduleItem[] | null
   numbers: { doors: number; sits: number; sales: number } | null
   deals: { count: number; rows: Array<{ label: string; href: string }> } | null
   activity: Array<{ label: string; at: string; href: string | null }> | null
-  crew: { members: Array<{ name: string; status: string | null; hours: string | null }>; photos: string[] | null } | null
+  crew: { members: Array<{ name: string; status: TeamStatus | null; hours: string | null }>; photos: string[] | null } | null
   admin: { editHref: string | null; resetTwoStep: boolean; deactivate: boolean; payHref: string | null } | null
   /** Your own card. */
   mine: { phone: string } | null
@@ -51,6 +52,8 @@ type Auth = { authUser: { id: string }; profile: Profile; support?: unknown }
 type Row = Record<string, unknown>
 
 const ACTIVITY_WORDS: Record<string, string> = { note: 'Added a note', call: 'Logged a call', text: 'Logged a text', email: 'Logged an email', visit: 'Logged a visit' }
+/** At most this many open deals are listed on one card (the count is always the full one). */
+const DEALS_LISTED = 50
 const UUID = /^[0-9a-f-]{36}$/i
 
 const rowsOf = (r: { data: unknown; error: { message: string } | null }): Row[] => {
@@ -69,8 +72,8 @@ const soft = async <T>(label: string, run: () => Promise<T>): Promise<T | null> 
 
 export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: string, now = new Date()): Promise<TeamProfile | null> {
   const { profile, authUser } = auth
-  const directory = await loadDirectory(admin, profile, authUser.id)
-  const entry = directory?.entries.find((e) => e.id === id)
+  const viewer = await resolveThreadViewer(admin, profile)
+  const entry = (await loadDirectory(admin, profile, authUser.id, { viewer, only: id }))?.entries[0]
   if (!entry) return null
 
   const orgId = profile.org_id
@@ -79,9 +82,8 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
   const person = entry.kind === 'staff'
   const crewCard = (entry.kind === 'crew' || entry.kind === 'sub') && UUID.test(recordId)
   const self = person && recordId === profile.id
-  const out: TeamProfile = { entry, self, presence: null, schedule: null, numbers: null, deals: null, activity: null, crew: null, admin: null, mine: null }
+  const out: TeamProfile = { entry, self, presence: null, hours: null, schedule: null, numbers: null, deals: null, activity: null, crew: null, admin: null, mine: null }
 
-  const viewer = await resolveThreadViewer(admin, profile)
   const field = viewer.fieldRoleLike === true || isFieldRole(viewer)
   const access = teamAccessOf({ viewer, role: profile.role, field, limited: categoryScopeOf(profile).limited })
 
@@ -113,7 +115,10 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
     rowsOf(await db.from('crew_members').select('sub_id, user_id').eq(crewCard ? 'sub_id' : 'user_id', recordId))
   )) ?? []
 
-  if (person) out.presence = presence?.byUser.get(recordId) ?? null
+  if (person) {
+    out.presence = presence?.byUser.get(recordId) ?? null
+    out.hours = presence?.people.find((x) => x.userId === recordId)?.hours ?? null
+  }
 
   const showPlace = self || access.places
   out.schedule = await soft('schedule', async () => {
@@ -154,7 +159,7 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
       members: rows.flatMap((userId) => {
         const p = presence?.people.find((x) => x.userId === userId)
         // Hours follow the Time screen's own rule (payroll admins, money on): loadTeamPresence leaves them null otherwise.
-        return p ? [{ name: p.name, status: presence?.byUser.get(userId)?.text ?? null, hours: p.hours }] : []
+        return p ? [{ name: p.name, status: presence?.byUser.get(userId) ?? null, hours: p.hours }] : []
       }),
       photos: null,
     }
@@ -189,7 +194,8 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
       const rows = rowsOf(
         await db.from('opportunities').select('id, address_text, customer_id').or(`owner_user_id.eq.${recordId},setter_user_id.eq.${recordId}`).in('status', [...OPEN_DEAL_STATUSES]).order('updated_at', { ascending: false }).limit(500)
       )
-      const top = rows.slice(0, 5)
+      // The panel shows five and opens the rest on request.
+      const top = rows.slice(0, DEALS_LISTED)
       const ids = top.map((d) => d.customer_id).filter(Boolean) as string[]
       const names = new Map(ids.length ? rowsOf(await db.from('customers').select('id, name').in('id', ids)).map((c) => [c.id, c.name as string]) : [])
       return { count: rows.length, rows: top.map((d) => ({ label: names.get(d.customer_id) || (d.address_text as string) || 'Deal', href: `/opportunities/${d.id}` })) }
