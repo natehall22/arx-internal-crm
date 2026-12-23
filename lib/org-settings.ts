@@ -65,7 +65,7 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('onlinePayments' in set || remove.includes('onlinePayments'))) return { error: 'onlinePayments is saved at path [onlinePayments]' }
   // AI connector settings (extra allowed app addresses) are only ever written at path ['aiConnector'] (owners, /api/admin/ai-connector).
   if (path.length === 0 && ('aiConnector' in set || remove.includes('aiConnector'))) return { error: 'aiConnector is saved at path [aiConnector]' }
-  // The Gopher's thresholds are only ever written at path ['gopher'] (owners, /api/admin/gopher).
+  // The Gopher's on/off (owners, /api/admin/gopher) and its cron's day mark are only ever written at path ['gopher'].
   if (path.length === 0 && ('gopher' in set || remove.includes('gopher'))) return { error: 'gopher is saved at path [gopher]' }
   // Automatic customer messages are only ever written at path ['customerMessages'] (owners, /api/admin/customer-messages).
   if (path.length === 0 && ('customerMessages' in set || remove.includes('customerMessages'))) return { error: 'customerMessages is saved at path [customerMessages]' }

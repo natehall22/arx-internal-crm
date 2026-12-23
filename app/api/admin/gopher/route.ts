@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { GOPHER_SETTINGS_KEY, parseGopherPatch, readGopherSettings } from '@/lib/gopher/settings'
+import { areaSuggestionsOn, GOPHER_SETTINGS_KEY } from '@/lib/gopher/settings'
 import { GOPHER_FEATURE } from '@/lib/gopher/suggestions'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -23,25 +23,22 @@ async function ownerAuth() {
   return { admin: createServiceClient(), orgId: profile.org_id }
 }
 
-async function current(admin: ReturnType<typeof createServiceClient>, orgId: string) {
-  const { data, error } = await admin.from('orgs').select(`stored:settings->${GOPHER_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
-  if (error) throw new Error(error.message)
-  return readGopherSettings((data as { stored?: unknown } | null)?.stored)
-}
-
+/** Are busy-area suggestions on for this company? */
 export async function GET() {
   const ctx = await ownerAuth()
   if (ctx instanceof Response) return ctx
-  return NextResponse.json({ settings: await current(ctx.admin, ctx.orgId) })
+  const { data, error } = await ctx.admin.from('orgs').select(`stored:settings->${GOPHER_SETTINGS_KEY}`).eq('id', ctx.orgId).maybeSingle()
+  if (error) return NextResponse.json({ error: 'Could not load' }, { status: 500 })
+  return NextResponse.json({ areas: areaSuggestionsOn((data as { stored?: unknown } | null)?.stored) })
 }
 
-/** PATCH { gopher: { minHomes?: 8, … } } — a per-key merge at path ['gopher']. */
+/** PATCH { areas: boolean } — off = no new suggestions (what the add-on answers when asked is unchanged). */
 export async function PATCH(request: Request) {
   const ctx = await ownerAuth()
   if (ctx instanceof Response) return ctx
-  const parsed = parseGopherPatch(await request.json().catch(() => null))
-  if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
-  const { error } = await mergeOrgSettings(ctx.admin, ctx.orgId, parsed.set, { path: [GOPHER_SETTINGS_KEY] })
+  const areas = ((await request.json().catch(() => null)) as { areas?: unknown } | null)?.areas
+  if (typeof areas !== 'boolean') return NextResponse.json({ error: 'Turn it on or off' }, { status: 400 })
+  const { error } = await mergeOrgSettings(ctx.admin, ctx.orgId, { areas }, { path: [GOPHER_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
-  return NextResponse.json({ settings: await current(ctx.admin, ctx.orgId) })
+  return NextResponse.json({ areas })
 }

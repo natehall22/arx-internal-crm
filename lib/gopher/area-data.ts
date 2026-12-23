@@ -10,8 +10,8 @@ import { pointInAnyExteriorRing, exteriorRingsFromGeoJSON } from '@/lib/canvass-
 import { FINISHED_JOB_STATUSES } from '@/lib/crew-access-window'
 import { coord } from '@/lib/crew-flow'
 import { knockIsDoor } from '@/lib/door-counts'
-import { areaWindow, type AreaDoors, type AreaFinding, type LocatedFrom, type WorkStop } from '@/lib/gopher/area-watcher'
-import type { GopherSettings } from '@/lib/gopher/settings'
+import type { AreaDoors, AreaFinding, LeftOutJob, LocatedFrom, WorkStop } from '@/lib/gopher/area-watcher'
+import { GOPHER, GOPHER_LOAD_WEEKS } from '@/lib/gopher/settings'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { milesBetween } from '@/lib/route-order'
 import { addDaysYmd, propertyAddressKey, SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
@@ -25,9 +25,11 @@ const byId = (rows: Row[]) => new Map(rows.map((r) => [r.id as string, r]))
 
 const JOB_COLS = 'id, status, address_text, lat, lng, category, customer_id, property_id, lot_property_id, project_id, scheduled_date, started_at, completed_at'
 
-/** The day a crew was at the job, or is due: the install day once it has passed, else the day it was started / finished. */
+const STARTED_STATUSES: readonly string[] = [...FINISHED_JOB_STATUSES, 'in_progress']
+
+/** The day a crew was at the job, or is due: the install day once it has passed, else the day it was started / finished. Null = it cannot be counted. */
 export function jobDay(j: Row, today: string, timeZone: string): { day: string; done: boolean } | null {
-  const started = FINISHED_JOB_STATUSES.includes(j.status) || j.status === 'in_progress'
+  const started = STARTED_STATUSES.includes(j.status)
   const day = (j.scheduled_date as string | null)?.slice(0, 10) ?? null
   if (started) {
     // The install day wins over the day the job was closed out, which can be weeks later.
@@ -38,18 +40,23 @@ export function jobDay(j: Row, today: string, timeZone: string): { day: string; 
   return day && day >= today && j.status !== 'on_hold' ? { day, done: false } : null
 }
 
-export async function loadWorkStops(admin: SupabaseClient, orgId: string, o: { today: string; timeZone: string; settings: GopherSettings; companyAddress: string | null; projectTools: boolean }): Promise<WorkStop[]> {
+export async function loadWorkStops(admin: SupabaseClient, orgId: string, o: { today: string; timeZone: string; companyAddress: string | null; projectTools: boolean }): Promise<{ stops: WorkStop[]; leftOut: LeftOutJob[] }> {
   const db = orgDb(admin, orgId)
-  const w = areaWindow(o.today, o.settings)
-  const last = addDaysYmd(o.today, o.settings.recentDays)
-  const [recentJobs, orders] = await Promise.all([
+  const since = addDaysYmd(o.today, 1 - 7 * GOPHER_LOAD_WEEKS)
+  const last = addDaysYmd(o.today, 7 * GOPHER.recentWeeks)
+  const [datedJobs, undatedJobs, orders] = await Promise.all([
     fetchSupabaseAllPages<Row>((a, b) =>
-      db.from('production_jobs').select(JOB_COLS).neq('status', CANCELLED_JOB_STATUS).or(`scheduled_date.gte.${w.earlierFrom},started_at.gte.${w.earlierFrom},completed_at.gte.${w.earlierFrom}`).order('id').range(a, b)
+      db.from('production_jobs').select(JOB_COLS).neq('status', CANCELLED_JOB_STATUS).or(`scheduled_date.gte.${since},started_at.gte.${since},completed_at.gte.${since}`).order('id').range(a, b)
+    ),
+    // Worked on, with no date at all: counted as left out, never silently missing.
+    fetchSupabaseAllPages<Row>((a, b) =>
+      db.from('production_jobs').select(JOB_COLS).in('status', [...STARTED_STATUSES]).is('scheduled_date', null).is('started_at', null).is('completed_at', null).order('id').range(a, b)
     ),
     fetchSupabaseAllPages<Row>((a, b) =>
-      db.from('work_orders').select('id, status, scheduled_date, address, city, state, zip, property_id, job_id, customer_id, visit_step').gte('scheduled_date', w.earlierFrom).lte('scheduled_date', last).not('status', 'in', '(cancelled,skipped)').order('id').range(a, b)
+      db.from('work_orders').select('id, status, scheduled_date, address, city, state, zip, property_id, job_id, customer_id, visit_step').gte('scheduled_date', since).lte('scheduled_date', last).not('status', 'in', '(cancelled,skipped)').order('id').range(a, b)
     ),
   ])
+  const recentJobs = [...datedJobs, ...undatedJobs]
   // Crew work on a job: the job carries the address, the location and whether it was cancelled.
   const jobs = byId(recentJobs)
   const missing = uniq(orders.map((r) => r.job_id)).filter((id) => !jobs.has(id))
@@ -99,9 +106,15 @@ export async function loadWorkStops(admin: SupabaseClient, orgId: string, o: { t
   }
 
   const stops: Array<WorkStop | null> = []
+  const leftOut: LeftOutJob[] = []
+  const crewWasThere = new Set(orders.filter((r) => r.job_id && r.status === 'completed').map((r) => r.job_id))
   for (const j of recentJobs) {
     const when = jobDay(j, o.today, o.timeZone)
     if (when) stops.push(make('job', when, j, null))
+    else if (j.status !== 'on_hold' && !crewWasThere.has(j.id)) {
+      const s = make('job', { day: o.today, done: false }, j, null)
+      if (s && !s.builderLot) leftOut.push({ why: STARTED_STATUSES.includes(j.status) ? 'no_date' : 'not_marked_done', jobCategory: s.jobCategory, customerCategory: s.customerCategory })
+    }
   }
   for (const r of orders) {
     // A plan's follow-up step (a call, a check by one person) is not crew work.
@@ -111,13 +124,13 @@ export async function loadWorkStops(admin: SupabaseClient, orgId: string, o: { t
     const day = String(r.scheduled_date).slice(0, 10)
     if (r.status === 'completed' ? day <= o.today : day >= o.today) stops.push(make('visit', { day, done: r.status === 'completed' }, job, r))
   }
-  return stops.filter((s): s is WorkStop => !!s)
+  return { stops: stops.filter((s): s is WorkStop => !!s), leftOut }
 }
 
 const MILES_PER_DEGREE = 69
 
 /** Doors logged inside the area lately (distinct pins; bulk imports are not doors) and whose work area it already is. */
-export async function loadAreaDoors(admin: SupabaseClient, orgId: string, area: Pick<AreaFinding, 'center' | 'radiusMiles'>, o: { now: Date; timeZone: string; settings: GopherSettings }): Promise<AreaDoors> {
+export async function loadAreaDoors(admin: SupabaseClient, orgId: string, area: Pick<AreaFinding, 'center' | 'radiusMiles'>, o: { now: Date; timeZone: string }): Promise<AreaDoors> {
   const db = orgDb(admin, orgId)
   const { lat, lng } = area.center
   const dLat = area.radiusMiles / MILES_PER_DEGREE
@@ -127,7 +140,7 @@ export async function loadAreaDoors(admin: SupabaseClient, orgId: string, area: 
     const at = coord(p.lat, p.lng)
     return at && milesBetween(at, area.center) <= area.radiusMiles
   })
-  const since = new Date(o.now.getTime() - o.settings.knockDays * 86_400_000).toISOString()
+  const since = new Date(o.now.getTime() - GOPHER.knockDays * 86_400_000).toISOString()
   const doors = new Set<string>()
   const days = new Set<string>()
   const people = new Set<string>()

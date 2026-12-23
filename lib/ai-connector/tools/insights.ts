@@ -20,6 +20,7 @@ import { listDevelopments } from '@/lib/developments-db'
 import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { doorsWorthIt } from '@/lib/gopher/area-watcher'
+import { GOPHER } from '@/lib/gopher/settings'
 import { areaMapPath, areasNow, gopherAudience } from '@/lib/gopher/suggestions'
 import { loadTodayQueues, queuesToNeeds, resolveTodayViewer } from '@/lib/needs-doing'
 import { canReadJobNotes, resolveOpsAccess } from '@/lib/ops-access'
@@ -330,7 +331,7 @@ const findingsSchema = z.object({}).strict()
 export const gopherFindings: McpTool = {
   name: 'gopher_findings',
   title: 'What the Gopher is seeing',
-  description: `${AI_ADDON_NAME}: where recent work is concentrating (the same look the CRM's own suggestions come from): each area's distinct homes, visits, date window, share of recent homes against the weeks before, homes coming up, and, when the company knocks doors, whether it was knocked lately and whose work area it is. Owners and sales managers only. With no finding it says why, including when too few homes have a map location: then say the location data is missing, never guess an area. All numbers are computed by the CRM; explain them, never recompute them. Suggestions only: nothing is sent, assigned or changed.`,
+  description: `${AI_ADDON_NAME}: where recent work is concentrating (the same look the CRM's own suggestions come from): each area's distinct homes, visits, date window, the usual number of homes for the same length of time, homes coming up, and, when the company knocks doors, whether it was knocked lately and whose work area it is. Owners and sales managers only. With no finding it says why, including when too few homes have a map location: then say the location data is missing, never guess an area. The coverage also counts jobs left out because they have no date or were never marked done: mention them, they may hide work. All numbers are computed by the CRM; explain them, never recompute them. Suggestions only: nothing is sent, assigned or changed.`,
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   schema: findingsSchema,
   readOnly: true,
@@ -343,25 +344,24 @@ export const gopherFindings: McpTool = {
     const scope = categoryScopeOf(ctx.profile as never)
     if (who === 'sales_manager' && !features.canvassing) throw new ToolError('denied', 'There is nothing here for sales managers: this company does not use the door-to-door tools.', 'feature_off')
     const look = await areasNow(ctx.admin, ctx.orgId, scope, features, new Date(ctx.now ?? Date.now()))
-    const { settings } = look
     const areas = look.findings.map((f) => {
       const doors = look.doors.get(f) ?? null
       return {
         area: wrapUntrusted(f.name, 120),
-        pattern: f.kind === 'surge' ? 'more than the company’s normal share' : 'busy through the weeks before too',
+        pattern: f.kind === 'surge' ? 'at least twice the usual homes' : 'always a big part of the work',
         homes: f.homes,
         visits: f.visits,
         from: f.from,
         to: f.to,
+        usual_homes_in_the_same_length_of_time: f.usualHomes,
         share_of_recent_homes_pct: f.sharePct,
-        share_in_the_weeks_before_pct: f.usualSharePct,
         homes_coming_up: f.comingUp,
         ...(who === 'owner' ? { marketing: 'worth considering' } : {}),
         door_knocking: doors
           ? {
-              worth_considering: doorsWorthIt(doors, settings),
+              worth_considering: doorsWorthIt(doors),
               doors_logged: doors.doors,
-              in_last_days: settings.knockDays,
+              in_last_days: GOPHER.knockDays,
               last_knocked: doors.lastDay,
               work_area: doors.workArea ? { name: wrapUntrusted(doors.workArea.name, 120), assigned_to: doors.workArea.people.map((p) => wrapUntrusted(p, 80)) } : null,
               map: link(ctx, areaMapPath(f.center)),
@@ -373,9 +373,9 @@ export const gopherFindings: McpTool = {
       data: {
         areas,
         ...(look.nothing ? { no_finding_because: look.nothing } : {}),
-        map_coverage: { recent_homes: look.coverage.recentHomes, with_a_map_location: look.coverage.recentMapped, location_came_from: look.coverage.locatedFrom, homes_in_the_weeks_before: look.coverage.earlierHomes, of_those_with_a_map_location: look.coverage.earlierMapped },
+        coverage: { weeks_looked_at: look.coverage.weeks, recent_homes: look.coverage.recentHomes, with_a_map_location: look.coverage.recentMapped, location_came_from: look.coverage.locatedFrom, homes_in_the_weeks_before: look.coverage.earlierHomes, of_those_with_a_map_location: look.coverage.earlierMapped, jobs_worked_on_but_with_no_date_left_out: look.coverage.jobsWithoutADate, jobs_past_their_day_but_not_marked_started_or_done_left_out: look.coverage.pastJobsNotMarkedDone },
         scope: scope.limited ? 'only the work categories this person may see' : 'whole company',
-        about: `Homes with work done in the last ${settings.recentDays} days against the ${settings.baselineWeeks} weeks before. Builder lots, cancelled work and the company's own address are left out.`,
+        about: `Distinct homes with work done in the last ${look.coverage.weeks} weeks, against the average of the equal-length periods before. Builder lots, cancelled work and the company's own address are left out.`,
       },
     }
   },

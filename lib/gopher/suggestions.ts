@@ -17,11 +17,12 @@ import { categoryScopeOf, jobAllowed, type CategoryScope } from '@/lib/category-
 import { customerViewPath } from '@/lib/customer-tiles'
 import { resolveIsCrewFieldRole, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { loadAreaDoors, loadWorkStops } from '@/lib/gopher/area-data'
-import { areaCoverage, areaIsQuiet, areaMessage, doorsWorthIt, toldThisWeek, watchAreas, type AreaDoors, type AreaFinding, type Coverage, type GopherAction, type ToldBefore, type WorkStop } from '@/lib/gopher/area-watcher'
-import { GOPHER_SETTINGS_KEY, readGopherSettings, type GopherSettings } from '@/lib/gopher/settings'
+import { areaCoverage, areaIsQuiet, areaMessage, doorsWorthIt, toldThisWeek, watchAreas, type AreaDoors, type AreaFinding, type Coverage, type GopherAction, type LeftOutJob, type ToldBefore, type WorkStop } from '@/lib/gopher/area-watcher'
+import { areaSuggestionsOn, gopherLookedOn, GOPHER_SETTINGS_KEY } from '@/lib/gopher/settings'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import type { OrgFeatures } from '@/lib/org-features'
 import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
+import { mergeOrgSettings } from '@/lib/org-settings'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone } from '@/lib/timezone'
@@ -29,7 +30,6 @@ import { orgTimeZone } from '@/lib/timezone'
 export const GOPHER_PREFIX = 'gopher_'
 export const GOPHER_AREA_TYPE = 'gopher_area'
 export const GOPHER_FEATURE = 'aiInsights' as const
-export const GOPHER_REASON_MAX = 200
 
 type Person = { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null; category_limit?: unknown }
 
@@ -40,34 +40,35 @@ export async function gopherAudience(admin: SupabaseClient, p: Person): Promise<
   return p.role === 'sales_manager' ? 'sales_manager' : null
 }
 
-/** Names the work categories a suggestion was counted over, so it is hidden once the person's limit changes. */
-const scopeKeyOf = (s: CategoryScope): string => (s.limited ? Array.from(s.allowed).sort().join(',') || 'none' : 'all')
-const stopsInScope = (stops: readonly WorkStop[], s: CategoryScope) => (s.limited ? stops.filter((x) => jobAllowed(s, x.jobCategory, x.customerCategory)) : stops)
+/** Names the work categories a suggestion was counted over, so it is hidden once the person's limit changes. `only:` can never be a category's own slug. */
+const scopeKeyOf = (s: CategoryScope): string => (s.limited ? `only:${Array.from(s.allowed).sort().join(',')}` : 'all')
+const inScope = <T extends { jobCategory: string | null; customerCategory: string | null }>(rows: readonly T[], s: CategoryScope) => (s.limited ? rows.filter((x) => jobAllowed(s, x.jobCategory, x.customerCategory)) : rows)
 
-export type CompanyWork = { orgId: string; stops: WorkStop[]; settings: GopherSettings; timeZone: string; today: string; now: Date; canvassing: boolean }
+export type CompanyWork = { orgId: string; stops: WorkStop[]; leftOut: LeftOutJob[]; timeZone: string; today: string; now: Date }
 
-export async function loadCompanyWork(admin: SupabaseClient, orgId: string, now: Date, features: Pick<OrgFeatures, 'canvassing' | 'projectTools'>): Promise<CompanyWork> {
-  const { data, error } = await admin.from('orgs').select(`address, timezone, stored:settings->${GOPHER_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
+export async function loadCompanyWork(admin: SupabaseClient, orgId: string, now: Date, features: Pick<OrgFeatures, 'projectTools'>): Promise<CompanyWork> {
+  const { data, error } = await admin.from('orgs').select('address, timezone').eq('id', orgId).maybeSingle()
   if (error) throw new Error(`company: ${error.message}`)
-  const org = (data ?? {}) as { address?: string | null; timezone?: unknown; stored?: unknown }
-  const settings = readGopherSettings(org.stored)
+  const org = (data ?? {}) as { address?: string | null; timezone?: unknown }
   const timeZone = orgTimeZone(org.timezone)
   const today = ymdInZone(now, timeZone)
-  const stops = await loadWorkStops(admin, orgId, { today, timeZone, settings, companyAddress: org.address ?? null, projectTools: features.projectTools })
-  return { orgId, stops, settings, timeZone, today, now, canvassing: features.canvassing }
+  const work = await loadWorkStops(admin, orgId, { today, timeZone, companyAddress: org.address ?? null, projectTools: features.projectTools })
+  return { orgId, ...work, timeZone, today, now }
 }
 
-export type Look = { findings: AreaFinding[]; nothing: string | null; coverage: Coverage }
+export type Look = { findings: AreaFinding[]; nothing: string | null; coverage: Coverage & { jobsWithoutADate: number; pastJobsNotMarkedDone: number } }
 
 /** What the watcher sees over the work THIS person may see. */
 export function lookFor(w: CompanyWork, scope: CategoryScope): Look {
-  const input = { stops: stopsInScope(w.stops, scope), today: w.today }
-  return { ...watchAreas(input, w.settings), coverage: areaCoverage(input, w.settings) }
+  const input = { stops: inScope(w.stops, scope), today: w.today }
+  const leftOut = inScope(w.leftOut, scope)
+  const count = (why: LeftOutJob['why']) => leftOut.filter((j) => j.why === why).length
+  return { ...watchAreas(input), coverage: { ...areaCoverage(input), jobsWithoutADate: count('no_date'), pastJobsNotMarkedDone: count('not_marked_done') } }
 }
 
 export const doorsAt = (admin: SupabaseClient, w: CompanyWork, f: AreaFinding): Promise<AreaDoors> => loadAreaDoors(admin, w.orgId, f, w)
 
-export type AreasNow = Look & { doors: Map<AreaFinding, AreaDoors>; settings: GopherSettings }
+export type AreasNow = Look & { doors: Map<AreaFinding, AreaDoors> }
 
 const LOOK_CACHE_MS = 5 * 60_000
 const LOOK_CACHE_MAX = 200
@@ -88,7 +89,7 @@ export function areasNow(admin: SupabaseClient, orgId: string, scope: CategorySc
     const work = await loadCompanyWork(admin, orgId, now, features)
     const look = lookFor(work, scope)
     const doors = new Map(features.canvassing ? await Promise.all(look.findings.map(async (f) => [f, await doorsAt(admin, work, f)] as const)) : [])
-    return { ...look, doors, settings: work.settings }
+    return { ...look, doors }
   })()
   if (lookCache.size >= LOOK_CACHE_MAX) lookCache.clear()
   lookCache.set(key, { at: Date.now(), value })
@@ -128,6 +129,20 @@ async function toldBefore(admin: SupabaseClient, orgId: string, userId: string):
 
 export type GopherRun = { orgId: string; told: number; skipped?: 'off' | 'nobody_due' }
 
+type RunnableOrg = { id: string; timezone: string; settings: Record<string, unknown> | null }
+
+/** Not looked at yet on the company's own day (the cron runs a few times each morning so a run cut short is finished by the next). */
+export const gopherDue = (org: RunnableOrg, now: Date): boolean => {
+  const stored = org.settings?.[GOPHER_SETTINGS_KEY]
+  return areaSuggestionsOn(stored) && gopherLookedOn(stored) !== ymdInZone(now, org.timezone)
+}
+
+export async function markLooked(admin: SupabaseClient, org: RunnableOrg, now: Date): Promise<void> {
+  const { error } = await mergeOrgSettings(admin, org.id, { lookedOn: ymdInZone(now, org.timezone) }, { path: [GOPHER_SETTINGS_KEY] })
+  // Not saved = the company is looked at again next hour; the one-a-week rule still holds.
+  if (error) console.error('[gopher] day not marked', { orgId: org.id, error })
+}
+
 /** One company, once a morning: at most one new suggestion per person. */
 export async function runGopherForOrg(admin: SupabaseClient, orgId: string, now: Date): Promise<GopherRun> {
   const features = await getOrgFeatures(orgId)
@@ -163,23 +178,23 @@ export async function runGopherForOrg(admin: SupabaseClient, orgId: string, now:
     const look = looks.get(scopeKey) ?? lookFor(work, scope)
     looks.set(scopeKey, look)
     for (const f of look.findings) {
-      if (areaIsQuiet(f, d.told, now, work.settings)) continue
+      if (areaIsQuiet(f, d.told, now)) continue
       let doors: AreaDoors | null = null
       if (d.actions.includes('doors')) {
         doors = doorsSeen.get(f) ?? (await doorsAt(admin, work, f))
         doorsSeen.set(f, doors)
       }
-      const actions = d.actions.filter((a) => a !== 'doors' || (doors && doorsWorthIt(doors, work.settings)))
+      const actions = d.actions.filter((a) => a !== 'doors' || (doors && doorsWorthIt(doors)))
       if (!actions.length) continue
-      if (await tell(admin, work, d.person.id, f, actions, doors, scope.limited, scopeKey)) told += 1
+      if (await tell(admin, work, d.person.id, f, actions, doors, scopeKey)) told += 1
       break
     }
   }
   return { orgId, told }
 }
 
-async function tell(admin: SupabaseClient, w: CompanyWork, userId: string, f: AreaFinding, actions: GopherAction[], doors: AreaDoors | null, limited: boolean, scope: string): Promise<boolean> {
-  const { title, body } = areaMessage(f, actions, doors, w.settings, limited)
+async function tell(admin: SupabaseClient, w: CompanyWork, userId: string, f: AreaFinding, actions: GopherAction[], doors: AreaDoors | null, scope: string): Promise<boolean> {
+  const { title, body } = areaMessage(f, actions)
   const id = weeklyId(w.orgId, userId, w.today)
   const link = actions.includes('marketing') ? areaCustomersPath(id) : areaMapPath(f.center)
   const { error } = await orgDb(admin, w.orgId).from('notifications').insert({
@@ -242,12 +257,11 @@ export async function loadMySuggestion(admin: SupabaseClient, p: Person, id: str
 
 export type GopherAnswer = 'not_now' | 'not_useful'
 
-/** "Not now" / "Not useful" (with an optional reason) on the person's own suggestion. Kept on the notification itself. */
-export async function answerSuggestion(admin: SupabaseClient, p: Person, id: string, answer: GopherAnswer, reason: string | null, now = new Date()): Promise<boolean> {
+/** "Not now" / "Not useful" on the person's own suggestion. Kept on the notification itself. */
+export async function answerSuggestion(admin: SupabaseClient, p: Person, id: string, answer: GopherAnswer, now = new Date()): Promise<boolean> {
   if (!(await loadMySuggestion(admin, p, id))) return false
   const db = orgDb(admin, p.org_id)
-  const { data: row } = await db.from('notifications').select('data').eq('recipient_user_id', p.id).eq('id', id).maybeSingle()
-  const patch = { resolution: answer, resolved_at: now.toISOString(), read_at: now.toISOString(), ...(reason ? { data: { ...((row as { data?: object } | null)?.data ?? {}), reason } } : {}) }
+  const patch = { resolution: answer, resolved_at: now.toISOString(), read_at: now.toISOString() }
   const { data, error } = await db.from('notifications').update(patch).eq('recipient_user_id', p.id).eq('type', GOPHER_AREA_TYPE).eq('id', id).select('id')
   if (error) throw new Error(error.message)
   return (data ?? []).length > 0
