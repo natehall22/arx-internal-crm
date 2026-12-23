@@ -23,6 +23,7 @@ import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
+import RemindButton from '@/components/reminders/RemindButton'
 import JobCategory from '@/components/categories/JobCategory'
 import { JobSectionHeader, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
 import JobRunSheetRow from '@/components/job/JobRunSheetRow'
@@ -1397,6 +1398,7 @@ export default function JobDetailClient({
   }
 
   const status = jobStatusConfig(job.status)
+  const taskTarget = { jobId: job.id, ...(job.customer?.id ? { customerId: job.customer.id } : {}) }
   // Every job cost comes from the one ledger (job_cost_lines) — Materials "+ Add a cost" and
   // Photos & files "+ Add a cost" write the same list. The old production_jobs.labor_cost /
   // material_cost columns are no longer read anywhere (Known Redundancy #11, closed 2026-10-21).
@@ -1643,14 +1645,18 @@ export default function JobDetailClient({
                 <p className="text-gray-700 mt-1 text-sm">No address</p>
               )}
 
-              {orgFeatures.roofMeasure && (
-              <div className="mt-3 flex flex-wrap gap-2">
+              {/* Phone: + Task sits up here, on the first screen. Desktop has it in the action row beside History. */}
+              {(orgFeatures.roofMeasure || orgFeatures.reminders) && (
+              <div className={orgFeatures.roofMeasure ? 'mt-3 flex flex-wrap gap-2' : 'mt-3 flex flex-wrap gap-2 lg:hidden'}>
+                <RemindButton target={taskTarget} className="lg:hidden" />
+                {orgFeatures.roofMeasure && (
                 <Link
                   href={`/ops/jobs/${job.id}/measure`}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
                 >
                   Exterior Measure
                 </Link>
+                )}
               </div>
               )}
 
@@ -1813,6 +1819,7 @@ export default function JobDetailClient({
                   {!isCancelled && renderWorkflowButton(job, primaryId, true, wfOpts)}
                   {!isCancelled && secondaryIds.map((id) => renderWorkflowButton(job, id, false, wfOpts))}
                   <div className="flex-1 min-w-[8px]" aria-hidden />
+                  <RemindButton target={taskTarget} />
                   <JobHistoryButton jobId={job.id} />
                   {overflowAllowed && (
                     <details className="relative">

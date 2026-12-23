@@ -28,6 +28,14 @@ export function nextWeekYmd(today: string): string {
 
 type Person = { id: string; full_name: string | null }
 
+/** What the sheet starts with when something else opens it (a note turned into a task). */
+export type TaskPrefill = { body?: string; assigneeId?: string }
+/**
+ * The task comes from a conversation note. `prepare` runs on Save and returns that note's id (the composer posts the note then);
+ * the server links the task to the note's customer and job (lib/note-task.ts). `onSaved` runs after the task exists.
+ */
+export type NoteSource = { /** Save also sends what is typed in the composer: the sheet says so. */ sends?: boolean; prepare: () => Promise<{ id: string } | { error: string }>; onSaved?: () => void; onClose?: () => void }
+
 /** The PATCH body for an edit: only the fields that changed ('' time = remove it). Pure, exported for tests. */
 export function taskEditBody(before: Pick<Item, 'body' | 'dueOn' | 'assigneeId' | 'dueTime' | 'durationMinutes'>, after: { body: string; dueOn: string; assigneeId: string; dueTime: string; duration: string }): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -156,7 +164,7 @@ type EditDraft = { id: string; body: string; assigneeId: string; dueOn: string; 
  * `refreshPage`: re-render the server page after a change (Today, whose list is server-rendered). Record pages keep their old
  * behavior (the sheet's own list reloads; no page refresh).
  */
-export default function RemindButton({ target, className, refreshPage = false, hideTrigger = false, startRef }: { target?: Target; className?: string; refreshPage?: boolean; /** A menu owns the button: render only the sheet and hand it `open` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
+export default function RemindButton({ target, className, refreshPage = false, hideTrigger = false, startRef, note, autoOpen = false, onClose }: { target?: Target; className?: string; refreshPage?: boolean; /** A menu owns the button: render only the sheet and hand it `open` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<((prefill?: TaskPrefill) => void) | null>; note?: NoteSource; /** Rendered on demand (a long list's row): open at once; `onClose` lets the owner drop it. */ autoOpen?: boolean; onClose?: () => void }) {
   const features = useOrgFeatures()
   const router = useRouter()
   const t: Target = React.useMemo(() => target ?? {}, [target])
@@ -180,6 +188,11 @@ export default function RemindButton({ target, className, refreshPage = false, h
   const [editing, setEditing] = React.useState<{ id: string; isPrivate: boolean; viewers: string[]; assigneeId: string; assigneeName: string } | null>(null)
   /** Edit open on one task. */
   const [draft, setDraft] = React.useState<EditDraft | null>(null)
+  /** State lags a double tap by a render; the ref does not. */
+  const inFlight = React.useRef(false)
+  /** One id per composed task, kept until it saves: a retry after a lost answer cannot make a second one. */
+  const clientId = React.useRef('')
+  const openRef = React.useRef<(prefill?: TaskPrefill) => void>(() => {})
   const qs = new URLSearchParams(t as Record<string, string>).toString()
 
   const load = React.useCallback(async () => {
@@ -191,9 +204,13 @@ export default function RemindButton({ target, className, refreshPage = false, h
     setDue((d) => d || next.today)
   }, [qs])
 
+  // A sheet with no button of its own reads nothing until it is opened.
   React.useEffect(() => {
-    if (features.reminders) void load()
-  }, [features.reminders, load])
+    if (features.reminders && !hideTrigger && !autoOpen) void load()
+  }, [features.reminders, hideTrigger, autoOpen, load])
+  React.useEffect(() => {
+    if (features.reminders && autoOpen) openRef.current()
+  }, [features.reminders, autoOpen])
 
   if (!features.reminders) return null
   const today = data?.today ?? ''
@@ -215,12 +232,16 @@ export default function RemindButton({ target, className, refreshPage = false, h
     }
   }
 
-  async function openSheet() {
+  async function openSheet(prefill?: TaskPrefill) {
     setOpen(true)
     reset()
+    clientId.current = crypto.randomUUID()
+    if (prefill?.body) setBody(prefill.body.slice(0, 500))
+    // '' = me: `load` fills it when the list is not here yet.
+    if (prefill) setAssignee(prefill.assigneeId || data?.meId || '')
     setEditing(null)
     setDraft(null)
-    if (!data) void load()
+    void load()
     if (people.length === 0) {
       const res = await fetch('/api/users', { cache: 'no-store' }).catch(() => null)
       const out = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { users?: Person[] }
@@ -228,22 +249,52 @@ export default function RemindButton({ target, className, refreshPage = false, h
     }
   }
 
-  if (startRef) startRef.current = () => void openSheet()
+  openRef.current = (prefill) => void openSheet(prefill)
+  if (startRef) startRef.current = (prefill) => void openSheet(prefill)
+
+  function close() {
+    setOpen(false)
+    note?.onClose?.()
+    onClose?.()
+  }
+
+  /** Undo = mark it done (nothing is ever deleted). */
+  async function undo(id: string) {
+    if (await patch(id, { done: true })) toast('Task removed')
+  }
 
   async function save() {
     if (!body.trim()) return toast.error('Say what needs doing')
     if (!assignee || !due) return toast.error('Pick who and when')
-    if (saving) return
+    if (inFlight.current) return
+    inFlight.current = true
     setSaving(true)
+    const failed = (message: string) => {
+      inFlight.current = false
+      setSaving(false)
+      toast.error(message)
+    }
+    let fromMessageId: string | undefined
+    if (note) {
+      const made = await note.prepare()
+      if ('error' in made) return failed(made.error)
+      fromMessageId = made.id
+    }
     const privacy = data?.mayPrivate && isPrivate ? { isPrivate: true, visibleUserIds: viewers.filter((id) => id !== assignee && id !== meId) } : {}
-    // No time = an unscheduled task: the request is exactly what it was before times existed.
+    // No time = an unscheduled task.
     const time = data?.timesReady && dueTime ? { dueTime, ...(duration ? { durationMinutes: Number(duration) } : {}) } : {}
-    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...t, assigneeId: assignee, dueOn: due, body, ...privacy, ...time }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    const res = await fetch('/api/reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(note ? { fromMessageId } : t), assigneeId: assignee, dueOn: due, body, ...privacy, ...time, ...(clientId.current ? { clientId: clientId.current } : {}) }) }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; reminder?: { id: string } }
+    if (!res || !res.ok) return failed(note ? `Note sent. Task not saved: ${out.error || 'try again'}` : out.error || 'Could not save the task')
+    inFlight.current = false
     setSaving(false)
-    if (!res || !res.ok) return toast.error(out.error || 'Could not save the task')
-    toast.success('Task saved')
+    note?.onSaved?.()
+    const day = due === today ? 'today' : due === addDaysYmd(today, 1) ? 'tomorrow' : formatDateWeekday(due)
+    const id = out.reminder?.id
     reset()
+    close()
+    if (id) toast.undo(`Task saved for ${day}`, () => void undo(id), 10_000, onClose || note ? undefined : { label: 'View', onClick: () => openRef.current() })
+    else toast.success(`Task saved for ${day}`)
     await load()
     // Today is server-rendered: show the new task there too.
     if (refreshPage) router.refresh()
@@ -284,7 +335,7 @@ export default function RemindButton({ target, className, refreshPage = false, h
   }
 
   const mayEdit = (r: Item) => r.assigneeId === meId || r.createdById === meId || data?.mayPrivate === true
-  const linked = t.jobId ? 'Linked to this job' : t.customerId ? 'Linked to this customer' : t.partnerId ? 'Linked to this partner' : 'Not linked to a job or customer'
+  const linked = note ? 'Linked to the job or customer of the note' : t.jobId ? 'Linked to this job' : t.customerId ? 'Linked to this customer' : t.partnerId ? 'Linked to this partner' : 'Not linked to a job or customer'
 
   const list = (
     <ul className="flex flex-col gap-2" aria-label={onRecord ? 'Open tasks here' : 'Your open tasks'}>
@@ -344,14 +395,14 @@ export default function RemindButton({ target, className, refreshPage = false, h
 
   return (
     <>
-      {hideTrigger ? null : (
+      {hideTrigger || autoOpen ? null : (
         <Button variant="secondary" size="md" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
-          {onRecord ? `Tasks${tasks.length > 0 ? ` (${tasks.length})` : ''}` : 'New task'}
+          {onRecord ? `+ Task${tasks.length > 0 ? ` · ${tasks.length} open` : ''}` : 'New task'}
         </Button>
       )}
       {open ? (
-        <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
-          <DialogContent title="New task" description="Type it, pick a day, save.">
+        <Dialog open onOpenChange={(o) => !o && !saving && close()}>
+          <DialogContent title="New task" description={note?.sends ? 'Save sends your note and adds the task.' : 'Type it, pick a day, save.'}>
             <div className="flex flex-col gap-4">
               <Field label="What needs doing?">
                 {(a) => (
@@ -395,7 +446,7 @@ export default function RemindButton({ target, className, refreshPage = false, h
               ) : null}
             </div>
             <DialogFooter className="sticky bottom-0 bg-surface pt-2">
-              <Button type="button" variant="secondary" disabled={saving} onClick={() => setOpen(false)}>Close</Button>
+              <Button type="button" variant="secondary" disabled={saving} onClick={close}>Close</Button>
               <Button type="button" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save task'}</Button>
             </DialogFooter>
           </DialogContent>

@@ -1,11 +1,12 @@
 'use client'
 
-import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
+import RemindButton, { type NoteSource, type TaskPrefill } from '@/components/reminders/RemindButton'
 import { Badge } from '@/components/ui'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { useSidePanelDirty } from '@/components/ui/side-panel'
@@ -207,6 +208,15 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
   }, [data, chip])
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
+  // "+ Task" / "Make task": the ONE task sheet (RemindButton), owned here so the composer and every note use the same one.
+  const taskRef = useRef<((prefill?: TaskPrefill) => void) | null>(null)
+  const noteSource = useRef<NoteSource | null>(null)
+  const makeTask = useOrgFeatures().reminders
+    ? (source: NoteSource, prefill: TaskPrefill) => {
+        noteSource.current = source
+        taskRef.current?.(prefill)
+      }
+    : null
   return (
     <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
       <header className="shrink-0 border-b border-surface-line p-3">
@@ -255,7 +265,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
                 )}
               </li>
             ) : (
-              <MessageBubble key={r.m.id} m={r.m} data={data!} highlighted={r.m.id === highlightId} onAct={act} onReply={() => setReplyTo(r.m)} parent={data!.messages.find((x) => x.id === r.m.reply_to_id) ?? null} />
+              <MessageBubble key={r.m.id} m={r.m} data={data!} highlighted={r.m.id === highlightId} onAct={act} onReply={() => setReplyTo(r.m)} onTask={makeTask ? () => makeTask({ prepare: async () => ({ id: r.m.id }), onSaved: () => void load() }, { body: r.m.body, assigneeId: r.m.mentioned_user_ids?.[0] }) : null} parent={data!.messages.find((x) => x.id === r.m.reply_to_id) ?? null} />
             )
           )}
         </ul>
@@ -267,14 +277,26 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       </div>
 
       {data && data.writable.length > 0 && (
-        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} prefill={prefill} />
+        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} prefill={prefill} onTask={makeTask} />
       )}
-      <span className="hidden" data-customer={customerId} />
+      <RemindButton
+        hideTrigger
+        startRef={taskRef}
+        target={customerId ? { customerId } : undefined}
+        note={{
+          prepare: async () => (await noteSource.current?.prepare()) ?? { error: 'Nothing to make a task from' },
+          onSaved: () => noteSource.current?.onSaved?.(),
+          onClose: () => noteSource.current?.onClose?.(),
+          get sends() {
+            return noteSource.current?.sends
+          },
+        }}
+      />
     </section>
   )
 }
 
-function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: ThreadMessage; data: Payload; highlighted: boolean; onAct: (id: string, b: Record<string, unknown>) => void; onReply: () => void; parent: ThreadMessage | null }) {
+function MessageBubble({ m, data, highlighted, onAct, onReply, onTask, parent }: { m: ThreadMessage; data: Payload; highlighted: boolean; onAct: (id: string, b: Record<string, unknown>) => void; onReply: () => void; onTask: (() => void) | null; parent: ThreadMessage | null }) {
   const brandNames = useOrgBrandNames()
   const mine = m.user_id === data.viewerId
   const [editing, setEditing] = useState(false)
@@ -326,6 +348,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
       </div>
       {menu && (
         <div className="flex flex-wrap gap-1 text-ui-sm">
+          {onTask && (m.priority === 'needs_reply' || m.priority === 'urgent') && <button type="button" className="min-h-tap px-2 font-semibold text-ink" onClick={() => { setMenu(false); onTask() }}>Make task</button>}
           {mine && <button type="button" className="min-h-tap px-2 text-ink" onClick={() => { setEditing(true); setMenu(false) }}>Edit</button>}
           {(data.canPin || (data.canPinOwn && mine)) && <button type="button" className="min-h-tap px-2 text-ink" onClick={() => onAct(m.id, { action: 'pin', scope: 'customer' })}>Pin to customer</button>}
           {(data.canPin || (data.canPinOwn && mine)) && <button type="button" className="min-h-tap px-2 text-ink" onClick={() => onAct(m.id, { action: 'pin', scope: 'deal' })}>Pin to deal</button>}
@@ -344,7 +367,7 @@ function emailNotSentNote(state: string, portal: boolean): string {
   return portal ? `Saved in their portal, but no email went out: ${why}.` : `Saved in the thread, but no email went out: ${why}.`
 }
 
-function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, prefill }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void; prefill?: { customerBody: string } }) {
+function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, prefill, onTask }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void; prefill?: { customerBody: string }; onTask: ((source: NoteSource, prefill: TaskPrefill) => void) | null }) {
   const rw = useRoofingWord()
   // A prefilled customer draft starts on "To customer" only when this person may write to the customer; otherwise it is not used.
   const prefillOk = !!prefill && data.writable.includes('customer')
@@ -414,33 +437,69 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
   const suggestions = atMatch ? people.filter((p) => p.full_name.toLowerCase().includes(atMatch[1].trim().toLowerCase())).slice(0, 5) : []
   const pricing = looksLikePricing(body) && data.canAllowSetters
 
-  async function send() {
-    if (!body.trim() || busy) return
-    if (priority === 'urgent' && !(await confirmDialog({ title: 'Send as urgent?', description: 'This will buzz the people mentioned, even in quiet hours.', confirmLabel: 'Send urgent' }))) return
-    setBusy(true)
-    setErr(null)
+  /** Post what is typed. The composer is left as it is: `sent` clears it (so a task that fails to save loses nothing). */
+  async function post(): Promise<{ id: string; emailed?: string } | { error: string }> {
     try {
       const res = await fetch(`/api/threads/${dealId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other' }),
       })
-      const out = await res.json().catch(() => ({})) as { error?: string; emailed?: string }
-      if (!res.ok) throw new Error(out.error || 'Not sent — tap to retry')
-      // "To customer" by email: say plainly when the email did not go (the message itself is saved either way).
-      setSentNote(effective === 'customer' && !sendingText && out.emailed && out.emailed !== 'sent' ? emailNotSentNote(out.emailed, !!data.customerPortal) : null)
-      touched.current = false
-      // After any send to the customer the composer goes back to its starting audience (never stays on "To customer" for the next note).
-      replyStarted.current = false; textAuto.current = false
-      setAudience((a) => audienceAfterCustomerSend(a, startAudience, data.writable)); setByText(false)
-      setBody(''); setPicked([]); setReaders([]); setPriority('fyi'); setAllowSetters(false); onClearReply()
-      clientId.current = crypto.randomUUID()
-      onSent()
+      const out = await res.json().catch(() => ({})) as { error?: string; emailed?: string; message?: { id: string } }
+      if (!res.ok) return { error: out.error || 'Not sent — tap to retry' }
+      return { id: out.message?.id ?? '', emailed: out.emailed }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Not sent — tap to retry')
-    } finally {
-      setBusy(false)
+      return { error: e instanceof Error ? e.message : 'Not sent — tap to retry' }
     }
+  }
+
+  function sent(emailed?: string) {
+    // "To customer" by email: say plainly when the email did not go (the message itself is saved either way).
+    setSentNote(effective === 'customer' && !sendingText && emailed && emailed !== 'sent' ? emailNotSentNote(emailed, !!data.customerPortal) : null)
+    touched.current = false
+    // After any send to the customer the composer goes back to its starting audience (never stays on "To customer" for the next note).
+    replyStarted.current = false; textAuto.current = false
+    setAudience((a) => audienceAfterCustomerSend(a, startAudience, data.writable)); setByText(false)
+    setBody(''); setPicked([]); setReaders([]); setPriority('fyi'); setAllowSetters(false); onClearReply()
+    clientId.current = crypto.randomUUID()
+    onSent()
+  }
+
+  const confirmUrgent = async () => priority !== 'urgent' || confirmDialog({ title: 'Send as urgent?', description: 'This will buzz the people mentioned, even in quiet hours.', confirmLabel: 'Send urgent' })
+
+  async function send() {
+    if (!body.trim() || busy) return
+    if (!(await confirmUrgent())) return
+    setBusy(true)
+    setErr(null)
+    const out = await post()
+    if ('error' in out) setErr(out.error)
+    else sent(out.emailed)
+    setBusy(false)
+  }
+
+  /** The note AND a task from it, on the task sheet's Save. The task goes to the first person @mentioned, else me. */
+  function startTask() {
+    if (!body.trim() || busy || !onTask) return
+    let posted: { id: string } | null = null
+    const assigneeId = people.find((p) => body.includes(`@${p.full_name}`) && p.id !== data.viewerId)?.id
+    const done = () => { if (posted) sent(); posted = null }
+    onTask(
+      {
+        sends: true,
+        prepare: async () => {
+          if (posted) return posted
+          if (!(await confirmUrgent())) return { error: 'Not sent' }
+          const out = await post()
+          if (!('error' in out)) posted = { id: out.id }
+          return out
+        },
+        onSaved: done,
+        // Closed after the note went out but the task did not: clear it, so it is not sent twice.
+        onClose: done,
+      },
+      { body, assigneeId }
+    )
   }
 
   return (
@@ -531,9 +590,17 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
         </ul>
       )}
       {err && <p role="alert" className="mt-1 text-ui-sm text-danger">{err}</p>}
-      <button type="button" onClick={send} disabled={busy || !body.trim() || (sendingText && !textReady) || (sendingText && body.length > STAFF_TEXT_MAX)} className="mt-2 min-h-tap w-full rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
-        {busy ? 'Sending…' : sendingText ? 'Send text' : 'Send'}
-      </button>
+      <div className="mt-2 flex gap-2">
+        {/* Internal notes only: a message to the customer is sent on purpose, with Send. */}
+        {onTask && !toCustomer && (
+          <button type="button" onClick={startTask} disabled={busy || !body.trim()} className="min-h-tap shrink-0 rounded-ui border border-brand-700 bg-surface px-4 text-ui-sm font-semibold text-brand-800 disabled:border-gray-400 disabled:bg-gray-200 disabled:text-ink">
+            + Task
+          </button>
+        )}
+        <button type="button" onClick={send} disabled={busy || !body.trim() || (sendingText && !textReady) || (sendingText && body.length > STAFF_TEXT_MAX)} className="min-h-tap w-full rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+          {busy ? 'Sending…' : sendingText ? 'Send text' : 'Send'}
+        </button>
+      </div>
     </div>
   )
 }

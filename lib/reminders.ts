@@ -27,6 +27,7 @@
  *    A timed open task is written to the ASSIGNEE's connected Google / Outlook calendar (lib/reminder-calendar.ts) and kept in
  *    step on done / reopen / privacy changes. Before the migration every reader falls back without the columns (= untimed).
  */
+import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -499,6 +500,17 @@ async function pinOfFollowUp(admin: SupabaseClient, orgId: string, reminderId: s
   return ids.find((x) => x !== reminderId) ?? '00000000-0000-0000-0000-000000000000'
 }
 
+const CREATE_LABELS: Record<string, string> = { created_at: 'Created', assignee_user_id: 'For', due_on: 'Day', job_id: 'Job', customer_id: 'Customer' }
+
+/**
+ * The row id for a task a person composed once: their company, themselves and the sheet's own key, hashed. So a repeat of the same
+ * save lands on the same row, and nobody can choose (or squat on) another row's id.
+ */
+export function taskKeyId(orgId: string, actorId: string, key: string): string {
+  const h = createHash('sha256').update(`task:${orgId}:${actorId}:${key}`).digest('hex')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
 /** The ONE creator. Returns the new reminder; the assignee gets a bell unless they set it for themselves. */
 export async function createReminder(
   admin: SupabaseClient,
@@ -506,8 +518,9 @@ export async function createReminder(
   actor: { id: string; name: string | null; viewer: ThreadViewer; mayPrivate?: boolean },
   input: ReminderInput,
   now = new Date(),
-  // Trusted extras from server tools only (never from a request body): a pre-made id, and the canvass pin a follow-up is about.
-  extra: { id?: string; leadId?: string } = {}
+  // Trusted extras from server code only (never passed through from a request body): a pre-made id, and the canvass pin a follow-up
+  // is about. `replay`: that id names one composed task (`taskKeyId`), so finding it already saved answers with it.
+  extra: { id?: string; leadId?: string; replay?: boolean } = {}
 ): Promise<{ ok: true; reminder: ReminderRow } | Fail> {
   const today = await orgTodayYmd(admin, orgId, now)
   const parsed = parseReminderInput(input, today)
@@ -554,6 +567,11 @@ export async function createReminder(
     delete row.lead_id
     ;({ data, error } = await insert())
   }
+  if (error?.code === '23505' && extra.replay && extra.id) {
+    // A double tap or a retry: the first request saved it (and rang, synced and audited). Only the maker's own row comes back.
+    const { data: had } = await withOptionalCols((o) => orgDb(admin, orgId).from('reminders').select(withCols(COLUMNS, o)).eq('id', extra.id!).eq('created_by', actor.id).maybeSingle())
+    if (had) return { ok: true, reminder: toRow(had as Record<string, unknown>, await namesFor(admin, orgId, [i.assigneeId, actor.id])) }
+  }
   if (error || !data) {
     if (privacyMissing(error)) return NOT_READY
     if (timesMissing(error)) return TIMES_NOT_READY
@@ -562,6 +580,8 @@ export async function createReminder(
   }
   const names = await namesFor(admin, orgId, [i.assigneeId, actor.id, ...viewers])
   const reminder = toRow({ ...(data as Record<string, unknown>), ...(i.isPrivate ? { is_private: true, visible_user_ids: viewers } : {}), ...(i.dueTime ? { due_time: i.dueTime, duration_minutes: i.durationMinutes ?? null } : {}), lead_id: row.lead_id ?? null }, names)
+  // Who made it, for whom, for when, on what. Never the text.
+  await logReminderChange(admin, orgId, reminder.id, actor.id, diffFields({}, { created_at: now.toISOString(), assignee_user_id: i.assigneeId, due_on: i.dueOn, job_id: i.jobId ?? null, customer_id: i.customerId ?? null }, CREATE_LABELS))
   if (i.assigneeId !== actor.id) await ring(admin, orgId, reminder, 'assigned', actor, today).catch((e) => console.error('[reminders] assign bell failed', e))
   if (reminder.dueTime) await syncCalendar(admin, orgId, reminder.id)
   return { ok: true, reminder }

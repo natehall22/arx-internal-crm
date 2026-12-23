@@ -152,12 +152,13 @@ describe('edit', () => {
   test('audit row with old → new; nothing changed = no row; a done task must be reopened first', async () => {
     const { db, rid } = await seed()
     await updateReminder(db.client as never, ORG, editor(SARAH), rid, { body: 'Call Pat back', dueOn: '2026-11-23' }, NOW)
-    expect(db.tables.reminder_changes).toEqual([expect.objectContaining({ org_id: ORG, reminder_id: rid, changed_by: SARAH, changes: [
+    // The first row is the creation.
+    expect((db.tables.reminder_changes as unknown[]).slice(1)).toEqual([expect.objectContaining({ org_id: ORG, reminder_id: rid, changed_by: SARAH, changes: [
       { field: 'body', label: 'Text', old: 'Call Pat', new: 'Call Pat back' },
       { field: 'due_on', label: 'Day', old: TODAY, new: '2026-11-23' },
     ] })])
     expect(await updateReminder(db.client as never, ORG, editor(SARAH), rid, { body: 'Call Pat back' }, NOW)).toMatchObject({ ok: true, changed: [] })
-    expect(db.tables.reminder_changes).toHaveLength(1)
+    expect(db.tables.reminder_changes).toHaveLength(2)
     rows(db)[0].done_at = '2026-11-20T15:00:00Z'
     expect(await updateReminder(db.client as never, ORG, editor(SARAH), rid, { body: 'x' }, NOW)).toMatchObject({ ok: false, status: 409 })
   })
