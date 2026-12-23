@@ -1,6 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Field, Textarea } from '@/components/ui/field'
 import { formatCurrency } from '@/lib/job-payments'
 import { DepositInfo } from '@/lib/types/invoices'
 
@@ -15,6 +17,8 @@ interface CreateInvoiceModalProps {
   onCreated: () => void
 }
 
+type CreateBody = { invoice_kind: 'deposit' | 'final' | 'standard' | 'custom'; amount_cents?: number; line_description?: string }
+
 export default function CreateInvoiceModal({
   jobId,
   jobSource,
@@ -28,9 +32,17 @@ export default function CreateInvoiceModal({
   const [error, setError] = useState<string | null>(null)
   const [customAmount, setCustomAmount] = useState('')
   const [customDescription, setCustomDescription] = useState('')
+  // The job's invoices already cover its contract: the request that was refused, waiting for a reason to bill again.
+  const [billAgain, setBillAgain] = useState<CreateBody | null>(null)
+  const [billAgainReason, setBillAgainReason] = useState('')
+  // One key per opening of this sheet: a double click (or a retry) makes ONE invoice. Armed at the tap, before any await.
+  const requestKey = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+  const busy = useRef(false)
   const isInsuranceJob = jobSource === 'insurance'
 
-  const handleCreate = async (invoiceKind: 'deposit' | 'final' | 'standard') => {
+  const send = async (payload: CreateBody, reason?: string) => {
+    if (busy.current) return
+    busy.current = true
     setCreating(true)
     setError(null)
     try {
@@ -38,71 +50,50 @@ export default function CreateInvoiceModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ invoice_kind: invoiceKind }),
+        body: JSON.stringify({ ...payload, request_key: requestKey.current, ...(reason ? { bill_again_reason: reason } : {}) }),
       })
-
       if (response.ok) {
         onCreated()
         onClose()
-      } else {
-        const data = await response.json()
-        setError(data.error || 'Failed to create invoice')
+        return
       }
-    } catch (err) {
+      const data = await response.json().catch(() => ({}))
+      setError(data.error || 'Failed to create invoice')
+      if (response.status === 409 && (data.code === 'already_invoiced' || data.code === 'over_contract')) setBillAgain(payload)
+    } catch {
       setError('Failed to create invoice')
     } finally {
+      busy.current = false
       setCreating(false)
     }
   }
 
+  const handleCreate = (invoiceKind: 'deposit' | 'final' | 'standard') => send({ invoice_kind: invoiceKind })
+
   const handleCreateCustom = async () => {
-    setCreating(true)
     setError(null)
     const parsed = parseFloat(customAmount.replace(/,/g, '').trim())
     if (Number.isNaN(parsed) || parsed <= 0) {
       setError('Enter a valid amount greater than zero')
-      setCreating(false)
       return
     }
     const amountCents = Math.round(parsed * 100)
-    const maxCustomAmountCents =
-      saleAmountCents > 0
-        ? (isInsuranceJob ? saleAmountCents : remainingContractCents)
-        : 0
-
-    if (saleAmountCents > 0 && amountCents > maxCustomAmountCents) {
-      setError(
-        isInsuranceJob
-          ? `Amount cannot exceed the full contract amount (${formatCurrency(saleAmountCents)})`
-          : `Amount cannot exceed remaining contract balance (${formatCurrency(remainingContractCents)} available)`
-      )
-      setCreating(false)
+    if (isInsuranceJob && saleAmountCents > 0 && amountCents > saleAmountCents) {
+      setError(`Amount cannot exceed the full contract amount (${formatCurrency(saleAmountCents)})`)
       return
     }
-    try {
-      const response = await fetch(`/api/ops/jobs/${jobId}/invoices`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          invoice_kind: 'custom',
-          amount_cents: amountCents,
-          line_description: customDescription.trim() || undefined,
-        }),
-      })
+    // Past what the contract has left: the server refuses and offers "Bill again anyway" with a reason.
+    await send({ invoice_kind: 'custom', amount_cents: amountCents, line_description: customDescription.trim() || undefined })
+  }
 
-      if (response.ok) {
-        onCreated()
-        onClose()
-      } else {
-        const data = await response.json()
-        setError(data.error || 'Failed to create invoice')
-      }
-    } catch (err) {
-      setError('Failed to create invoice')
-    } finally {
-      setCreating(false)
+  const confirmBillAgain = async () => {
+    if (!billAgain) return
+    const reason = billAgainReason.trim()
+    if (!reason) {
+      setError('Say why this job is being billed again.')
+      return
     }
+    await send(billAgain, reason)
   }
 
   const remainingBalance = saleAmountCents - depositInfo.appliedDepositCents
@@ -119,6 +110,25 @@ export default function CreateInvoiceModal({
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
             {error}
+          </div>
+        )}
+
+        {billAgain && (
+          <div className="mb-4 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <p className="text-sm text-gray-900">
+              Only bill again if the customer really owes more (for example extra work not on the contract). Otherwise void the extra invoice instead.
+            </p>
+            <Field label="Why bill again?">
+              {(f) => <Textarea {...f} value={billAgainReason} onChange={(e) => setBillAgainReason(e.target.value)} maxLength={500} disabled={creating} />}
+            </Field>
+            <div className="flex gap-2">
+              <Button type="button" onClick={confirmBillAgain} disabled={creating || !billAgainReason.trim()}>
+                Bill again anyway
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => { setBillAgain(null); setBillAgainReason(''); setError(null) }} disabled={creating}>
+                Don&apos;t bill
+              </Button>
+            </div>
           </div>
         )}
 

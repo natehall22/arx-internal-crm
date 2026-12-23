@@ -217,6 +217,7 @@ export async function recordSucceededIntent(
       createdBy: null,
       idempotencyKey: key,
       sendReceipt: false, // sent below, once it is on the invoice
+      applyToInvoices: false, // put on THIS invoice just below
     })
     if (!res.ok) {
       await patchRow(admin, orgId, row.id, { recording_at: null })

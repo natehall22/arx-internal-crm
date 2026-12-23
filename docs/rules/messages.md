@@ -17,7 +17,8 @@ message OFF) — ARX is unchanged unless both. Migration `202611120050_customer_
   by the cron so a reopen cancels it; optional photos link), quote follow-up (days after sent, the ONE waiting rule
   `listUnsignedProposals` in lib/today.ts; button = the pending contract's signing link if one exists), invoice reminder (days
   from `due_at`, else the sent day; pay link when online payments are ready; an autopay customer is held while an automatic
-  charge has no result — open/processing — and hears after a failed one).
+  charge has no result — open/processing — and hears after a failed one; never for a cancelled job's invoice, and the balance is
+  THE balance rule, lib/invoice-balance.ts, so a job paid on the job page is never dunned — 2026-12-23).
 
 - **Rules** `lib/customer-messages.ts` (pure: settings, keys, timing, words for email AND sms text). **Layout** for any
   branded one-button customer email: `lib/customer-email-layout.ts` (`renderCustomerEmail`; footer = company name, postal

@@ -10,7 +10,7 @@ import { signingTokenOf } from '@/lib/signing-tokens'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { invoicePaidCents } from '@/lib/invoice-lines'
+import { loadInvoiceOwed, type InvoiceOwed, type OwedInvoiceRow } from '@/lib/invoice-balance'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { cardExpired, cardLabel, loadCardOnFile } from '@/lib/online-payments/cards'
@@ -80,6 +80,16 @@ async function soft<T>(label: string, fn: () => PromiseLike<{ data: unknown; err
   return (data ?? []) as Rows<T>
 }
 
+/** The balance rule for the portal's invoices; a read failure is logged and leaves the list as sent (the page still loads). */
+async function softOwed(admin: SupabaseClient, orgId: string, rows: OwedInvoiceRow[]): Promise<Map<string, InvoiceOwed>> {
+  try {
+    return await loadInvoiceOwed(admin, orgId, rows)
+  } catch (e) {
+    console.error('portal: invoice balances unavailable:', (e as Error).message)
+    return new Map()
+  }
+}
+
 type PlanRow = { id: string; name: string; status: string; property_id: string | null; seasons: unknown; price: number | null; billing_basis: string; steps: unknown; one_off: boolean | null; template_id: string | null }
 const PLAN_COLS = 'id, name, status, property_id, seasons, price, billing_basis, steps, one_off, template_id'
 
@@ -135,15 +145,10 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     forJobs.push(...(await soft<InvRow>('job invoices', () => db.from('job_invoices').select(invCols).in('job_id', part).in('status', ['sent', 'partially_paid', 'paid']).order('created_at', { ascending: false }).limit(MAX.invoices))))
   }
   const invRows = [...own, ...forJobs].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, MAX.invoices)
-  const applied = new Map<string, number>()
-  for (const part of chunk(invRows.map((i) => i.id))) {
-    // org-scope-ok: invoice ids were just loaded company- and customer-scoped above (invoice_payments has no org_id)
-    const rows = await soft<{ invoice_id: string; applied_cents: number }>('invoice payments', () => admin.from('invoice_payments').select('invoice_id, applied_cents').in('invoice_id', part))
-    for (const r of rows) applied.set(r.invoice_id, (applied.get(r.invoice_id) ?? 0) + r.applied_cents)
-  }
+  // THE balance rule (lib/invoice-balance.ts): a job invoice on a job paid in full owes $0, whatever was applied to it.
+  const owed = await softOwed(admin, orgId, invRows)
   const invoices: PortalInvoice[] = invRows.map((i) => {
-    const paid = invoicePaidCents(i as never, applied.get(i.id) ?? 0)
-    const balance = Math.max(0, i.total_cents - paid)
+    const balance = owed.get(i.id)?.balanceCents ?? Math.max(0, i.total_cents)
     return { id: i.id, jobId: i.job_id ?? null, number: i.invoice_number, status: balance <= 0 ? 'paid' : (i.status as 'sent' | 'partially_paid'), totalCents: i.total_cents, balanceCents: balance, issuedAt: i.issued_at, dueAt: i.due_at }
   })
 

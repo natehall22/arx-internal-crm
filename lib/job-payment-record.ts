@@ -30,6 +30,11 @@ export type RecordJobPaymentInput = {
   idempotencyKey?: string | null
   /** False when the caller sends the customer's receipt itself (after applying the payment to an invoice, or once for a split collection). Default true. */
   sendReceipt?: boolean
+  /**
+   * False when the caller puts this payment on a chosen invoice itself (Mark paid on an invoice, an online invoice payment).
+   * Default true: money in goes onto the job's open invoices, oldest due first (applyJobPaymentToOpenInvoices).
+   */
+  applyToInvoices?: boolean
   /** QuickBooks outbox event: money in (default), or money back out by a refund / a lost dispute. */
   eventType?: 'payment.recorded' | 'payment.refunded' | 'payment.disputed' | 'payment.voided'
 }
@@ -99,6 +104,13 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     duplicate = !!r.duplicate
   }
   if (duplicate) return { ok: true, payment, duplicate: true, commissionFollowsPayments: false }
+
+  // Money in goes onto the job's open invoices, oldest due first, so they read paid (and close in QuickBooks) instead of
+  // staying "sent" on a paid job. Never throws; what no invoice can take stays on the job.
+  if (p.amountCents > 0 && p.applyToInvoices !== false && (p.eventType ?? 'payment.recorded') === 'payment.recorded') {
+    const { applyJobPaymentToOpenInvoices } = await import('@/lib/invoices')
+    await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy)
+  }
 
   // Billed by the hour: money in (or back out) moves the paid-for commission base → commission change lines on the next open
   // week when the job was already paid on an approved week. No-op (null) for fixed-price jobs. Never throws.

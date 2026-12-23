@@ -62,6 +62,7 @@ import { canShowCompletionCertificateBoardLink } from '@/lib/ops-completion-cert
 import { jobDirectCost, type JobCostSummary } from '@/lib/job-cost-ledger'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { profileHasRoofMaterials, roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
@@ -657,6 +658,9 @@ export default function JobDetailClient({
   const [cancelNotes, setCancelNotes] = useState('')
   const [uncancelling, setUncancelling] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  // The job's unpaid invoices (draft / sent with nothing paid), read when the cancel sheet opens; null = not readable by this person.
+  const [cancelOpenInvoices, setCancelOpenInvoices] = useState<string[] | null>(null)
+  const [cancelVoidInvoices, setCancelVoidInvoices] = useState(true)
   const [showCompleteModal, setShowCompleteModal] = useState(false)
   const [showCollectModal, setShowCollectModal] = useState(false)
   const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
@@ -1347,14 +1351,31 @@ export default function JobDetailClient({
   const cancelNotesRequired = cancelReason === 'other'
   const canSubmitCancel = isJobCancellationReason(cancelReason) && (!cancelNotesRequired || cancelNotes.trim().length > 0)
 
+  // Cancelling asks whether to void the job's unpaid invoices too (audit M6): read them when the sheet opens.
+  useEffect(() => {
+    if (!cancelDialogOpen) return
+    let stale = false
+    setCancelOpenInvoices(null)
+    setCancelVoidInvoices(true)
+    fetch(`/api/ops/jobs/${job.id}/invoices`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { invoices?: Array<{ invoice_number: string; status: string }> } | null) => {
+        if (stale || !d?.invoices) return
+        setCancelOpenInvoices(d.invoices.filter((i) => i.status === 'draft' || i.status === 'sent' || i.status === 'partially_paid').map((i) => i.invoice_number))
+      })
+      .catch(() => {})
+    return () => { stale = true }
+  }, [cancelDialogOpen, job.id])
+
   const cancelJob = async () => {
     if (!canSubmitCancel) return
     setCancelling(true)
     try {
+      const voidInvoices = (cancelOpenInvoices?.length ?? 0) > 0 && cancelVoidInvoices
       const response = await fetch(`/api/ops/jobs/${job.id}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: cancelReason, notes: cancelNotes.trim() || null }),
+        body: JSON.stringify({ reason: cancelReason, notes: cancelNotes.trim() || null, void_invoices: voidInvoices }),
       })
       const data = await response.json().catch(() => null)
       if (!response.ok) {
@@ -1367,6 +1388,8 @@ export default function JobDetailClient({
       if (data?.calendarWarning) {
         toast.error(`Job cancelled, but the crew's calendar invite may still be there: ${data.calendarWarning}`)
       }
+      if (data?.invoiceVoidFailed) toast.error('Job cancelled, but its invoices could not be voided. Void them from the invoice list.')
+      else if (Array.isArray(data?.invoicesKept) && data.invoicesKept.length > 0) toast.error(`Job cancelled. Still open (money on it or a payment in progress): ${data.invoicesKept.join(', ')}`)
       await reloadJob()
     } catch (error) {
       console.error('Error cancelling job:', error)
@@ -2003,6 +2026,14 @@ export default function JobDetailClient({
                   ))}
                 </div>
               </fieldset>
+              {cancelOpenInvoices && cancelOpenInvoices.length > 0 && (
+                <label className="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-[#2c2c2a]">
+                  <Checkbox checked={cancelVoidInvoices} onChange={(e) => setCancelVoidInvoices(e.target.checked)} />
+                  <span>
+                    Also void {cancelOpenInvoices.length === 1 ? 'its open invoice' : `its ${cancelOpenInvoices.length} open invoices`} ({cancelOpenInvoices.join(', ')}) so the customer gets no reminders. Any with money on it stays open.
+                  </span>
+                </label>
+              )}
               <label htmlFor="cancel-job-notes" className="block mt-4 text-sm font-medium text-[#2c2c2a]">
                 Notes{cancelNotesRequired ? ' (required)' : ' (optional)'}
               </label>

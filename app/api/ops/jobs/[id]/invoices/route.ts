@@ -11,6 +11,7 @@ import {
   createFinalInvoice,
   createCustomAmountInvoice,
   getDepositInfo,
+  InvoiceCoverError,
 } from '@/lib/invoices'
 import { loadBatchNumbers } from '@/lib/service-billing-db'
 import { LotPoRequiredError } from '@/lib/lot-jobs'
@@ -117,22 +118,20 @@ export async function POST(
     }
 
     let invoice
+    // One key per opening of the Create invoice sheet (a double click makes one invoice) and, to bill a job whose invoices
+    // already cover its contract, the reason ("Bill again anyway"; kept on the invoice and in the job's history).
+    const createOpts = {
+      requestKey: typeof body.request_key === 'string' && body.request_key.trim() ? `create-inv:${params.id}:${body.request_key.trim()}`.slice(0, 120) : null,
+      billAgainReason: typeof body.bill_again_reason === 'string' ? body.bill_again_reason.trim().slice(0, 500) || null : null,
+    }
 
     switch (invoice_kind) {
       case 'deposit':
-        invoice = await createDepositInvoiceV2(
-          adminClient,
-          params.id,
-          profile.id
-        )
+        invoice = await createDepositInvoiceV2(adminClient, params.id, profile.id, createOpts)
         break
 
       case 'final':
-        invoice = await createFinalInvoice(
-          adminClient,
-          params.id,
-          profile.id
-        )
+        invoice = await createFinalInvoice(adminClient, params.id, profile.id, createOpts)
         break
 
       case 'custom': {
@@ -162,12 +161,7 @@ export async function POST(
 
       case 'standard':
       default:
-        invoice = await createInvoiceForJob(
-          adminClient,
-          params.id,
-          profile.id,
-          true // default from job total
-        )
+        invoice = await createInvoiceForJob(adminClient, params.id, profile.id, true /* default from job total */, createOpts)
         break
     }
 
@@ -176,6 +170,8 @@ export async function POST(
 
   } catch (error) {
     if (error instanceof LotPoRequiredError) return NextResponse.json({ error: error.message }, { status: 409 })
+    // A covered job / a second deposit invoice: a normal answer, not a 500. `code` lets the sheet offer "Bill again anyway".
+    if (error instanceof InvoiceCoverError) return NextResponse.json({ error: error.message, code: error.code, covered_cents: error.coveredCents, sale_cents: error.saleCents }, { status: 409 })
     console.error('Error in POST /api/ops/jobs/[id]/invoices:', error)
     const message = error instanceof Error ? error.message : 'Internal server error'
     return NextResponse.json({ error: message }, { status: 500 })

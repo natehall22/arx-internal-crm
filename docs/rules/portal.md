@@ -29,6 +29,7 @@ system — a portal session is a row (`portal_sessions`) tied to ONE customer of
   Every id from a request (invoice, document, photo) goes through `findPortalInvoice` / `findPortalFile`. Break-in suite sweeps the
   routes; `lib/__tests__/customer-portal.test.ts` proves customer A2 can't reach A1 (same company) or B1 (another company).
 
+- **Invoice balances (2026-12-23):** the portal invoice list reads THE balance rule (`loadInvoiceOwed`, lib/invoice-balance.ts): a job invoice on a job paid in full shows paid / $0 even when the job payments were never applied to it.
 - **No new money path:** Pay = `POST /api/portal/invoices/<id>/pay` hands back a normal `/pay/<token>` link (`createPaymentLink`) and the
   existing Stripe checkout does the rest. Card: autopay OFF / remove / "add a card" (the existing save-card page — turning ON needs the
   customer's consent there). Contracts: signing = the existing `/contracts/sign/<token>` page; signed copy = `/api/files/signed/contract/<token>`.
