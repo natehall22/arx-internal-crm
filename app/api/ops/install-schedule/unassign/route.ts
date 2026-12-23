@@ -8,6 +8,8 @@ import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
 import { JOB_TRADE_COLUMNS } from '@/lib/job-trades'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
+import { pastDayRefused } from '@/lib/install-schedule-assign'
+import { DAY_PASSED } from '@/lib/dispatch-week'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
@@ -84,6 +86,10 @@ export async function POST(request: Request) {
   const expectStatuses = ex && ex.subId === null ? ['pending', 'scheduled'] : ['scheduled']
   if (ex && (trade.scheduled_date !== ex.scheduledDate || (trade.assigned_sub_id ?? null) !== ex.subId || !expectStatuses.includes(trade.status))) {
     return NextResponse.json({ error: 'Already moved', code: 'changed_since' }, { status: 409 })
+  }
+  // keepDate can write a day too: the same past-day rule as booking. Keeping the day it is already on writes nothing new.
+  if (typeof backTo === 'string' && backTo !== trade.scheduled_date && (await pastDayRefused(adminClient, orgId, trade, backTo, new Date()))) {
+    return NextResponse.json({ error: DAY_PASSED, code: 'in_past' }, { status: 400 })
   }
   let unassign = adminClient
     .from('work_orders')

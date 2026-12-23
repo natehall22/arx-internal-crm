@@ -94,7 +94,7 @@ export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, act
  * Would this put the trade on a day that is over (the company's calendar)? Two things stay allowed: work that already sits on a
  * past day (the job page's scheduler corrects the record), and putting back a move made moments ago (Undo).
  */
-async function pastDayRefused(admin: SupabaseClient, orgId: string, trade: { id: string; scheduled_date: string | null }, day: string, now: Date): Promise<boolean> {
+export async function pastDayRefused(admin: SupabaseClient, orgId: string, trade: { id: string; scheduled_date: string | null }, day: string, now: Date): Promise<boolean> {
   const today = await orgTodayYmd(admin, orgId, now)
   if (day >= today) return false
   const was = trade.scheduled_date

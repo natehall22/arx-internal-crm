@@ -17,6 +17,7 @@ jest.mock('@/lib/job-trade-calendar', () => ({
 }))
 
 import { POST } from '@/app/api/ops/install-schedule/assign/route'
+import { POST as UNASSIGN } from '@/app/api/ops/install-schedule/unassign/route'
 
 type Move = { from_date: string; to_date: string; moved_at: string }
 function seed(current: string | null, moves: Move[] = []) {
@@ -70,5 +71,23 @@ describe('a trade already on a day', () => {
   it('an old move is not an Undo', async () => {
     seed('2026-12-28', [{ from_date: '2026-12-21', to_date: '2026-12-28', moved_at: '2026-12-22T15:00:00Z' }])
     expect(await book('2026-12-21')).toEqual(refused)
+  })
+})
+
+describe('unassign with keepDate', () => {
+  beforeEach(() => at('2026-12-23T15:00:00Z'))
+  const unassign = async (extra: Record<string, unknown>) => {
+    const res = await UNASSIGN(new Request('http://x.test', { method: 'POST', body: JSON.stringify({ workOrderId: 'wo1', keepDate: true, ...extra }) }))
+    return { status: res.status, error: ((await res.json()) as { error?: string }).error }
+  }
+
+  it('cannot write a new past day', async () => {
+    seed('2026-12-28')
+    expect(await unassign({ scheduledDate: '2026-12-21' })).toEqual(refused)
+  })
+  it('takes the crew off a past day that stays as it is, with or without naming it', async () => {
+    seed('2026-12-18')
+    expect((await unassign({})).error).not.toBe(refused.error)
+    expect((await unassign({ scheduledDate: '2026-12-18' })).error).not.toBe(refused.error)
   })
 })
