@@ -564,6 +564,9 @@ export const cardTimeText = (card: Pick<DispatchCard, 'time' | 'timeEnd'>): stri
 /** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
 const TONE_DOT: Record<DispatchTone, string> = { waiting: 'bg-amber-500', scheduled: 'bg-emerald-600', on_site: 'bg-blue-600', done: 'bg-gray-400', skipped: 'bg-gray-400' }
 
+/** Long names on the board stop at two lines with an ellipsis (the full words go in a `title`). Never add `block`: it undoes the clamp. */
+export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
+
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
  * the word. Always dark ink.
@@ -576,7 +579,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
         Saving…
       </span>
     )
-  if (isNeedsCrew(card)) return <Badge tone="warning" className="whitespace-nowrap px-2 py-0 font-semibold">Needs crew</Badge>
+  if (isNeedsCrew(card)) return <Badge tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold">Needs crew</Badge>
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
       {card.status === 'Scheduled' ? (
@@ -677,9 +680,9 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${rgba(color, 0.06)}, ${rgba(color, 0.06)})`, ...style }}
-      title={[compact ? `${when} · ${title} · ${card.what}` : null, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ') || undefined}
+      title={[when, title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
-      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2.5 py-2'}`}>
+      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
@@ -691,12 +694,12 @@ export function ScheduleCard({
                   {time ? <span className="font-semibold">{time}</span> : null}
                 </span>
               ) : null}
-              <span className="block break-words text-ui-sm font-semibold leading-5 text-ink">{title}</span>
+              <span className={`${CLAMP} text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
               {/* Month detail: what, then who on its own line (the bar's width is its length); no crew = the chip there. */}
-              <span className="block break-words text-ui-sm leading-5 text-ink">
+              <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>
                 {[card.what.split(' · ')[0], dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null].filter(Boolean).join(' · ')}
               </span>
-              {crewName ? <span className="block break-words text-ui-sm leading-5 text-ink">{crewName}</span> : null}
+              {crewName ? <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{crewName}</span> : null}
               <span className="mt-0.5 flex flex-wrap items-center gap-1 text-ui-sm leading-5">
                 <StatusMark card={card} saving={saving} />
               </span>
@@ -712,15 +715,11 @@ export function ScheduleCard({
                 </span>
               </span>
               {card.emergency ? <EmergencyBadge className="mt-1 self-start" /> : null}
-              <span className="mt-0.5 block break-words text-ui-sm font-semibold leading-5 text-ink">{title}</span>
-              <span className="block text-ui-sm leading-5 text-ink">
-                {card.what.split(' · ').map((part, i) => (
-                  <React.Fragment key={i}>
-                    {i ? ' · ' : ''}
-                    <span className="whitespace-nowrap">{part}</span>
-                  </React.Fragment>
-                ))}
-              </span>
+              <span className={`${CLAMP} mt-0.5 text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
+              {/* The trade and the job number each get their own line. */}
+              {card.what.split(' · ').map((part, i) => (
+                <span key={i} className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{part}</span>
+              ))}
               <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
                 <StatusMark card={card} saving={saving} />
                 {icons}
@@ -1148,7 +1147,7 @@ export function NotAssignedTray({
         ) : (
           groups.map((g) => (
             <section key={g.label || 'all'} aria-label={g.label || undefined}>
-              {g.label ? <h3 className="sticky top-0 z-10 -mx-3 bg-surface px-3 pb-1 pt-3 text-ui-sm font-bold uppercase tracking-wide text-ink">{g.label} · {g.items.length}</h3> : null}
+              {g.label ? <h3 className="sticky top-0 z-10 -mx-3 bg-surface px-3 pb-1 pt-3 text-ui-sm font-bold uppercase tracking-wide text-ink [overflow-wrap:anywhere]">{g.label} · {g.items.length}</h3> : null}
               <ul className="mt-2 flex flex-col gap-2">
                 {g.items.map((it) => {
                   const fit = fitFor(it)
@@ -1192,7 +1191,7 @@ export function NotAssignedTray({
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>
-                          <span className="min-w-0 break-words">Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
+                          <span title={fit.crewName} className={CLAMP}>Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
                         </button>
                       ) : null}
                     </li>
@@ -1347,7 +1346,7 @@ export function useFleetDown(fleetOn: boolean, day: string): Record<string, stri
 export function FleetDownChip({ names }: { names?: string[] }) {
   if (!names?.length) return null
   return (
-    <a href="/equipment?show=needs" title={`Out of service: ${names.join(', ')}`} className="self-start rounded-full border border-red-800 bg-white px-2 py-0.5 text-ui-sm font-semibold text-red-800" data-testid="dispatch-fleet-down">
+    <a href="/equipment?show=needs" title={`Out of service: ${names.join(', ')}`} className="min-w-0 max-w-full self-start rounded-ui border border-red-800 bg-white px-2 py-0.5 text-ui-sm font-semibold text-red-800 [overflow-wrap:anywhere]" data-testid="dispatch-fleet-down">
       {`Out of service: ${names.join(', ')}`}
     </a>
   )
