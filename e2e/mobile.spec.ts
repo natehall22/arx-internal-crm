@@ -281,6 +281,26 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('alex@'); await p.getByText('1 of 2 users', { exact: true }).waitFor() } },
+      { name: 'clear-returns-to-org', run: async (p) => {
+        const org = p.getByRole('button', { name: 'Org', exact: true })
+        const box = p.getByRole('searchbox')
+        await org.click()
+        for (const clear of [() => p.getByRole('button', { name: 'Clear search', exact: true }).click(), () => box.press('Escape')]) {
+          await box.fill('alex')
+          await p.getByText('Showing matches as a list.').waitFor()
+          if (await org.getAttribute('aria-pressed') !== 'false') throw new Error('List must be the selected view while searching')
+          const x = await p.getByRole('button', { name: 'Clear search', exact: true }).boundingBox()
+          if (!x || x.width < 44 || x.height < 44) throw new Error(`clear button must be 44px, got ${x?.width}x${x?.height}`)
+          await clear()
+          await p.getByText('Showing matches as a list.').waitFor({ state: 'detached' })
+          if (await box.inputValue() !== '') throw new Error('the search must be empty')
+          if (!await box.evaluate((el) => el === document.activeElement)) throw new Error('focus must stay in the search box')
+          if (await org.getAttribute('aria-pressed') !== 'true') throw new Error('clearing the search must return to Org')
+        }
+        await box.fill('alex')
+        await org.click()
+        if (await box.inputValue() !== '' || await org.getAttribute('aria-pressed') !== 'true') throw new Error('Org clears the search and opens Org')
+      } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No users match'); await p.getByRole('button', { name: 'Clear search & filters' }).click(); await p.getByText('2 users', { exact: true }).waitFor() } },
     ] },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },

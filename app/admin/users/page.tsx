@@ -604,7 +604,7 @@ export default function UsersPage() {
                 <button
                   onClick={() => setViewMode('list')}
                   aria-pressed={shownView === 'list'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink'}`}
                 >
                   List
                 </button>
@@ -614,7 +614,7 @@ export default function UsersPage() {
                     setViewMode('hierarchy')
                   }}
                   aria-pressed={shownView === 'hierarchy'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
+                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink'}`}
                 >
                   Org
                 </button>
@@ -635,7 +635,7 @@ export default function UsersPage() {
           </div>
         ) : filteredUsers.length === 0 && filtered ? (
           <EmptyState
-            className="bg-white border-gray-400 py-6 sm:py-10"
+            className="bg-white border-gray-400 py-6 sm:py-10 [&_p]:[text-wrap:balance]"
             title={searching ? `No users match “${search.trim()}”` : 'No users match these filters'}
             body={[searching ? 'Check the spelling, or try an email or phone number.' : 'Try another role or team.', searching && (filterRole || filterTeam) ? 'Role or Team filters are also on.' : ''].filter(Boolean).join(' ')}
             action={<Button variant="secondary" onClick={clearFilters}>Clear search &amp; filters</Button>}
@@ -747,7 +747,7 @@ export default function UsersPage() {
                             {user.full_name?.charAt(0) || '?'}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-gray-700 truncate">{user.full_name || 'Unknown'}</p>
+                            <p className="text-sm text-gray-700 line-clamp-2 break-words">{user.full_name || 'Unknown'}</p>
                             <p className="text-xs text-gray-600">{getUserRoleDisplay(user)}</p>
                           </div>
                         </button>

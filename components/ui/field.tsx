@@ -16,7 +16,17 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className
   if (!onClear && !icon) return <input ref={ref} className={cn(control, className)} {...p} />
   return (
     <div className="relative w-full">
-      <input ref={ref} className={cn(control, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)} {...p} />
+      <input ref={ref} className={cn(control, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)}
+        {...p}
+        onKeyDown={(e) => {
+          p.onKeyDown?.(e)
+          // Not every browser clears a search box on Escape by itself.
+          if (onClear && p.value && e.key === 'Escape') {
+            e.preventDefault()
+            onClear()
+          }
+        }}
+      />
       {onClear && p.value ? (
         <button
           type="button"
