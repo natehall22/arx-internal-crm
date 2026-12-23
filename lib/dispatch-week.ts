@@ -234,6 +234,9 @@ export function dropPreview(card: DispatchCard, t: DropTarget, cellCardsOn: (day
 /** One colour per preview: amber is a warning that still books (wrong trade, Book asks), red is over hours or refused. */
 export const previewTone = (p: DropPreview): 'ok' | 'warn' | 'bad' => (p.warn ? 'warn' : p.ok && p.over === 0 ? 'ok' : 'bad')
 
+/** What a cell says while a card is held over a day off (Week and Month): it still books, and asks on a holiday. */
+export const offDayWords = (holiday: unknown): string => (holiday ? 'Holiday · will ask' : 'Weekend')
+
 export type MoveRequest = { url: string; body: Record<string, unknown> }
 
 /**

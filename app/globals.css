@@ -505,6 +505,13 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 @media (max-width: 767px) {
   [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important; }
 }
+/* Phone, Not assigned sheet open while the Undo toast shows: the toast drops to the foot of the sheet and the sheet keeps
+   that room clear, so it never sits on a card. */
+@media (max-width: 639px) {
+  body:has(.sched-undo-toast):has([role='dialog'] aside[aria-label='Not assigned']) [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(0.5rem + env(safe-area-inset-bottom)) !important; }
+  body:has(.sched-undo-toast) [role='dialog']:has(aside[aria-label='Not assigned']) { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom)) !important; }
+  body:has(.sched-undo-toast) [role='dialog'] aside[aria-label='Not assigned'] { max-height: calc(90dvh - 16rem) !important; }
+}
 /* Schedule: weekends and company holidays (one shade, not mixed with past days); while a card is held, every good day gold,
    every full / refused day red. */
 .sched-cell-off { background-image: repeating-linear-gradient(135deg, rgba(31, 41, 55, 0.045) 0 6px, transparent 6px 12px); }

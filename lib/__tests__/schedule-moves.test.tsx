@@ -169,7 +169,7 @@ describe('critique 1: optimistic drop, holidays, Best', () => {
     // The board reads again; a slow or cached read must not bounce it back to Not assigned.
     expect(result.current.pending[card.key]).toMatchObject({ start: '2027-03-18', crew: 'c1' })
     expect(LANDED_MS).toBeGreaterThanOrEqual(5000)
-    expect(undoToasts[0].message).toBe('Thu, Mar 18 · Site Crew A · Pat Lee')
+    expect(undoToasts[0].message).toBe('Thu, Mar 18 · Site Crew A · Pat\u00a0Lee')
   })
 
   it('a refused drop goes straight back (rollback) with the reason', async () => {

@@ -156,6 +156,9 @@ export function bestForCard(card: DispatchCard, o: { crews: readonly ScheduleCre
 /** A card's short name for messages: the homeowner, else the lot / address. */
 const cardName = (card: DispatchCard) => (card.where === card.address && card.customerName ? card.customerName : card.where)
 
+/** A short name never splits across toast lines (no lone last name on a small phone). */
+const unbroken = (name: string) => (name.length <= 24 ? name.replace(/ /g, '\u00a0') : name)
+
 /** How long a landed move keeps showing where it was dropped after the board reads again (a slow / cached read never bounces it). */
 export const LANDED_MS = 8_000
 
@@ -307,8 +310,8 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
               ? `${scheduling ? 'Scheduled' : 'Moved'} ${r.done.length} to ${where}`
               : scheduling
                 ? crew
-                  ? `${dayLabel(startOf(first))} · ${crewName(crew)} · ${cardName(first.card)}`
-                  : `${dayLabel(startOf(first))} · ${cardName(first.card)} · needs crew`
+                  ? `${dayLabel(startOf(first))} · ${crewName(crew)} · ${unbroken(cardName(first.card))}`
+                  : `${dayLabel(startOf(first))} · ${unbroken(cardName(first.card))} · needs crew`
                 : `Moved to ${where}`
           // The day and crew lead (never cut off); warnings and the Best note go on a smaller second line.
           const message = [said, needsCrew && !said.endsWith('needs crew') ? 'Needs crew' : null].filter(Boolean).join(' · ')

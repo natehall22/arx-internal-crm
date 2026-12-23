@@ -65,6 +65,8 @@ it('Dec 25 from the board read is flagged in Week, Month, a drag over it and the
 
   const week = render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit />)
   expect((await screen.findAllByText(/Christmas Day/)).length).toBeGreaterThan(0)
+  await act(async () => void fireEvent.dragStart(document.querySelector('[data-card] [draggable="true"], [data-card][draggable="true"]') as HTMLElement, { dataTransfer: { setData: () => undefined, setDragImage: () => undefined } }))
+  await waitFor(() => expect(screen.getAllByText('Holiday · will ask').length).toBeGreaterThan(0))
   week.unmount()
 
   render(<ScheduleMonth today={DAY} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />)
