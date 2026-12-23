@@ -3581,7 +3581,7 @@ async function longNames(page: Page) {
   })))
   await page.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [] })))
 }
-/** Everything inside a card (and each crew / day heading) stays within its own box, left and right. */
+/** Everything inside a card (and each crew / day heading) stays within its own box, left and right, and no short word is cut. */
 const spills = (page: Page, boxes: string) =>
   page.locator(boxes).evaluateAll((els) =>
     els.flatMap((box) => {
@@ -3593,7 +3593,19 @@ const spills = (page: Page, boxes: string) =>
         if (r.width <= 1) return []
         const out = r.right > b.right + 1 || r.left < b.left - 1
         const wide = e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !['INPUT', 'SELECT'].includes(e.tagName)
-        return out || wide ? [`${e.tagName} "${(e.textContent ?? '').slice(0, 50)}" ${out ? 'past its card' : 'wider than itself'}`] : []
+        // A word of up to 10 letters on two lines is cut in half ("Schedule / d"). Long names may break anywhere.
+        const split = Array.from(e.childNodes).flatMap((n) => {
+          if (n.nodeType !== Node.TEXT_NODE) return []
+          return Array.from((n.textContent ?? '').matchAll(/[^\s\-/·]+/g)).flatMap((w) => {
+            if (w[0].length > 10) return []
+            const range = document.createRange()
+            range.setStart(n, w.index!)
+            range.setEnd(n, w.index! + w[0].length)
+            const tops = new Set(Array.from(range.getClientRects()).filter((c) => c.width > 0).map((c) => Math.round(c.top)))
+            return tops.size > 1 ? [`${e.tagName} "${w[0]}" split across lines`] : []
+          })
+        })
+        return [...split, ...(out || wide ? [`${e.tagName} "${(e.textContent ?? '').slice(0, 50)}" ${out ? 'past its card' : 'wider than itself'}`] : [])]
       })
     })
   )

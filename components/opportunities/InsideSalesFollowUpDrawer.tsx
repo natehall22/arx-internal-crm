@@ -8,6 +8,7 @@ import { createPanelGuard } from '@/lib/side-panel'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { formatPhone } from '@/lib/format'
 import PhoneLink from '@/components/PhoneLink'
+import { alertClass, statusClass } from '@/lib/color-code'
 
 type ActivityRow = {
   id: string
@@ -41,6 +42,11 @@ type Props = {
   canSelfAssign: boolean
   activities: ActivityRow[]
 }
+
+const NO_SECONDS: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }
+
+/** A tinted button in a lib/color-code.ts color (ghost, so the look's outline button rules do not repaint it). */
+const TINT = (c: { fill: string; ink: string; line: string }) => `border ${c.fill} ${c.ink} ${c.line} hover:brightness-95`
 
 type FollowUpAction = 'claim_self' | 'log_call' | 'log_text' | 'mark_rescheduled' | 'mark_unresponsive' | 'mark_lost'
 type ActionKind = Exclude<FollowUpAction, 'claim_self'> | null
@@ -339,7 +345,7 @@ export default function InsideSalesFollowUpDrawer({
                         minute: '2-digit',
                       })
                     : nextFollowUpAt
-                      ? new Date(nextFollowUpAt).toLocaleString()
+                      ? new Date(nextFollowUpAt).toLocaleString(undefined, NO_SECONDS)
                       : adminHandoffDelayDays != null
                         ? `${adminHandoffDelayDays}-day rule from inspection`
                         : 'Not set'}
@@ -374,11 +380,11 @@ export default function InsideSalesFollowUpDrawer({
                     <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_call')}>Log call</Button>
                     <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('log_text')}>Log text</Button>
                     {followUpKind !== 'knockback' && (
-                      <Button type="button" variant="secondary" size="sm" onClick={handleOpenSchedule}>Schedule back to closer</Button>
+                      <Button type="button" variant="ghost" size="sm" className={TINT(statusClass('scheduled'))} onClick={handleOpenSchedule}>Schedule back to closer</Button>
                     )}
-                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_rescheduled')}>Rescheduled</Button>
-                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_unresponsive')}>Unresponsive</Button>
-                    <Button type="button" variant="secondary" size="sm" onClick={() => handleQuickAction('mark_lost')}>Lost</Button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('success'))} onClick={() => handleQuickAction('mark_rescheduled')}>Rescheduled</Button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('warning'))} onClick={() => handleQuickAction('mark_unresponsive')}>Unresponsive</Button>
+                    <Button type="button" variant="ghost" size="sm" className={TINT(alertClass('problem'))} onClick={() => handleQuickAction('mark_lost')}>Lost</Button>
                   </div>
 
                   <div className="mt-5">
@@ -486,7 +492,7 @@ export default function InsideSalesFollowUpDrawer({
                             <p className="text-ui-sm font-medium text-ink capitalize">
                               {activity.type.replace(/_/g, ' ')}
                             </p>
-                            <p className="text-ui-sm text-ink-muted">{new Date(activity.created_at).toLocaleString()}</p>
+                            <p className="text-ui-sm text-ink-muted">{new Date(activity.created_at).toLocaleString(undefined, NO_SECONDS)}</p>
                           </div>
                           <p className="mt-1 text-ui-sm text-ink-muted">{activity.body || '—'}</p>
                           <p className="mt-1 text-ui-sm text-ink-muted">{author || 'Unknown user'}</p>

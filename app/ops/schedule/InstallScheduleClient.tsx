@@ -24,7 +24,7 @@ import {
   isPhone,
   resizePreview,
   ScheduleCard,
-  ScheduleEdit,
+  scheduleEditSlot,
   ScheduleJobPanel,
   ScheduleVisitPanel,
   colorOf,
@@ -617,7 +617,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       />
 
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? scheduleEditSlot(Array.from(allCards.values()).filter((c) => c.jobId === jobId), (card) => setSheet({ card, fromDay: card.start })) : null} />
       <ScheduleVisitPanel
         open={Boolean(panel.id?.startsWith('visit:'))}
         card={panelCard}
@@ -625,7 +625,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         onClose={panel.close}
         guard={panel.guard}
         recordKey={panel.id ?? undefined}
-        edit={canEdit && panelCard ? <ScheduleEdit cards={[panelCard]} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null}
+        edit={canEdit && panelCard ? scheduleEditSlot([panelCard], (card) => setSheet({ card, fromDay: card.start })) : null}
       />
     </div>
   )

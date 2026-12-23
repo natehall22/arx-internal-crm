@@ -259,7 +259,7 @@ export const HARNESS_ROLE_OPS: RoleFixture = {
     { kind: 'tile', key: 'jobs-today', label: 'Jobs on the schedule today', display: 'count', value: 5, goal: null },
     { kind: 'tile', key: 'jobs-done-week', label: 'Jobs finished this week', display: 'count', value: 23, goal: null },
     { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 6, goal: null },
-    { kind: 'leaderboard', key: 'jobs-by-stage', label: 'Jobs by stage', bars: true, failed: false, empty: 'No open jobs.', columns: [{ key: 'n', label: 'Jobs', format: 'count' }], rows: [{ id: 'sold', name: 'Sold', values: [9] }, { id: 'materials', name: 'Material Ordering', values: [4] }, { id: 'scheduled', name: 'Scheduled', values: [14] }, { id: 'in_progress', name: 'In Progress', values: [6] }] },
+    { kind: 'leaderboard', key: 'jobs-by-stage', label: 'Jobs by stage', bars: true, failed: false, empty: 'No open jobs.', columns: [{ key: 'n', label: 'Jobs', format: 'count' }], rows: [{ id: 'sold', name: 'Sold', values: [9] }, { id: 'materials', name: 'Ordering materials', values: [4] }, { id: 'scheduled', name: 'Scheduled', values: [14] }, { id: 'in_progress', name: 'In Progress', values: [6] }] },
     { kind: 'list', key: 'needs-you', label: 'Needs you today', count: 6, failed: false, empty: 'Nothing needs you right now.', rows: [{ id: 'jobs-to-schedule', title: 'Jobs to schedule', detail: '', href: '/today', value: 4, tone: 'warn' }, { id: 'orders-to-send', title: 'Orders to send', detail: '', href: '/today', value: 2, tone: 'warn' }] },
     { kind: 'tile', key: 'job-hours', label: 'Job hours vs estimate', display: 'count', value: 103.5, goal: null, sub: 'of 108 h estimated across 3 jobs · 1 over' },
   ],

@@ -575,7 +575,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
         Saving…
       </span>
     )
-  if (isNeedsCrew(card)) return <Badge tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold">Needs crew</Badge>
+  if (isNeedsCrew(card)) return <Badge data-status-word tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold [overflow-wrap:normal]">Needs crew</Badge>
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-ink">
       {card.status === 'Scheduled' ? (
@@ -583,7 +583,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
       ) : (
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${TONE_DOT[card.tone]}`} />
       )}
-      <span className="min-w-0 break-words">{card.status}</span>
+      <span data-status-word className="min-w-0 [overflow-wrap:normal]">{card.status}</span>
     </span>
   )
 }
@@ -698,6 +698,7 @@ export function ScheduleCard({
               {crewName ? <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{crewName}</span> : null}
               <span className="mt-0.5 flex flex-wrap items-center gap-1 text-ui-sm leading-5">
                 <StatusMark card={card} saving={saving} />
+                {lock ? <LockMark reason={lock} /> : null}
               </span>
             </>
           ) : (
@@ -709,6 +710,7 @@ export function ScheduleCard({
                   {dur && !(card.kind === 'trade' && card.installDays === 1) ? <span className="text-ink"> · {dur}</span> : null}
                   {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
                 </span>
+                {lock ? <LockMark reason={lock} /> : null}
               </span>
               {card.emergency ? <EmergencyBadge className="mt-1 self-start" /> : null}
               <span className={`${CLAMP} mt-0.5 text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
@@ -724,7 +726,6 @@ export function ScheduleCard({
             </>
           )}
         </a>
-        {lock ? <LockMark reason={lock} className={compact ? 'h-5' : ''} /> : null}
         {onMove && !compact ? (
           <button
             type="button"
@@ -1223,6 +1224,9 @@ export function ScheduleJobPanel({ jobId, ...rest }: Omit<React.ComponentProps<t
 }
 
 /** "Change day, length or crew" in a side panel: one button per movable booking of the record that is open. */
+/** The panel's bottom-bar slot: null when nothing can move, so the panel never draws an empty bar. */
+export const scheduleEditSlot = (cards: readonly DispatchCard[], onEdit: (card: DispatchCard) => void) => (cards.some((c) => !c.locked) ? <ScheduleEdit cards={cards} onEdit={onEdit} /> : null)
+
 export function ScheduleEdit({ cards, onEdit }: { cards: readonly DispatchCard[]; onEdit: (card: DispatchCard) => void }) {
   const movable = cards.filter((c) => !c.locked)
   if (!movable.length) return null
