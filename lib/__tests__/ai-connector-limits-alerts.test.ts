@@ -109,8 +109,8 @@ describe('M3: every string is fenced at the one output', () => {
     expect(JSON.parse(capResult({ x: sneaky })).x).not.toBe(sneaky)
   })
   it('refusals that name staff-typed things are fenced; the fixed "not found" line is not', () => {
-    expect(errorForAi(new ToolError('bad_input', `No item named "${EVIL}"`))).toBe(fenced(`No item named "${EVIL}"`))
-    expect(errorForAi(new ToolError('not_found'))).toBe('Not found, or you do not have access to it.')
+    expect(errorForAi(`No item named "${EVIL}"`)).toBe(fenced(`No item named "${EVIL}"`))
+    expect(errorForAi(new ToolError('not_found').message)).toBe('Not found, or you do not have access to it.')
   })
   it('L4: characters nobody can see never reach a preview or a save', () => {
     expect(cleanText('Pay \u202Eevil\u202C\u200b\u2066x\u2069\u{E0041}')).toBe('Pay evilx')

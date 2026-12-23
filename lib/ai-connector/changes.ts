@@ -9,11 +9,12 @@
  * Arguments are hashed and re-checked at approval so a changed row never applies.
  */
 import { writeAudit } from '@/lib/ai-connector/audit'
-import { appLabelForRedirect } from '@/lib/ai-connector/clients'
-import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, DECLINE_COOLDOWN, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
+import { APPLY_STALE_SECONDS, APPROVE_LINK_INSTRUCTION, CHANGE_TTL_MINUTES, CHANGE_TTL_SECONDS, FAILED_CHANGE_KEEP_DAYS, MAX_APPLY_ATTEMPTS, MAX_PENDING_CHANGES, PENDING_CHANGE_KEEP_DAYS, RATE_LIMITS, WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { stripInvisibleDeep, wrapUntrusted } from '@/lib/ai-connector/untrusted'
+import { appLabelForRedirect } from '@/lib/ai-connector/clients'
+import { DECLINE_COOLDOWN } from '@/lib/ai-connector/config'
 import { ID, ToolError, type ChangeOutcome, type ChangePreview, type McpTool, type ToolContext, type ToolResult, type WriteSpec } from '@/lib/ai-connector/tools/types'
 import { orgDb } from '@/lib/supabase/org-db'
 

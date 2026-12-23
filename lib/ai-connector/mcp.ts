@@ -9,13 +9,15 @@ import { writeAudit } from '@/lib/ai-connector/audit'
 import { authenticateMcpRequest, type McpAuthDeps } from '@/lib/ai-connector/authenticate'
 import { AI_WRITES_FEATURE, ALLOWED_BROWSER_ORIGINS, APPROVE_LINK_INSTRUCTION, MAX_TOOL_RESULT_CHARS, MCP_PROTOCOL_VERSIONS, RATE_LIMITS } from '@/lib/ai-connector/config'
 import { MCP_TOOLS, toolByName } from '@/lib/ai-connector/tools'
-import { NOT_FOUND_MESSAGE, ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
-import { UNTRUSTED_NOTICE, fenceResult, wrapUntrusted } from '@/lib/ai-connector/untrusted'
+import { ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
+import { UNTRUSTED_NOTICE } from '@/lib/ai-connector/untrusted'
 import { requestOrigin } from '@/lib/ai-connector/urls'
 import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { WRITE_SCOPE } from '@/lib/ai-connector/config'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { ORG_FEATURE_DEFS, type OrgFeature } from '@/lib/org-features'
+import { NOT_FOUND_MESSAGE } from '@/lib/ai-connector/tools/types'
+import { fenceResult, wrapUntrusted } from '@/lib/ai-connector/untrusted'
 
 const MAX_BODY_CHARS = 100_000
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -47,10 +49,11 @@ export function capResult(data: Record<string, unknown>, max = MAX_TOOL_RESULT_C
   return text.length > max ? JSON.stringify({ notice: UNTRUSTED_NOTICE, cut: 'Result too large; ask for something narrower.' }) : text
 }
 
-/** Refusals carry item, crew and tier names staff typed: fenced like any other text. The one fixed "not found" line stays plain. */
-export const errorForAi = (e: ToolError): string => (e.message === NOT_FOUND_MESSAGE ? e.message : wrapUntrusted(e.message, 2000) ?? NOT_FOUND_MESSAGE)
+/** Our own fixed error lines. Any other error text can carry an item, crew or tier name staff typed, so it is fenced like the rest. */
+const FIXED_ERRORS: readonly string[] = [NOT_FOUND_MESSAGE, 'Something went wrong reading that. Try again.', 'Temporarily unavailable. Try again in a minute.']
+export const errorForAi = (message: string): string => (FIXED_ERRORS.includes(message) ? message : wrapUntrusted(message, 2000) ?? NOT_FOUND_MESSAGE)
 
-const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError })
+const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text: isError ? errorForAi(text) : text }], isError })
 
 export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admin: SupabaseClient; writesOn?: (orgId: string) => Promise<boolean>; addonOn?: (orgId: string, feature: OrgFeature) => Promise<boolean> }): Promise<Response> {
   if (!originAllowed(request)) return Response.json({ error: 'Origin not allowed' }, { status: 403, headers: JSON_HEADERS })
@@ -145,7 +148,7 @@ export async function handleMcpPost(request: Request, deps: McpAuthDeps & { admi
         if (e instanceof ToolError) {
           result = e.code === 'denied' || e.code === 'not_found' ? 'denied' : 'error'
           detail = e.reason ?? e.code
-          reply = toolText(errorForAi(e), true)
+          reply = toolText(e.message, true)
         } else {
           console.error('[ai-connector] tool failed', name, e)
           result = 'error'
