@@ -45,6 +45,16 @@ BEGIN
   RESET ROLE; RETURN n;
 END $$;
 
+-- Server write (table owner, no JWT): clears the claims a previous act() left in the transaction.
+CREATE OR REPLACE FUNCTION pg_temp.as_server(p_sql text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  EXECUTE p_sql;
+END $$;
+
 -- ── Seed (table owner, no JWT; the guard lets the server set the sub role and the link) ──
 INSERT INTO auth.users (id) VALUES
   ('00000000-0000-0000-0000-00000000aaa1'), ('00000000-0000-0000-0000-00000000aaa2'), ('00000000-0000-0000-0000-00000000aaa3'), ('00000000-0000-0000-0000-00000000aaa4');
@@ -107,6 +117,21 @@ BEGIN
   -- D6 the old sub rules are gone
   ASSERT NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND policyname LIKE 'Subs can %'), 'D6 no "Subs can …" rule left';
   ASSERT (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND policyname = 'sub_user_deny' AND permissive = 'RESTRICTIVE') = 11, 'D6 eleven restrictive sub denies';
+
+  -- D7 202612220300 redefines get_user_org_id after this file (adds the inactive guard). Its body must keep 0200's sub guard,
+  -- STABLE and the pinned search_path (production applied 0200 -> 0237 -> 0300; run-sub-login-deny.sh re-applies 0200, 0300, 0600 in
+  -- that order before this test). D1 above already proves the sub guard survived; this adds the inactive guard and the shape.
+  ASSERT (SELECT provolatile = 's' AND prosecdef AND proconfig = ARRAY['search_path=public, pg_temp']
+          FROM pg_proc WHERE oid = 'public.get_user_org_id(uuid)'::regprocedure), 'D7 get_user_org_id is STABLE SECURITY DEFINER, search_path public, pg_temp';
+  PERFORM pg_temp.as_server($$UPDATE users SET active = false WHERE id = '00000000-0000-0000-0000-00000000aaa4'$$);
+  ASSERT get_user_org_id(rep_a) IS NULL, 'D7 inactive person gets no company from get_user_org_id';
+  ASSERT pg_temp.count_as(rep_a, 'authenticated', 'SELECT count(*) FROM customers') = 0, 'D7 inactive person reads no customers';
+  ASSERT get_user_org_id(sub_a) IS NULL, 'D7 sub-only login still gets no company after 0300';
+  ASSERT get_user_org_id(admin_a)::text = org_a, 'D7 active admin unchanged';
+  ASSERT get_user_org_id(ops_sub)::text = org_a, 'D7 active staff linked as a sub contact unchanged';
+  ASSERT pg_temp.count_as(admin_a, 'authenticated', 'SELECT count(*) FROM customers') = 1, 'D7 active admin still reads customers';
+  PERFORM pg_temp.as_server($$UPDATE users SET active = true WHERE id = '00000000-0000-0000-0000-00000000aaa4'$$);
+  ASSERT get_user_org_id(rep_a)::text = org_a, 'D7 reactivated person gets the company back';
   RESET ROLE;
   RAISE NOTICE 'REPORT (rolled back by design): all assertions passed';
 END $t$;

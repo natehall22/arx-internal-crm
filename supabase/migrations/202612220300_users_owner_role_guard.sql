@@ -1,4 +1,4 @@
--- Security batch S1 (2026-12-22): database backstops for the owner role and deactivated people. NOT APPLIED: the owner approves.
+-- Security batch S1 (2026-12-22): database backstops for the owner role and deactivated people. APPLIED to production 2026-12-22 (owner approved; section 2 as merged below).
 --
 -- 1. guard_users_owner_role (NEW trigger on public.users; guard_users_is_super_admin and guard_users_category_limit untouched).
 --    A change of users.role TO or FROM 'owner' (and an INSERT with role 'owner') is refused unless it is done:
@@ -18,26 +18,34 @@
 --      CREATE OR REPLACE FUNCTION public.get_user_org_id(user_uuid uuid) RETURNS uuid LANGUAGE sql SECURITY DEFINER
 --      AS $function$ SELECT org_id FROM users WHERE id = user_uuid; $function$   (proconfig NULL; EXECUTE: authenticated, service_role)
 --    The signature, language, SECURITY DEFINER and grants are kept; `search_path` is pinned (audit L4).
+--    MERGED with 202612220200 (2026-12-22): 0200 (applied before this) added the sub-only-login guard and STABLE to the same
+--    function. This body keeps BOTH guards and STABLE; a body with only the active guard would wipe 0200's guard. It is exactly
+--    what production has (pg_get_functiondef, 2026-12-22, applied order 0200 -> 0237 -> 0300; 0237 section 5 set
+--    search_path = public, extensions, pg_temp, re-pinned here to public, pg_temp). Test: supabase/tests/run-sub-login-deny.sh.
 --
 -- 3. revoke_user_sessions(uuid): deletes the person's auth sessions (refresh tokens go with them, FK ON DELETE CASCADE), so a
 --    deactivation signs them out everywhere at once; Supabase Auth also refuses an access token whose session no longer exists.
 --    Service role only. The app calls it on deactivate (lib/crm-login.ts signOutEverywhere) and tolerates it missing.
 --
--- Apply order: any (the code works with or without this).
+-- Apply order: AFTER 202612220200 (applying 0200 after this would drop the active guard from get_user_org_id). The code works
+-- with or without this.
 -- No data is changed by this migration. (The 3 inactive users without a ban, audit 01 H2, are a separate owner-approved fix.)
 --
 -- ROLLBACK (exact):
 --   drop trigger if exists trg_guard_users_owner_role on public.users;
 --   drop function if exists public.guard_users_owner_role();
 --   drop function if exists public.revoke_user_sessions(uuid);
+--   -- get_user_org_id goes back to 202612220200's body (sub guard, no active guard), NOT the pre-0200 original:
+--   -- 0200 is still applied. To roll back 0200 too, run 0200's own ROLLBACK after this one.
 --   CREATE OR REPLACE FUNCTION public.get_user_org_id(user_uuid uuid)
 --    RETURNS uuid
 --    LANGUAGE sql
+--    STABLE
 --    SECURITY DEFINER
+--    SET search_path TO 'public', 'pg_temp'
 --   AS $function$
---     SELECT org_id FROM users WHERE id = user_uuid;
+--     SELECT u.org_id FROM public.users u WHERE u.id = user_uuid AND (u.role::text <> 'sub' OR coalesce(u.is_super_admin, false));
 --   $function$;
---   ALTER FUNCTION public.get_user_org_id(uuid) RESET search_path;
 
 -- ── 1. Owner role guard ─────────────────────────────────────────────────────────────────────────────────────────────────
 create or replace function public.guard_users_owner_role()
@@ -94,14 +102,17 @@ create trigger trg_guard_users_owner_role
   before insert or update of role on public.users
   for each row execute function public.guard_users_owner_role();
 
--- ── 2. get_user_org_id: NULL for an inactive person ─────────────────────────────────────────────────────────────────────
+-- ── 2. get_user_org_id: NULL for an inactive person (and, from 202612220200, for a sub-only login) ───────────────────────
 create or replace function public.get_user_org_id(user_uuid uuid)
  returns uuid
  language sql
- security definer
+ stable security definer
  set search_path to 'public', 'pg_temp'
 as $function$
-  select org_id from public.users where id = user_uuid and active is distinct from false;
+  select u.org_id from public.users u
+  where u.id = user_uuid
+    and u.active is distinct from false
+    and (u.role::text <> 'sub' or coalesce(u.is_super_admin, false));
 $function$;
 
 -- ── 3. Sign a person out everywhere (service role only) ─────────────────────────────────────────────────────────────────

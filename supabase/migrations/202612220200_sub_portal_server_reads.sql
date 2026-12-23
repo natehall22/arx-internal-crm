@@ -1,4 +1,4 @@
--- 202612220200_sub_portal_server_reads.sql — NOT APPLIED (the owner applies migrations)
+-- 202612220200_sub_portal_server_reads.sql — APPLIED to production 2026-12-22 (owner approved)
 --
 -- 2026-12-22, Nathan: "For security, once a job is done the sub shouldn't be able to access their links to that job."
 --
@@ -160,6 +160,8 @@ COMMIT;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------
 -- ROLLBACK (exact: the live definitions read from pg_policies on 2026-12-22). Run as one block.
+-- ORDER: run 202612220300's ROLLBACK FIRST. 0300 (applied after this) redefines get_user_org_id with this file's sub guard plus an
+-- active guard; its rollback restores this file's body. Running this one first and then 0300's would leave the sub guard in place.
 -- ---------------------------------------------------------------------------------------------------------------------------------
 -- BEGIN;
 -- DROP POLICY IF EXISTS sub_user_deny ON public.production_jobs;
