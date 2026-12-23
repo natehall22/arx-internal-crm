@@ -7,11 +7,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { jobStatusWord, recordJobChanges } from '@/lib/job-changes'
 import { resolveJobProposalId } from '@/lib/job-sold-scope'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
+import { orgDb } from '@/lib/supabase/org-db'
 import {
   JOB_TRADE_COLUMNS,
   deriveJobSchedule,
   newCrewLinkToken,
+  tradesOnJob,
   type DerivedJobSchedule,
+  type JobTradeFacts,
   type JobTradeRow,
 } from '@/lib/job-trades'
 import {
@@ -22,6 +26,145 @@ import {
   type OrgTrade,
   type Trade,
 } from '@/lib/org-trades'
+
+/** Each job's crew rows (trade + status). */
+async function loadCrewTradesByJob(
+  admin: SupabaseClient,
+  orgId: string,
+  jobIds: string[]
+): Promise<Map<string, { trade: Trade; status: string }[]>> {
+  const ids = Array.from(new Set(jobIds.filter(Boolean)))
+  const byJob = new Map<string, { trade: Trade; status: string }[]>()
+  for (let i = 0; i < ids.length; i += 100) {
+    // One row per trade per job (plus removed ones): 100 jobs stay well under the API's 1,000-row page.
+    const { data, error } = await admin
+      .from('work_orders')
+      .select('job_id, trade, status')
+      .eq('org_id', orgId)
+      .eq('work_order_type', 'install')
+      .in('job_id', ids.slice(i, i + 100))
+      .not('trade', 'is', null)
+    if (error) throw new Error(error.message)
+    for (const row of (data ?? []) as { job_id: string; trade: Trade; status: string }[]) {
+      const list = byJob.get(row.job_id) ?? []
+      list.push({ trade: row.trade, status: row.status })
+      byJob.set(row.job_id, list)
+    }
+  }
+  return byJob
+}
+
+type SignedScopeRow = {
+  proposal_id: string | null
+  opportunity_id: string | null
+  scope_gutters: boolean | null
+  scope_siding: boolean | null
+  scope_other: string | null
+  scope_of_work: string | null
+  additional_products: string | null
+}
+
+const SIGNED_SCOPE_COLUMNS = 'proposal_id, opportunity_id, scope_gutters, scope_siding, scope_other, scope_of_work, additional_products'
+
+/**
+ * Trades named by each FINISHED job's signed sale agreement: its ticked boxes, its typed scope and the lines of the quote it
+ * signed, through the same detector as the crew rows ({@link detectTradesFromLineItems}). Agreements match as on the job page:
+ * the job's proposal first, else its project's opportunity; never by address.
+ */
+async function loadSignedTradesByJob(
+  admin: SupabaseClient,
+  orgId: string,
+  jobIds: string[],
+  orgTrades: readonly OrgTrade[]
+): Promise<Map<string, Trade[]>> {
+  type Job = { id: string; linked_proposal_id: string | null; accepted_proposal_id: string | null; project: { opportunity_id: string | null } | { opportunity_id: string | null }[] | null }
+  const db = orgDb(admin, orgId)
+  const out = new Map<string, Trade[]>()
+  for (let i = 0; i < jobIds.length; i += 100) {
+    const jobsRes = await db
+      .from('production_jobs')
+      .select('id, linked_proposal_id, accepted_proposal_id, project:projects(opportunity_id)')
+      .in('id', jobIds.slice(i, i + 100))
+      .in('status', ['complete', 'collected'])
+    if (jobsRes.error) throw new Error(jobsRes.error.message)
+    const jobs = ((jobsRes.data ?? []) as unknown as Job[]).map((j) => ({
+      id: j.id,
+      proposalId: j.linked_proposal_id || j.accepted_proposal_id,
+      opportunityId: (Array.isArray(j.project) ? j.project[0] : j.project)?.opportunity_id ?? null,
+    }))
+
+    const contracts: SignedScopeRow[] = []
+    for (const column of ['proposal_id', 'opportunity_id'] as const) {
+      const values = Array.from(new Set(jobs.map((j) => (column === 'proposal_id' ? j.proposalId : j.opportunityId)).filter((v): v is string => !!v)))
+      if (values.length === 0) continue
+      const res = await db
+        .from('order_form_contracts')
+        .select(SIGNED_SCOPE_COLUMNS)
+        .in(column, values)
+        .eq('status', 'completed')
+        .in('agreement_type', [...SALE_AGREEMENT_TYPES])
+      if (res.error) throw new Error(res.error.message)
+      contracts.push(...((res.data ?? []) as unknown as SignedScopeRow[]))
+    }
+
+    const linesByProposal = new Map<string, { name: string | null; category: string | null }[]>()
+    const proposalIds = Array.from(new Set(contracts.map((c) => c.proposal_id).filter((v): v is string => !!v)))
+    // 20 quotes at a time keeps their lines under the API's 1,000-row page.
+    for (let p = 0; p < proposalIds.length; p += 20) {
+      // org-scope-ok: the quote ids come from agreements read company-scoped just above
+      const res = await admin.from('proposal_line_items').select('proposal_id, name, category').in('proposal_id', proposalIds.slice(p, p + 20))
+      if (res.error) throw new Error(res.error.message)
+      for (const line of (res.data ?? []) as { proposal_id: string; name: string | null; category: string | null }[]) {
+        linesByProposal.set(line.proposal_id, [...(linesByProposal.get(line.proposal_id) ?? []), line])
+      }
+    }
+
+    for (const job of jobs) {
+      const byProposal = contracts.filter((c) => job.proposalId && c.proposal_id === job.proposalId)
+      const mine = byProposal.length > 0 ? byProposal : contracts.filter((c) => job.opportunityId && c.opportunity_id === job.opportunityId)
+      const items = mine.flatMap((c) => [
+        { name: c.scope_gutters ? 'Gutters' : null }, // roofing-ok: the signed form's ticked box, fed to the trade detector, never shown
+        { name: c.scope_siding ? 'Siding' : null }, // roofing-ok: same, never shown
+        { name: c.scope_other },
+        { name: c.scope_of_work },
+        { name: c.additional_products },
+        ...(c.proposal_id ? linesByProposal.get(c.proposal_id) ?? [] : []),
+      ])
+      const found = detectTradesFromLineItems(items, orgTrades)
+      if (found.length > 0) out.set(job.id, found)
+    }
+  }
+  return out
+}
+
+/** THE read behind every trade chip, tag and filter ({@link tradesOnJob}). Read-only; throws on a failed read. */
+export async function loadJobTradeFacts(
+  admin: SupabaseClient,
+  orgId: string,
+  jobIds: string[],
+  orgTrades: readonly OrgTrade[]
+): Promise<Map<string, JobTradeFacts>> {
+  const ids = Array.from(new Set(jobIds.filter(Boolean)))
+  const [crews, signed] = await Promise.all([loadCrewTradesByJob(admin, orgId, ids), loadSignedTradesByJob(admin, orgId, ids, orgTrades)])
+  return new Map(ids.map((id) => [id, { crews: crews.get(id) ?? [], signed: signed.get(id) ?? [] }]))
+}
+
+/** Sets `trades` (company labels) on each board job, for the trade filter. A failed read logs and leaves the jobs as they were. */
+export async function enrichJobsWithTrades(admin: SupabaseClient, orgId: string, jobs: unknown[]): Promise<void> {
+  const list = jobs as Array<{ id: string; job_type?: string | null; trades?: { slug: string; label: string }[]; project?: { scope_of_work?: string | null } | { scope_of_work?: string | null }[] | null }>
+  if (list.length === 0) return
+  try {
+    const orgTrades = await loadOrgTrades(admin, orgId)
+    const facts = await loadJobTradeFacts(admin, orgId, list.map((j) => j.id), orgTrades)
+    for (const job of list) {
+      const project = Array.isArray(job.project) ? job.project[0] : job.project
+      job.trades = tradesOnJob({ ...facts.get(job.id), jobType: job.job_type, scopeText: project?.scope_of_work }, orgTrades)
+        .map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
+    }
+  } catch (e) {
+    console.error('[job-trades] board trades failed', e)
+  }
+}
 
 /* ------------------------------------------------------------------------ *
  * ensureJobTrades

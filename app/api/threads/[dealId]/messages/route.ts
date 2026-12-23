@@ -8,6 +8,8 @@ import { getTimeline } from '@/lib/threads/get-thread'
 import { threadAuth, threadDeal, type ThreadCtx } from '@/lib/threads/api'
 import { notifyMessage } from '@/lib/threads/notify'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
+import { refuseDraftNoteTask } from '@/lib/note-task'
 import { createServiceClient } from '@/lib/supabase/service'
 import { sendCustomerReply } from '@/lib/customer-messages-db'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
@@ -121,6 +123,13 @@ async function handlePOST(request: Request, { params }: { params: { dealId: stri
     const status = await textStatus(ctx.admin, ctx.viewer.orgId, deal.customer_id)
     if (status.state === 'blocked') return NextResponse.json({ error: status.message, code: status.code }, { status: 409 })
   }
+  // "+ Task" beside Send: the task's fields come along so a task that would be refused stops the note too (nothing half-sent).
+  // The task itself is then saved by POST /api/reminders from the posted note.
+  const task = body.task && typeof body.task === 'object' ? (body.task as Record<string, unknown>) : null
+  if (task) {
+    const off = await orgFeatureOffResponse(ctx.viewer.orgId, 'reminders')
+    if (off) return off
+  }
   const res = await postMessage(ctx.admin, ctx.profile, deal, {
     body: typeof body.body === 'string' ? body.body : '',
     surface: body.surface === 'sales' || body.surface === 'job' || body.surface === 'overview' ? body.surface : 'other',
@@ -133,7 +142,7 @@ async function handlePOST(request: Request, { params }: { params: { dealId: stri
     clientId: typeof body.clientId === 'string' ? body.clientId : null,
     source: 'web',
     contact: body.contact === undefined ? null : parseContact(body.contact),
-  }, { viewer: ctx.viewer })
+  }, { viewer: ctx.viewer, ...(task ? { check: (gate) => refuseDraftNoteTask(ctx.admin, ctx.profile, ctx.viewer, deal, gate, task) } : {}) })
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
 
   // Answering clears that person's open items for the message they replied to.

@@ -17,6 +17,7 @@ import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { projectHiddenFrom } from '@/lib/category-scope'
 import { enrichJobsWithCategory } from '@/lib/categories-db'
+import { enrichJobsWithTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
@@ -341,6 +342,7 @@ export async function GET(request: Request) {
     await enrichOpsJobsWithSoldSquares(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)
     await enrichJobsWithCategory(adminClient, profile.org_id, jobList)
+    await enrichJobsWithTrades(adminClient, profile.org_id, jobList)
     await enrichJobsWithDevelopment(adminClient, profile.org_id, jobList)
     // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
     await enrichJobsWithMaterialsNeed(adminClient, profile.org_id, jobList)
