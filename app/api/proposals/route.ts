@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { categoryScopeOf, filterProposalsToScope, limitCol } from '@/lib/category-scope'
 import { createClient } from '@supabase/supabase-js'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
@@ -6,7 +8,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { tickerWindows } from '@/lib/ticker-windows'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,13 +66,15 @@ function getAuthClient(req: NextRequest) {
 // GET - Get proposals for the current user's org
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

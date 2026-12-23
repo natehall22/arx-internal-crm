@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createClient } from '@supabase/supabase-js'
 import { isValidBoundaryGeoJSON } from '@/lib/canvass-territory-geometry'
 import { isCanvassTerritoryAssigneeEligible } from '@/lib/canvass-territory-assignee-filter'
 import { CANVASS_TERRITORY_MANAGER_ROLES } from '@/lib/canvass-territory-manager-roles'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,11 +61,13 @@ function getAuthClient(req: NextRequest) {
 }
 
 async function requireManager(req: NextRequest) {
-  const { client: authClient, accessToken } = getAuthClient(req)
+  const { accessToken } = getAuthClient(req)
   if (!accessToken) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
-  const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
+  const activeSession = await getActiveSessionUser(accessToken)
+  if (activeSession.unavailable) return { error: companyLookupUnavailableResponse() }
+  const { data: { user } } = activeSession
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }

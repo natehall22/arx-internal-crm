@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { calendarConnectedUserIds } from '@/lib/calendar/connection'
 
@@ -9,7 +11,6 @@ import {
 } from '@/lib/org-appointment-types'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,15 +63,17 @@ function getAuthClient(req: NextRequest) {
 /** Teams, closers, and duration for the lead inspection scheduling modal (no heavy canvass payload). */
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
     const {
       data: { user },
       error: userError,
-    } = await getUserMfaChecked(authClient, accessToken)
+    } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

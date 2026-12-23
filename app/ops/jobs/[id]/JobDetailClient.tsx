@@ -1270,6 +1270,16 @@ export default function JobDetailClient({
     setSaving(false)
   }
 
+  /** The sold-scope card's "Link a proposal": open the Financials source picker (the one writer of linked_proposal_id). */
+  const openFinancialSourcePicker = () => {
+    setFinancialSourceDraft({
+      paymentMethod: job.project?.payment_method || (job.financing_program_id ? 'finance' : 'cash'),
+      proposalId: job.linked_proposal_id || job.accepted_proposal_id || '',
+    })
+    setEditingFinancialSource(true)
+    selectJobTab('money')
+  }
+
   const saveFinancialSource = async () => {
     setSavingFinancialSource(true)
 
@@ -2099,11 +2109,11 @@ export default function JobDetailClient({
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
               <SoldScopeCard
                 scope={job.sold_scope ?? null}
-                opportunityId={job.opportunity_id}
                 jobId={job.id}
                 orgId={job.org_id}
                 showJobPacketButton={true}
                 canSeePrices={canViewProfitability}
+                onPickProposal={canEditFinancialSource && canViewProfitability && canViewReportFinancials ? openFinancialSourcePicker : undefined}
               />
             </div>
 

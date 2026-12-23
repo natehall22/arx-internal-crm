@@ -1,8 +1,9 @@
 /**
  * THE one way a person is added to a company (owner decision 2026-12-18): the Users screen (POST /api/admin/users) and the AI
  * connector's add_team_member (approved by the person on /ai-changes/<id>) both come here. Moved word for word out of the route,
- * so the gate, the "only an admin makes an admin" rule, the same-company check on every role/team/region/manager id, the
- * rollback when the profile insert fails and the owner-only money permissions are the same for both.
+ * so the gate, the role table (lib/role-presets.ts: admin / owner / operations only by an owner), the same-company check on every
+ * role/team/region/manager id, the rollback when the profile insert fails, the owner-only permissions (money, admin:full, and
+ * custom roles carrying them) and "only an owner chooses a password; everyone else invites" are the same for both.
  *
  * The new person always joins the caller's own company (`profile.org_id`); there is no way to name another one here.
  */
@@ -12,9 +13,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { NO_LOGIN_BAN, writeCrmLoginColumn } from '@/lib/crm-login'
 
-import { actorIsOwner, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
+import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, lockMoneyPermissions, ownerOnlyPermissionIds } from '@/lib/money-permission-guard'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
-import { SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE } from '@/lib/role-presets'
+import { roleChangeRefusal, SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE, UNKNOWN_ROLE } from '@/lib/role-presets'
 
 /** Who may add people (the Users screen's own door): admins / owners and the two regional manager roles. Never a field role. */
 const ADD_TEAM_MEMBER_EXTRA_ROLES: readonly string[] = ['regional_manager', 'regional_setter_manager']
@@ -48,6 +49,11 @@ export type TeamMemberInput = {
   /** Not needed (ignored) with `no_login`. */
   password?: string
   /**
+   * Invite instead of a password (everyone but an owner; the AI connector always): the auth user gets a random password nobody
+   * sees and the CALLER emails them a set-your-password link (`sendTeamInviteEmail`, lib/team-invite-email.ts). Only an owner may choose a password.
+   */
+  invite?: boolean
+  /**
    * No CRM login (pay emails only; Nathan 2026-12-22, crew members): the auth user gets a random password nobody sees and the auth
    * ban, no invite or reset email is sent, and no permissions are granted. An owner turns a login on later (lib/crm-login.ts).
    */
@@ -67,7 +73,7 @@ export type TeamMemberInput = {
 export type TeamMemberActor = { userId: string; profile: { org_id: string; role: string } | null | undefined }
 
 export type TeamMemberResult =
-  | { ok: true; userId: string; moneyAccessRemoved: boolean }
+  | { ok: true; userId: string; moneyAccessRemoved: boolean; invited: boolean }
   | { ok: false; status: number; error: string; reason: 'forbidden' | 'bad_input' | 'admin_only' | 'foreign_ref' | 'email_taken' | 'auth_failed' | 'profile_failed' }
 
 export async function createTeamMember(adminClient: SupabaseClient, actor: TeamMemberActor, input: TeamMemberInput): Promise<TeamMemberResult> {
@@ -75,16 +81,20 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
   if (!profile || !canAddTeamMembers(profile.role)) {
     return { ok: false, status: 403, error: 'Forbidden - Admin access required', reason: 'forbidden' }
   }
-  const { email, full_name, phone, role, custom_role_id, team_id, region_id, manager_user_id, canvass_pin_visibility, dashboard_view } = input
+  const { email, full_name, phone, custom_role_id, team_id, region_id, manager_user_id, canvass_pin_visibility, dashboard_view } = input
+  const role = input.role || 'sales_rep'
   const noLogin = input.no_login === true
   if (role === SUB_LOGIN_ROLE) return { ok: false, status: 400, error: SUB_LOGIN_REFUSAL, reason: 'bad_input' }
-  // No login: nobody (not even the person adding them) knows the password, and no permissions are handed out.
-  const password = noLogin ? randomBytes(32).toString('base64url') : input.password
+  const creatorIsOwner = await actorIsOwner(adminClient, actor.userId)
+  // Only an owner chooses a password (security batch S1): everyone else's new person is invited to set their own.
+  const invite = !noLogin && (input.invite === true || !creatorIsOwner)
+  // No login / invite: nobody (not even the person adding them) knows the password. No login also hands out no permissions.
+  const password = noLogin || invite ? randomBytes(32).toString('base64url') : input.password
   const permission_ids = noLogin ? [] : input.permission_ids
 
   if (noLogin) {
     if (!email || !full_name) return { ok: false, status: 400, error: 'Email and full name are required (the email is where their pay previews go)', reason: 'bad_input' }
-    if (isOrgSuperuserRoleSlug(role) || role === 'owner') return { ok: false, status: 400, error: 'An admin or owner needs a CRM login', reason: 'bad_input' }
+    if (isOrgSuperuserRoleSlug(role)) return { ok: false, status: 400, error: 'An admin or owner needs a CRM login', reason: 'bad_input' }
   } else {
     if (!email || !password || !full_name) {
       return { ok: false, status: 400, error: 'Email, password, and full name are required', reason: 'bad_input' }
@@ -96,13 +106,19 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
 
   const targetOrgId: string = profile.org_id
 
-  if (isOrgSuperuserRoleSlug(role) && !isOrgSuperuserRoleSlug(profile.role)) {
-    return { ok: false, status: 403, error: 'Only an admin can create an admin', reason: 'admin_only' }
+  // THE table of who may give which role (lib/role-presets.ts): admin / owner / operations only by an owner.
+  const roleRefusal = roleChangeRefusal({ role: profile.role, isOwner: creatorIsOwner }, null, role)
+  if (roleRefusal) {
+    return roleRefusal === UNKNOWN_ROLE ? { ok: false, status: 400, error: roleRefusal, reason: 'bad_input' } : { ok: false, status: 403, error: roleRefusal, reason: 'admin_only' }
   }
 
   const badRef = await foreignOrgRef(adminClient, profile.org_id, { custom_role_id, team_id, region_id, manager_user_id })
   if (badRef) {
     return { ok: false, status: 400, error: `Invalid ${badRef}`, reason: 'foreign_ref' }
+  }
+  const customRefusal = await customRoleGrantRefusal(adminClient, creatorIsOwner, custom_role_id)
+  if (customRefusal) {
+    return { ok: false, status: 403, error: customRefusal, reason: 'admin_only' }
   }
 
   const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
@@ -133,7 +149,7 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
     email,
     full_name,
     phone: phone || null,
-    role: role || 'sales_rep',
+    role,
     custom_role_id: custom_role_id || null,
     team_id: team_id || null,
     region_id: region_id || null,
@@ -142,7 +158,8 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
     active: true,
     canvass_pin_visibility: canvass_pin_visibility || 'org',
     dashboard_view: dashboard_view === 'ops' ? 'ops' : 'sales',
-  })
+  // The database owner-role guard (migration 202612220300) reads who is acting from this header.
+  }).setHeader(ACTOR_HEADER, actor.userId)
 
   if (profileError) {
     console.error('Profile error:', profileError)
@@ -152,10 +169,9 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
   // Own update after the insert (never in it): a database without the column still adds the person (the auth marker carries it).
   if (noLogin) await writeCrmLoginColumn(adminClient, targetOrgId, authData.user.id, false)
 
-  // Money permissions can only be given by an owner (use Settings > Money access).
+  // Money permissions and full access can only be given by an owner (use Settings > Money access).
   const requestedPermissionIds: string[] = Array.isArray(permission_ids) ? permission_ids : []
-  const moneyIds = await moneyPermissionIds(adminClient)
-  const creatorIsOwner = await actorIsOwner(adminClient, actor.userId)
+  const moneyIds = await ownerOnlyPermissionIds(adminClient)
   const newUserPermissionIds = lockMoneyPermissions(requestedPermissionIds, [], moneyIds, creatorIsOwner)
   // The screen says so (never a silent drop): the person is created without the money access that was ticked.
   const moneyAccessRemoved = !creatorIsOwner && requestedPermissionIds.some((id) => moneyIds.has(id))
@@ -174,5 +190,5 @@ export async function createTeamMember(adminClient: SupabaseClient, actor: TeamM
     }
   }
 
-  return { ok: true, userId: authData.user.id, moneyAccessRemoved }
+  return { ok: true, userId: authData.user.id, moneyAccessRemoved, invited: invite }
 }

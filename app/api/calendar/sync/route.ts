@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { getCalendarClient } from '@/lib/calendar/connection'
 import type { CalendarEvent } from '@/lib/calendar/provider'
 import { getOrgDefaultSchedulingGapMinutes } from '@/lib/org-scheduling-gap'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,13 +82,15 @@ async function closerInCallersOrg(
 // POST - Create a calendar event for an appointment
 export async function POST(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -212,13 +215,15 @@ export async function POST(request: NextRequest) {
 // GET - Check availability or get available slots
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user } } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isOwnerProfile } from '@/lib/super-admin'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,13 +62,15 @@ function getAuthClient(req: NextRequest) {
 // GET - Fetch dashboard settings and related data
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -145,13 +148,15 @@ export async function GET(request: NextRequest) {
 // POST - Save dashboard settings
 export async function POST(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

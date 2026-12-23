@@ -1,4 +1,6 @@
 import { calendarSendUpdates } from '@/lib/demo-org'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { dealHiddenFrom, limitCol } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -48,7 +50,6 @@ import type { CalendarEvent } from '@/lib/calendar/provider'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { computeInspectionFeedbackPromptAt } from '@/lib/scheduling-prompt'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -404,13 +405,15 @@ export async function POST(
 ) {
   try {
     const { id: opportunityId } = await context.params
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
 
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

@@ -1,4 +1,6 @@
 import { categoryOrFilter, categoryScopeOf, limitCol } from '@/lib/category-scope'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { settingsForBrowser } from '@/lib/org-settings-browser'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -17,7 +19,6 @@ import { canManageCanvassTerritories } from '@/lib/canvass-territory-manager-rol
 import { canReceiveCanvassAppointment } from '@/lib/canvass-appointment-eligibility'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redactLeadsForViewer } from '@/lib/contact-scope'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -75,13 +76,15 @@ function getAuthClient(req: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

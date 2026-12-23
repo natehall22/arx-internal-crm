@@ -14,8 +14,9 @@ jest.mock('@/lib/auth', () => ({
   }),
 }))
 jest.mock('@/lib/money-permission-guard', () => ({
+  ...jest.requireActual('@/lib/money-permission-guard'),
   actorIsOwner: jest.fn(async () => true),
-  moneyPermissionIds: jest.fn(async () => new Set<string>()),
+  ownerOnlyPermissionIds: jest.fn(async () => new Set<string>()),
   lockMoneyPermissions: (next: string[]) => next,
 }))
 

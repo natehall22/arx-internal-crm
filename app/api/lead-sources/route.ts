@@ -1,9 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { createClient } from '@/lib/supabase/server'
+import { randomBytes } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
-import { parseServiceOptions } from '@/lib/lead-intake'
+import { canEditLeadIntake, parseServiceOptions } from '@/lib/lead-intake'
+
+/**
+ * Lead sources are written and read with the SERVICE client in this route only (security batch S3, migration 202612220237 drops every
+ * member write policy and leaves the table readable through the API by owners / admins only). This route is the gate:
+ *   - who may manage them: admins, owners (canEditLeadIntake) and regional managers (the route's old role list);
+ *   - the webhook token (anyone holding it can post leads) is returned and regenerated only for admins / owners.
+ * Every query is pinned to the caller's company.
+ */
+type Profile = { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
+function mayManageLeadSources(profile: Profile): boolean {
+  return canEditLeadIntake(profile) || String(profile.role || '').toLowerCase() === 'regional_manager'
+}
+function maySeeWebhookToken(profile: Profile): boolean {
+  return canEditLeadIntake(profile)
+}
 
 /** Webhook leads go to the source's campaign and auto-assignee: both must be this company's. */
 function foreignLeadSourceRef(orgId: string, campaignId: unknown, assigneeId: unknown) {
@@ -22,14 +37,10 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // RLS-bound client: this route's reads/writes rely on the org policies on the
-  // tables below, so it must stay the caller's client rather than a service client.
-  const supabase = createClient()
-
-  // Only admins can view lead sources
-  if (!['admin', 'regional_manager'].includes(profile.role)) {
+  if (!mayManageLeadSources(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const supabase = createServiceClient()
 
   const { data: leadSources, error } = await supabase
     .from('lead_sources')
@@ -45,7 +56,10 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  return NextResponse.json({ leadSources })
+  const showToken = maySeeWebhookToken(profile)
+  return NextResponse.json({
+    leadSources: (leadSources ?? []).map((s: Record<string, unknown>) => (showToken ? s : { ...s, webhook_token: null })),
+  })
 }
 
 // POST - Create a new lead source
@@ -57,13 +71,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // RLS-bound client: this route's reads/writes rely on the org policies on the
-  // tables below, so it must stay the caller's client rather than a service client.
-  const supabase = createClient()
-
-  if (!['admin', 'regional_manager'].includes(profile.role)) {
+  if (!mayManageLeadSources(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const supabase = createServiceClient()
 
   const body = await request.json()
   const {
@@ -109,7 +120,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  return NextResponse.json({ leadSource })
+  return NextResponse.json({ leadSource: maySeeWebhookToken(profile) ? leadSource : { ...leadSource, webhook_token: null } })
 }
 
 // PUT - Update a lead source
@@ -121,13 +132,10 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // RLS-bound client: this route's reads/writes rely on the org policies on the
-  // tables below, so it must stay the caller's client rather than a service client.
-  const supabase = createClient()
-
-  if (!['admin', 'regional_manager'].includes(profile.role)) {
+  if (!mayManageLeadSources(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const supabase = createServiceClient()
 
   const body = await request.json()
   const { id } = body
@@ -168,6 +176,7 @@ export async function PUT(request: NextRequest) {
       is_active: body.is_active,
     })
     .eq('id', id)
+    .eq('org_id', profile.org_id)
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
@@ -184,12 +193,17 @@ export async function PATCH(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  if (!['admin', 'regional_manager'].includes(profile.role)) {
+  if (!mayManageLeadSources(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   const body = await request.json().catch(() => ({}))
   if (typeof body.id !== 'string' || !body.id) return NextResponse.json({ error: 'Lead source ID is required' }, { status: 400 })
-  const patch: { public_form?: boolean; form_daily_cap?: number | null } = {}
+  const patch: { public_form?: boolean; form_daily_cap?: number | null; webhook_token?: string } = {}
+  // A new webhook token (the old one stops working at once): admins / owners only, made here, never sent by the browser.
+  if (body.regenerate_token === true) {
+    if (!maySeeWebhookToken(profile)) return NextResponse.json({ error: 'Only admins and owners can change the webhook link' }, { status: 403 })
+    patch.webhook_token = randomBytes(32).toString('hex')
+  }
   if (body.public_form !== undefined) {
     if (typeof body.public_form !== 'boolean') return NextResponse.json({ error: 'public_form must be true or false' }, { status: 400 })
     patch.public_form = body.public_form
@@ -202,7 +216,7 @@ export async function PATCH(request: NextRequest) {
     patch.form_daily_cap = cap
   }
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 })
-  const { data, error } = await createClient().from('lead_sources').update(patch).eq('id', body.id).eq('org_id', profile.org_id).select('id')
+  const { data, error } = await createServiceClient().from('lead_sources').update(patch).eq('id', body.id).eq('org_id', profile.org_id).select('id')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!data?.length) return NextResponse.json({ error: 'Lead source not found' }, { status: 404 })
   return NextResponse.json({ success: true })
@@ -217,13 +231,10 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // RLS-bound client: this route's reads/writes rely on the org policies on the
-  // tables below, so it must stay the caller's client rather than a service client.
-  const supabase = createClient()
-
-  if (!['admin', 'regional_manager'].includes(profile.role)) {
+  if (!mayManageLeadSources(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const supabase = createServiceClient()
 
   const sourceId = request.nextUrl.searchParams.get('id')
   if (!sourceId) {
@@ -246,6 +257,7 @@ export async function DELETE(request: NextRequest) {
     .from('lead_sources')
     .delete()
     .eq('id', sourceId)
+    .eq('org_id', profile.org_id)
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })

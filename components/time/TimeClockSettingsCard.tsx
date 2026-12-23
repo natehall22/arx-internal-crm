@@ -40,6 +40,8 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
       {num('autoCloseHours', 'Stop a forgotten clock after (hours)', 'Stopped at the last tap and flagged; the crew lead is asked the real finish time.')}
       {num('overtimeAfterHours', 'Overtime after (hours a week)', '0 = never split into overtime.')}
       {num('breakWarningAfterHours', 'Warn about no lunch after (hours)', 'A warning only — no time is ever taken off.')}
+      {num('lateTapFlagMinutes', 'Flag a tap that comes in late after (minutes)', 'A tap sent this long after its time (no signal, or typed in later) is marked “check this time”.')}
+      {num('crewLinkMaxBackdateHours', 'Refuse crew link taps older than (hours)', 'A crew phone link can’t add time from further back. The office adds older time on the Time page.')}
       <label className="flex min-h-[48px] items-center gap-3 text-base">
         <input type="checkbox" className="h-6 w-6" checked={s.dayFirst} onChange={(e) => setS({ ...s, dayFirst: e.target.checked })} />
         <span>

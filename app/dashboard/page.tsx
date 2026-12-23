@@ -308,8 +308,11 @@ export default async function DashboardPage() {
       }
     }
 
+    // Deal counts on the service client: they are already pinned to the company and to the person / their team's owner ids below.
+    // A closer's token now only reads their own deals (closer_own_records, 202612220237), which would shrink a team count.
+    const countClient = createServiceClient()
     // Count all-time opportunities
-    let allTimeOppsQuery = supabase
+    let allTimeOppsQuery = countClient
       .from('opportunities')
       .select('id, status', { count: 'exact', head: true })
       .eq('org_id', profile.org_id)
@@ -323,7 +326,7 @@ export default async function DashboardPage() {
     }
 
     // Count open opportunities
-    let openOppsQuery = supabase
+    let openOppsQuery = countClient
       .from('opportunities')
       .select('id', { count: 'exact', head: true })
       .eq('org_id', profile.org_id)

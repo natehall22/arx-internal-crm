@@ -149,8 +149,9 @@ function remember(sub: string, orgId: string | null, now: number): void {
 }
 
 /**
- * Org id for a company address via `public.org_id_for_subdomain` (anon-callable, returns only the id; a
- * subdomain's existence is public anyway — DNS answers for every name). Malformed / reserved names are refused
+ * Org id for a company address via `public.org_id_for_subdomain` (called with the SERVICE key: EXECUTE is revoked from anon and
+ * authenticated by 202612220237 so nobody can enumerate org ids through /rest/v1/rpc; the anon key is only a pre-migration fallback when
+ * no service key is configured). Malformed / reserved names are refused
  * before any DB call. Concurrent lookups of one name share one request. A failed lookup is never cached; it falls
  * back to a known company's last answer (≤ 10 min old) and otherwise reports `error` (→ 503, never 401).
  */
@@ -185,9 +186,14 @@ export async function lookupCompanyBySubdomain(subdomain: string): Promise<Compa
   return p
 }
 
+/** Key for the host lookups: the service key (the functions are service-only after 202612220237), else the anon key (dev / pre-migration). */
+function hostLookupKey(): string | undefined {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+}
+
 async function fetchCompany(sub: string): Promise<CompanyLookup> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const key = hostLookupKey()
   if (!url || !key) return { status: 'error' }
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/rpc/org_id_for_subdomain`, {
@@ -264,7 +270,7 @@ export async function lookupSubdomainAlias(subdomain: string): Promise<AliasLook
 
 async function fetchAlias(sub: string): Promise<AliasLookup> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const key = hostLookupKey()
   if (!url || !key) return { status: 'error' }
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/rpc/company_subdomain_for_alias`, {

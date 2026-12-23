@@ -10,6 +10,15 @@ import path from 'path'
 if (!(globalThis.crypto as { randomUUID?: unknown } | undefined)?.randomUUID) Object.defineProperty(globalThis, 'crypto', { value: { randomUUID }, configurable: true })
 
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
+// The stored file's first bytes (lib/storage-head.ts reads them over the network): what each fake object really holds.
+jest.mock('@/lib/storage-head', () => jest.requireActual('@/lib/test-helpers/storage-head-fake').fakeStorageHead)
+import { FAKE_HEADS as HEADS, clearFakeHeads } from '@/lib/test-helpers/storage-head-fake'
+const BYTES: Record<string, number[]> = {
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/heic': [0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63],
+  'application/pdf': Array.from('%PDF-1.7').map((c) => c.charCodeAt(0)),
+  'text/html': Array.from('<html><body>').map((c) => c.charCodeAt(0)),
+}
 
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
 import { shrinkQueuedPhoto } from '@/components/job/useJobPhotoQueue'
@@ -146,6 +155,8 @@ describe('the phone queue uploads claim evidence as two files', () => {
 function fakeAdmin(objects: Record<string, { size: number; mimetype: string }>, opts: { noOriginalColumn?: boolean } = {}) {
   const removed: string[] = []
   const inserted: Record<string, unknown>[] = []
+  clearFakeHeads()
+  for (const [p, m] of Object.entries(objects)) HEADS[p] = new Uint8Array(BYTES[m.mimetype] ?? [])
   const admin = {
     storage: {
       from: () => ({

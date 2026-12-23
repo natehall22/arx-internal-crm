@@ -4,6 +4,8 @@ import AgreementDocument from '@/components/employee-agreements/AgreementDocumen
 import { createServiceClient } from '@/lib/supabase/service'
 import type { EmployeeAgreementTemplate } from '@/lib/employee-comp-agreements'
 import { getOrgBrand } from '@/lib/org-brand'
+import { fenceAllowsOrg } from '@/lib/company-host'
+import { getRequestHostFence } from '@/lib/company-host-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,7 +13,8 @@ export default async function EmployeeAgreementSigningPage({ params, searchParam
   const admin = createServiceClient()
   const tokenHash = createHash('sha256').update(params.token).digest('hex')
   const { data } = await admin.from('employee_comp_agreements').select('id, org_id, agreement_snapshot, status, token_expires_at, manager_signed_name, manager_signed_at').eq('signing_token_hash', tokenHash).maybeSingle()
-  if (!data) notFound()
+  // Opened on another company's web address: not found here (host fence; security audit L1).
+  if (!data || !fenceAllowsOrg(await getRequestHostFence(), data.org_id)) notFound()
   // The hiring company's own name (never a fixed brand): the agreement row's org.
   const brand = await getOrgBrand(admin, data.org_id)
   const snapshot = data.agreement_snapshot as EmployeeAgreementTemplate & { employeeName: string; employeeEmail: string; effectiveDate: string }

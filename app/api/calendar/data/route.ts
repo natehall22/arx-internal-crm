@@ -12,7 +12,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
 import { loadCalendarProfile } from '@/lib/calendar-profile'
-import { fetchSalesCalendarSlice } from '@/lib/calendar-sales'
+import { fetchSalesCalendarSlice, loadCalendarDealNames, type DealNameReader } from '@/lib/calendar-sales'
+import { readCalendarDealNames } from '@/lib/calendar-deal-names'
 import { deriveCalendarAccess } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createRequestScopedClient, getRequestAccessToken } from '@/lib/supabase/request-client'
@@ -80,6 +81,13 @@ export async function GET(req: NextRequest) {
       teams = data || []
     }
 
+    // Deal NAMES for people on the company-wide calendar come from the service client (company-pinned, name only): a closer's own token
+    // reads only their own deals since closer_own_records (migration 202612220237), which would blank labels the app lets them see.
+    // Same reader as POST /api/calendar/deal-names, limited to what their calendar level covers. Everyone else reads with their own token.
+    const dealNameReader: DealNameReader | undefined = canAccessTeamCalendar
+      ? (ids) => readCalendarDealNames(createServiceClient(), profile, calendarAccess, ids)
+      : undefined
+
     const { rows: calendarRows, error: calendarError } = await fetchSalesCalendarSlice(userClient, {
       orgId: profile.org_id,
       authUserId: profile.auth_user_id || profile.id,
@@ -89,6 +97,7 @@ export async function GET(req: NextRequest) {
       canAccessTeamCalendar,
       selectedMemberId,
       selectedUserId,
+      dealNameReader,
     })
 
     const leadIds = Array.from(new Set(calendarRows.map((a) => a.lead_id).filter(Boolean))) as string[]
@@ -99,11 +108,10 @@ export async function GET(req: NextRequest) {
     }
 
     const opportunityIds = Array.from(new Set(calendarRows.map((a) => a.opportunity_id).filter(Boolean))) as string[]
-    const opportunityNameById: Record<string, string> = {}
-    if (opportunityIds.length > 0) {
-      const { data: opps } = await db.from('opportunities').select('id, name').in('id', opportunityIds)
-      for (const o of opps || []) if (o?.id) opportunityNameById[o.id] = o.name || ''
-    }
+    const opportunityNameById = await loadCalendarDealNames(userClient, opportunityIds, {
+      orgWide: canAccessTeamCalendar,
+      serverReader: dealNameReader,
+    })
 
     const appointments = calendarRows.map((apt) => {
       const closer = users.find((u) => u.id === apt.closer_user_id)

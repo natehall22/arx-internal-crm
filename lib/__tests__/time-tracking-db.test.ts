@@ -15,6 +15,10 @@ jest.mock('@/lib/payroll-hours', () => ({
 import {
   addTimeEntry,
   applyClockTap,
+  countClockNeedsLook,
+  countLateTaps,
+  decideLateTap,
+  listLateTaps,
   autoCloseForgotten,
   editTimeEntry,
   loadClockState,
@@ -459,5 +463,186 @@ describe('pay week = the company schedule, and weeks already stored win (payroll
     expect([week.weekStart, week.weekEnd]).toEqual(['2026-11-05', '2026-11-08'])
     const old = await loadTimeWeek(db.client, 'org1', '2026-11-02', T('12:00', '2026-11-06'))
     expect([old.weekEnd, old.editable]).toEqual(['2026-11-04', false])
+  })
+})
+
+describe('backdated taps (security audit M1)', () => {
+  // A forged tap: deviceNow = the real now (no skew), at = days earlier. Before the fix this wrote a clean, unflagged shift.
+  const forged = (action: ClockTap['action'], at: Date, now: Date, extra: Record<string, unknown> = {}) => ({ ...tap(action, at, extra), deviceNow: now.toISOString() })
+
+  it('crew link: a tap stated more than 36 h before it arrives is held for the office: nothing counts until applied', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const now = T('09:00', '2026-06-12')
+    const t = forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 })
+    expect(await applyClockTap(db.client, crew, t, now)).toEqual({ ok: true, done: 0, held: true })
+    expect(db.tables.time_entries).toHaveLength(0)
+    expect(db.tables.time_tap_holds).toHaveLength(1)
+    expect(db.tables.time_tap_holds[0]).toMatchObject({ org_id: 'org1', sub_id: 's1', tap_id: t.tapId, status: 'waiting', stated_at: T('07:00', '2026-06-10').toISOString() })
+    // The phone resends (lost answer): a no-op, never a second hold or an error.
+    expect(await applyClockTap(db.client, crew, t, T('09:05', '2026-06-12'))).toEqual({ ok: true, done: 0 })
+    expect(db.tables.time_tap_holds).toHaveLength(1)
+    expect(await countLateTaps(db.client, 'org1')).toBe(1)
+    const listed = await listLateTaps(db.client, 'org1')
+    expect(listed[0]).toMatchObject({ action: 'clock_in', crew: 'Green Team', people: ['Lead Larry', 'Crew Carla'] })
+
+    // Applied alone, a held clock-in is refused and stays waiting (an open entry from days ago would only auto-close at 0 h).
+    const OFFICE = 'aaaaaaaa-0000-4000-8000-000000000010'
+    const inId = String(db.tables.time_tap_holds[0].id)
+    expect(await decideLateTap(db.client, 'org1', inId, 'apply', OFFICE, T('10:00', '2026-06-12'))).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/needs its clock-out/) })
+    expect(db.tables.time_entries).toHaveLength(0)
+    expect(db.tables.time_tap_holds[0]).toMatchObject({ status: 'waiting' })
+    // Its clock-out comes in late too: applying EITHER one applies the pair, oldest first → one closed, flagged entry each.
+    const out = forged('clock_out', T('16:00', '2026-06-10'), T('09:30', '2026-06-12'))
+    expect(await applyClockTap(db.client, crew, out, T('09:30', '2026-06-12'))).toEqual({ ok: true, done: 0, held: true })
+    const outId = String(db.tables.time_tap_holds[1].id)
+    expect(await decideLateTap(db.client, 'org1', outId, 'apply', OFFICE, T('10:00', '2026-06-12'))).toEqual({ ok: true })
+    const made = db.tables.time_entries.filter((e) => e.kind === 'work')
+    expect(made).toHaveLength(2)
+    expect(made.every((e) => e.started_at === T('07:00', '2026-06-10').toISOString() && e.ended_at === T('16:00', '2026-06-10').toISOString() && e.needs_review === true && /Late crew tap applied by the office/.test(String(e.review_note)))).toBe(true)
+    expect(db.tables.time_tap_holds.map((h) => [h.status, h.decided_by])).toEqual([['applied', OFFICE], ['applied', OFFICE]])
+    expect(await decideLateTap(db.client, 'org1', inId, 'dismiss', OFFICE)).toMatchObject({ ok: false, status: 409 })
+    // A resend after it was applied: still a no-op.
+    expect(await applyClockTap(db.client, crew, t, T('11:00', '2026-06-12'))).toEqual({ ok: true, done: 0 })
+    expect(db.tables.time_entries.filter((e) => e.kind === 'work')).toHaveLength(2)
+  })
+
+  it("Friday's held clock-out applied Monday sets Friday's finish and never touches Monday's live clock", async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const OFFICE = 'aaaaaaaa-0000-4000-8000-000000000010'
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00', '2026-06-12'), { workOrderId: WO1 }), T('07:00', '2026-06-12')) // Friday, live
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00', '2026-06-15'), { workOrderId: WO2 }), T('07:00', '2026-06-15')) // Monday, live (Friday auto-closed)
+    const monday = open(db)
+    expect(monday).toHaveLength(2)
+    const friOut = forged('clock_out', T('16:00', '2026-06-12'), T('09:00', '2026-06-15'))
+    expect(await applyClockTap(db.client, crew, friOut, T('09:00', '2026-06-15'))).toEqual({ ok: true, done: 0, held: true })
+    expect(open(db).map((e) => e.id)).toEqual(monday.map((e) => e.id)) // holding it changed nothing
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', OFFICE, T('10:00', '2026-06-15'))).toEqual({ ok: true })
+    const friday = db.tables.time_entries.filter((e) => e.work_order_id === WO1)
+    expect(friday.map((e) => e.ended_at)).toEqual([T('16:00', '2026-06-12').toISOString(), T('16:00', '2026-06-12').toISOString()])
+    // Monday's entries: still open, same start, untouched.
+    expect(open(db).map((e) => [e.id, e.started_at, e.ended_at ?? null])).toEqual(monday.map((e) => [e.id, T('07:00', '2026-06-15').toISOString(), null]))
+  })
+
+  it('a held clock-out with nothing before it is refused and left waiting', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00', '2026-06-15'), { workOrderId: WO2 }), T('07:00', '2026-06-15'))
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00', '2026-06-12'), T('09:00', '2026-06-15')), T('09:00', '2026-06-15'))
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, T('10:00', '2026-06-15'))).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.time_tap_holds[0]).toMatchObject({ status: 'waiting' })
+    expect(open(db).every((e) => e.ended_at == null && e.started_at === T('07:00', '2026-06-15').toISOString())).toBe(true)
+  })
+
+  it('a pair applies all or nothing: one person overlapping refuses before anyone is written; a part-done retry finishes the rest', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    // Carla already has time the office typed over 12:00–13:00: the whole pair is refused, Larry gets nothing either.
+    db.tables.time_entries.push({ id: 'typed1', org_id: 'org1', user_id: U2, kind: 'work', started_at: T('12:00').toISOString(), ended_at: T('13:00').toISOString(), removed_at: null, work_order_id: WO1 })
+    const inId = String(db.tables.time_tap_holds[0].id)
+    expect(await decideLateTap(db.client, 'org1', inId, 'apply', U1, received)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/^Crew Carla: That overlaps/) })
+    expect(db.tables.time_entries.filter((e) => e.id !== 'typed1')).toHaveLength(0)
+    expect(db.tables.time_tap_holds.map((h) => h.status)).toEqual(['waiting', 'waiting'])
+    // Fixed, and Larry was already written by an earlier try that died part-way: Apply adds only Carla.
+    db.tables.time_entries = db.tables.time_entries.filter((e) => e.id !== 'typed1')
+    db.tables.time_entries.push({ id: 'done-larry', org_id: 'org1', user_id: U1, kind: 'work', started_at: T('07:00').toISOString(), ended_at: T('16:00').toISOString(), removed_at: null, review_note: 'Late crew tap applied by the office — check this time', needs_review: true, work_order_id: WO1 })
+    expect(await decideLateTap(db.client, 'org1', inId, 'apply', U1, received)).toEqual({ ok: true })
+    const work = db.tables.time_entries.filter((e) => e.kind === 'work' && !e.removed_at)
+    expect(work.map((e) => e.user_id).sort()).toEqual([U1, U2].sort())
+  })
+
+  it('a held tap from an approved week: marked on the list, left out of the Pay this week count, never applied', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received)
+    expect(await countLateTaps(db.client, 'org1')).toBe(1)
+    const cutoff = payWeekCutoffFor(T('07:00'))
+    db.tables.payroll_periods.push({ id: 'p1', org_id: 'org1', cutoff_at: cutoff.toISOString(), status: 'locked', locked_at: cutoff.toISOString() })
+    expect(await countLateTaps(db.client, 'org1')).toBe(0)
+    expect((await listLateTaps(db.client, 'org1'))[0]).toMatchObject({ weekApproved: true })
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received), received)
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/Week already approved/) })
+    expect(db.tables.time_entries).toHaveLength(0)
+  })
+
+  it('people on only one tap of a held pair are named on the hold', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), received, { workOrderId: WO1 }), received) // Larry + Carla
+    await applyClockTap(db.client, crew, forged('clock_out', T('16:00'), received, { userIds: [U1] }), received) // Larry only
+    const list = await listLateTaps(db.client, 'org1')
+    expect(list.find((t) => t.action === 'clock_in')).toMatchObject({ note: 'Not on the clock-out: Crew Carla' })
+    expect(list.find((t) => t.action === 'clock_out')).toMatchObject({ note: null })
+  })
+
+  it.each([
+    ['March (clocks go forward)', '2026-03-07', '2026-03-08', '2026-03-10T12:00:00Z', 7],
+    ['November (clocks go back)', '2026-10-31', '2026-11-01', '2026-11-03T12:00:00Z', 9],
+  ])('a held overnight pair across the %s change is paid its real hours', async (_n, d1, d2, appliedIso, hours) => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const received = new Date(appliedIso)
+    await applyClockTap(db.client, crew, forged('clock_in', T('22:00', d1), received, { workOrderId: WO1 }), received)
+    await applyClockTap(db.client, crew, forged('clock_out', T('06:00', d2), received), received)
+    expect(db.tables.time_tap_holds).toHaveLength(2)
+    expect(await decideLateTap(db.client, 'org1', String(db.tables.time_tap_holds[0].id), 'apply', U1, received)).toEqual({ ok: true })
+    const e = db.tables.time_entries.filter((x) => x.kind === 'work')
+    expect(e).toHaveLength(2)
+    expect(e.every((x) => (Date.parse(String(x.ended_at)) - Date.parse(String(x.started_at))) / 3_600_000 === hours)).toBe(true)
+  })
+
+  it('a dismissed late tap is never counted; another company cannot decide it', async () => {
+    const db = seed()
+    db.tables.time_tap_holds = []
+    const now = T('09:00', '2026-06-12')
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00', '2026-06-10'), now, { workOrderId: WO1 }), now)
+    const id = String(db.tables.time_tap_holds[0].id)
+    expect(await decideLateTap(db.client, 'org2', id, 'apply', X1)).toMatchObject({ ok: false, status: 409 })
+    expect(await decideLateTap(db.client, 'org1', id, 'dismiss', U1)).toEqual({ ok: true })
+    expect(db.tables.time_entries).toHaveLength(0)
+    expect(await countLateTaps(db.client, 'org1')).toBe(0)
+  })
+
+  it('crew link: an honest offline replay inside the cap goes in, flagged "came in late"', async () => {
+    const db = seed()
+    const now = T('07:00', '2026-06-11') // a day later, inside 36 h
+    expect(await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), now, { workOrderId: WO1 }), now)).toMatchObject({ ok: true })
+    const rows = open(db)
+    expect(rows).toHaveLength(2)
+    expect(rows.every((e) => e.started_at === T('07:00').toISOString() && e.needs_review === true && /Came in 24 h after its time/.test(String(e.review_note)))).toBe(true)
+  })
+
+  it('a tap that arrives within 15 minutes is not flagged; the company can change both limits', async () => {
+    const db = seed()
+    await applyClockTap(db.client, crew, forged('clock_in', T('07:00'), T('07:10'), { workOrderId: WO1 }), T('07:10'))
+    expect(open(db).every((e) => !e.needs_review)).toBe(true)
+
+    const strict = seed()
+    strict.tables.orgs[0].settings = { timeTracking: { crewLinkMaxBackdateHours: 4, lateTapFlagMinutes: 60 } }
+    strict.tables.time_tap_holds = []
+    const fiveHours = await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('12:00'), { workOrderId: WO1 }), T('12:00'))
+    expect(fiveHours).toEqual({ ok: true, done: 0, held: true }) // past the company's 4 h: held, not written
+    expect(open(strict)).toHaveLength(0)
+    await applyClockTap(strict.client, crew, forged('clock_in', T('07:00'), T('07:45'), { workOrderId: WO1 }), T('07:45'))
+    expect(open(strict).every((e) => !e.needs_review)).toBe(true) // 45 min < the company's 60
+  })
+
+  it('signed in (the job card): no 36 h cap (the 7-day limit stays), but the late tap is flagged and counted for Approve', async () => {
+    const db = seed()
+    const me: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
+    const now = T('09:00', '2026-06-12')
+    expect(await applyClockTap(db.client, me, forged('clock_in', T('07:00'), now, { jobId: JOB1, userIds: [U1] }), now)).toMatchObject({ ok: true })
+    expect(open(db)[0]).toMatchObject({ needs_review: true, review_note: expect.stringMatching(/Came in 50 h after its time/) })
+    // Pay this week counts it ("N clock times are flagged") for a company with the clock on; none with it off.
+    const week = { fromIso: T('00:00', '2026-06-08').toISOString(), toIso: T('23:59', '2026-06-14').toISOString() }
+    expect(await countClockNeedsLook(db.client, 'org1', week)).toBe(0)
+    db.tables.orgs[0].settings = { features: { timeTracking: true } }
+    expect(await countClockNeedsLook(db.client, 'org1', week)).toBe(1)
   })
 })

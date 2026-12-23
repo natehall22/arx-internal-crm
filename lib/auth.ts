@@ -11,6 +11,7 @@ import { perRequest } from '@/lib/per-request'
 import { safeNextPath } from '@/lib/safe-next-path'
 import { hasVerifiedFactor, mfaDecision, mfaRequiredFor, tokenAal, type MfaNeed } from '@/lib/mfa'
 import { mfaGraceState, mfaRequiredInApp } from '@/lib/mfa-server'
+import { profileGateRefusal } from '@/lib/supabase/active-session'
 
 export type AuthContext = {
   authUser: {
@@ -226,17 +227,19 @@ async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Prom
   const row = profile as User
   // Company fence: DEPLOYMENT_ORG_ID > the company web address > the iPhone company code (lib/company-host.ts).
   // A profile from any other company — or any request on an unknown company address — is treated as no profile.
+  // The ONE gate (lib/supabase/active-session.ts), shared with the hand-rolled cookie routes (KR-4).
   const fence = await getRequestCompanyFence()
-  if (fence.kind === 'closed' && fence.reason === 'lookup_error') {
+  const refusal = profileGateRefusal(row, fence)
+  if (refusal === 'company_unavailable') {
     // Not "signed out": the company lookup failed. Surfaced as 503 so clients keep the session and retry.
     console.error('requireAuth: company lookup unavailable', user.id)
     return { status: 'company_unavailable' }
   }
-  if (!fenceAllowsOrg(fence, row.org_id)) {
+  if (refusal === 'no_profile') {
     console.error('requireAuth: user not allowed on this company address', user.id, fence.kind === 'closed' ? fence.reason : 'other_org')
     return { status: 'no_profile' }
   }
-  if (row.active === false) {
+  if (refusal === 'inactive') {
     console.log('requireAuth: user disabled in users.active', user.id)
     return { status: 'inactive' }
   }

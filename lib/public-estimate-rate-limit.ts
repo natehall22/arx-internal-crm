@@ -38,6 +38,11 @@ export function resetPublicEstimateRateLimitForTests() {
   buckets.clear()
 }
 
+/**
+ * The visitor's address: the first `x-forwarded-for` hop, else `x-real-ip`. ASSUMPTION: the app runs on Vercel, which
+ * sets `x-forwarded-for` from the connecting address and overwrites any value the client sent, so the first hop can't be
+ * spoofed. Behind any other proxy / CDN in front of Vercel, every limiter keyed on this would be spoofable.
+ */
 export function clientIpFromRequest(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for')
   if (forwarded) {

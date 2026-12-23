@@ -2,12 +2,13 @@ export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
 import { saveGoogleConnection } from '@/lib/google-calendar'
 import { connectFailureCode } from '@/lib/calendar/switch-guard'
 import { acceptOAuthCallback, isSignedOAuthState } from '@/lib/google-oauth-state'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /**
  * Connect started on a company web address: check the signed ticket and park the code on it (no cookie here, no
@@ -98,11 +99,13 @@ export async function GET(request: NextRequest) {
 
     if (isSignedOAuthState(state)) return await handleSignedState(request, state, code)
 
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     const adminClient = createServiceClient()
     
     // Verify the user is authenticated and matches the state
-    const { data: { user } } = await getUserMfaChecked(authClient, accessToken || '')
+    const activeSession = await getActiveSessionUser(accessToken || '')
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user } } = activeSession
     if (!user || user.id !== state) {
       return NextResponse.redirect(new URL('/login', request.url))
     }

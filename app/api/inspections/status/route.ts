@@ -1,10 +1,11 @@
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { insertOpportunityRow } from '@/lib/new-deal'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { PRODUCT_NAME } from '@/lib/product'
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { getCalendarClient } from '@/lib/calendar/connection'
 import type { CalendarEvent } from '@/lib/calendar/provider'
@@ -38,7 +39,6 @@ import { bookInsuranceCallAppointment } from '@/lib/insurance-call-appointment'
 import { createServiceClient } from '@/lib/supabase/service'
 import { closeOutLeadAppointments } from '@/lib/job-status-events'
 import { isSaleCreditLocked } from '@/lib/deal-sale-credit'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 /** Supabase may return embedded FK rows as object or single-element array. */
 function firstEmbeddedRow<T extends { id?: string }>(row: T | T[] | null | undefined): T | null {
@@ -156,14 +156,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized - no session' }, { status: 401 })
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    const authClient = createClient(supabaseUrl, supabaseKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { headers: { Authorization: `Bearer ${accessToken}` } },
-    })
 
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       console.log('=== AUTH FAILED: Invalid token ===', userError)
       return NextResponse.json({ error: 'Unauthorized - invalid token' }, { status: 401 })
@@ -1242,14 +1238,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    const authClient = createClient(supabaseUrl, supabaseKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { headers: { Authorization: `Bearer ${accessToken}` } },
-    })
 
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

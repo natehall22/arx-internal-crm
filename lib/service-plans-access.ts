@@ -75,11 +75,14 @@ export async function servicePlanRouteAuth(need: 'view' | 'edit' | 'templates'):
 
 /**
  * A crew phone link that may be used right now: the token resolves (lib/service-plans-db.ts resolveCrewDay) AND the
- * company still has service plans switched on. The page and every /api/crew/day route go through this.
+ * company still has service plans switched on, opened on its own company's address. The page and every /api/crew/day route go through this.
  */
 export async function activeCrewDay(admin: SupabaseClient, token: string) {
   const { resolveCrewDay } = await import('@/lib/service-plans-db')
   const crew = await resolveCrewDay(admin, token)
   if (!crew) return null
+  // Opened on another company's web address: a dead link here (host fence, like /pay and /m; security audit L1).
+  const [{ fenceAllowsOrg }, { getRequestHostFence }] = await Promise.all([import('@/lib/company-host'), import('@/lib/company-host-server')])
+  if (!fenceAllowsOrg(await getRequestHostFence(), crew.orgId)) return null
   return (await isOrgFeatureOn(crew.orgId, 'servicePlans')) ? crew : null
 }

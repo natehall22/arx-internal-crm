@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getActiveSessionUser } from '@/lib/supabase/active-session'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { applyCategoryScope, categoryScopeOf, limitCol } from '@/lib/category-scope'
 import { createClient } from '@supabase/supabase-js'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -24,7 +26,6 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isLeadWhen, leadWhenRange } from '@/lib/pipeline-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { tickerWindows } from '@/lib/ticker-windows'
-import { getUserMfaChecked } from '@/lib/mfa-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -83,13 +84,15 @@ function getAuthClient(req: NextRequest) {
 // POST - Create a new lead
 export async function POST(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -172,13 +175,15 @@ export async function POST(request: NextRequest) {
 // - Door-to-door leads that have converted to opportunities (scheduled inspections)
 export async function GET(request: NextRequest) {
   try {
-    const { client: authClient, accessToken } = getAuthClient(request)
+    const { accessToken } = getAuthClient(request)
     
     if (!accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     
-    const { data: { user }, error: userError } = await getUserMfaChecked(authClient, accessToken)
+    const activeSession = await getActiveSessionUser(accessToken)
+    if (activeSession.unavailable) return companyLookupUnavailableResponse()
+    const { data: { user }, error: userError } = activeSession
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

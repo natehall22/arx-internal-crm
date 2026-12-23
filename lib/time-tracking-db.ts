@@ -47,6 +47,7 @@ import {
   paidTimeByDay,
   readTimeTrackingSettings,
   resolveTapTime,
+  tapTimeRules,
   splitOvertime,
   subtractIntervals,
   stopWorkIntervals,
@@ -692,7 +693,29 @@ async function startDays(
   return started
 }
 
-export type TapResult = { ok: true; done: number } | (Fail & { permanent?: boolean })
+export type TapResult = { ok: true; done: number; /** Held for the office (a crew link tap past the cap): nothing written. */ held?: boolean } | (Fail & { permanent?: boolean })
+
+/** A tap with this id already went in (an entry carries it, or it is already held): a resend is a no-op, never an error. */
+async function tapAlreadyIn(admin: SupabaseClient, orgId: string, tapId: string): Promise<boolean> {
+  const [entry, hold] = await Promise.all([
+    orgDb(admin, orgId).from('time_entries').select('id').eq('client_tap_id', tapId).limit(1),
+    orgDb(admin, orgId).from('time_tap_holds').select('id').eq('tap_id', tapId).limit(1),
+  ])
+  return ((entry.data ?? []) as unknown[]).length > 0 || (!hold.error && ((hold.data ?? []) as unknown[]).length > 0)
+}
+
+/**
+ * A crew link tap past the company's backdating cap: kept for the office (Time page → Late crew taps), never written into
+ * time entries, so payroll, job cost, billing and reports don't count it until someone applies it. Before migration
+ * 202612220400 there is nowhere to keep it: refused as before (permanent), and logged.
+ */
+async function holdLateTap(admin: SupabaseClient, actor: ClockActor & { via: 'crew_link' }, tap: ClockTap, statedAt: Date, receivedAt: Date, refusal: string): Promise<TapResult> {
+  const { error } = await orgDb(admin, actor.orgId).from('time_tap_holds').insert({ sub_id: actor.subId, tap_id: tap.tapId, tap, stated_at: statedAt.toISOString(), received_at: receivedAt.toISOString(), status: 'waiting' })
+  if (!error || error.code === '23505') return { ok: true, done: 0, held: true }
+  if (isMissingTable(error)) console.warn('late crew tap refused: time_tap_holds not applied yet (migration 202612220400)')
+  else console.error('late crew tap hold failed', error.message)
+  return { ok: false, status: 400, error: refusal, permanent: true }
+}
 
 /**
  * Apply one tap (from the crew phone link or a signed-in job page). Idempotent per `tapId`: a resend from the offline
@@ -700,8 +723,14 @@ export type TapResult = { ok: true; done: number } | (Fail & { permanent?: boole
  */
 export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, tap: ClockTap, now = new Date()): Promise<TapResult> {
   const config = await loadClockConfig(admin, actor.orgId)
-  const time = resolveTapTime(tap, now)
-  if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
+  // Late taps are flagged; a crew phone link tap past the company's cap is held for the office (security audit M1).
+  const time = resolveTapTime(tap, now, tapTimeRules(config.settings, actor.via))
+  if ('error' in time) {
+    // A resend of a tap that already went in (or is already held) is a no-op, whatever its age.
+    if (await tapAlreadyIn(admin, actor.orgId, tap.tapId)) return { ok: true, done: 0 }
+    if (time.code === 'over_cap' && actor.via === 'crew_link' && time.statedAt) return holdLateTap(admin, actor, tap, time.statedAt, now, time.error)
+    return { ok: false, status: 400, error: time.error, permanent: true }
+  }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }
   let selfOnly = false // the cut-over exception: only rows this person started themselves may be ended
@@ -1621,6 +1650,7 @@ export async function addTimeEntry(admin: SupabaseClient, orgId: string, actorUs
     tapped_by_user_id: actorUserId,
     ended_by_user_id: actorUserId,
     tapped_via: 'office',
+    ...(edit.needsReview ? { needs_review: true, review_note: edit.reviewNote ?? null } : {}),
   }
   const { data, error } = await db.from('time_entries').insert(row).select('id').single()
   if (error) {
@@ -1676,6 +1706,7 @@ export async function editTimeEntry(admin: SupabaseClient, orgId: string, actorU
   // Looking at it and fixing it is the review; the office can also just clear the flag.
   if (edit.needsReview !== undefined) patch.needs_review = edit.needsReview
   else if (before.needs_review === true) patch.needs_review = false
+  if (edit.reviewNote !== undefined) patch.review_note = edit.reviewNote
   const changes = diffFields(
     { ...before, started_at: normIso(before.started_at), ended_at: normIso(before.ended_at) },
     { ...patch, ...(patch.started_at ? { started_at: normIso(patch.started_at) } : {}), ...('ended_at' in patch ? { ended_at: normIso(patch.ended_at) } : {}) },
@@ -2057,6 +2088,267 @@ export async function loadClockedWithoutRate(admin: SupabaseClient, orgId: strin
   if (out.length === 0) return []
   const names = await loadAnyNames(admin, orgId, out.map((o) => o.userId))
   return out.map((o) => ({ ...o, name: names.get(o.userId) ?? 'Someone' })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export type LateTap = {
+  id: string
+  action: ClockTap['action']
+  statedAt: string
+  receivedAt: string
+  crew: string | null
+  people: string[]
+  tappedBy: string | null
+  /** Its pay week is already approved: it can't be applied there (dismiss it, or fix an open week by hand). Not in Pay this week's count. */
+  weekApproved: boolean
+  /** People on only one tap of a held pair ("Not on the clock-out: Sam"): applying the pair adds nobody for them. */
+  note: string | null
+}
+
+const IN_ACTIONS: ReadonlyArray<ClockTap['action']> = ['clock_in', 'day_start']
+const OUT_ACTIONS: ReadonlyArray<ClockTap['action']> = ['clock_out', 'day_end']
+
+type PairCandidate = { id: string; sub_id: string | null; tap: ClockTap; stated_at: string }
+
+/**
+ * THE pairing rule for held taps (decideLateTap and the Time page list use it): a held clock-in / start day pairs with the
+ * same crew's oldest waiting clock-out / end day stated after it that names any of the same people (a start day only with
+ * an end day); a held out-tap pairs with the same crew's oldest waiting in-tap before it, by the same rule.
+ */
+export function heldPartner(row: PairCandidate, waiting: PairCandidate[]): PairCandidate | null {
+  const sameCrew = (h: PairCandidate) => h.id !== row.id && (h.sub_id ?? null) === (row.sub_id ?? null) && h.tap.userIds.some((u) => row.tap.userIds.includes(u))
+  const byTime = (a: PairCandidate, b: PairCandidate) => Date.parse(a.stated_at) - Date.parse(b.stated_at)
+  if (IN_ACTIONS.includes(row.tap.action)) {
+    const kindOk = (h: PairCandidate) => (row.tap.action === 'day_start' ? h.tap.action === 'day_end' : OUT_ACTIONS.includes(h.tap.action))
+    return waiting.filter((h) => sameCrew(h) && kindOk(h) && Date.parse(h.stated_at) > Date.parse(row.stated_at)).sort(byTime)[0] ?? null
+  }
+  if (OUT_ACTIONS.includes(row.tap.action)) {
+    const kindOk = (h: PairCandidate) => (row.tap.action === 'day_end' ? IN_ACTIONS.includes(h.tap.action) : h.tap.action === 'clock_in')
+    return waiting.filter((h) => sameCrew(h) && kindOk(h) && Date.parse(h.stated_at) < Date.parse(row.stated_at)).sort(byTime)[0] ?? null
+  }
+  return null
+}
+
+async function loadWaitingHolds(admin: SupabaseClient, orgId: string): Promise<Array<PairCandidate & { received_at: string }> | null> {
+  const { data, error } = await orgDb(admin, orgId).from('time_tap_holds').select('id, sub_id, tap, stated_at, received_at').eq('status', 'waiting').order('received_at', { ascending: true }).limit(200)
+  if (error) {
+    if (isMissingTable(error)) return null
+    throw error
+  }
+  return (data ?? []) as Array<PairCandidate & { received_at: string }>
+}
+
+/** Waiting holds whose pay week is still open (one week read per distinct week, cached for the call). */
+async function holdsInOpenWeeks(admin: SupabaseClient, orgId: string, rows: PairCandidate[]): Promise<Set<string>> {
+  const cache = new Map<string, boolean>()
+  const open = new Set<string>()
+  for (const r of rows) {
+    const day = r.stated_at.slice(0, 10)
+    if (!cache.has(day)) cache.set(day, await weekIsOpen(admin, orgId, [r.stated_at]))
+    if (cache.get(day)) open.add(r.id)
+  }
+  return open
+}
+
+/** Crew link taps waiting for the office (past the backdating cap). Empty before migration 202612220400. */
+export async function listLateTaps(admin: SupabaseClient, orgId: string): Promise<LateTap[]> {
+  const all = await loadWaitingHolds(admin, orgId)
+  if (!all || all.length === 0) return []
+  const rows = all.slice(0, 100)
+  const ids = Array.from(new Set(rows.flatMap((r) => [...(r.tap.userIds ?? []), ...(r.tap.tappedBy ? [r.tap.tappedBy] : [])])))
+  const subIds = Array.from(new Set(rows.map((r) => r.sub_id).filter((x): x is string => !!x)))
+  const [names, subs, openIds] = await Promise.all([
+    loadAnyNames(admin, orgId, ids),
+    subIds.length ? orgDb(admin, orgId).from('sub_contractors').select('id, company_name').in('id', subIds) : Promise.resolve({ data: [] }),
+    holdsInOpenWeeks(admin, orgId, rows),
+  ])
+  const crewName = new Map(((subs.data ?? []) as Array<{ id: string; company_name: string | null }>).map((x) => [x.id, x.company_name ?? 'Crew']))
+  const nameOf = (u: string) => names.get(u) ?? 'Someone'
+  return rows.map((r) => {
+    const partner = heldPartner(r, all)
+    let note: string | null = null
+    if (partner) {
+      const missing = r.tap.userIds.filter((u) => !partner.tap.userIds.includes(u))
+      if (missing.length) note = `Not on the ${IN_ACTIONS.includes(r.tap.action) ? 'clock-out' : 'clock-in'}: ${missing.map(nameOf).join(', ')}`
+    }
+    return {
+      id: r.id,
+      action: r.tap.action,
+      statedAt: r.stated_at,
+      receivedAt: r.received_at,
+      crew: r.sub_id ? crewName.get(r.sub_id) ?? 'Crew' : null,
+      people: (r.tap.userIds ?? []).map(nameOf),
+      tappedBy: r.tap.tappedBy ? names.get(r.tap.tappedBy) ?? null : null,
+      weekApproved: !openIds.has(r.id),
+      note,
+    }
+  })
+}
+
+/** How many late crew taps wait for the office in weeks that can still be paid (Pay this week warns before Approve). */
+export async function countLateTaps(admin: SupabaseClient, orgId: string): Promise<number> {
+  const rows = await loadWaitingHolds(admin, orgId)
+  if (!rows || rows.length === 0) return 0
+  return (await holdsInOpenWeeks(admin, orgId, rows)).size
+}
+
+type HoldRow = { id: string; sub_id: string | null; tap: ClockTap; stated_at: string; received_at: string | null }
+const LATE_NOTE = 'Late crew tap applied by the office — check this time'
+const LATE_REASON = 'Late crew tap applied by the office'
+const LATE_WEEK_APPROVED = 'Week already approved — dismiss this tap, or add the fix to an open week on the Time page.'
+
+/**
+ * The office's decision on a held late tap. Dismiss = never counted. Apply goes through the OFFICE writers (addTimeEntry /
+ * editTimeEntry: week lock, overlap refusal, change log, feeds), never the live tap writer, so a held tap can never end or
+ * move an entry that started after it (review fix: a held Friday clock-out applied Monday must not close Monday's clock):
+ *  - a clock-in (or start day) is applied only with its clock-out (or end day): the crew's next held out-tap for the same
+ *    people after it, oldest first, both claimed together → one closed entry per person. Alone it stays waiting
+ *    ("needs its clock-out"): an open entry from days ago would only auto-close at 0 h.
+ *  - a clock-out (or end day) alone sets the finish time of each named person's entry that STARTED BEFORE the tap and is
+ *    still open or was stopped by the forgotten-clock rule; entries that started after the tap are never touched; nobody
+ *    matching = refused, left waiting.
+ *  - anything else (lunch, machines, finish answers) is added by hand on the Time page.
+ * Times are instants (the phone's clock error judged at receipt); DST and the company zone only matter to the week checks
+ * inside the office writers. Claimed with a conditional update first (two tabs never apply twice); a refusal puts it back.
+ */
+export async function decideLateTap(
+  admin: SupabaseClient,
+  orgId: string,
+  holdId: string,
+  decision: 'apply' | 'dismiss',
+  actorUserId: string,
+  now = new Date()
+): Promise<{ ok: true } | Fail> {
+  const db = orgDb(admin, orgId)
+  const claim = async (id: string, status: 'applied' | 'dismissed') => {
+    const { data, error } = await db
+      .from('time_tap_holds')
+      .update({ status, decided_by: actorUserId, decided_at: now.toISOString() })
+      .eq('id', id)
+      .eq('status', 'waiting')
+      .select('id, sub_id, tap, stated_at, received_at')
+    if (error) return { error }
+    return { row: ((data ?? []) as HoldRow[])[0] ?? null }
+  }
+  const putBack = async (id: string, note: string) => {
+    await db.from('time_tap_holds').update({ status: 'waiting', decided_by: null, decided_at: null, decision_note: note.slice(0, 300) }).eq('id', id).eq('status', 'applied')
+  }
+  const first = await claim(holdId, decision === 'apply' ? 'applied' : 'dismissed')
+  if ('error' in first) return { ok: false, status: isMissingTable(first.error) ? 503 : 500, error: 'Could not save that. Try again.' }
+  const row = first.row
+  if (!row) return { ok: false, status: 409, error: 'Someone already decided this tap.' }
+  if (decision === 'dismiss') return { ok: true }
+
+  const claimed: string[] = [row.id]
+  const refuse = async (status: number, error: string): Promise<Fail> => {
+    for (const id of claimed) await putBack(id, error)
+    return { ok: false, status, error }
+  }
+  const config = await loadClockConfig(admin, orgId)
+  const timeOf = (h: HoldRow): Date | null => {
+    const received = h.received_at && Number.isFinite(Date.parse(h.received_at)) ? new Date(h.received_at) : now
+    const t = resolveTapTime(h.tap, received, { lateFlagMinutes: config.settings.lateTapFlagMinutes, officeApplied: true })
+    return 'error' in t ? null : t.at
+  }
+  const tap = row.tap
+  try {
+    if (IN_ACTIONS.includes(tap.action)) {
+      const kind: TimeKind = tap.action === 'day_start' ? 'shift' : 'work'
+      const waiting = (await loadWaitingHolds(admin, orgId)) ?? []
+      const partnerRow = heldPartner(row, waiting)
+      if (!partnerRow) return await refuse(409, 'This clock-in needs its clock-out. Apply them together when it comes in, or add the time on the Time page.')
+      const partner = await claim(partnerRow.id, 'applied')
+      if ('error' in partner || !partner.row) return await refuse(409, 'Someone is deciding the matching clock-out. Try again.')
+      claimed.push(partner.row.id)
+      const start = timeOf(row)
+      const end = timeOf(partner.row)
+      if (!start || !end || end <= start) return await refuse(409, 'The clock-out is before the clock-in. Add the time on the Time page.')
+      const startIso = start.toISOString()
+      const endIso = end.toISOString()
+      const people = tap.userIds.filter((u) => partner.row!.tap.userIds.includes(u))
+      // All or nothing: every person is checked before anyone is written. A person already done by an earlier try (an
+      // entry exactly this pair made) is skipped, so a retry after a failure part-way finishes only the rest.
+      if (!(await weekIsOpen(admin, orgId, [startIso, endIso]))) return await refuse(409, LATE_WEEK_APPROVED)
+      const todo: string[] = []
+      for (const userId of people) {
+        const { data: same } = await db.from('time_entries').select('id').eq('user_id', userId).eq('kind', kind).is('removed_at', null).eq('started_at', startIso).eq('ended_at', endIso).eq('review_note', LATE_NOTE).limit(1)
+        if (((same ?? []) as unknown[]).length > 0) continue
+        const overlap = await overlapRefusal(admin, orgId, { userId, kind, startedAt: startIso, endedAt: endIso, timeZone: config.timeZone })
+        if (overlap) return await refuse(409, `${(await loadAnyNames(admin, orgId, [userId])).get(userId) ?? 'Someone'}: ${overlap}`)
+        todo.push(userId)
+      }
+      for (const userId of todo) {
+        const r = await addTimeEntry(admin, orgId, actorUserId, { userId, kind, startedAt: startIso, endedAt: endIso, workOrderId: kind === 'work' ? tap.workOrderId ?? null : null, jobId: kind === 'work' ? tap.jobId ?? null : null, needsReview: true, reviewNote: LATE_NOTE }, LATE_REASON)
+        if (!r.ok) return await refuse(r.status === 500 ? 500 : 409, `${r.error} (people already added stay added; Apply again finishes the rest)`)
+      }
+      return { ok: true }
+    }
+    if (OUT_ACTIONS.includes(tap.action)) {
+      // Its clock-in is held too: apply them as a pair, starting from the oldest clock-in (which takes this out-tap as its partner).
+      const heldIn = heldPartner(row, (await loadWaitingHolds(admin, orgId)) ?? [])
+      if (heldIn) {
+        await db.from('time_tap_holds').update({ status: 'waiting', decided_by: null, decided_at: null }).eq('id', row.id).eq('status', 'applied')
+        claimed.length = 0
+        return await decideLateTap(admin, orgId, heldIn.id, 'apply', actorUserId, now)
+      }
+      const at = timeOf(row)
+      if (!at) return await refuse(409, 'That time can’t be read. Add it on the Time page.')
+      const atIso = at.toISOString()
+      const kinds: TimeKind[] = tap.action === 'day_end' ? ['work', 'shift'] : ['work']
+      if (!(await weekIsOpen(admin, orgId, [atIso]))) return await refuse(409, LATE_WEEK_APPROVED)
+      // Plan first (all or nothing): each person's entry that started BEFORE the tap and is open or was stopped by the
+      // forgotten-clock rule; one this tap already finished (an earlier try) counts as done and is skipped.
+      const plan: TimeEntry[] = []
+      let already = 0
+      for (const userId of tap.userIds) {
+        for (const kind of kinds) {
+          const { data } = await db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('user_id', userId).eq('kind', kind).is('removed_at', null).lt('started_at', atIso).order('started_at', { ascending: false }).limit(1)
+          const e = ((data ?? []) as Array<Record<string, unknown>>).map(entryFromRow)[0]
+          if (!e) continue
+          if (e.endedAt != null && Date.parse(e.endedAt) === at.getTime() && e.reviewNote === LATE_NOTE) {
+            already++
+            continue
+          }
+          const stoppedBySystem = e.endedAt != null && e.endSource === 'auto_closed' && Date.parse(e.endedAt) <= at.getTime()
+          if (e.endedAt != null && !stoppedBySystem) continue
+          const overlap = await overlapRefusal(admin, orgId, { userId, kind, startedAt: e.startedAt, endedAt: atIso, excludeId: e.id, timeZone: config.timeZone })
+          if (overlap) return await refuse(409, `${(await loadAnyNames(admin, orgId, [userId])).get(userId) ?? 'Someone'}: ${overlap}`)
+          plan.push(e)
+        }
+      }
+      if (plan.length === 0 && already === 0) return await refuse(409, 'Nobody named was on the clock before that time. Add it on the Time page.')
+      for (const e of plan) {
+        const r = await editTimeEntry(admin, orgId, actorUserId, e.id, { endedAt: atIso, needsReview: true, reviewNote: LATE_NOTE }, LATE_REASON)
+        if (!r.ok) return await refuse(r.status === 500 ? 500 : 409, `${r.error} (people already fixed stay fixed; Apply again finishes the rest)`)
+      }
+      return { ok: true }
+    }
+    return await refuse(409, 'Add this one by hand on the Time page.')
+  } catch (e) {
+    for (const id of claimed) await putBack(id, 'Apply failed')
+    throw e
+  }
+}
+
+/**
+ * How many clock entries in a pay week are flagged "check this time" (needs_review: a tap that came in late, a phone clock
+ * that was off, a forgotten clock, a late tap for an approved week). Shown on Pay this week before Approve; the Time page
+ * lists them. 0 for a company without the time clock.
+ */
+export async function countClockNeedsLook(admin: SupabaseClient, orgId: string, week: { fromIso: string; toIso: string }): Promise<number> {
+  const stored = await readOrgFeatureSettings(admin, orgId)
+  if (!resolveOrgFeatures(stored, stored.entitlements).timeTracking) return 0
+  const { count, error } = await orgDb(admin, orgId)
+    .from('time_entries')
+    .select('id', { count: 'exact', head: true })
+    .eq('needs_review', true)
+    .is('removed_at', null)
+    .gte('started_at', week.fromIso)
+    .lte('started_at', week.toIso)
+  if (error) {
+    if (isTimeTrackingNotReadyError(error)) return 0
+    throw error
+  }
+  return count ?? 0
 }
 
 export type ClockHoursResync = { ok: true; people: number } | { ok: false; people: string[]; error: string }

@@ -39,7 +39,8 @@ type LeadSource = {
   id: string
   name: string
   source_type: string
-  webhook_token: string
+  /** Null for people who may manage sources but not see the token (regional managers): only admins / owners get it. */
+  webhook_token: string | null
   webhook_enabled: boolean
   default_campaign_id: string | null
   auto_assign_user_id: string | null
@@ -373,21 +374,18 @@ export default function CampaignsPage() {
   const regenerateToken = async (source: LeadSource) => {
     if (!(await confirmDialog({ title: 'Regenerate webhook token? The old token will stop working immediately.' }))) return
 
-    const supabase = createClientBrowser()
-    
-    // Generate new token
-    const newToken = Array.from(crypto.getRandomValues(new Uint8Array(32)))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('')
-
-    const { error } = await supabase
-      .from('lead_sources')
-      .update({ webhook_token: newToken })
-      .eq('id', source.id)
-
-    if (!error) {
-      await loadData()
+    // The server makes the new token (admins / owners only); the browser never writes lead sources.
+    const response = await fetch('/api/lead-sources', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: source.id, regenerate_token: true }),
+    })
+    if (!response.ok) {
+      const j = await response.json().catch(() => ({}))
+      toast.error(j.error || 'Could not make a new link. Please try again.')
+      return
     }
+    await loadData()
   }
 
   const copyWebhookUrl = (source: LeadSource) => {
@@ -632,33 +630,39 @@ export default function CampaignsPage() {
                       </div>
                     </div>
 
-                    {/* Webhook URL */}
-                    <div className="mt-4 p-3 bg-gray-50 rounded-lg">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-xs font-medium text-gray-700 uppercase mb-1">Webhook URL</p>
-                          <code className="text-sm text-gray-700 break-all">
-                            {typeof window !== 'undefined' && `${clientLinkBase()}/api/webhooks/leads?token=${source.webhook_token}`}
-                          </code>
-                        </div>
-                        <div className="flex items-center gap-2 ml-4">
-                          <button
-                            onClick={() => copyWebhookUrl(source)}
-                            className="px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
-                          >
-                            Copy
-                          </button>
-                          <button
-                            onClick={() => regenerateToken(source)}
-                            className="px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
-                          >
-                            Regenerate
-                          </button>
+                    {source.webhook_token ? (
+                      <>
+                      {/* Webhook URL */}
+                      <div className="mt-4 p-3 bg-gray-50 rounded-lg">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-medium text-gray-700 uppercase mb-1">Webhook URL</p>
+                            <code className="text-sm text-gray-700 break-all">
+                              {typeof window !== 'undefined' && `${clientLinkBase()}/api/webhooks/leads?token=${source.webhook_token}`}
+                            </code>
+                          </div>
+                          <div className="flex items-center gap-2 ml-4">
+                            <button
+                              onClick={() => copyWebhookUrl(source)}
+                              className="px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
+                            >
+                              Copy
+                            </button>
+                            <button
+                              onClick={() => regenerateToken(source)}
+                              className="px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
+                            >
+                              Regenerate
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <WebsiteFormBox source={source} services={readServiceOptions(source.service_options)} onChanged={() => void loadData()} />
+                      <WebsiteFormBox source={{ ...source, webhook_token: source.webhook_token }} services={readServiceOptions(source.service_options)} onChanged={() => void loadData()} />
+                      </>
+                    ) : (
+                      <p className="mt-4 text-sm text-gray-800">Only admins and owners can see this source&apos;s webhook link and website form.</p>
+                    )}
 
                     {/* Configuration summary */}
                     <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">

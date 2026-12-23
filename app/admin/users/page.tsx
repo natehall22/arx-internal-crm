@@ -100,6 +100,8 @@ export default function UsersPage() {
   const [createNoLogin, setCreateNoLogin] = useState(false)
   const [createCrewLead, setCreateCrewLead] = useState(false)
   const [canTurnOnLogin, setCanTurnOnLogin] = useState(false)
+  // The roles this person may give (server: lib/role-presets.ts table). null = not loaded yet (show none extra).
+  const [assignable, setAssignable] = useState<string[] | null>(null)
   // The person being edited has no CRM login: asked from the server (the auth marker answers even before the crm_login column exists).
   const [editNoLogin, setEditNoLogin] = useState(false)
   const editingIdRef = useRef<string | null>(null)
@@ -135,6 +137,7 @@ export default function UsersPage() {
       setCategories(data.categories || [])
       setCanLimitCategories(data.canLimitCategories === true)
       setCanTurnOnLogin(data.canTurnOnLogin === true)
+      setAssignable(Array.isArray(data.assignableRoles) ? data.assignableRoles : [])
     } catch (err) {
       setError('Failed to load data')
     }
@@ -284,7 +287,8 @@ export default function UsersPage() {
       return
     }
 
-    if (!createNoLogin && (!createPassword || createPassword.length < 6)) {
+    // Only an owner chooses a password (the same rule the route enforces); anyone else's new person is emailed an invite.
+    if (!createNoLogin && canTurnOnLogin && (!createPassword || createPassword.length < 6)) {
       setError('Password must be at least 6 characters')
       return
     }
@@ -298,7 +302,7 @@ export default function UsersPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: createEmail.trim(),
-          ...(createNoLogin ? { no_login: true } : { password: createPassword }),
+          ...(createNoLogin ? { no_login: true } : canTurnOnLogin ? { password: createPassword } : {}),
           full_name: createFullName.trim(),
           phone: createPhone.trim() || null,
           role: formRole,
@@ -323,6 +327,8 @@ export default function UsersPage() {
       setShowCreateModal(false)
       resetCreateForm()
       await loadData()
+      if (result.invited && result.inviteSent === false) toast.error('User created, but the invite email could not be sent. Use Send Reset for them.')
+      else if (result.invited) toast.success('User created. They were emailed a link to set their password.')
       if (result.moneyAccessRemoved) toast.error('User created without money access. Only the owner can give money access \u2014 ask them to finish this user.')
     } catch {
       setError('Failed to create user')
@@ -1036,7 +1042,10 @@ export default function UsersPage() {
                       </label>
                     </div>
 
-                    {!createNoLogin && <div className="md:col-span-2">
+                    {!createNoLogin && !canTurnOnLogin && <div className="md:col-span-2">
+                      <p className="text-sm text-gray-900">They get an email with a link to set their own password.</p>
+                    </div>}
+                    {!createNoLogin && canTurnOnLogin && <div className="md:col-span-2">
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Temporary Password *
                       </label>
@@ -1550,7 +1559,7 @@ export default function UsersPage() {
                     className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                     disabled={!!formCustomRoleId}
                   >
-                    {legacyRoleOptions.filter((role) => roleOffered(role, orgFeatures, formRole)).map((role) => (
+                    {legacyRoleOptions.filter((role) => roleOffered(role, orgFeatures, formRole) && (role === formRole || (assignable ?? []).includes(role))).map((role) => (
                       <option key={role} value={role}>
                         {getRoleDisplayName(role)}
                       </option>
