@@ -397,10 +397,29 @@ select.bg-slate-950:-webkit-autofill {
 /* A look with its own shapes (Pearl & Sage): its font, 19px cards, 21px hero, 10px buttons, 9px menu rows, a soft shadow. */
 @media screen {
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body { font-family: var(--theme-font); }
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(36, 44, 39, 0.05); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: var(--soft-shadow); }
+  /* The demo's card: a faint sage sheen over the panel inside a 1px line, one deep soft shadow. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) { --soft-sheen: linear-gradient(125deg, rgba(172, 189, 175, 0.08), transparent); --soft-shadow: inset 0 1px 0 rgba(212, 239, 223, 0.03), 0 14px 35px rgba(0, 0, 0, 0.07); }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) { --soft-sheen: linear-gradient(128deg, rgba(162, 199, 188, 0.03), transparent 50%); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain, .look-stat-accent),
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-stat-accent, .animate-pulse, .border-dashed, .absolute, .fixed, .sticky, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { background: var(--soft-sheen) padding-box, linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-frame) border-box; box-shadow: var(--soft-shadow); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-header:not(.look-header-flat) { border-radius: 21px; }
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: 0 4px 18px rgba(214, 175, 111, 0.15); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 18px rgba(214, 175, 111, 0.15); }
+  /* One primary fill: the solid brand (olive) fills wear the look's gold gradient with its dark on-accent text and icons. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white),
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .peer:checked ~ .peer-checked\:bg-brand-700 { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white):is(button, a):hover { filter: brightness(0.95); }
+  /* Olive outlines take the gold too. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.border-brand-700, .border-brand-800) { border-color: var(--theme-nav-bar); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .ring-brand-700 { --tw-ring-color: var(--theme-nav-bar); }
+  /* A finished job stage is a quiet green note, not a button. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-testid="job-progress"] li.bg-brand-700.border-brand-700 { border-color: transparent; background: rgb(var(--p-b-green-100)); color: rgb(var(--p-t-green-800)); }
+  /* Dark: a near-black button would vanish into the panel; give it the inset surface and a line. The margin bar's track and goal mark go dark. */
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(a, button).bg-gray-900 { background-color: #202b2e; box-shadow: inset 0 0 0 1px #5c716d; }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-track { background: var(--theme-track-from); }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-target { background: var(--theme-heading); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
@@ -451,7 +470,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
    company look where it sets them; each surface that stays light states its own dark text, so dark mode cannot turn it light. */
 :root { --home-sage: #5f7d67; --home-gold: #d4ad6d; }
 .home-card { border-radius: 16px; border: 1px solid var(--theme-edge, #e3e1db); background: var(--theme-card, #ffffff); color-scheme: light; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.07), 0 8px 24px rgba(95, 125, 103, 0.08); }
-:root[data-look-shape="soft"] body .look-stat.look-plain.home-card { border-radius: 16px; }
+
 .home-card-link:hover { filter: brightness(0.97); }
 .home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
 [data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
@@ -459,6 +478,8 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 [data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
 /* A logo saved on a white box sits flat on the pale band; dark mode gives it a white plate so dark ink still reads. */
 .home-logo { mix-blend-mode: multiply; }
+/* The soft look's home cards are the same card as everywhere else in it. */
+:root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body .home-card:not(.home-band) { border-radius: 19px; background: var(--soft-sheen), var(--theme-card); box-shadow: var(--soft-shadow); }
 html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff; border-radius: 8px; padding: 4px; }
 /* Phone: a shorter Today band, Quick create beside the summary line. */
 @media (max-width: 639px) {
