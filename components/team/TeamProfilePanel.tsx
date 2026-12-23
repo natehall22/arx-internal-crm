@@ -10,7 +10,7 @@ import { TEAM_TONE } from '@/components/team/TeamList'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/field'
-import { SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
+import { PanelCard, SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import { KIND_ONE, type DirectoryEntry } from '@/lib/directory'
@@ -19,21 +19,16 @@ import type { createPanelGuard } from '@/lib/side-panel'
 import type { TeamProfile } from '@/lib/team-profile'
 import { twoStepResetConfirm } from '@/lib/two-step-reset-confirm'
 
-const LINK = 'inline-flex min-h-[48px] items-center justify-center rounded-ui border border-gray-300 bg-white px-4 text-base font-semibold text-[#2c2c2a]'
-const ROW = 'flex min-h-tap items-center justify-between gap-3 border-t border-surface-line py-2'
+const LINK = 'inline-flex min-h-[48px] items-center justify-center rounded-xl border border-theme-edge px-4 text-base font-semibold text-ink'
+const ROW = 'flex min-h-tap items-center justify-between gap-3 border-t border-surface-line py-2 first:border-t-0'
 const ACTION = 'min-h-[48px] w-full text-base'
 const SHOWN_DEALS = 5
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col">
-      <h2 className="pb-1 text-ui-lg font-bold text-ink">{title}</h2>
-      {children}
-    </section>
-  )
+  return <PanelCard title={title}>{children}</PanelCard>
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="border-t border-surface-line py-2 text-ui-base text-gray-700">{children}</p>
+const Empty = ({ children }: { children: ReactNode }) => <p className="py-1 text-ui-base text-ink-muted">{children}</p>
 
 const digitsOnly = (v: string) => v.replace(/\D/g, '')
 
@@ -64,8 +59,8 @@ export function MyPhone({ phone, onSaved }: { phone: string; onSaved: () => void
   }
   return (
     <Section title="My details">
-      <div className="flex flex-col gap-2 border-t border-surface-line pt-2">
-        <label className="flex flex-col gap-1 text-ui-base font-semibold text-ink">
+      <div className="flex flex-col gap-2">
+        <label className="field-label flex flex-col gap-1 text-ui-sm">
           My phone
           <Input type="tel" inputMode="tel" autoComplete="tel" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
@@ -91,14 +86,14 @@ function ContactRows({ phone, email }: { phone: string | null; email: string | n
   const tel = dialHref(phone)
   const mail = mailtoHref(email)
   const [local, domain] = (email ?? '').split('@')
-  const row = 'flex min-h-[56px] flex-col justify-center border-t border-surface-line py-2'
-  const label = 'text-ui-sm text-gray-700'
+  const row = 'look-plain panel-tile flex min-h-[56px] flex-col justify-center'
+  const label = 'text-ui-sm text-ink-muted'
   const value = 'text-ui-lg font-semibold text-ink [overflow-wrap:anywhere]'
   if (!phone && !email) return <Empty>No phone or email saved</Empty>
   const phoneBody = phone ? <><span className={label}>Phone</span><span className={value}>{formatPhoneDashed(phone)}</span></> : null
   const emailBody = email ? <><span className={label}>Email</span><span className={value}>{local}{domain ? <><wbr />@{domain}</> : null}</span></> : null
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-3">
       {phoneBody ? tel ? <a href={tel} className={row}>{phoneBody}</a> : <div className={row}>{phoneBody}</div> : null}
       {emailBody ? mail ? <a href={mail} className={row}>{emailBody}</a> : <div className={row}>{emailBody}</div> : null}
     </div>
@@ -152,7 +147,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
 
       {data.presence ? (
         <Section title="Now">
-          <p className={cn('border-t border-surface-line py-2 text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
+          <p className={cn('text-ui-base font-semibold', data.presence.tone === 'muted' ? 'text-gray-700' : TEAM_TONE[data.presence.tone])}>{data.presence.text}</p>
         </Section>
       ) : null}
 
@@ -193,7 +188,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
           {data.numbers ? (
             <dl className="grid grid-cols-3 gap-2 text-center">
               {([['Doors', data.numbers.doors], ['Sits', data.numbers.sits], ['Sales', data.numbers.sales]] as const).map(([label, n]) => (
-                <div key={label} className="rounded-ui border border-surface-line p-2">
+                <div key={label} className="look-plain panel-tile">
                   <dt className="text-ui-sm text-gray-700">{label}</dt>
                   <dd className="text-ui-xl font-bold text-ink">{n}</dd>
                 </div>

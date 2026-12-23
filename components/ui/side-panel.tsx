@@ -9,6 +9,7 @@ import Link from 'next/link'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useSearchParams } from 'next/navigation'
 
+import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { createPanelGuard, panelUrl, parsePanelState, type PanelGuard, type PanelState } from '@/lib/side-panel'
@@ -17,6 +18,7 @@ const askDiscard = () =>
   confirmDialog({ title: 'Discard unsaved changes?', description: 'What you typed here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true })
 
 const GuardContext = React.createContext<PanelGuard | null>(null)
+const CloseContext = React.createContext<(() => void) | null>(null)
 
 /** A form inside a panel reports unsaved changes with this. Outside a panel it does nothing. */
 export function useSidePanelDirty(dirty: boolean) {
@@ -202,7 +204,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
 
   const active = tabs?.find((t) => t.value === tab)?.value ?? tabs?.[0]?.value
   const closeButton = (
-    <button type="button" aria-label="Close" onClick={() => void requestClose()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-theme-edge text-ink">
+    <button type="button" aria-label="Close" onClick={() => void requestClose()} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-theme-edge text-ink">
       <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
       </svg>
@@ -215,10 +217,10 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
       {closeButton}
     </div>
   ) : (
-    <div className="shrink-0 px-4 pt-3 sm:px-6 sm:pt-5">
-      {breadcrumb ? <div className="text-ui-sm text-ink">{breadcrumb}</div> : null}
+    <div className="shrink-0 px-4 pt-3 sm:px-6 sm:pt-6">
+      {breadcrumb ? <div className="text-ui-sm text-ink-muted">{breadcrumb}</div> : null}
       <div className="flex items-start gap-2">
-        <DialogPrimitive.Title className="min-w-0 flex-1 break-words text-xl font-bold text-theme-heading">{title}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className="min-w-0 flex-1 break-words text-2xl font-bold tracking-tight text-theme-heading">{title}</DialogPrimitive.Title>
         {closeButton}
       </div>
       <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>
@@ -233,7 +235,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
                 e.preventDefault()
                 void guard.confirmLeave(askDiscard).then((ok) => { if (ok) window.location.assign(fullPageHref) })
               }}
-              className="ml-auto inline-flex min-h-tap items-center rounded-ui border border-theme-edge px-3 text-ui-sm font-semibold text-ink"
+              className="ml-auto inline-flex min-h-tap items-center rounded-xl border border-theme-edge px-3 text-ui-sm font-semibold text-ink"
             >
               Open full page
             </Link>
@@ -242,7 +244,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
       ) : null}
     </div>
   )
-  const body = 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:px-6'
+  const body = 'side-panel-body flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-5 sm:px-6'
 
   return (
     <DialogPrimitive.Root open={open} modal={false}>
@@ -273,6 +275,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
           }}
         >
           <GuardContext.Provider value={guard}>
+          <CloseContext.Provider value={() => void requestClose()}>
             {header}
             {tabs?.length ? (
               <Tabs key={recordKey} value={active} onValueChange={(v) => onTabChange?.(v)} className="flex min-h-0 flex-1 flex-col">
@@ -290,6 +293,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
             ) : (
               <div className={floatingClose ? body : `${body} mt-3 border-t border-theme-edge`}>{children}</div>
             )}
+          </CloseContext.Provider>
           </GuardContext.Provider>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -297,12 +301,50 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
   )
 }
 
-/** One fact in a panel's Overview. */
-export function PanelFact({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * One fact in a panel's Overview. `empty` = nothing there yet: dashed and quiet. `action` = the way to fill it: the whole tile is
+ * the link. Pass `action` only to someone who may do it.
+ */
+export function PanelFact({ label, children, empty, action }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string } }) {
+  const box = `look-plain panel-tile min-w-0 text-ink ${empty ? 'border-dashed' : ''}`
+  const body = (
+    <>
+      <div className="text-ui-sm text-ink-muted">{label}</div>
+      {children ? <div className={`mt-1 break-words ${empty ? 'text-ink-muted' : 'font-semibold'}`}>{children}</div> : null}
+    </>
+  )
+  if (!action) return <div className={box}>{body}</div>
   return (
-    <div className="look-plain min-w-0 rounded-ui border border-theme-edge bg-theme-page p-3 text-ink">
-      <div className="text-ui-sm">{label}</div>
-      <div className="break-words font-semibold">{children}</div>
+    <Link href={action.href} className={`${box} flex min-h-tap flex-col`}>
+      {body}
+      <span className="mt-1 font-semibold text-theme-heading underline underline-offset-4">{action.label}</span>
+    </Link>
+  )
+}
+
+/** A titled white card in a panel (scope of work, payments, a list). */
+export function PanelCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={title} className="look-plain panel-card flex min-w-0 flex-col gap-2 text-ink">
+      <h3 className="text-ui-lg font-semibold">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+/**
+ * A panel's buttons: a bar that stays at the bottom of the panel while its form is scrolled. Primary last. `cancel`: true closes the
+ * panel (asking first when something is unsaved); a function runs instead.
+ */
+export function PanelActions({ children, cancel }: { children?: React.ReactNode; cancel?: boolean | (() => void) }) {
+  const close = React.useContext(CloseContext)
+  const onCancel = typeof cancel === 'function' ? cancel : cancel ? close : null
+  return (
+    <div className="panel-actions">
+      {onCancel ? (
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+      ) : null}
+      {children}
     </div>
   )
 }

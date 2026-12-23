@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { PageHeader } from '@/components/ui/page-header'
-import { PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
+import { PanelActions, PanelFact, SidePanel, openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { toast } from '@/components/ui/toast'
 import { ASSET_KIND_LABELS, ASSET_KINDS, FLEET_STATUS_META, LOG_KIND_LABELS, LOG_KINDS, kindFields, meterOf, swapCandidate, type AssetKind, type LogKind } from '@/lib/equipment'
@@ -243,6 +243,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
         <EquipmentForm
           data={data}
           submitLabel="Add"
+          onCancel={panel.close}
           onSubmit={async (body) => {
             const ok = await send('/api/equipment', 'POST', body)
             if (!ok) return
@@ -339,9 +340,11 @@ function AddSeveral({ onDone }: { onDone: () => Promise<void> }) {
       <Field label="One per line" hint="Name, then the kind if you like: “Truck 3, vehicle”. The kind is guessed from the name; change it after.">
         {(p) => <Textarea {...p} rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Truck 3, vehicle\nTrailer B\nMower 2\nPressure washer 03\nLadder 28 ft'} />}
       </Field>
-      <Button type="submit" loading={busy} disabled={!text.trim()}>
-        Add them
-      </Button>
+      <PanelActions cancel>
+        <Button type="submit" loading={busy} disabled={!text.trim()}>
+          Add them
+        </Button>
+      </PanelActions>
     </form>
   )
 }
@@ -510,6 +513,7 @@ function EquipmentDetail({ row, data, onChanged, onRetired }: { row: EquipmentRo
             data={data}
             row={row}
             submitLabel="Save changes"
+            onCancel={() => setMode(null)}
             onSubmit={async (body) => {
               const ok = await send(url, 'PATCH', { action: 'update', ...body })
               if (ok) {
@@ -626,9 +630,11 @@ function LogForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promise<v
           ))}
         </fieldset>
       ) : null}
-      <Button type="submit" loading={saving}>
-        Save
-      </Button>
+      <PanelActions>
+        <Button type="submit" loading={saving}>
+          Save
+        </Button>
+      </PanelActions>
     </form>
   )
 }
@@ -669,9 +675,11 @@ function ProblemForm({ row, onSaved }: { row: EquipmentRow; onSaved: () => Promi
           No
         </Button>
       </div>
-      <Button type="submit" loading={saving} disabled={canUse === null}>
-        Send
-      </Button>
+      <PanelActions>
+        <Button type="submit" loading={saving} disabled={canUse === null}>
+          Send
+        </Button>
+      </PanelActions>
     </form>
   )
 }
@@ -691,7 +699,7 @@ async function uploadProblemPhoto(equipmentId: string, problemId: string, file: 
   }
 }
 
-function EquipmentForm({ data, row, submitLabel, onSubmit }: { data: EquipmentData; row?: EquipmentRow; submitLabel: string; onSubmit: (body: Record<string, unknown>) => Promise<void> }) {
+function EquipmentForm({ data, row, submitLabel, onSubmit, onCancel }: { data: EquipmentData; row?: EquipmentRow; submitLabel: string; onSubmit: (body: Record<string, unknown>) => Promise<void>; onCancel?: () => void }) {
   const [name, setName] = React.useState(row?.name ?? '')
   const [assetKind, setAssetKind] = React.useState<AssetKind | ''>(row?.assetKind ?? '')
   const [kind, setKind] = React.useState(row?.kind ?? '')
@@ -816,9 +824,11 @@ function EquipmentForm({ data, row, submitLabel, onSubmit }: { data: EquipmentDa
       </Field>
       {!data.fleet || assetKind !== 'vehicle' ? <Field label="Serial number (optional)">{(p) => <Input {...p} value={serial} onChange={(e) => setSerial(e.target.value)} maxLength={120} />}</Field> : null}
       <Field label="Notes (optional)">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />}</Field>
-      <Button type="submit" loading={saving} disabled={!name.trim()}>
-        {submitLabel}
-      </Button>
+      <PanelActions cancel={onCancel}>
+        <Button type="submit" loading={saving} disabled={!name.trim()}>
+          {submitLabel}
+        </Button>
+      </PanelActions>
     </form>
   )
 }

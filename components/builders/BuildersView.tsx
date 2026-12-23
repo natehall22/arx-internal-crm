@@ -159,7 +159,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-const rowClass = 'look-plain flex min-h-tap w-full items-center gap-3 rounded-ui border border-theme-edge bg-theme-page px-3 py-2 text-left text-ink'
+const rowClass = 'look-plain panel-tile flex min-h-tap w-full items-center gap-3 text-left text-ink'
 
 function DrillRow({ name, detail, chip, onOpen, href }: { name: string; detail: string; chip: React.ReactNode; onOpen?: () => void; href?: string | null }) {
   const body = (
@@ -271,7 +271,7 @@ function BuilderLevel({ p, onDev, onLot }: { p: BuilderPanel; onDev: (key: strin
         {p.contacts.length === 0 ? <p className="text-ink">No contact on file.</p> : (
           <ul className="flex flex-col gap-2" data-testid="builder-contacts">
             {p.contacts.map((c, i) => (
-              <li key={`${c.name}-${i}`} className="look-plain rounded-ui border border-theme-edge bg-theme-page px-3 py-2 text-ink">
+              <li key={`${c.name}-${i}`} className="look-plain panel-tile text-ink">
                 <span className="block font-semibold">{c.name}{c.role ? ` · ${c.role}` : ''}{c.development ? ` (${c.development})` : ''}</span>
                 {c.phone ? <PhoneLink value={c.phone} className="inline-flex min-h-tap items-center text-brand-800 underline" /> : null}
                 {c.email ? <a href={`mailto:${c.email}`} className="ml-3 inline-flex min-h-tap items-center break-all text-brand-800 underline">{c.email}</a> : null}
@@ -285,7 +285,7 @@ function BuilderLevel({ p, onDev, onLot }: { p: BuilderPanel; onDev: (key: strin
         {p.notes === null ? <p className="text-ink">Notes show once the builder has a deal you can open.</p> : p.notes.length === 0 ? <p className="text-ink">No notes yet.</p> : (
           <ul className="flex flex-col gap-2">
             {p.notes.map((n) => (
-              <li key={n.id} className="look-plain rounded-ui border border-theme-edge bg-theme-page px-3 py-2 text-ink">
+              <li key={n.id} className="look-plain panel-tile text-ink">
                 <span className="block text-ui-sm font-semibold">{n.author} · {n.at}</span>
                 <span className="block whitespace-pre-wrap break-words">{n.body}</span>
               </li>

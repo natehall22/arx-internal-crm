@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { PanelFact, SidePanel } from '@/components/ui/side-panel'
+import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
@@ -1253,11 +1253,11 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
             <PanelFact label="Status">{card.status}</PanelFact>
             <PanelFact label="Visit">{card.workOrderNumber ?? 'Visit'}</PanelFact>
           </div>
-          {edit}
           {card.emergency ? <EmergencyBadge className="self-start" /> : null}
           <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
-          <PanelFact label="Address">{card.address || 'No address'}</PanelFact>
+          <PanelFact label="Address" empty={!card.address}>{card.address || 'No address'}</PanelFact>
+          {edit ? <PanelActions>{edit}</PanelActions> : null}
         </div>
       ) : (
         <p>This visit isn&apos;t on the screen.</p>

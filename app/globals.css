@@ -433,6 +433,20 @@ select.bg-slate-950:-webkit-autofill {
 @media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
 @media (min-width: 1280px) { html[data-side-panel] body { padding-right: 520px; } }
 [data-look="themed"] .side-panel [role="tab"][data-state="active"] { border-bottom-color: var(--theme-accent); color: var(--theme-heading); }
+/* The panel's one look, for every panel: soft tiles, white cards, roomy fields with an accent focus ring, a bottom button bar.
+   Colors are the company look with the plain look as fallback; dark mode sets the same variables. */
+.panel-tile { border: 1px solid var(--theme-edge, #e3e1db); border-radius: 14px; background: var(--theme-page, rgb(var(--p-b-surface-subtle, 246 245 242))); padding: 14px 16px; }
+.panel-card { border: 1px solid var(--theme-edge, #e3e1db); border-radius: 16px; background: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); padding: 18px; }
+.side-panel .field-label { font-weight: 500; color: rgb(var(--p-t-ink-muted, 85 84 79)); }
+.side-panel :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea) { min-height: 48px; border: 1px solid var(--theme-edge, #d6d3cb); border-radius: 12px; padding: 10px 14px; font-size: 16px; color: rgb(var(--p-t-ink, 44 44 42)); background-color: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); }
+.side-panel select:not(:disabled) { background-color: var(--theme-page, rgb(var(--p-b-surface-subtle, 246 245 242))); }
+.side-panel :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus { outline: none; border-color: var(--theme-accent, #857a20); box-shadow: 0 0 0 2px var(--theme-accent, #857a20); }
+.side-panel :is(input, select, textarea):disabled { background-color: rgb(var(--p-b-gray-200, 229 231 235)); }
+.side-panel :is(.look-btn-primary, .look-btn-secondary) { min-height: 48px; border-radius: 12px; padding-left: 20px; padding-right: 20px; }
+/* Sticks to the bottom of the scrolling body (-20px = the body's bottom padding). */
+.panel-actions { position: sticky; bottom: -20px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 4px -16px 0; padding: 12px 16px; border-top: 1px solid var(--theme-edge, #e3e1db); background: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); }
+@media (min-width: 640px) { .panel-actions { margin-left: -24px; margin-right: -24px; padding-left: 24px; padding-right: 24px; } }
+@media (max-width: 639px) { .panel-actions > * { flex: 1 1 0; } }
 
 /* Schedule boards (components/schedule/schedule-kit.tsx): Week, Month and Day share these. Colors are theme utilities on the
    element; only shape, depth and motion live here. Dark mode lifts cards with a light top edge instead of a darker shadow. */

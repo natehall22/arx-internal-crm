@@ -5,7 +5,7 @@ import PhoneLink from '@/components/PhoneLink'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { getInspectionOutcomeDisplay, type OpportunityListRow } from '@/components/opportunities/opportunity-list-shared'
 import { StatusPill } from '@/components/ui/badge'
-import { PanelFact, SidePanel } from '@/components/ui/side-panel'
+import { PanelCard, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { formatDate } from '@/lib/format'
 import type { InspectionOutcomeConfigRow } from '@/lib/inspection-outcomes'
 import type { PanelGuard } from '@/lib/side-panel'
@@ -35,14 +35,18 @@ export default function DealPanel({ dealId, deal, loading, tab, onTabChange, onC
           content: (
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3">
-                <PanelFact label="Assigned">{deal.users?.full_name || 'Unassigned'}</PanelFact>
+                <PanelFact label="Assigned" empty={!deal.users?.full_name}>{deal.users?.full_name || 'Unassigned'}</PanelFact>
                 <PanelFact label="Created">{deal.created_at ? formatDate(deal.created_at) : '—'}</PanelFact>
-                <PanelFact label="Phone"><PhoneLink value={phone} empty="No phone" className="inline-flex min-h-tap items-center underline" /></PanelFact>
+                <PanelFact label="Phone" empty={!phone}><PhoneLink value={phone} empty="No phone" className="inline-flex min-h-tap items-center underline" /></PanelFact>
                 {typeLabel ? <PanelFact label="Type"><span className="capitalize">{typeLabel}</span></PanelFact> : null}
-                <PanelFact label={`${inspectionWord} result`}>{outcome?.label ?? `No ${inspectionWord.toLowerCase()} yet`}</PanelFact>
+                <PanelFact label={`${inspectionWord} result`} empty={!outcome}>{outcome?.label ?? `No ${inspectionWord.toLowerCase()} yet`}</PanelFact>
               </div>
-              <PanelFact label="Address">{deal.address_text || 'No address'}</PanelFact>
-              {deal.inspection_notes ? <p className="whitespace-pre-wrap break-words"><span className="font-semibold">{inspectionWord} notes:</span> {deal.inspection_notes}</p> : null}
+              <PanelFact label="Address" empty={!deal.address_text}>{deal.address_text || 'No address'}</PanelFact>
+              {deal.inspection_notes ? (
+                <PanelCard title={`${inspectionWord} notes`}>
+                  <p className="whitespace-pre-wrap break-words">{deal.inspection_notes}</p>
+                </PanelCard>
+              ) : null}
             </div>
           ),
         },
