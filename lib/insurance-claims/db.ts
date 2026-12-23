@@ -464,7 +464,9 @@ export async function createStageInvoice(
     linkId = ex.id
   }
   try {
-    const invoice = await createCustomAmountInvoice(admin, jobId, userId, amountCents, claimInvoiceLine(kind, job.claim_number))
+    // The claim card keeps its OWN running-total guard above (contract + approved supplements, confirmOver): a supplement
+    // legitimately bills past the signed amount, so the Create-invoice cover check does not apply here.
+    const invoice = await createCustomAmountInvoice(admin, jobId, userId, amountCents, claimInvoiceLine(kind, job.claim_number), { noContractCap: true })
     const link = await db.from('job_claim_invoices').update({ invoice_id: invoice.id }).eq('id', linkId as string).is('invoice_id', null).select('id')
     if (link.error || !link.data || link.data.length === 0) {
       // The invoice exists but the step could not be tied to it: take the unused draft back so a retry cannot bill the step twice.

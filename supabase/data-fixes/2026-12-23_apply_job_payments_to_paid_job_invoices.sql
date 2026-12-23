@@ -2,7 +2,7 @@
 -- NOTHING runs on its own. Running this file only (re)creates the backup table and functions. To use it:
 --   1. Look:  SELECT * FROM release_backups.paid_job_invoice_apply('<org id>', 'preview');
 --   2. Apply: SELECT * FROM release_backups.paid_job_invoice_apply('<org id>', 'apply');
---   3. Undo:  SELECT * FROM release_backups.undo_paid_job_invoice_apply();          -- or pass the run id
+--   3. Undo:  SELECT * FROM release_backups.undo_paid_job_invoice_apply('<run id from step 2>');   -- safe to run again
 --
 -- Why: before 2026-12-23 a payment added on the job page was never applied to an invoice, so 13 ARX invoices on paid jobs
 -- (read-only 2026-12-23: 26-0010, 0011, 0012, 0016, 0018, 0037, 0043, 0044, 0047, 0051; $171,650.62) still read
@@ -18,7 +18,12 @@
 --
 -- What it does NOT do: void anything. A job invoiced past its contract (two full invoices, or a deposit plus a full
 -- invoice) keeps whatever its payments cannot cover open, and the preview lists it as 'left open — billed past the
--- contract' so the owner decides what to void (26-0010, 26-0012, 26-0016, 26-0044, 26-0051 on 2026-12-23).
+-- contract' so the owner decides what to void.
+--
+-- ARX preview (2026-12-23, read-only rows copied to a local database): 13 open invoices on paid jobs. 7 become paid
+-- (INV-26-26-0010-003, 0011-002, 0018-001, 0037-001, 0043-001, 0047-001, 0051-001); 6 stay open, billed past the
+-- contract (0010-004 $2,593.00, 0012-001 $5,837.76, 0016-004 $12,112.56, 0016-006 $24,225.11, 0044-001 $1,764.11,
+-- 0051-003 $5,145.60).
 --
 -- Backup: one row per application written (previous status and net applied of the invoice, cents and the application id).
 -- Undo deletes an application only while it still holds exactly the cents this run wrote, and restores an invoice's
@@ -177,7 +182,9 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION release_backups.undo_paid_job_invoice_apply(p_run uuid DEFAULT NULL)
+-- One run at a time, by its id (step 2 returns it). A second call for the same run changes nothing.
+DROP FUNCTION IF EXISTS release_backups.undo_paid_job_invoice_apply(uuid);
+CREATE OR REPLACE FUNCTION release_backups.undo_paid_job_invoice_apply(p_run uuid)
 RETURNS TABLE (applications_removed bigint, applications_left bigint, statuses_restored bigint, statuses_left bigint)
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -186,11 +193,14 @@ DECLARE
   v_removed bigint := 0; v_kept bigint := 0; v_restored bigint := 0; v_status_kept bigint := 0;
   r record; v_n integer; inv record;
 BEGIN
+  IF p_run IS NULL THEN
+    RAISE EXCEPTION 'pass the run id to undo (runs: %)', (SELECT string_agg(DISTINCT run_id::text, ', ') FROM release_backups.paid_job_invoice_apply_rows WHERE undone_at IS NULL);
+  END IF;
   CREATE TEMP TABLE IF NOT EXISTS pg_temp.undo_targets (run_id uuid, seq integer, invoice_id uuid) ON COMMIT DROP;
   DELETE FROM pg_temp.undo_targets;
   INSERT INTO pg_temp.undo_targets
     SELECT b.run_id, b.seq, b.invoice_id FROM release_backups.paid_job_invoice_apply_rows b
-     WHERE b.undone_at IS NULL AND (p_run IS NULL OR b.run_id = p_run);
+     WHERE b.undone_at IS NULL AND b.run_id = p_run;
 
   FOR r IN SELECT b.* FROM release_backups.paid_job_invoice_apply_rows b JOIN pg_temp.undo_targets t ON t.run_id = b.run_id AND t.seq = b.seq LOOP
     DELETE FROM invoice_payments ip WHERE ip.id = r.application_id AND ip.invoice_id = r.invoice_id
@@ -223,3 +233,4 @@ $$;
 REVOKE ALL ON FUNCTION release_backups.paid_job_invoice_apply_plan(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION release_backups.paid_job_invoice_apply(uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION release_backups.undo_paid_job_invoice_apply(uuid) FROM PUBLIC;
+

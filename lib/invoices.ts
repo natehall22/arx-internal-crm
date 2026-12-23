@@ -212,8 +212,10 @@ type CheckedInvoiceInput = {
   createdBy: string
   /** Refuse when the job's live invoices already cover its contract (off only for a time & materials job / sample data). */
   checkCover: boolean
-  /** Refuse when this amount would take the job's invoices past its contract (custom amounts on a non-insurance job). */
+  /** Refuse when this amount would take the job's invoices past its contract (custom amounts on a non-insurance job, deposits). */
   capTotal: boolean
+  /** A full-contract / final invoice: bill only what the contract has left (sale amount − already invoiced), never more. */
+  fillRemaining?: boolean
 } & InvoiceCreateOptions
 
 /**
@@ -243,6 +245,7 @@ async function createCheckedJobInvoice(supabase: SupabaseClient, jobId: string, 
     p_bill_again_reason: reason,
     p_check_cover: input.checkCover,
     p_cap_total: input.capTotal,
+    p_fill_remaining: input.fillRemaining === true,
   })
   if (!error) {
     const r = data as { invoice?: JobInvoice; duplicate?: boolean } | null
@@ -261,10 +264,17 @@ async function createCheckedJobInvoice(supabase: SupabaseClient, jobId: string, 
   // Before migration 202612230010: the same rules, checked here (not under a lock), no request key, no stored reason.
   const saleCents = Math.round(Number((job as { sale_amount?: number | null }).sale_amount || 0) * 100)
   if (input.kind === 'deposit' && (await hasActiveDepositInvoice(supabase, jobId))) throw coverRefusal('deposit_exists', null, null)
-  if (!reason && saleCents > 0 && (input.checkCover || input.capTotal)) {
+  let amountCents = input.amountCents
+  let description = input.description
+  if (!reason && saleCents > 0 && (input.checkCover || input.capTotal || input.fillRemaining)) {
     const covered = await coveredContractCents(supabase, jobId)
     if (input.checkCover && covered >= saleCents - PAID_IN_FULL_TOLERANCE_CENTS) throw coverRefusal('already_invoiced', covered, saleCents)
-    if (input.capTotal && covered + input.amountCents > saleCents) throw coverRefusal('over_contract', covered, saleCents)
+    if (input.fillRemaining && saleCents - covered < amountCents) {
+      amountCents = saleCents - covered
+      if (amountCents <= PAID_IN_FULL_TOLERANCE_CENTS) throw coverRefusal('already_invoiced', covered, saleCents)
+      description = `${description.slice(0, 440)} (balance after earlier invoices)`
+    }
+    if (input.capTotal && covered + amountCents > saleCents) throw coverRefusal('over_contract', covered, saleCents)
   }
   const { data: invoice, error: invoiceError } = await supabase
     .from('job_invoices')
@@ -273,8 +283,8 @@ async function createCheckedJobInvoice(supabase: SupabaseClient, jobId: string, 
       created_by: input.createdBy,
       status: 'draft',
       invoice_kind: input.kind,
-      subtotal_cents: input.amountCents,
-      total_cents: input.amountCents,
+      subtotal_cents: amountCents,
+      total_cents: amountCents,
       public_note: input.publicNote ?? null,
       issued_at: input.issuedAt ?? null,
     })
@@ -283,10 +293,10 @@ async function createCheckedJobInvoice(supabase: SupabaseClient, jobId: string, 
   if (invoiceError || !invoice) throw new Error(`Failed to create invoice: ${invoiceError?.message || 'Unknown error'}`)
   const { error: itemError } = await supabase.from('job_invoice_items').insert({
     invoice_id: invoice.id,
-    description: input.description,
+    description,
     qty: 1,
-    unit_price_cents: input.amountCents,
-    line_total_cents: input.amountCents,
+    unit_price_cents: amountCents,
+    line_total_cents: amountCents,
     sort_order: 0,
   })
   if (itemError) {
@@ -295,7 +305,7 @@ async function createCheckedJobInvoice(supabase: SupabaseClient, jobId: string, 
     await supabase.from('job_invoices').delete().eq('id', invoice.id).eq('status', 'draft')
     throw new Error(`Failed to add line item: ${itemError.message}`)
   }
-  if (reason) await recordJobChanges(supabase, orgId, jobId, input.createdBy, 'billing', [{ field: 'billed_again', label: 'Billed again', old: null, new: `${invoice.invoice_number} for ${formatCurrency(input.amountCents)}` }], reason)
+  if (reason) await recordJobChanges(supabase, orgId, jobId, input.createdBy, 'billing', [{ field: 'billed_again', label: 'Billed again', old: null, new: `${invoice.invoice_number} for ${formatCurrency(amountCents)}` }], reason)
   return { invoice: invoice as JobInvoice, duplicate: false }
 }
 
@@ -340,6 +350,8 @@ export async function createInvoiceForJob(
         createdBy,
         checkCover: true,
         capTotal: false,
+        // Only what the contract has left: a deposit invoice or a change order since never leads to deposit + 100%.
+        fillRemaining: true,
         ...opts,
       })
       // Tax snapshot fields (contract lines are untaxed, so the total is unchanged). A repeat returns the first as it is.
@@ -496,10 +508,10 @@ export async function createDepositInvoiceV2(
     amountCents: invoiceAmountCents,
     description: `Deposit (${depositPercent}%)`,
     publicNote: 'Remaining balance due at installation.',
-    issuedAt: new Date().toISOString().split('T')[0],
+    issuedAt: (await issueDatesFor(supabase, { job_id: jobId, invoice_kind: 'deposit' })).issuedAt, // the company's calendar day (fix/date-off-by-one), never the UTC day
     createdBy,
     checkCover: true,
-    capTotal: false,
+    capTotal: true,
     ...opts,
   })
   // A repeat of the same request returned the first invoice: its payments are already on it.
@@ -586,6 +598,8 @@ export async function createFinalInvoice(
     createdBy,
     checkCover: true,
     capTotal: false,
+    // sale − applied deposit can be more than is left when a deposit invoice is not fully paid: bill only what is left.
+    fillRemaining: true,
     ...opts,
   })
   return invoice
@@ -966,7 +980,8 @@ export async function applyPaymentToInvoice(
  * H4, 2026-12-23). Before this, job page payments were never applied, so the invoices stayed "sent" on a paid job, were
  * left open in QuickBooks and could be dunned. Each piece goes through the ONE locked apply (`applyPaymentToInvoice` →
  * SQL `apply_job_invoice_payment`: never more than the payment has left nor the invoice's own balance; status follows;
- * the application row with `created_by` is the audit). Money in only, never a pending (not yet funded) payment; what
+ * the application row with `created_by` is the audit; SQL `apply_job_payment_to_open_invoices` locks the payment and the
+ * invoices, so it is safe to run again — the duplicate path of recordJobPayment runs it too). Money in only, never a pending (not yet funded) payment; what
  * no open invoice can take stays on the job (THE balance rule, lib/invoice-balance.ts, still counts it). Never throws:
  * the payment is already saved, and a failed apply leaves it shown as available on the invoice.
  */
@@ -978,6 +993,14 @@ export async function applyJobPaymentToOpenInvoices(
   createdBy: string | null
 ): Promise<number> {
   if (!(payment.amount_cents > 0) || payment.funding_status === 'pending') return 0
+  // THE apply (migration 202612230010): payment row + the job's open invoices locked, so a retry finishes what is left and
+  // two payments at once each see what the other applied. Before that migration: the same steps here, unlocked.
+  const { data: rpcApplied, error: rpcError } = await supabase.rpc('apply_job_payment_to_open_invoices', { p_org: orgId, p_job: jobId, p_payment: payment.id, p_created_by: createdBy })
+  if (!rpcError) return Number(rpcApplied) || 0
+  if (!isMissingFunction(rpcError)) {
+    console.error('applyJobPaymentToOpenInvoices failed', jobId, rpcError.message)
+    return 0
+  }
   try {
     const { data: invoices, error } = await orgDb(supabase, orgId)
       .from('job_invoices')

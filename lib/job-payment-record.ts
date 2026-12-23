@@ -103,14 +103,14 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     payment = r.payment
     duplicate = !!r.duplicate
   }
-  if (duplicate) return { ok: true, payment, duplicate: true, commissionFollowsPayments: false }
-
   // Money in goes onto the job's open invoices, oldest due first, so they read paid (and close in QuickBooks) instead of
-  // staying "sent" on a paid job. Never throws; what no invoice can take stays on the job.
+  // staying "sent" on a paid job. Runs on a repeat too (a retry after a crash finishes what is left; the apply is
+  // idempotent per payment). Never throws; what no invoice can take stays on the job.
   if (p.amountCents > 0 && p.applyToInvoices !== false && (p.eventType ?? 'payment.recorded') === 'payment.recorded') {
     const { applyJobPaymentToOpenInvoices } = await import('@/lib/invoices')
     await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy)
   }
+  if (duplicate) return { ok: true, payment, duplicate: true, commissionFollowsPayments: false }
 
   // Billed by the hour: money in (or back out) moves the paid-for commission base → commission change lines on the next open
   // week when the job was already paid on an approved week. No-op (null) for fixed-price jobs. Never throws.

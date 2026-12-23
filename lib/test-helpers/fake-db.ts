@@ -3,7 +3,7 @@
  * delete with eq, neq, in, is, lt/lte/gt/gte, not, or (incl. one-element cs), order, limit, range, single, maybeSingle) plus `rpc`. Unknown
  * tables are empty. Every write is logged so a test can compare what two code paths wrote.
  */
-import { fakeCreateJobInvoiceChecked } from './fake-invoice-rpc'
+import { fakeApplyJobPaymentToOpenInvoices, fakeCreateJobInvoiceChecked } from './fake-invoice-rpc'
 
 type Row = Record<string, unknown>
 export type WriteLog = Array<{ table: string; op: 'insert' | 'upsert' | 'update' | 'delete'; rows: Row[] }>
@@ -24,6 +24,7 @@ function jsonEq(cell: unknown, text: string): boolean {
 const FREE_LEASES: Record<string, (args: Record<string, unknown>, tables: Record<string, Row[]>) => unknown> = {
   // The one checked job-invoice writer (migration 202612230010), mirrored in JS so every suite that makes an invoice runs it.
   create_job_invoice_checked: fakeCreateJobInvoiceChecked,
+  apply_job_payment_to_open_invoices: fakeApplyJobPaymentToOpenInvoices,
   time_feed_try_lock: () => true,
   time_feed_unlock: () => null,
   time_cost_try_lock: () => true,

@@ -98,6 +98,14 @@ describe('job payments go onto open invoices', () => {
     expect(db.tables.job_invoices.find((i) => i.id === 'late')?.status).toBe('partially_paid')
   })
 
+  it('a retry finishes what a crash left: a second payment takes only what is left', async () => {
+    const db = seedDb()
+    ;(db.tables.job_payments as Record<string, unknown>[]).push({ id: 'p2', job_id: 'j1', amount_cents: 500_000, funding_status: 'cleared' })
+    await applyJobPaymentToOpenInvoices(db.client as never, ORG, 'j1', { id: 'p1', amount_cents: 900_000 }, 'u1')
+    expect(await applyJobPaymentToOpenInvoices(db.client as never, ORG, 'j1', { id: 'p2', amount_cents: 500_000 }, 'u1')).toBe(300_000)
+    expect(db.tables.job_invoices.filter((i) => i.status === 'paid')).toHaveLength(2)
+  })
+
   it('a repeat applies nothing new; a pending payment or a refund is never applied', async () => {
     const db = seedDb()
     await applyJobPaymentToOpenInvoices(db.client as never, ORG, 'j1', { id: 'p1', amount_cents: 900_000 }, 'u1')
@@ -131,11 +139,45 @@ describe('a job is not invoiced twice for its contract', () => {
     expect(db.tables.job_invoice_items).toHaveLength(1)
   })
 
+  it('deposit, then Create invoice (full): bills only what the contract has left, never deposit + 100%', async () => {
+    const db = seedDb([inv({ id: 'dep', invoice_kind: 'deposit', status: 'paid', total_cents: 257_280 })])
+    const full = await createInvoiceForJob(db.client as never, 'j1', 'u1', true, { requestKey: 'f' })
+    expect(full.total_cents).toBe(257_280)
+    expect(db.tables.job_invoice_items.find((i) => i.invoice_id === full.id)?.description).toContain('balance after earlier invoices')
+    await expect(createInvoiceForJob(db.client as never, 'j1', 'u1', true, { requestKey: 'g' })).rejects.toMatchObject({ code: 'already_invoiced' })
+  })
+
+  it('a change order raises the sale amount: the next full invoice bills the difference only', async () => {
+    const db = seedDb()
+    await createInvoiceForJob(db.client as never, 'j1', 'u1', true, { requestKey: 'a' })
+    ;(db.tables.production_jobs[0] as Record<string, unknown>).sale_amount = 6145.6
+    const co = await createInvoiceForJob(db.client as never, 'j1', 'u1', true, { requestKey: 'b' })
+    expect(co.total_cents).toBe(100_000)
+  })
+
+  it('an insurance claim step (noContractCap) may bill past the sale amount', async () => {
+    const db = createFakeDb({ production_jobs: [job({ sale_amount: 10000, job_source: 'insurance' })], job_invoices: [inv({ total_cents: 1_000_000 })], job_invoice_items: [] })
+    const sup = await createCustomAmountInvoice(db.client as never, 'j1', 'u1', 150_000, 'Supplement', { noContractCap: true })
+    expect(sup.total_cents).toBe(150_000)
+  })
+
   it('a void invoice frees the contract; a custom amount past what is left is refused', async () => {
     const db = seedDb([inv({ id: 'old', status: 'void', total_cents: 514_560 })])
     await createCustomAmountInvoice(db.client as never, 'j1', 'u1', 300_000, 'Progress', { requestKey: 'p1' })
     await expect(createCustomAmountInvoice(db.client as never, 'j1', 'u1', 300_000, 'Progress', { requestKey: 'p2' })).rejects.toMatchObject({ code: 'over_contract' })
     await createCustomAmountInvoice(db.client as never, 'j1', 'u1', 214_560, 'Progress', { requestKey: 'p3' })
     expect(db.tables.job_invoices.filter((i) => i.status !== 'void')).toHaveLength(2)
+  })
+})
+
+describe('status words', () => {
+  it('an open invoice owing $0 by the balance rule reads "Paid (job collected)"', () => {
+    const { invoiceStatusLabel } = jest.requireActual('@/lib/types/invoices') as typeof import('@/lib/types/invoices')
+    const { invoiceStandingLabel } = jest.requireActual('@/lib/invoice-list') as typeof import('@/lib/invoice-list')
+    expect(invoiceStatusLabel('sent', 0)).toBe('Paid (job collected)')
+    expect(invoiceStatusLabel('partially_paid', 500)).toBe('Partially Paid')
+    expect(invoiceStatusLabel('sent')).toBe('Sent')
+    expect(invoiceStandingLabel({ status: 'sent', balanceCents: 0, daysOverdue: 0 })).toBe('Paid (job collected)')
+    expect(invoiceStandingLabel({ status: 'paid', balanceCents: 0, daysOverdue: 0 })).toBe('Paid')
   })
 })

@@ -89,42 +89,69 @@ create function pg_temp.check(ok boolean, what text) returns void language plpgs
 insert into users values ('00000000-0000-0000-0000-0000000000a1');
 insert into production_jobs values ('10000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', '26-0051', 5145.60, null, null, null);
 -- first full invoice
-select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k1', null, true, false) ->> 'duplicate')::boolean = false, 'first invoice made');
+select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k1', null, true, false, false) ->> 'duplicate')::boolean = false, 'first invoice made');
 -- double click (same key) returns the first
-select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k1', null, true, false) ->> 'duplicate')::boolean, 'same key = same invoice');
+select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k1', null, true, false, false) ->> 'duplicate')::boolean, 'same key = same invoice');
 select pg_temp.check((select count(*) from job_invoices) = 1, 'double click made one invoice');
 select pg_temp.check((select count(*) from job_invoice_items) = 1, 'one line');
 -- second person (new key) is refused
 do $t$ begin
-  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k2', null, true, false);
+  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 514560, 'Per contract', null, null, '00000000-0000-0000-0000-0000000000a1', 'k2', null, true, false, false);
   raise exception 'ASSERT FAILED: covered job billed again';
 exception when others then if sqlerrm <> 'already_invoiced' then raise; end if; end $t$;
 -- bill again anyway with a reason: allowed + audited
-select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 10000, 'Extra downspout', null, null, '00000000-0000-0000-0000-0000000000a1', 'k3', 'Added work, customer agreed', true, false);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'standard', 10000, 'Extra downspout', null, null, '00000000-0000-0000-0000-0000000000a1', 'k3', 'Added work, customer agreed', true, false, false);
 select pg_temp.check((select count(*) from job_invoices) = 2, 'billed again with reason');
 select pg_temp.check((select bill_again_reason from job_invoices where create_key = 'k3') = 'Added work, customer agreed', 'reason kept on invoice');
 select pg_temp.check((select count(*) from production_job_changes where source = 'billing' and note = 'Added work, customer agreed') = 1, 'audit row written');
 -- custom amount past the contract left is refused; a void invoice frees the contract
 insert into production_jobs values ('10000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', '26-0099', 1000.00, null, null, null);
-select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 60000, 'Progress', null, null, null, 'c1', null, true, true);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 60000, 'Progress', null, null, null, 'c1', null, true, true, false);
 do $t$ begin
-  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 50000, 'Progress', null, null, null, 'c2', null, true, true);
+  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 50000, 'Progress', null, null, null, 'c2', null, true, true, false);
   raise exception 'ASSERT FAILED: over contract allowed';
 exception when others then if sqlerrm <> 'over_contract' then raise; end if; end $t$;
-select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 40000, 'Progress', null, null, null, 'c3', null, true, true);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 40000, 'Progress', null, null, null, 'c3', null, true, true, false);
 update job_invoices set status = 'void' where create_key = 'c1';
-select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 60000, 'Progress', null, null, null, 'c4', null, true, true);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 60000, 'Progress', null, null, null, 'c4', null, true, true, false);
 -- another company cannot use the job
 do $t$ begin
-  perform public.create_job_invoice_checked('bbbbbbbb-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 100, 'x', null, null, null, null, null, true, true);
+  perform public.create_job_invoice_checked('bbbbbbbb-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'standard', 100, 'x', null, null, null, null, null, true, true, false);
   raise exception 'ASSERT FAILED: cross-company';
 exception when sqlstate 'P0002' then null; end $t$;
 -- a second deposit invoice is refused
-select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'deposit', 100, 'Deposit', null, null, null, 'd1', 'test', false, false);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'deposit', 100, 'Deposit', null, null, null, 'd1', 'test', false, false, false);
 do $t$ begin
-  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'deposit', 100, 'Deposit', null, null, null, 'd2', 'test', false, false);
+  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'deposit', 100, 'Deposit', null, null, null, 'd2', 'test', false, false, false);
   raise exception 'ASSERT FAILED: second deposit';
 exception when others then if sqlerrm <> 'deposit_exists' then raise; end if; end $t$;
+
+-- full invoice after a deposit bills only what is left; after a change order, the difference
+insert into production_jobs values ('10000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000001', '26-0100', 1000.00, null, null, null);
+select public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'deposit', 50000, 'Deposit', null, null, null, 'f1', null, true, true, false);
+select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'standard', 100000, 'Per contract', null, null, null, 'f2', null, true, false, true) -> 'invoice' ->> 'total_cents')::int = 50000, 'deposit then full bills the 50% left');
+do $t$ begin
+  perform public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'standard', 100000, 'Per contract', null, null, null, 'f3', null, true, false, true);
+  raise exception 'ASSERT FAILED: third full invoice';
+exception when others then if sqlerrm <> 'already_invoiced' then raise; end if; end $t$;
+update production_jobs set sale_amount = 1250.00 where id = '10000000-0000-0000-0000-000000000003';
+select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'standard', 125000, 'Per contract', null, null, null, 'f4', null, true, false, true) -> 'invoice' ->> 'total_cents')::int = 25000, 'change order then full bills the $250 difference');
+select pg_temp.check((select description from job_invoice_items it join job_invoices i on i.id = it.invoice_id where i.create_key = 'f4') like '%balance after earlier invoices%', 'line says it is the balance');
+-- with a reason the full amount is billed
+select pg_temp.check((public.create_job_invoice_checked('aaaaaaaa-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'standard', 125000, 'Per contract', null, null, null, 'f5', 'Re-issue for lender', true, false, true) -> 'invoice' ->> 'total_cents')::int = 125000, 'reason bills the full amount');
+
+-- ===== job payment onto open invoices (locked, idempotent per payment) =====
+truncate invoice_payments, job_invoice_items, production_job_changes, job_payments, job_invoices cascade; delete from production_jobs;
+insert into production_jobs values ('50000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'P1', 120.00, null, null, null);
+insert into job_invoices (id, job_id, invoice_number, status, total_cents, due_at) values ('51000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', 'late', 'sent', 6000, '2026-05-01'), ('51000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000001', 'early', 'sent', 6000, '2026-04-01'), ('51000000-0000-0000-0000-000000000003', '50000000-0000-0000-0000-000000000001', 'dr', 'draft', 6000, '2026-01-01');
+insert into job_payments (id, job_id, amount_cents, paid_at, funding_status) values ('52000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', 9000, '2026-04-02', 'cleared'), ('52000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000001', 5000, '2026-04-03', 'cleared'), ('52000000-0000-0000-0000-000000000003', '50000000-0000-0000-0000-000000000001', 5000, '2026-04-03', 'pending');
+select pg_temp.check(public.apply_job_payment_to_open_invoices('aaaaaaaa-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '52000000-0000-0000-0000-000000000001', null) = 9000, 'first payment applied');
+select pg_temp.check(public.apply_job_payment_to_open_invoices('aaaaaaaa-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '52000000-0000-0000-0000-000000000001', null) = 0, 'retry applies nothing new');
+select pg_temp.check((select applied_cents from invoice_payments where invoice_id = '51000000-0000-0000-0000-000000000002') = 6000, 'oldest due first');
+select pg_temp.check(public.apply_job_payment_to_open_invoices('aaaaaaaa-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '52000000-0000-0000-0000-000000000002', null) = 3000, 'second payment takes only what is left');
+select pg_temp.check(public.apply_job_payment_to_open_invoices('aaaaaaaa-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '52000000-0000-0000-0000-000000000003', null) = 0, 'pending payment never applied');
+select pg_temp.check((select status from job_invoices where invoice_number = 'late') = 'paid' and (select status from job_invoices where invoice_number = 'dr') = 'draft', 'statuses follow; draft untouched');
+do $t$ begin perform public.apply_job_payment_to_open_invoices('bbbbbbbb-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '52000000-0000-0000-0000-000000000001', null); raise exception 'ASSERT FAILED: cross-company apply'; exception when sqlstate 'P0002' then null; end $t$;
 
 -- ===== data fix =====
 truncate invoice_payments, job_invoice_items, production_job_changes, job_payments, job_invoices cascade; delete from production_jobs;
@@ -150,7 +177,7 @@ select pg_temp.check((select count(*) from invoice_payments) = 0, 'preview wrote
 select pg_temp.check((select status_after from release_backups.paid_job_invoice_apply('aaaaaaaa-0000-0000-0000-000000000001', 'preview') where invoice_number = 'I1') = 'paid', 'I1 will be paid');
 select pg_temp.check((select still_open_cents from release_backups.paid_job_invoice_apply('aaaaaaaa-0000-0000-0000-000000000001', 'preview') where invoice_number = 'I2b') = 5145, 'I2b stays open (duplicate)');
 
-select * from release_backups.paid_job_invoice_apply('aaaaaaaa-0000-0000-0000-000000000001', 'apply');
+create temp table run_ids as select distinct run_id from release_backups.paid_job_invoice_apply('aaaaaaaa-0000-0000-0000-000000000001', 'apply');
 select pg_temp.check((select status from job_invoices where invoice_number = 'I1') = 'paid', 'I1 paid');
 select pg_temp.check((select sum(applied_cents) from invoice_payments where invoice_id = '30000000-0000-0000-0000-000000000001') = 10976, 'I1 fully applied, oldest payment first');
 select pg_temp.check((select applied_cents from invoice_payments where job_payment_id = '40000000-0000-0000-0000-000000000001') = 7500, 'oldest payment used first');
@@ -163,10 +190,11 @@ select pg_temp.check((select count(*) from release_backups.paid_job_invoice_appl
 insert into job_payments (id, job_id, amount_cents, paid_at, funding_status) values ('40000000-0000-0000-0000-000000000009', '20000000-0000-0000-0000-000000000002', -100, '2026-12-01', 'cleared');
 insert into invoice_payments (invoice_id, job_payment_id, applied_cents) values ('30000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000009', -100);
 update job_invoices set status = 'partially_paid' where invoice_number = 'I2a';
-select * from release_backups.undo_paid_job_invoice_apply();
+select * from release_backups.undo_paid_job_invoice_apply((select run_id from run_ids));
 select pg_temp.check((select status from job_invoices where invoice_number = 'I1') = 'sent', 'I1 back to sent');
 select pg_temp.check((select count(*) from invoice_payments where invoice_id = '30000000-0000-0000-0000-000000000001') = 0, 'I1 applications removed');
 select pg_temp.check((select status from job_invoices where invoice_number = 'I2a') = 'partially_paid', 'edited I2a status kept');
 select pg_temp.check((select count(*) from release_backups.paid_job_invoice_apply_rows where undone_at is null) = 0, 'rows marked undone');
-select pg_temp.check((select count(*) from release_backups.undo_paid_job_invoice_apply() where applications_removed > 0) = 0, 'second undo removes nothing');
+select pg_temp.check((select count(*) from release_backups.undo_paid_job_invoice_apply((select run_id from run_ids)) where applications_removed > 0 or statuses_restored > 0) = 0, 'second undo of the same run changes nothing');
+do $t$ begin perform release_backups.undo_paid_job_invoice_apply(null); raise exception 'ASSERT FAILED: undo without run id'; exception when others then if sqlerrm not like 'pass the run id%' then raise; end if; end $t$;
 \echo 'REPORT: all assertions passed'

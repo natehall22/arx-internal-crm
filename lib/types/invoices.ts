@@ -117,6 +117,22 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   void: 'Void',
 }
 
+/**
+ * The status words to show. A sent / partly paid invoice that owes $0 by THE balance rule (lib/invoice-balance.ts: its job is
+ * paid in full, the money was recorded on the job) reads "Paid (job collected)", never "Sent" beside $0 owed.
+ * `balanceCents` = that rule's owed figure; leave it out where it is not known.
+ */
+export function invoiceStatusLabel(status: InvoiceStatus, balanceCents?: number | null): string {
+  if ((status === 'sent' || status === 'partially_paid') && balanceCents != null && balanceCents <= 0) return 'Paid (job collected)'
+  return INVOICE_STATUS_LABELS[status] ?? status
+}
+
+/** Colour to match invoiceStatusLabel (paid-by-the-job reads as paid). */
+export function invoiceStatusColor(status: InvoiceStatus, balanceCents?: number | null): string {
+  if ((status === 'sent' || status === 'partially_paid') && balanceCents != null && balanceCents <= 0) return INVOICE_STATUS_COLORS.paid
+  return INVOICE_STATUS_COLORS[status]
+}
+
 export const INVOICE_STATUS_COLORS: Record<InvoiceStatus, string> = {
   draft: 'bg-gray-100 text-gray-700',
   sent: 'bg-blue-100 text-blue-700',

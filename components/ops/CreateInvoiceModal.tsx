@@ -261,13 +261,10 @@ export default function CreateInvoiceModal({
               {isInsuranceJob ? 'Insurance Full Invoice' : 'Full Contract Invoice'}
             </div>
             <div className="text-sm text-gray-900">
-              {formatCurrency(saleAmountCents)} - Full contract amount
+              {remainingContractCents > 0 && remainingContractCents < saleAmountCents
+                ? `${formatCurrency(remainingContractCents)} - What the contract has left after earlier invoices`
+                : `${formatCurrency(saleAmountCents)} - Full contract amount`}
             </div>
-            {isInsuranceJob && (
-              <div className="text-xs text-violet-700 mt-1">
-                Bills the full approved job amount even if a deposit invoice already exists.
-              </div>
-            )}
             {depositInfo.hasDeposit && !depositInfo.hasActiveDepositInvoice && (
               <div className="text-xs text-amber-600 mt-1">
                 ⚠ Deposit payment will not be auto-applied
