@@ -6,6 +6,8 @@ import Link from 'next/link'
 import type { ReferralLinkTarget, ReferralLinkTargetType } from '@/lib/referral-links'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { formatDate } from '@/lib/format'
+import { parseDateValue } from '@/lib/timezone'
 
 interface Referral {
   id: string
@@ -46,7 +48,7 @@ function isReferralLinked(referral: Referral): boolean {
 
 function getDaysSinceInstall(referral: Referral): number | null {
   if (!referral.install_date || referral.paid_at) return null
-  const installDate = new Date(referral.install_date)
+  const installDate = parseDateValue(referral.install_date)
   const today = new Date()
   const diffTime = today.getTime() - installDate.getTime()
   return Math.floor(diffTime / (1000 * 60 * 60 * 24))
@@ -734,7 +736,7 @@ function ReferralCard({
             </span>
             {referral.install_date && (
               <span className="text-gray-700">
-                Installed: {new Date(referral.install_date).toLocaleDateString()}
+                Installed: {formatDate(referral.install_date)}
               </span>
             )}
             {referral.paid_at && (

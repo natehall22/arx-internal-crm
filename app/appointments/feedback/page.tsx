@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
 import BackLink from '@/components/BackLink'
 import CloseVisitDebriefWizard from '@/components/inspection/CloseVisitDebriefWizard'
@@ -22,6 +22,7 @@ import {
   isRescheduledOutcomeId,
 } from '@/lib/insurance-call-booking'
 import PhoneLink from '@/components/PhoneLink'
+import { todayYmd } from '@/lib/timezone'
 
 interface Appointment {
   id: string
@@ -48,6 +49,7 @@ interface Lead {
 }
 
 export default function AppointmentFeedbackPage() {
+  const timeZone = useOrgTimeZone()
   const router = useRouter()
   const searchParams = useSearchParams()
   const appointmentId = searchParams.get('id')
@@ -576,7 +578,7 @@ export default function AppointmentFeedbackPage() {
                     type="date"
                     value={rescheduleDate}
                     onChange={(e) => setRescheduleDate(e.target.value)}
-                    min={new Date().toISOString().split('T')[0]}
+                    min={todayYmd(timeZone)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
                 </div>

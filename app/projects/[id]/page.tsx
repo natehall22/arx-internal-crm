@@ -43,6 +43,7 @@ import { redirectProjectToFile } from '@/lib/customer-file/redirects'
 import { filesDocHref, filesObjectHref } from '@/lib/files/files-object'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import { findJobSaleContracts, jobContractSeedTotal } from '@/lib/job-contract'
+import { formatDate } from '@/lib/format'
 
 export default async function ProjectDetailPage({
   params,
@@ -618,7 +619,7 @@ export default async function ProjectDetailPage({
               {project.install_date && (
                 <div>
                   <span className="font-medium text-gray-700">Install Date</span>
-                  <p className="mt-1 text-gray-900">{new Date(project.install_date).toLocaleDateString()}</p>
+                  <p className="mt-1 text-gray-900">{formatDate(project.install_date)}</p>
                 </div>
               )}
               {project.ops_notes && (

@@ -1,10 +1,28 @@
 import { categoryScopeOf, customerInScope, leadInScope } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
-import { requireAuthApi } from '@/lib/auth'
+import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
+import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
+
+/**
+ * GET — the company's default referral bonus (orgs.settings.referral_bonus), to prefill the new-lead form. Anyone signed in
+ * who can open the form; the company is the caller's own. (The form read it from the browser, which holds no database session.)
+ */
+export async function GET() {
+  let profile
+  try {
+    ;({ profile } = await requireAuthApi())
+  } catch (e) {
+    if (e instanceof CompanyLookupUnavailableError) return companyLookupUnavailableResponse()
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  const { data } = await createServiceClient().from('orgs').select('referral_bonus:settings->referral_bonus').eq('id', profile.org_id).maybeSingle()
+  const raw = Number((data as { referral_bonus?: unknown } | null)?.referral_bonus)
+  return NextResponse.json({ defaultBonus: Number.isFinite(raw) && raw > 0 ? raw : null })
+}
 
 /**
  * Records the referral for a lead that was just created on the new-lead form. The browser used to find-or-create the referrer's
@@ -15,7 +33,8 @@ export async function POST(request: NextRequest) {
   let profile
   try {
     ;({ profile } = await requireAuthApi())
-  } catch {
+  } catch (e) {
+    if (e instanceof CompanyLookupUnavailableError) return companyLookupUnavailableResponse()
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const body = (await request.json().catch(() => null)) as { referrer_type?: string; referrer_id?: string; referred_lead_id?: string; bonus_amount?: number } | null

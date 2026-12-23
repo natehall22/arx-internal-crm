@@ -1,3 +1,4 @@
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { NextRequest, NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         const buf = Buffer.from(await blob.arrayBuffer())
         if (buf.length <= MAX_ATTACH_BYTES) {
           attachments.push({
-            filename: `${reportSlug(doc, brand.shortName)}.pdf`,
+            filename: `${reportSlug(doc, brand.shortName, await loadOrgTimeZone(admin, profile.org_id))}.pdf`,
             content: buf,
             contentType: 'application/pdf',
           })

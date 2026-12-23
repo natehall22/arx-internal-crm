@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isReferralManagerRole } from '@/lib/referral-links'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,7 +59,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     const update: Record<string, unknown> = { status }
 
     if (status === 'installed') {
-      update.install_date = new Date().toISOString().split('T')[0]
+      update.install_date = await orgTodayYmd(adminClient, profile.org_id)
     }
 
     if (status === 'paid') {

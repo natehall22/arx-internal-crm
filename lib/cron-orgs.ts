@@ -58,8 +58,5 @@ export async function loadCronOrgIds(admin: SupabaseClient): Promise<Set<string>
   return new Set((await loadCronOrgs(admin)).map((o) => o.id))
 }
 
-/** One company's time zone (`orgs.timezone`, validated). For on-demand paths that must agree with a cron's day. */
-export async function loadOrgTimeZone(admin: SupabaseClient, orgId: string): Promise<string> {
-  const { data } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
-  return orgTimeZone(data?.timezone)
-}
+/** One company's time zone, for on-demand paths that must agree with a cron's day. Lives in a client-safe module. */
+export { loadOrgTimeZone } from '@/lib/org-time-zone'

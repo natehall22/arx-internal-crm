@@ -16,6 +16,8 @@ import { createPaymentLink } from '@/lib/online-payments/links'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
+import { ymdInZone } from '@/lib/timezone'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 
 export type PaymentProblem = 'autopay_failed' | 'bank_failed' | 'needs_review' | 'dispute'
 
@@ -54,7 +56,7 @@ export async function notifyOfficeOfPaymentProblem(
     const lines = [
       `${title}: ${number}, ${formatCurrency(p.amountCents)}.`,
       p.detail,
-      p.nextTry ? `We'll try the card again on ${p.nextTry.toISOString().slice(0, 10)}.` : '',
+      p.nextTry ? `We'll try the card again on ${ymdInZone(p.nextTry, await loadOrgTimeZone(admin, orgId))}.` : '',
     ].filter(Boolean)
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;color:#111827;">
   <h2 style="font-size:18px;margin:0 0 12px;">${escapeHtml(title)}</h2>
@@ -88,7 +90,7 @@ export async function notifyCustomerOfFailedPayment(
     const lines = [
       `Hi ${doc.billTo.name},`,
       `${what.charAt(0).toUpperCase()}${what.slice(1)} for invoice ${inv.invoice_number} (${formatCurrency(doc.balanceCents)}) didn't go through.`,
-      p.nextTry ? `We'll try your card again on ${p.nextTry.toISOString().slice(0, 10)}, or you can pay now with the link below.` : 'You can pay with the link below.',
+      p.nextTry ? `We'll try your card again on ${ymdInZone(p.nextTry, await loadOrgTimeZone(admin, orgId))}, or you can pay now with the link below.` : 'You can pay with the link below.',
     ]
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;color:#111827;">
   <div style="font-size:18px;font-weight:700;margin-bottom:12px;">${escapeHtml(company)}</div>

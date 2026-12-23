@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 
-import { CHANGE_ORDER_AGREEMENT } from '@/lib/contracts/terms'
+import { CHANGE_ORDER_AGREEMENT, formatContractDate as formatDate } from '@/lib/contracts/terms'
 import type { DocumentBrand } from '@/lib/org-brand'
 
 export interface ChangeOrderData {
@@ -19,19 +19,6 @@ export interface ChangeOrderData {
   originalContractDate: string | null
   /** What the change order modifies (lib/contracts/change-order-wording.ts); left out = "Installation Agreement". */
   documentName?: string
-}
-
-function formatDate(dateStr?: string | null): string {
-  if (!dateStr) return ''
-  try {
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    })
-  } catch {
-    return dateStr
-  }
 }
 
 function formatCurrency(amount?: number): string {

@@ -8,6 +8,8 @@ import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
 import { NEW_PURCHASE_ORDER_EVENT, PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
 import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import { todayYmd } from '@/lib/timezone'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 
 type Line = { id?: string | null; description: string; quantity: string; unit: string; unitCost: string; costType: string; costCode: string; pricebookItemId?: string | null }
 type Draft = { id: string | null; vendorId: string; lines: Line[]; date: string; dateKind: 'delivery' | 'start'; address: string; note: string }
@@ -33,11 +35,11 @@ const STATUS_STYLE: Record<PoStatus, string> = {
 
 const blankLine = (): Line => ({ description: '', quantity: '1', unit: '', unitCost: '', costType: 'material', costCode: '' })
 
-function dayBefore(ymd: string | null): string {
+function dayBefore(ymd: string | null, today: string): string {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ''
   const [y, m, d] = ymd.split('-').map(Number)
   const t = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10)
-  return t >= new Date().toISOString().slice(0, 10) ? t : ''
+  return t >= today ? t : ''
 }
 
 const fmtDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'no date')
@@ -48,6 +50,7 @@ const fmtDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDa
  * list too (read-only): they are managed in Supplier orders, on the same tables.
  */
 export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { jobId?: string; workOrderId?: string; onChanged?: () => void }) {
+  const timeZone = useOrgTimeZone()
   const scopeQs = jobId ? `jobId=${jobId}` : `workOrderId=${workOrderId}`
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -86,7 +89,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   const defaultsFor = (vendorId: string): Pick<Draft, 'date' | 'dateKind'> => {
     const v = data?.vendors.find((x) => x.id === vendorId)
     const sched = data?.target.scheduledDate ?? null
-    return v?.vendorType === 'sub' ? { dateKind: 'start', date: sched && sched >= new Date().toISOString().slice(0, 10) ? sched : '' } : { dateKind: 'delivery', date: dayBefore(sched) }
+    return v?.vendorType === 'sub' ? { dateKind: 'start', date: sched && sched >= todayYmd(timeZone) ? sched : '' } : { dateKind: 'delivery', date: dayBefore(sched, todayYmd(timeZone)) }
   }
 
   const startNew = (fromSold = false) => {
