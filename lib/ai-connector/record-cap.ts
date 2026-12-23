@@ -12,9 +12,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DAILY_RECORD_CAP } from '@/lib/ai-connector/config'
 import { hashArgs } from '@/lib/ai-connector/crypto'
 import { alertOwners } from '@/lib/ai-connector/owner-alert'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { ymdInZone } from '@/lib/timezone'
 import { ToolError, type McpTool, type ToolContext, type ToolResult } from '@/lib/ai-connector/tools/types'
 
-const KEEP_MS = 25 * 3_600_000
+const KEEP_MS = 26 * 3_600_000
 
 /** A saved number inside the allowed range, else the default. */
 export function readRecordCap(raw: unknown): number {
@@ -60,7 +62,9 @@ export async function countCustomerRecords(ctx: ToolContext, records: readonly s
   if (unique.length === 0 || !ctx.grantId) return
   const now = ctx.now ?? Date.now()
   const cap = await loadRecordCap(ctx.admin, ctx.orgId).catch(() => DAILY_RECORD_CAP.default)
-  const rank = await rankOf(ctx.admin, `mcp:cust:${ctx.grantId}:${new Date(now).toISOString().slice(0, 10)}:`, unique, now)
+  // The company's own day: "until tomorrow" means their tomorrow.
+  const day = ymdInZone(new Date(now), await loadOrgTimeZone(ctx.admin, ctx.orgId))
+  const rank = await rankOf(ctx.admin, `mcp:cust:${ctx.grantId}:${day}:`, unique, now)
   if (rank <= cap) return
   await alertOwners(ctx.admin, { orgId: ctx.orgId, userId: ctx.userId, clientId: ctx.clientId ?? null, kind: 'record_cap', detail: `It reached the limit of ${cap} different customers in a day and was stopped.`, now: ctx.now })
   throw new ToolError('unavailable', `This connection has reached its limit of ${cap} different customer records for today. Customers it already looked up still open. An owner can change the limit in the CRM (AI connector).`, 'daily_record_cap')

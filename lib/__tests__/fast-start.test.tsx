@@ -14,7 +14,7 @@ jest.mock('@/lib/customer-file/quote-href', () => ({ mayQuote: jest.fn(() => tru
 jest.mock('@/lib/customer-file/access', () => ({ tabsFor: jest.fn(() => ({})) }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: jest.fn(async () => ({ fullAccess: true, permissionNames: new Set() })) }))
 jest.mock('@/lib/permissions', () => ({ canEditCustomerRecordsFromPermissionNames: jest.fn(() => true) }))
-jest.mock('@/lib/category-scope', () => ({ categoryScopeOf: jest.fn(() => null), customerInScope: jest.fn(async () => true) }))
+jest.mock('@/lib/category-scope', () => ({ recordScopeOf: jest.fn(() => null), customerInScope: jest.fn(async () => true) }))
 jest.mock('@/lib/properties-db', () => ({ loadProperty: jest.fn(async (_a: unknown, _o: string, id: string) => (id === 'lot-1' ? { id: 'lot-1', customer_id: 'builder-1', active: true, address_text: '14 Oak Ridge Ln', lat: 30.1, lng: -84.3 } : null)) }))
 // The ONE customer door: matches an existing customer by name (no duplicate), else makes one.
 jest.mock('@/lib/customer-file/create-customer', () => ({

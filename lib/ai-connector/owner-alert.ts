@@ -7,6 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { appLabelForRedirect } from '@/lib/ai-connector/clients'
 import { dbOnceGate, dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { VOLUME_ALERT } from '@/lib/ai-connector/config'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { ymdInZone } from '@/lib/timezone'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isOwnerProfile } from '@/lib/super-admin'
 
@@ -22,8 +24,8 @@ export async function appLabelOf(admin: SupabaseClient, clientId: string | null)
 
 export async function alertOwners(admin: SupabaseClient, a: { orgId: string; userId: string; clientId: string | null; kind: AlertKind; detail: string; now?: number }): Promise<void> {
   try {
-    const day = new Date(a.now ?? Date.now()).toISOString().slice(0, 10)
-    if (!(await dbOnceGate(admin, a.now ? () => a.now as number : undefined)(`mcp:alert:${a.kind}:${a.userId}:${a.clientId ?? ''}:${day}`, 25 * 3600))) return
+    const day = ymdInZone(new Date(a.now ?? Date.now()), await loadOrgTimeZone(admin, a.orgId))
+    if (!(await dbOnceGate(admin, a.now ? () => a.now as number : undefined)(`mcp:alert:${a.kind}:${a.userId}:${a.clientId ?? ''}:${day}`, 26 * 3600))) return
     const db = orgDb(admin, a.orgId)
     const { data } = await db.from('users').select('id, full_name, role, is_super_admin, active')
     const people = (data ?? []) as Array<{ id: string; full_name: string | null; role: string | null; is_super_admin: boolean | null; active: boolean | null }>

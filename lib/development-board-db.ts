@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { loadWorkToBillByJob } from '@/lib/lot-work-db'
 import { loadLotBudgetsSafe } from '@/lib/lot-budget-db'
+import { chunks } from '@/lib/id-chunks'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { developmentKey } from '@/lib/properties'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -44,12 +45,19 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
   const own = filter.own?.scoped ? filter.own : null
   // Decided BEFORE the cap below, so a closer's own lots are never crowded out by other people's. A failed read = no builders.
   const ownBuilders = own ? Array.from((await closerCustomerIds(admin, own)) ?? []) : null
-  let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
-  if (filter.customerId) q = q.eq('customer_id', filter.customerId)
-  else if (filter.customerIds) q = q.in('customer_id', filter.customerIds.length ? filter.customerIds : ['00000000-0000-0000-0000-000000000000'])
-  if (ownBuilders) q = q.in('customer_id', ownBuilders.length ? ownBuilders : ['00000000-0000-0000-0000-000000000000'])
-  if (filter.development) q = q.ilike('community', likeExact(filter.development.replace(/\s+/g, ' ').trim()))
-  const { data: props, error, count } = await q.order('community', { ascending: true }).order('id', { ascending: true }).limit(BOARD_MAX_LOTS)
+  const read = (builderIds: string[] | null) => {
+    let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
+    if (filter.customerId) q = q.eq('customer_id', filter.customerId)
+    else if (filter.customerIds) q = q.in('customer_id', filter.customerIds.length ? filter.customerIds : ['00000000-0000-0000-0000-000000000000'])
+    if (builderIds) q = q.in('customer_id', builderIds)
+    if (filter.development) q = q.ilike('community', likeExact(filter.development.replace(/\s+/g, ' ').trim()))
+    return q.order('community', { ascending: true }).order('id', { ascending: true }).limit(BOARD_MAX_LOTS)
+  }
+  // A closer can have hundreds of customers: asked for in parts (one long list of ids is refused by the server), then put back in order.
+  const parts = ownBuilders ? await Promise.all(chunks(ownBuilders).map((ids) => read(ids))) : [await read(null)]
+  const error = parts.find((r) => r.error)?.error
+  const props = ownBuilders ? parts.flatMap((r) => (r.data ?? []) as BoardProperty[]).sort((a, b) => String(a.community).localeCompare(String(b.community)) || a.id.localeCompare(b.id)).slice(0, BOARD_MAX_LOTS) : parts[0].data
+  const count = ownBuilders ? parts.reduce((n, r) => n + (r.count ?? 0), 0) : parts[0].count
   if (error) throw error
   // The same active-lot rule as the builder file's count (lotCountOf): a blank development name is not a lot.
   let properties = ((props ?? []) as BoardProperty[]).filter((p) => developmentKey(p.community) !== '')
