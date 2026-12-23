@@ -31,7 +31,10 @@ export async function signedOrgImage(admin: SupabaseClient, orgId: string, varia
   const url = await signFilesObject(admin, path, LOGO_SIGNED_URL_TTL_SECONDS)
   if (!url) return null
   const stored = variant === 'icon' ? storedOrgIcon(org) : path.includes('/logo-dark.') ? storedOrgDarkLogo(org) : storedOrgLogo(org)
-  return { url, current: isCurrentLogoVersion(stored, v) }
+  const current = isCurrentLogoVersion(stored, v)
+  // The object path does not change on a re-upload, so storage's CDN can still hold the old file for a moment. The version
+  // in the address makes it a new CDN entry, so what gets cached for a year is the new file.
+  return { url: current ? `${url}${url.includes('?') ? '&' : '?'}v=${v}` : url, current }
 }
 
 export async function signedOrgLogoUrl(admin: SupabaseClient, orgId: string, variant: OrgLogoVariant = 'main'): Promise<string | null> {

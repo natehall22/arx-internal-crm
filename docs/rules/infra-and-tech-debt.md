@@ -4,6 +4,10 @@
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
+## Region (2026-12-23, Nathan)
+
+- Vercel functions run in `cle1` (Cleveland, `"regions"` in `vercel.json`), the same region as Supabase `us-east-2`. They ran in Virginia before, adding a round trip to every query. Middleware runs on the edge near the visitor and is not moved by this key. To undo, remove the key.
+
 ## Known Tech Debt
 
 - **Next 14 auto-caches GET-only route handlers (found 2026-11-13).** A route that exports only GET and never calls `cookies()`/`headers()` from `next/headers` gets `revalidate=false`, so its `fetch`es land in Next's data cache across requests and deploys — `force-dynamic` does NOT stop it (it even stops Next watching `request.headers`). This made every cron read stale rows and triple-created a pay week. The service client now uses `noStoreFetch` (`lib/supabase/service.ts`). Any NEW client factory must pass `cache: 'no-store'` the same way. Still open: 13 hand-rolled-cookie routes call `getUser` on a raw anon client (a revoked token can pass up to ~1 h) — fixed when they move onto `requireAuthApi` (KR-4).

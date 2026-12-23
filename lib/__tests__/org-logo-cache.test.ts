@@ -46,3 +46,10 @@ test('an image that cannot be read falls back to the redirect', async () => {
   ;(global as unknown as { fetch: unknown }).fetch = jest.fn(async () => new Response('', { status: 500 }))
   expect((await get(orgLogoHref(ORG, row)!)).status).toBe(302)
 })
+
+test('the file kept for a year is fetched with its version, so a storage CDN copy of the old upload cannot be it', async () => {
+  const href = orgLogoHref(ORG, row)!
+  const v = new URL(`https://a.test${href}`).searchParams.get('v')
+  await get(href)
+  expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(`https://s/org/${ORG}/logo.png?v=${v}`)
+})

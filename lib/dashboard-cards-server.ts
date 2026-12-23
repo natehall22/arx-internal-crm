@@ -318,6 +318,35 @@ export async function loadDashboardCardData(
     const d = await runReport(admin, ctx, { ...spec, groupBy: '@day' }, { bounds: zonedDayBounds(spec.dataset, from, win.today, win.timeZone), day: { timeZone: win.timeZone } })
     return d.truncated ? undefined : weeklySeries(d.rows.map((row) => ({ day: String(row.group), value: Number(row.value) || 0 })), win.today)
   }
+  // Money in and billed (rpt_revenue) is dated by day and costly for the database to plan, and Today read it once per card per
+  // span. One by-day read answers a card's span, the one before and its weekly line; cards on the same view share it.
+  const dailyReads = new Map<string, Promise<ReportResult>>()
+  const fromDays = async (ctx: ReportContext, src: Extract<CardSource, { kind: 'report' }>, span: { start: string; end: string }, wantSpark: boolean) => {
+    if (src.spec.metric.kind !== 'sum' || src.range === 'spec' || !DATASETS[src.spec.dataset].dateColumnIsDay) return null
+    const sameRead = (o: ReportSpec) => o.dataset === src.spec.dataset && JSON.stringify(o.filters) === JSON.stringify(src.spec.filters)
+    const columns = Array.from(new Set(allowed.flatMap(({ card }) => (card.source.kind === 'report' && card.source.spec.metric.kind === 'sum' && sameRead(card.source.spec) ? [card.source.spec.metric.column] : []))))
+    const sparkFrom = addDaysYmd(win.today, -(SPARK_WEEKS * 7 - 1))
+    const lastMonthStart = `${addDaysYmd(win.monthStart, -1).slice(0, 7)}-01`
+    const start = sparkFrom < lastMonthStart ? sparkFrom : lastMonthStart
+    const end = win.monthEnd > win.weekEnd ? win.monthEnd : win.weekEnd
+    const key = JSON.stringify([src.spec.dataset, src.spec.filters, ctx.scope])
+    let read = dailyReads.get(key)
+    if (!read) {
+      const spec: ReportSpec = { ...src.spec, groupBy: '@day', metric: { kind: 'sum', column: columns[0] }, alsoSum: columns.slice(1), sortBy: undefined, limit: undefined }
+      read = runReport(admin, ctx, spec, { bounds: { start, end }, day: { timeZone: win.timeZone } })
+      dailyReads.set(key, read)
+    }
+    const r = await read
+    if (r.truncated) return null
+    const field = src.spec.metric.column === columns[0] ? 'value' : `sum_${src.spec.metric.column}`
+    const days = r.rows.map((row) => ({ day: String(row.group), value: Number(row[field]) || 0 }))
+    const total = (b: { start: string; end: string }) => Math.round(days.reduce((t, d) => (d.day >= b.start && d.day <= b.end ? t + d.value : t), 0) * 100) / 100
+    return {
+      value: total(cardBounds(win, src.spec.dataset, src.range)),
+      previous: total(span),
+      spark: wantSpark ? weeklySeries(days.filter((d) => d.day >= sparkFrom && d.day <= win.today), win.today) : undefined,
+    }
+  }
   const userNames = async (ids: string[]) => {
     const out = new Map<string, string>()
     if (ids.length === 0) return out
@@ -355,9 +384,15 @@ export async function loadDashboardCardData(
         // Today's trend: the same spec, viewer scope and money fence over the same span one period earlier, read alongside the
         // current number. A failed earlier read = no trend line.
         const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
+        const wantSpark = !!args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        if (span) {
+          // A failed combined read falls back to the separate reads below.
+          const d = await fromDays(ctx, src, span, wantSpark).catch((e) => { console.error('dashboard card: by-day read failed', card.key, e); return null })
+          if (d) return { ...tile(card, goal, d.value), previous: d.previous, vs: span.vs, ...(d.spark ? { spark: d.spark } : {}) }
+        }
         const prevP = span ? runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null }) : null
         // The sparkline: the same spec, scope and money fence by the company's day over the last eight weeks, read alongside.
-        const sparkP = args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        const sparkP = wantSpark
           ? weeklySpark(ctx, src.spec).catch((e) => { console.error('dashboard card: weekly line failed', card.key, e); return undefined })
           : null
         const r = await runCard(ctx, src)
