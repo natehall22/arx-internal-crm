@@ -700,6 +700,8 @@ export const HARNESS_PROJECTS = {
 /** Shaped like prod job 26-0037: roofing crew date already past with photos missing, gutters later, materials marked received but no supplier orders on file, balance owed. */
 export const HARNESS_JOB_0037 = {
   ...HARNESS_JOB,
+  // What JobView sends for a roofing job (loadJobRoofWork).
+  roof_work: true,
   id: 'job-0037', job_number: '26-0037', status: 'scheduled', sale_amount: 16325, collected_cents: 163250,
   materials_status: 'received', materials_ordered_at: '2026-10-08T12:00:00Z', scheduled_date: '2026-10-20', completed_at: null, started_at: null,
   sold_scope: null, installation_agreement: { pdf_url: 'https://example.test/agreement.pdf', status: 'completed', agreement_type: 'installation' },

@@ -6,7 +6,7 @@ import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-ur
 import { createClientBrowser } from '@/lib/supabase/client'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
-import { FINAL_PHOTO_TAGS, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel } from '@/lib/final-photo-tags'
+import { finalPhotoTagsFor, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel } from '@/lib/final-photo-tags'
 import type { Trade } from '@/lib/org-trades'
 import { toast } from '@/components/ui/toast'
 import PhotoQueueNotice from '@/components/job/PhotoQueueNotice'
@@ -30,6 +30,10 @@ interface FinalPhotosCardProps {
   trades: { id: string; trade: Trade; label: string; status: string }[]
   /** Insurance job: the final photos go in the depreciation package, so they upload as the original file. */
   claimEvidence?: boolean
+  /** The company is priced by the roof: only then is a roofing crew offered roof tags. */
+  roofing: boolean
+  /** The job has roof work (`loadJobRoofWork`): decides the list while the job has no crew rows. */
+  roofWork: boolean
 }
 
 /** Photos not tied to a crew (uploaded before trades existed, or by ops without picking one). */
@@ -40,7 +44,7 @@ const JOB_LEVEL = 'job'
  * their calendar invite; ops can add or fill gaps here. The 4 required angles
  * are required for each trade — the siding crew shows the siding.
  */
-export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }: FinalPhotosCardProps) {
+export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [required, setRequired] = useState(true)
@@ -51,6 +55,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // The list follows the picked crew's trade; a tag the next crew doesn't have falls back to Front.
+  const tagTrade = trades.length > 0 ? (trades.find((t) => t.id === selectedTradeId) ?? trades[0]).trade : roofWork ? 'roofing' : null
+  const tagOptions = finalPhotoTagsFor(tagTrade, { roofing })
+  const uploadTag = tagOptions.some((t) => t.value === selectedTag) ? selectedTag : 'final_front'
 
   // Default the upload target to the first crew once crews load.
   useEffect(() => {
@@ -133,7 +141,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
     if (files.length === 0) return
     setUploading(true)
     try {
-      await photoQueue.add(files, { tag: selectedTag, workOrderId: selectedTradeId === JOB_LEVEL ? null : selectedTradeId })
+      await photoQueue.add(files, { tag: uploadTag, workOrderId: selectedTradeId === JOB_LEVEL ? null : selectedTradeId })
     } catch (err) {
       console.error('Upload error:', err)
       toast.error(err instanceof Error ? err.message : 'Failed to save the photo on this phone')
@@ -201,11 +209,11 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
           )}
           <select
             aria-label="Photo"
-            value={selectedTag}
+            value={uploadTag}
             onChange={(e) => setSelectedTag(e.target.value)}
             className="min-h-[44px] w-full min-w-0 text-base sm:w-auto sm:min-w-[10rem] sm:text-sm border-gray-300 rounded-md shadow-sm text-[#2c2c2a]"
           >
-            {FINAL_PHOTO_TAGS.map((tag) => (
+            {tagOptions.map((tag) => (
               <option key={tag.value} value={tag.value}>
                 {tag.label}
               </option>
@@ -238,7 +246,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
           Checklist{trades.length > 1 ? ` — ${trades.find((t) => t.id === selectedTradeId)?.label ?? trades[0].label}` : ''}
         </h3>
         <div className="grid grid-cols-2 gap-2">
-          {FINAL_PHOTO_TAGS.slice(0, 8).map((tag) => {
+          {tagOptions.filter((t) => t.value !== 'cleanup' && t.value !== 'other_final').map((tag) => {
             const hasPhoto = selectedTags.has(tag.value)
             const isRequired = required && (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).includes(tag.value)
             return (

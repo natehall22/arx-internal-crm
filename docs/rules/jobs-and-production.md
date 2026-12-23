@@ -207,4 +207,6 @@ Migration `202612220020_job_checklist.sql` (additive, NOT applied): `production_
 - **Not built:** office upload of a checklist photo from the panel (photo items tick from the crew's photo only); no link from a signed item to its document (it is in Documents on the job and the customer).
 - Tests: `job-checklist.test.ts`, `job-checklist-routes.test.ts`, `job-checklist-lock.test.ts`.
 
+**Final photo tags follow the crew's trade (2026-12-22):** `finalPhotoTagsFor` in `lib/final-photo-tags.ts`. Roof tags need a roofing crew AND a company priced by the roof; other / unknown trades get the four angles, Cleanup and Other; a job with no crew rows gets the roof list when it has roof work (`loadJobRoofWork`, the one rule). A saved photo keeps its tag and is labelled from every trade's list.
+
 - **Crew links close when the work is done (2026-12-22, Nathan).** A finished or cancelled trade, visit or job closes its no-login links and the sub portal (company grace, default 2 hours): full rule and door list in `access-and-permissions.md` → "Crew and sub links close when the work is done".

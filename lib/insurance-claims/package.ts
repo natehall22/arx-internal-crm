@@ -21,7 +21,7 @@ import { assertNoSupportSend } from '@/lib/support/send-guard'
 import { getOrgBrand } from '@/lib/org-brand'
 import { escapeHtml } from '@/lib/html'
 import { formatCents } from '@/lib/format'
-import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
+import { ALL_FINAL_PHOTO_TAGS, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagsFor } from '@/lib/final-photo-tags'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { loadClaimInvoices, loadClaimJob, loadClaimRow, loadClaimSettings } from '@/lib/insurance-claims/db'
 
@@ -148,11 +148,14 @@ async function loadPackageContext(admin: SupabaseClient, orgId: string, jobId: s
     .from('photos')
     .select('id, storage_path, photo_tag, filename, mime_type')
     .eq('job_id', jobId)
-    .in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, 'final_slope_1', 'final_slope_2', 'flashing_detail', 'pipe_boots', 'other_final'])
+    .in('photo_tag', ALL_FINAL_PHOTO_TAGS.map((t) => t.value).filter((v) => v !== 'cleanup'))
     .is('deleted_at', null)
     .order('created_at', { ascending: true })
-    .limit(40)
-  const rank = (t: string | null) => { const i = (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).indexOf(t ?? ''); return i === -1 ? 99 : i }
+    // High enough that no real job is cut before the ranking below picks what goes.
+    .limit(500)
+  // The four angles, then the roof shots and "Other", then other trades' shots: those never push a roof photo out.
+  const roofTags = finalPhotoTagsFor('roofing', { roofing: true }).map((t) => t.value)
+  const rank = (t: string | null) => { const i = (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).indexOf(t ?? ''); return i !== -1 ? i : roofTags.includes(t ?? '') ? 10 : 20 }
   const photos = ((ph ?? []) as PhotoRow[])
     .filter((p) => p.storage_path && (!p.mime_type || p.mime_type.startsWith('image/')))
     .sort((a, b) => rank(a.photo_tag) - rank(b.photo_tag))

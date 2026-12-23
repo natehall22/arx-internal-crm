@@ -2204,7 +2204,7 @@ export default function JobDetailClient({
 
             {/* Final photos — Crews tab */}
             <div data-job-tab="crews" className={onTab('crews')} style={ord(3, 'crews')}>
-              <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} />
+              <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} />
             </div>
 
             {/* MONEY TAB — balance, Financials, payments, invoices, costs, change orders */}
