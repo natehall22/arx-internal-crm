@@ -178,11 +178,11 @@ describe('the person approves (CRM session)', () => {
     expect(db.tables.ai_changes[0].status).toBe('applied')
     expect((db.tables.ai_audit_log ?? []).some((r) => r.tool === 'change.test_change' && r.result === 'ok')).toBe(true)
   })
-  it('the writer is told the AI app name (cleaned, no tags) and the change id', async () => {
+  it('the writer is told the AI app by where it signs people in, never by the name it chose, and the change id', async () => {
     const { ai, me } = setup()
     const { change_id } = await propose(ai)
     await approveChange(me, change_id, lookup)
-    expect(appliedWith).toEqual([`${change_id}|Claude x`])
+    expect(appliedWith).toEqual([`${change_id}|Claude`])
   })
   it('two clicks racing: one wins, the writer runs once', async () => {
     const { ai, me } = setup()
