@@ -9,8 +9,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { ACCESS_PREFIX, ACCESS_TTL_SECONDS, CODE_PREFIX, CODE_TTL_SECONDS, GRANT_MAX_LIFETIME_SECONDS, REFRESH_PREFIX, REFRESH_TTL_SECONDS } from '@/lib/ai-connector/config'
+import { isChatConsentScope } from '@/lib/ai-connector/change-risk'
 import { appLabelForRedirect } from '@/lib/ai-connector/clients'
 import { randomToken, sha256Hex, verifyPkce } from '@/lib/ai-connector/crypto'
+import { writeAudit } from '@/lib/ai-connector/audit'
+import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type Grant = {
@@ -73,7 +76,7 @@ function mintTokens(scopes: string[], now: number, endsAt = Infinity) {
       refresh_hash: sha256Hex(refresh),
       refresh_expires_at: iso(Math.min(now + REFRESH_TTL_SECONDS * 1000, endsAt)),
     },
-    set: { access_token: access, refresh_token: refresh, expires_in: Math.max(1, Math.floor((Math.min(now + ACCESS_TTL_SECONDS * 1000, endsAt) - now) / 1000)), scope: scopes.join(' '), token_type: 'Bearer' as const },
+    set: { access_token: access, refresh_token: refresh, expires_in: Math.max(1, Math.floor((Math.min(now + ACCESS_TTL_SECONDS * 1000, endsAt) - now) / 1000)), /* the chat consent is ours, not a scope the app asked for */ scope: scopes.filter((s) => !isChatConsentScope(s)).join(' '), token_type: 'Bearer' as const },
   }
 }
 
@@ -167,6 +170,22 @@ export async function revokeGrant(admin: SupabaseClient, orgId: string, grantId:
   return Array.isArray(data) && data.length > 0
 }
 
+/** {@link revokeAllForUser} for an account event (password changed, person switched off), with a log line. Never throws; false = it could not be done. */
+export async function endAllConnections(admin: SupabaseClient, orgId: string, userId: string, reason: 'password_changed' | 'user_inactive'): Promise<boolean> {
+  try {
+    const n = await revokeAllForUser(admin, orgId, userId, reason)
+    // Read back: an update that failed quietly must not look like "nothing to end".
+    const { data, error } = await orgDb(admin, orgId).from('ai_oauth_grants').select('id').eq('user_id', userId).is('revoked_at', null).limit(1)
+    if (error && !isMissingTable(error)) throw new Error(error.message)
+    if ((data ?? []).length > 0) throw new Error('still connected')
+    if (n > 0) await writeAudit(admin, { orgId, userId, clientId: null, tool: 'oauth.revoke', result: 'ok', detail: reason }).catch(() => undefined)
+    return true
+  } catch (e) {
+    console.error('[ai-connector] connections not ended', reason, e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
 /** Revoke by key (RFC 7009). Only the app the key was issued to may ask; an unknown key is a quiet success. */
 export async function revokeByToken(admin: SupabaseClient, token: string, clientId: string, now = Date.now()): Promise<void> {
   const hash = sha256Hex(token)
@@ -176,7 +195,9 @@ export async function revokeByToken(admin: SupabaseClient, token: string, client
   if (g && g.client_id === clientId) await revokeGrant(admin, g.org_id, g.id, 'app_revoked', now)
 }
 
+/** Ends every connection of a person, and every sign-in half way through (a code not spent yet would become a new connection). */
 export async function revokeAllForUser(admin: SupabaseClient, orgId: string, userId: string, reason: string, now = Date.now()): Promise<number> {
+  await orgDb(admin, orgId).from('ai_oauth_codes').update({ used_at: iso(now) }).eq('user_id', userId).is('used_at', null)
   const { data } = await orgDb(admin, orgId).from('ai_oauth_grants').update({ revoked_at: iso(now), revoked_reason: reason }).eq('user_id', userId).is('revoked_at', null).select('id')
   return Array.isArray(data) ? data.length : 0
 }

@@ -27,6 +27,7 @@ async function find(ctx: ToolContext, kind: SearchKind, query: string) {
   return {
     data: { results: hits.map((h) => ({ id: h.id, title: wrapUntrusted(h.title, 200), detail: wrapUntrusted(h.subtitle, 300) })) },
     recordIds: hits.map((h) => h.id),
+    customerRecords: hits.map((h) => (kind === 'customer' ? h.id : `job:${h.id}`)),
   }
 }
 

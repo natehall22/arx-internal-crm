@@ -132,6 +132,7 @@ export const SUPPORT_OWN_TOKEN_ROUTES: readonly string[] = [
   '/api/appointments',
   '/api/appointments/[id]',
   '/api/auth/google/callback',
+  '/api/auth/password-changed',
   '/api/calendar/profile',
   '/api/calendar/sync',
   '/api/canvass/data',

@@ -23,8 +23,10 @@ export const CHANGE_TTL_MINUTES = CHANGE_TTL_SECONDS / 60
 /** What the AI is told to show the person with every prepared change (tool results + the MCP server instructions). */
 export const APPROVE_LINK_INSTRUCTION =
   `Show the person the review_link prominently on its own line as "Tap to approve: <review_link>" and say that nothing is saved until they tap Approve on that page (it works for ${CHANGE_TTL_MINUTES} minutes; they may be asked to sign in first). You cannot approve it yourself.`
-/** Unconfirmed proposals one person may hold at a time. */
-export const MAX_PENDING_CHANGES = 20
+/** Unconfirmed proposals one person may hold at a time (was 20 until 2026-12-23: a company loading its price list has more). */
+export const MAX_PENDING_CHANGES = 40
+/** Most changes in one batch approval: everything a person can have waiting. One batch = one approval action. */
+export const MAX_BATCH_CHANGES = MAX_PENDING_CHANGES
 /** Proposals nobody confirmed are deleted after this many days (applied changes are kept as the record). */
 export const PENDING_CHANGE_KEEP_DAYS = 2
 /** Failed changes are kept this long (never less than 30 days) so an owner can look at them. */
@@ -87,3 +89,11 @@ export const RATE_LIMITS = {
   registerPerIpPerDay: 500,
   registerGlobalPerDay: 5000,
 } as const
+
+/* ---- security limits (2026-12-23) ---- */
+/** Different customer records one person's AI apps may read in a day, however often they reconnect. A company's own number is `settings.aiConnector.dailyRecordCap` (owners). */
+export const DAILY_RECORD_CAP = { default: 500, min: 50, max: 5000 } as const
+/** Requests of one connection in an hour (all of them / the refused ones) after which the owners are told. Nothing is blocked by these. */
+export const VOLUME_ALERT = { callsPerHour: 300, refusedPerHour: 40 } as const
+/** After the person taps Decline: the same change stays declined for an hour; this many declines inside the pause window stop new proposals from that connection. */
+export const DECLINE_COOLDOWN = { sameChangeMinutes: 60, pauseAfter: 5, pauseMinutes: 10 } as const

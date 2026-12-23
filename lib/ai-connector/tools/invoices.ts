@@ -71,6 +71,6 @@ export const listInvoices: McpTool = {
         for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0))
       }
     }
-    return { data: { invoices: out.slice(0, 50) }, recordIds: out.slice(0, 50).map((i) => i.id) }
+    return { data: { invoices: out.slice(0, 50) }, recordIds: out.slice(0, 50).map((i) => i.id), customerRecords: [args.customer_id ?? `job:${args.job_id}`] }
   },
 }

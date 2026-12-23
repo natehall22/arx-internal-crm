@@ -10,9 +10,11 @@
 import { z } from 'zod'
 
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
+import { lineRecord } from '@/lib/ai-connector/record-cap'
 import { ToolError, type McpTool, type ToolContext, type ToolResult } from '@/lib/ai-connector/tools/types'
 import { runTasksCapped } from '@/lib/capped-tasks'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { ownScopeOfProfile } from '@/lib/closer-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { listDevelopments } from '@/lib/developments-db'
@@ -85,6 +87,7 @@ export const whatNeedsDoing: McpTool = {
         needs_you: needsYou ? { view: needsYouAudience, count: needsYou.count, problems: problems.slice(0, MAX_NEEDS) } : null,
         ...(needs.items.length > MAX_NEEDS || problems.length > MAX_NEEDS ? { cut: `Showing the ${MAX_NEEDS} most urgent of each list.` } : {}),
       },
+      customerRecords: [...items.map((i) => lineRecord(i.title)), ...problems.slice(0, MAX_NEEDS).map((p) => lineRecord([p.record, p.address]))],
     }
   },
 }
@@ -130,11 +133,14 @@ export const developmentSummary: McpTool = {
     if (!ops.canJobBoard || fieldRole) throw new ToolError('denied')
     if (!projectTools) throw new ToolError('unavailable', 'Developments are not used by this company.', 'feature_off')
 
-    const board = await loadDevelopmentBoard(ctx.admin, ctx.orgId, { development: args.development, ...(args.builder_customer_id ? { customerId: args.builder_customer_id } : {}) })
+    // The page's own loader and own-records rule: a closer gets only their own builders' lots and jobs, whatever job-board grant they hold.
+    const own = ownScopeOfProfile(ctx.profile)
+    const board = await loadDevelopmentBoard(ctx.admin, ctx.orgId, { development: args.development, ...(args.builder_customer_id ? { customerId: args.builder_customer_id } : {}), own })
     if (board.lots.length === 0) {
       // Unknown and not-yours are the same answer; the names offered are the ones the board already shows this person.
+      if (own.scoped) throw new ToolError('not_found')
       const known = await listDevelopments(ctx.admin, ctx.orgId).catch(() => [])
-      throw new ToolError('not_found', `No development by that name. Developments on the board: ${wrapUntrusted(known.slice(0, 40).map((d) => d.name).join(', '), 2000) ?? 'none'}.`)
+      throw new ToolError('not_found', `No development by that name. Developments on the board: ${known.slice(0, 40).map((d) => d.name).join(', ') || 'none'}.`)
     }
 
     // Notes: the job page's reader (production + crew; never private). Price-flagged notes never reach people barred from sales docs.
@@ -182,6 +188,7 @@ export const developmentSummary: McpTool = {
         ...(board.lots.length > LOTS_CAP || board.truncated ? { cut: `Showing ${Math.min(LOTS_CAP, board.lots.length)} of ${board.total} lots.` } : {}),
       },
       recordIds: withJobs.map((l) => l.jobId as string),
+      customerRecords: board.lots.slice(0, LOTS_CAP).map((l) => l.customerId),
     }
   },
 }

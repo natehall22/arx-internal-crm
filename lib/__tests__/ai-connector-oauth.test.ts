@@ -252,17 +252,22 @@ describe('ChatGPT (metadata document that prefers private_key_jwt)', () => {
 
   function chatgptWorld() {
     const w = world()
+    // The sign-in page read and stored the app; the token step never fetches an address nobody signed in with.
+    w.db.tables.ai_oauth_clients.push({ client_id: CHATGPT_ID, client_name: 'ChatGPT', redirect_uris: [CHATGPT_CB], kind: 'cimd', metadata_url: CHATGPT_ID, last_seen_at: new Date(Date.now() - 2 * 3_600_000).toISOString() })
     return { ...w, deps: { ...w.deps, fetcher: chatgptFetcher() } }
   }
   const issue = (w: ReturnType<typeof world>) => createAuthCode(w.admin, { clientId: CHATGPT_ID, orgId: ORG, userId: USER, redirectUri: CHATGPT_CB, codeChallenge: CHALLENGE, resource: RESOURCE, scopes: ['crm:read'] }, T0)
   const base = (code: string, o: Record<string, string> = {}) => ({ grant_type: 'authorization_code', code, client_id: CHATGPT_ID, redirect_uri: CHATGPT_CB, code_verifier: VERIFIER, resource: RESOURCE, ...o })
   const goodAssertion = () => assertion({ iss: CHATGPT_ID, sub: CHATGPT_ID, aud: `${ORIGIN}/oauth/token`, exp: T0 / 1000 + 300, jti: 'j1' })
 
-  it('token endpoint without a client assertion (public client + PKCE) issues tokens and stores the app', async () => {
+  it('token endpoint without a client assertion (public client + PKCE) issues tokens; an app nobody signed in with is never fetched', async () => {
     const w = chatgptWorld()
     const res = await handleToken(form(base(await issue(w))), w.deps)
     expect(res.status).toBe(200)
-    expect(w.db.tables.ai_oauth_clients.some((c) => c.client_id === CHATGPT_ID && c.kind === 'cimd')).toBe(true)
+    const fetcher = jest.fn(chatgptFetcher())
+    const unknown = await handleToken(form(base('aac_x', { client_id: 'https://evil.test/client.json' })), { ...w.deps, fetcher })
+    expect(unknown.status).toBe(401)
+    expect(fetcher).not.toHaveBeenCalled()
   })
   it('a client assertion is ignored (not verified) but PKCE is still required', async () => {
     const w = chatgptWorld()
@@ -467,6 +472,18 @@ describe('consent', () => {
         const w = world()
         expect(await scopesOf(await handleConsent(postW(tick), { ...w.deps, writesOn: async () => on }, { userId: USER, orgId: ORG }), w)).toEqual(['crm:read'])
       }
+    })
+    it('chat approval is a separate yes: its own tick, changes allowed, company switch on; an app asking for it by name gets nothing', async () => {
+      const chat = ['chat_approve:add_note', 'chat_approve:log_contact', 'chat_approve:create_lead']
+      const go = async (body: object, chatOn: boolean, scope = rawW.scope) => {
+        const w = world()
+        const res = await handleConsent(new Request(`${ORIGIN}/api/oauth/consent`, { method: 'POST', headers: { host: 'acme.crm.test', 'content-type': 'application/json' }, body: JSON.stringify({ ticket: makeConsentTicket({ ...raw, scope }, USER, T0), decision: 'allow', ...body }) }), { ...w.deps, writesOn: async () => true, chatOn: async () => chatOn }, { userId: USER, orgId: ORG })
+        return scopesOf(res, w)
+      }
+      expect(await go({ allowWrites: true, allowChat: true }, true)).toEqual(['crm:read', 'crm:write', ...chat])
+      for (const [body, on] of [[{ allowWrites: true }, true], [{ allowWrites: true, allowChat: 'true' }, true], [{ allowWrites: true, allowChat: true }, false]] as const) expect(await go(body, on)).toEqual(['crm:read', 'crm:write'])
+      expect(await go({ allowChat: true }, true)).toEqual(['crm:read'])
+      expect(await go({ allowWrites: true }, true, `crm:read crm:write ${chat.join(' ')}`)).toEqual(['crm:read', 'crm:write'])
     })
     it('an app that never asked for write cannot get it by ticking', async () => {
       const w = world()

@@ -250,29 +250,32 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
     ['app/api/ops/visits/[id]/photos/register/route.ts', /visitInScope/],
     ['app/api/ops/visits/[id]/photos/finalize/route.ts', /visitInScope/],
     ['app/api/ops/visits/[id]/photos/[photoId]/route.ts', /visitInScope/],
-    ['app/api/ops/visits/order/route.ts', /categoryScopeOf\(ctx\.profile\)\.limited/],
-    ['app/api/ops/visits/shift/route.ts', /categoryScopeOf\(ctx\.profile\)\.limited/],
-    ['app/api/ops/visits/sheet/route.ts', /categoryScopeOf\(ctx\.profile\)\.limited/],
-    ['app/api/ops/subs/[id]/crew-day-link/route.ts', /categoryScopeOf\(ctx\.profile\)\.limited/],
+    ['app/api/ops/visits/order/route.ts', /!seesEveryRecord\(recordScopeOf\(ctx\.profile\)\)/],
+    ['app/api/ops/visits/shift/route.ts', /!seesEveryRecord\(recordScopeOf\(ctx\.profile\)\)/],
+    ['app/api/ops/visits/sheet/route.ts', /!seesEveryRecord\(recordScopeOf\(ctx\.profile\)\)/],
+    ['app/api/ops/subs/[id]/crew-day-link/route.ts', /!seesEveryRecord\(recordScopeOf\(ctx\.profile\)\)/],
     ['app/api/ops/work-orders/[id]/roll/route.ts', /workOrderInScope/],
     ['app/api/ops/work-orders/[id]/moves/route.ts', /workOrderInScope/],
     ['lib/install-schedule-assign.ts', /workOrderInScope/], // the assign route's gate lives in its staff door (assignInstallTradeAsStaff)
     ['app/api/ops/install-schedule/assign/route.ts', /assignInstallTradeAsStaff/],
     ['app/api/ops/install-schedule/unassign/route.ts', /workOrderInScope/],
-    ['app/api/ops/checkups/[id]/route.ts', /categoryScopeOf|inScopeJobIds|jobHiddenFrom/],
+    ['app/api/ops/checkups/[id]/route.ts', /checkupHiddenFrom/],
+    ['app/api/ops/checkups/[id]/booking-link/route.ts', /checkupHiddenFrom/],
     ['app/api/leads/[id]/category/route.ts', /leadInScope/],
     ['app/api/leads/[id]/route.ts', /leadInScope|categoryAllowed/],
     ['app/api/opportunities/[id]/route.ts', /dealHiddenFrom/],
     ['app/api/proposals/[id]/route.ts', /proposalHiddenFrom/],
     ['app/api/customers/[id]/route.ts', /customerInScope/],
     ['app/api/appointments/[id]/route.ts', /filterByLeadScope/],
-    ['app/api/invoice-batches/route.ts', /categoryScopeOf/],
-    ['app/api/invoice-batches/billable/route.ts', /categoryScopeOf/],
+    ['app/api/invoice-batches/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/api/invoice-batches/[batchId]/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/invoice-batches/[batchId]/print/page.tsx', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
+    ['app/api/invoice-batches/billable/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
   ]
   it.each(gated)('%s keeps its gate', (file, re) => {
     const src = read(file)
     expect(src).toMatch(re)
-    expect(src.indexOf('category-scope') >= 0 || /categoryScope|InScope/.test(src)).toBe(true)
+    expect(src.indexOf('category-scope') >= 0 || /categoryScope|InScope|checkupHiddenFrom/.test(src)).toBe(true)
   })
 })
 
