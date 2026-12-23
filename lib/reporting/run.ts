@@ -149,6 +149,22 @@ export function visibleColumns(ctx: ReportContext, ds: Dataset): DatasetColumn[]
   return ds.columns.filter((c) => !needsFinancials(ctx, c))
 }
 
+/**
+ * Loud, once per column per server process: a column a newer migration adds is not in the view yet, so the runner read the
+ * rest. For Sales' "Change order" column it also means Sold still leaves signed change orders out (202612220700 not applied).
+ */
+const warnedPending = new Set<string>()
+function warnPendingMigration(ds: Dataset, missing: string[]) {
+  for (const key of missing) {
+    const tag = `${ds.view}.${key}`
+    if (warnedPending.has(tag)) continue
+    warnedPending.add(tag)
+    const col = columnOf(ds, key)
+    const extra = ds.adjustment?.flagColumn === key ? ' Until it is applied, totals leave those rows out (Sold does not include signed change orders yet).' : ''
+    console.error(`[reports] MIGRATION NOT APPLIED: ${col?.pendingMigration ?? 'a pending migration'} (${tag} is missing); read without it.${extra}`)
+  }
+}
+
 function startOfWeek(iso: string): string {
   const d = new Date(iso)
   const day = (d.getUTCDay() + 6) % 7
@@ -201,6 +217,8 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const groupSort = spec.mode === 'summary' && spec.sortBy === '@group' ? ds.groupSortColumn ?? null : null
   if (groupSort) wanted.add(groupSort)
   if (ctx.categoryScope?.limited) wanted.add('category')
+  const adjustment = ds.adjustment ?? null
+  if (adjustment) { wanted.add(adjustment.column); if (adjustment.flagColumn) wanted.add(adjustment.flagColumn) }
   // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
   // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
   let select = Array.from(wanted).join(',')
@@ -230,6 +248,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       }
       const { data, error } = await q.order(ds.dateColumn, { ascending: false, nullsFirst: false }).order(ds.idColumn).range(from, from + PAGE - 1)
       if (error && attempt === 0 && pendingCols.some((c) => isMissingColumn(error, c))) {
+        warnPendingMigration(ds, pendingCols.filter((c) => isMissingColumn(error, c)))
         select = Array.from(wanted).filter((k) => !pendingCols.includes(k)).join(',')
         continue
       }
@@ -278,10 +297,15 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   }
 
   const groups = new Map<string, { n: number; sum: number; yes: number; extra: number[]; ratio: number[]; order: string | null }>()
+  // An adjustment row (a signed change order in Sales) adds dollars only: never a count, an average's count or a rate.
+  const isAdjustment = (r: Record<string, unknown>) => !!adjustment && r[adjustment.column] === adjustment.value
+  const dollarsOnly = spec.metric.kind === 'sum'
   for (const r of all) {
+    const adj = isAdjustment(r)
+    if (adj && spec.metric.kind === 'rate') continue
     const k = groupKey(r, ds, spec.groupBy, opts.day)
     const g = groups.get(k) ?? { n: 0, sum: 0, yes: 0, extra: alsoSum.map(() => 0), ratio: ratios.flatMap(() => [0, 0]), order: null }
-    g.n += 1
+    if (!adj) g.n += 1
     if (groupSort) { const o = String(r[groupSort] ?? ''); if (g.order === null || o < g.order) g.order = o }
     ratios.forEach((rt, i) => { g.ratio[i * 2] += Number(r[rt.numerator]) || 0; g.ratio[i * 2 + 1] += Number(r[rt.denominator]) || 0 })
     alsoSum.forEach((col, i) => { g.extra[i] += Number(r[col]) || 0 })
@@ -289,6 +313,8 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     if (spec.metric.kind === 'rate' && r[spec.metric.column] === true) g.yes += 1
     groups.set(k, g)
   }
+  // A group made only of adjustments has nothing to count (e.g. a rep whose only row this month is a change order).
+  if (!dollarsOnly) for (const [k, g] of Array.from(groups.entries())) if (g.n === 0) groups.delete(k)
   const metricLabel =
     spec.metric.kind === 'count' ? 'Count'
     : spec.metric.kind === 'rate' ? `% ${columnOf(ds, spec.metric.column)!.label}`
@@ -311,7 +337,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   rows.sort(isTime || spec.sortBy === '@group' ? (a, b) => String(orderOf.get(String(a.group))).localeCompare(String(orderOf.get(String(b.group)))) : (a, b) => (spec.sortDesc === false ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)))
   const limit = Math.min(spec.limit ?? MAX_ROWS_RETURNED, MAX_ROWS_RETURNED)
   const groupCol = spec.groupBy && !isTime ? columnOf(ds, spec.groupBy)?.label ?? 'Group' : spec.groupBy === '@week' ? 'Week of' : spec.groupBy === '@month' ? 'Month' : spec.groupBy === '@day' ? 'Day' : 'All'
-  const total = spec.metric.kind === 'count' ? all.length
+  const total = spec.metric.kind === 'count' ? Array.from(groups.values()).reduce((s, g) => s + g.n, 0)
     : spec.metric.kind === 'sum' ? rows.reduce((s, r) => s + Number(r.value), 0)
     : null
   rows = rows.slice(0, limit)

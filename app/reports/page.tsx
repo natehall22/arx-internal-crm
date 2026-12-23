@@ -27,7 +27,7 @@ const card: React.CSSProperties = { background: 'rgb(var(--p-b-white, 255 255 25
 
 type KpiDef = { key: string; label: string; money?: boolean; spec: Omit<ReportSpec, 'date'> }
 const KPI_DEFS: KpiDef[] = [
-  { key: 'sales', label: 'Sales signed ($)', money: true, spec: { dataset: 'sales', mode: 'summary', metric: { kind: 'sum', column: 'amount' }, filters: [] } },
+  { key: 'sales', label: 'Sold ($)', money: true, spec: { dataset: 'sales', mode: 'summary', metric: { kind: 'sum', column: 'amount' }, filters: [] } },
   { key: 'inspections-set', label: 'Inspections set', spec: { dataset: 'inspection_sets', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
   { key: 'sits', label: 'Sits', spec: { dataset: 'sits', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
   { key: 'doors', label: 'Doors knocked', spec: { dataset: 'canvass_doors', mode: 'summary', metric: { kind: 'count' }, filters: [] } },

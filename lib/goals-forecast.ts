@@ -78,6 +78,8 @@ export type ForecastHistory = {
   sets: HistorySet[]
   sits: HistorySit[]
   sales: HistorySale[]
+  /** Signed change orders (their signed delta, on the day signed): part of revenue sold, never a sale. Optional for older callers. */
+  changeOrders?: HistorySale[]
   payments: { paidAt: string; amount: number }[]
 }
 
@@ -538,6 +540,7 @@ export function computeForecast(params: {
   const sitsActual = history.sits.filter((s) => inRange(s.at, rangeStart, rangeEnd, asOfClamped)).length
   const salesInRange = history.sales.filter((s) => inRange(s.signedAt, rangeStart, rangeEnd, asOfClamped))
   const revenueActual = salesInRange.reduce((sum, s) => sum + s.projectCost, 0)
+    + (history.changeOrders ?? []).filter((c) => inRange(c.signedAt, rangeStart, rangeEnd, asOfClamped)).reduce((sum, c) => sum + c.projectCost, 0)
   const revenueCollectedActual = history.payments
     .filter((p) => inRange(p.paidAt, rangeStart, rangeEnd, asOfClamped))
     .reduce((sum, p) => sum + p.amount, 0)
