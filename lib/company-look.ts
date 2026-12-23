@@ -354,6 +354,7 @@ const PRESET_COLORS: Record<'precision' | 'arx_charcoal' | 'cream_gold' | 'navy_
       font: 'Inter, ui-sans-serif, system-ui, sans-serif',
       pageGlow: 'radial-gradient(60rem 40rem at 0% 0%, rgba(69,105,92,0.14), transparent 60%), radial-gradient(50rem 36rem at 100% 0%, rgba(173,138,65,0.10), transparent 60%)',
       navSurface: 'light',
+      accentInk: PEARL_SAGE.gold,
     },
   },
   // Evan's live calculator, "Luxury Cream" palette (computed styles, 2026-12-19).
@@ -480,7 +481,8 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
   }
   const built = withGradients(guardVars(computed, c.vars ?? {}), c.header, c.side)
   const v = { ...built, ...c.final }
-  return { ...v, ...accentText(v) }
+  // A preset may name its own accent text (Pearl & Sage's gold); it is for text and icons, never a fill.
+  return { ...v, ...accentText(v), ...(c.final?.accentInk ? { accentInk: c.final.accentInk } : {}) }
 }
 
 /** Dark-mode surfaces the accent text sits on (lib/theme-tokens.ts DARK panel / inset / line). */

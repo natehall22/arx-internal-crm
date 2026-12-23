@@ -139,7 +139,13 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
       <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>Close out</Link>
     ) : null
   const certificate = group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status)
-  const flags = job.status === 'on_hold' || paid || aging.label || gap
+  // ONE status pill per row: the thing to act on first. A missing next step is said in words beside it.
+  const pill =
+    job.status === 'on_hold' ? <Badge tone="warning">On hold</Badge>
+    : paid ? <Badge tone="success">Paid — close out</Badge>
+    : aging.label && aging.level !== 'none' ? <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'}>{aging.label}</Badge>
+    : null
+  const days = aging.label && aging.level === 'none' ? aging.label : null
   return (
     <ListRow
       data-job-id={job.id}
@@ -171,17 +177,10 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
       ) : group === 'scheduled' || group === 'to_schedule' ? (
         <p>Not scheduled</p>
       ) : null}
-      {flags ? (
+      {pill || days || gap ? (
         <p className="flex flex-wrap items-center gap-2 pt-1">
-          {job.status === 'on_hold' ? <Badge tone="warning">On hold</Badge> : null}
-          {paid ? <Badge tone="success">Paid — close out</Badge> : null}
-          {aging.label ? (
-            aging.level === 'none' ? (
-              <span data-aging="none" className="font-medium text-ink">{aging.label}</span>
-            ) : (
-              <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'}>{aging.label}</Badge>
-            )
-          ) : null}
+          {pill}
+          {days ? <span data-aging="none" className="font-medium text-ink">{days}</span> : null}
           {gap ? <span className="font-medium text-red-800">{gap}</span> : null}
         </p>
       ) : null}
@@ -237,6 +236,7 @@ export function WorkList({
   /** Say "No jobs match." when nothing is listed. */
   showEmpty?: boolean
 }) {
+  const router = useRouter()
   const open = groups.filter((g) => g.key !== 'done' && g.jobs.length > 0)
   const done = groups.find((g) => g.key === 'done')?.jobs ?? []
   return (
@@ -275,6 +275,11 @@ export function WorkList({
                 <ListRow
                   key={job.id}
                   data-job-id={job.id}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('a, button')) return
+                    if (ctx.onOpen) ctx.onOpen(job.id)
+                    else router.push(`/ops/jobs/${job.id}`)
+                  }}
                   title={<Link href={`/ops/jobs/${job.id}`} onClick={open} className="line-clamp-2 hover:underline">{job.customer?.name || '—'} <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums text-ink-muted">{job.job_number}</span></Link>}
                   value={job.sale_amount ? formatMoney(job.sale_amount) : null}
                   actions={

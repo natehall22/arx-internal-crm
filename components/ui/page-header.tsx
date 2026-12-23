@@ -42,9 +42,9 @@ export function PageHeader({
         {mark ? (
           <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             {mark}
-            {eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+            {eyebrow ? <p className="text-ui-sm font-medium text-ink-muted">{eyebrow}</p> : null}
           </div>
-        ) : eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+        ) : eyebrow ? <p className="text-ui-sm font-medium text-ink-muted">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
         <h1 className="look-h1 text-balance break-words text-ui-title text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}

@@ -6,7 +6,7 @@ import JobPanel from '@/components/ops/JobPanel'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
-import { manageSubsLabel, scheduleTitle } from '@/lib/industry-profiles'
+import { manageSubsLabel } from '@/lib/industry-profiles'
 import Link from 'next/link'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
@@ -21,7 +21,6 @@ import { MoreMenu } from '@/components/ui/more-menu'
 import { Chip, FilterBar } from '@/components/ui/filter-bar'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
-import { CalendarDays } from 'lucide-react'
 import { StageStrip } from '@/components/ops/StageStrip'
 import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
@@ -369,21 +368,9 @@ export default function OpsClient({
           subtitle="From sold to paid."
           className="pb-0"
           meta={catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
-          actions={
-            <Button asChild variant="secondary">
-              <Link href={scheduleHref}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />{scheduleTitle(terms)}</Link>
-            </Button>
-          }
-          more={
-            <MoreMenu
-              items={[
-                ...(orgFeatures.servicePlans ? [{ key: 'visits', label: 'Visits', href: '/ops/schedule?view=visits' }] : []),
-                { key: 'calendar', label: 'Calendar view', href: '/ops/schedule?view=calendar' },
-                // Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors.
-                { key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' },
-              ]}
-            />
-          }
+          // Schedule, its Visits and Calendar views are one tap away in the menu; crews & subs is not in the menu.
+          // Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors.
+          more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
         <StageStrip tiles={strip} onJump={jump} />
@@ -449,6 +436,7 @@ export default function OpsClient({
               {cancelledJobs.map((job) => (
                 <ListRow
                   key={job.id}
+                  onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) panel.open(job.id) }}
                   title={job.customer?.name || '—'}
                   actions={
                     <Button asChild variant="secondary" size="sm">

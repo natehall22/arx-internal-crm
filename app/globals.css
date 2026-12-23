@@ -359,7 +359,7 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] aside[aria-label="Main"] .look-nav-label { color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] .look-nav-brand { color: var(--theme-nav-text); }
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
-[data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 1px solid var(--theme-accent); }
+[data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-gold-gradient); background-color: var(--theme-accent-fill); color: var(--theme-on-accent); border: 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 [data-look="themed"] .look-btn-primary:not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(0.93); }
 [data-look="themed"] .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { color: var(--theme-heading); }
 [data-look="themed"] .bg-theme-panel .look-btn-secondary:not(:disabled):not([aria-disabled="true"]) { background-image: var(--theme-panel-gradient); background-color: var(--theme-primary); color: var(--theme-on-primary); border-color: var(--theme-accent); }
@@ -534,6 +534,7 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
     --ui-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
   :root:not(:has([data-light-only], .crew-skin)) body { font-family: var(--font-inter, ui-sans-serif), ui-sans-serif, system-ui, sans-serif; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body { font-family: var(--font-inter, ui-sans-serif), var(--theme-font); }
   /* One dropdown arrow, with room around it, instead of each browser's own hard against the edge. */
   :root:not(:has([data-light-only], .crew-skin)) select:not([multiple]):not([size]) {
     appearance: none;
@@ -549,3 +550,11 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 }
 /* An empty state inside a card is the card's content, not a second card. */
 .look-card .ui-empty { border: 0 !important; background: transparent !important; box-shadow: none !important; }
+
+/* One primary button in every company look (UI spec, settled 3): a raw brand (olive) fill wears the company's gradient with its
+   dark text. Pearl & Sage (the soft shape) has its own copy of this above; Plain companies keep the olive with white. */
+@media screen {
+  :root[data-look="themed"]:not([data-look-shape="soft"]):not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
+  :root[data-look="themed"]:not([data-look-shape="soft"]):not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
+  :root[data-look="themed"]:not([data-look-shape="soft"]):not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):is(button, a):hover { filter: brightness(0.95); }
+}

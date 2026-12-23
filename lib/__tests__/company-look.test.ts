@@ -218,3 +218,8 @@ describe('accent text reads for any company color (UI kit)', () => {
     for (const s of ['#151d20', '#1b2528', '#263132', v.accentSoftDark]) expect(contrast(v.accentInkDark, s)).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+it('Pearl & Sage accent text is its own gold, and it reads', () => {
+  const v = themeVars({ preset: 'pearl_sage' })!
+  for (const s of [v.card, v.page, v.accentSoft]) expect(contrast(v.accentInk, s)).toBeGreaterThanOrEqual(4.5)
+})
