@@ -120,6 +120,7 @@ describe('approve several together (batch)', () => {
     }
     const money = '4d8958e4-16a6-41e3-865c-6040b9b503a6'
     pend(t, money, 'draft_invoice', { customer_id: 'x' })
+    Object.assign((t.ai_changes ?? []).find((r) => r.id === money)!, { created_at: new Date(T0 + 10).toISOString() })
     const notMine = '5d8958e4-16a6-41e3-865c-6040b9b503a6'
     pend(t, notMine, 'add_price_book_item', { name: 'Theirs', price: 1 }, 'someone-else')
 
