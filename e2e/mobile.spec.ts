@@ -1717,7 +1717,7 @@ const SCREENS: Screen[] = [
     mock: async (p) => { await p.route('**/api/ai-changes/batch', (route) => { const ids = (route.request().postDataJSON() as { ids: string[] }).ids; return route.fulfill(json({ ok: true, results: ids.map((id) => ({ id, ok: true, status: 'saved', records: [{ label: 'Open the price book', path: '/admin/proposals' }] })) })) }) },
     states: [
       { name: 'all-ticked', run: async (p) => { if (await p.getByRole('button', { name: /^Approve/ }).count()) throw new Error('something starts ticked'); await p.getByLabel('Select all 23').check(); await p.getByRole('button', { name: 'Approve 23' }).waitFor() } },
-      { name: 'saved', run: async (p) => { await p.getByRole('button', { name: 'Approve 23' }).click(); await p.waitForSelector('text=23 saved') } },
+      { name: 'saved', run: async (p) => { await p.getByLabel('Select all 23').check(); await p.getByRole('button', { name: 'Approve 23' }).click(); await p.waitForSelector('text=23 saved') } },
     ] },
   { name: 'settings-hub', path: '/dev-harness/settings-hub', ready: 'text=People & access',
     states: [{ name: 'searching', run: async (p) => { await p.getByRole('searchbox').fill('commission'); await p.waitForTimeout(200) } }] },
