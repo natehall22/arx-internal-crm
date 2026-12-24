@@ -1753,7 +1753,7 @@ export default function JobDetailClient({
                   <>
                     {orgFeatures.reminders && <RemindButton target={taskTarget} />}
                     <div className="relative">
-                      <Button type="button" variant="secondary" size="icon" aria-label="More" aria-expanded={phoneMore} onClick={() => setPhoneMore((o) => !o)}>
+                      <Button type="button" variant="secondary" size="icon" aria-label="More" data-testid="job-phone-more-toggle" aria-expanded={phoneMore} onClick={() => setPhoneMore((o) => !o)}>
                         <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                       </Button>
                       {phoneMore && (
