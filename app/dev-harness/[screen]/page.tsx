@@ -1494,7 +1494,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'portal-batch':
       return <PortalShell company={HARNESS_PORTAL_COMPANY} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} /></PortalShell>
     case 'all-invoices':
-      return <div className="mx-auto max-w-2xl p-4"><AllInvoices /></div>
+      return <div className="mx-auto max-w-[1600px] p-4"><AllInvoices /></div>
     case 'customer-invoices':
       return <div className="mx-auto max-w-2xl p-4"><CustomerInvoicesCard customerId="c1" /></div>
     case 'portal-signin':

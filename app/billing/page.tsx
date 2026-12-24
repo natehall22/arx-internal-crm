@@ -32,7 +32,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * Money → Billing: the one home for billing work. Unpaid invoices (job and service, the same list as the Today card), All invoices (search, filters, CSV),
  * Ready to bill (service plans on) and Hours to bill (hourly billing on). Anyone who records money (money:record) sees it.
  */
-export default async function BillingPage({ searchParams }: { searchParams?: { view?: string } }) {
+export default async function BillingPage({ searchParams }: { searchParams?: { view?: string; show?: string } }) {
   const { profile, authUser } = await requireAuth()
   const admin = createServiceClient()
   if (!(await callerCanAccessJobBilling(admin, profile))) redirect('/dashboard')
@@ -83,7 +83,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
       {view === 'all' ? (
         <section>
           <h2 className="mb-3 text-ui-lg font-semibold text-ink">All invoices</h2>
-          <AllInvoices />
+          <AllInvoices show={searchParams?.show === 'overdue' ? 'overdue' : undefined} />
         </section>
       ) : view === 'door' ? (
         <section className="max-w-3xl">
@@ -91,15 +91,15 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
           <DoorCollections rows={door} />
         </section>
       ) : view === 'ready' ? <ReadyToBill /> : view === 'hours' ? <HoursToBill /> : (
-        <section className="max-w-3xl">
+        <section>
           <h2 className="mb-3 text-ui-lg font-semibold text-ink">{unpaid?.title ?? 'Unpaid invoices'}{unpaid && unpaid.count > 0 ? ` (${unpaid.count})` : ''}</h2>
           {unpaid && unpaid.items.length > 0 ? (
             <ul className="overflow-hidden rounded-ui border border-surface-line bg-surface">
               {unpaid.items.map((i) => (
                 <li key={i.id} className="border-b border-surface-line last:border-b-0">
-                  <Link href={i.href} className="flex min-h-tap flex-col justify-center px-4 py-3">
-                    <span className="text-ui-base font-semibold text-ink">{i.title}</span>
-                    <span className="text-ui-sm text-ink">{[i.ref, i.detail].filter(Boolean).join(' · ')}</span>
+                  <Link href={i.href} className="flex min-h-tap flex-col justify-center gap-x-6 px-4 py-3 hover:bg-inset lg:flex-row lg:items-center lg:justify-between">
+                    <span className="min-w-0 text-ui-base font-semibold text-ink">{i.title}</span>
+                    <span className="text-ui-sm text-ink lg:shrink-0 lg:text-right">{[i.ref, i.detail].filter(Boolean).join(' · ')}</span>
                   </Link>
                 </li>
               ))}

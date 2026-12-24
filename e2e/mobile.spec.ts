@@ -1277,13 +1277,13 @@ const SCREENS: Screen[] = [
         await p.waitForSelector('[role=dialog] >> text=Line 2')
       } },
     ] },
-  { name: 'all-invoices', path: '/dev-harness/all-invoices', ready: 'button:visible:has-text("INV-26-00012")', mock: async (p) => {
+  { name: 'all-invoices', path: '/dev-harness/all-invoices', ready: 'a:visible:has-text("INV-26-00012")', mock: async (p) => {
     await p.route('**/api/invoices', (route) => route.fulfill(json(HARNESS_ALL_INVOICES)))
     await p.route('**/api/invoices/*', (route) => route.fulfill(json({ success: true, invoice: { ...HARNESS_CUSTOMER_INVOICES.invoices[0], items: [], payments: [] } })))
   },
     states: [
       { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
-      { name: 'open-invoice', run: async (p) => { await p.getByRole('button', { name: 'Open' }).first().click(); await p.waitForSelector('[role=dialog], .fixed') } },
+      { name: 'open-invoice', run: async (p) => { await p.locator('a[data-row-link]:visible').first().click(); await p.waitForSelector('[role=dialog], .fixed') } },
     ] },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
     mock: async (p) => {

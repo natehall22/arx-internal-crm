@@ -14,7 +14,7 @@ describe('money tiles', () => {
   it('four tiles for a service company that sees financials, each with the list behind it', () => {
     const t = moneyTiles({ unpaid: unpaidTotals(rows, '2026-12-02'), unpaidCapped: false, readyToBill: 6, billed7dCents: 880000 })
     expect(t.map((x) => [x.label, x.value])).toEqual([['Unpaid', '$2,001'], ['Overdue', '$1,000'], ['Ready to bill', 6], ['Billed, last 7 days', '$8,800']])
-    expect(t.map((x) => x.href)).toEqual(['/billing', '/billing', '/billing?view=ready', '/billing?view=all'])
+    expect(t.map((x) => x.href)).toEqual(['/billing', '/billing?view=all&show=overdue', '/billing?view=ready', '/billing?view=all'])
     expect(t[1].tone).toBe('bad')
     expect(t[0].hint).toBe('4 invoices')
   })
