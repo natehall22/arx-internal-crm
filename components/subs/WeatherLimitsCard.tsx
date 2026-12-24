@@ -127,14 +127,14 @@ export default function WeatherLimitsCard() {
       ))}
       {rule('cold', 'Cold', (
         <>
-          {number('strongF', 'Warn when the day never gets above', '°F')}
-          {number('warnF', 'Say “Cool” when it never gets above', '°F')}
-          <p className="basis-full text-ui-sm text-ink">Uses the day’s high in working hours. “Cool” is a quiet note, not a warning.</p>
+          {number('strongF', 'Warn when the high is under', '°F')}
+          {number('warnF', 'Say “Cool” when it is under', '°F')}
+          <p className="basis-full text-ui-sm text-ink">“Cool” is a note, not a warning.</p>
         </>
       ))}
       <div className="mt-4 border-t border-surface-line pt-3">
         <p className="text-ui-base font-semibold text-ink">Working hours</p>
-        <p className="text-ui-sm text-ink">Weather outside these hours doesn’t warn.</p>
+        <p className="text-ui-sm text-ink">Rain and wind outside these hours don’t warn.</p>
         <div className="mt-2 flex items-center gap-2">
           {hour('Work starts', limits.hours.start, [4, 5, 6, 7, 8, 9, 10], (start) => change({ ...limits, hours: { ...limits.hours, start } }))}
           <span className="text-ui-base text-ink">to</span>

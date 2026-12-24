@@ -10,7 +10,7 @@ import { addDaysYmd } from '@/lib/service-plans'
 jest.mock('@/lib/schedule-load', () => ({ loadSchedule: jest.fn() }))
 
 const trades = [{ slug: 'roofing', label: 'Roofing' }]
-const day = (i: number, rain: number): DayForecast => ({ day: addDaysYmd('2026-03-10', i), high: 60, low: 40, icon: 'rain', rain: { v: rain, full: true }, wind: { v: 5, full: true }, gust: { v: 8, full: true }, warmest: { v: 60, full: true } })
+const day = (i: number, rain: number): DayForecast => ({ day: addDaysYmd('2026-03-10', i), high: 60, low: 40, icon: 'rain', rain: { v: rain, full: true }, wind: { v: 5, full: true }, gust: { v: 8, full: true } })
 const answer = (over: object) => ({ status: 'ok', near: 'Kannapolis', canSetAddress: true, today: '2026-03-10', visitsOn: false, limits: defaultLimits(true, trades), trades, days: Array.from({ length: 7 }, (_, i) => day(i, i === 2 ? 70 : 0)), ...over })
 const serve = (status: number, body: unknown) => (global.fetch = jest.fn(async () => ({ ok: status < 400, status, json: async () => body })) as never)
 const job = (id: string, date: string) => ({ id, job_id: id, trade: 'roofing', status: 'scheduled', scheduled_date: date, install_days: 1 })
@@ -80,7 +80,7 @@ it('no address links to the address box for someone who can save it, and only as
   first.unmount()
   serve(200, answer({ status: 'no_address', days: [], canSetAddress: false }))
   render(<WeatherCard />)
-  expect(await screen.findByText('Ask the owner to add the business address')).toBeInTheDocument()
+  expect(await screen.findByText('Ask an admin to add the business address')).toBeInTheDocument()
   expect(screen.queryByRole('link')).toBeNull()
 })
 

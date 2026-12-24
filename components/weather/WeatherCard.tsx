@@ -99,7 +99,7 @@ function DayRow({ row, today, offWord, wide }: { row: DayOutlook; today: string;
         <span className={cn('whitespace-nowrap text-ui-sm font-semibold tabular-nums text-ink', !row.forecast?.icon && 'col-start-3')}>{temps(row.forecast)}</span>
         <span className={cn('col-start-4 flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-ui-sm text-ink', wide && 'md:justify-start md:pl-4 md:text-left')}>
           {row.jobs ? <span className="whitespace-nowrap">{row.jobs} {row.jobs === 1 ? 'job' : 'jobs'}</span> : null}
-          {row.warnings.map((w) => <span key={w.key} className={cn('whitespace-nowrap rounded-[8px] px-1 py-0.5 font-semibold sm:px-2', WARN_TONE(w.strong))}>{w.short}</span>)}
+          {row.warnings.map((w) => <span key={w.key} className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-[8px] border px-1 py-0.5 font-semibold sm:px-2', WARN_TONE(w.strong))}>{w.pill}</span>)}
           {row.cool ? <span className="whitespace-nowrap">{row.cool}</span> : row.status === 'good' ? <span className="font-semibold">Good</span> : null}
           {row.status === 'open' ? <span className="font-semibold">{offWord ?? 'Open day'}</span> : null}
         </span>

@@ -139,11 +139,11 @@ export default async function TodayPage() {
           </>}
           schedule={<>
             {schedule}
-            {seesWeather ? <WeatherCard /> : null}
             {(myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops).length > 0 ? <CardGrid cards={myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops} /> : null}
           </>}
+          weather={seesWeather ? <WeatherCard /> : null}
           team={team ? <TeamList people={team.people} limit={6} everyoneHref="/team" /> : null}
-          teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse })}
+          teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse, weather: seesWeather })}
         />
     </PageShell>
   )

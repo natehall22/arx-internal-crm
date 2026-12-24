@@ -5,11 +5,13 @@ import { GET as VISITS } from '@/app/api/ops/visits/route'
 import { ensureJobTrades } from '@/lib/job-trades-db'
 import { ensureServiceVisits } from '@/lib/service-plans-db'
 import { loadSchedule } from '@/lib/schedule-load'
+import { workByDay } from '@/lib/weather-work'
 
 const writes: string[] = []
-/** A database that answers every read with one row and notes every write. */
+/** A database that answers every read with its table's rows (one row by default) and notes every write. */
+const rows: Record<string, unknown[]> = {}
 function table(name: string): unknown {
-  const answer = { data: [{ id: 'j1' }], error: null, count: 0 }
+  const answer = { data: rows[name] ?? [{ id: 'j1' }], error: null, count: 0 }
   const chain: unknown = new Proxy(function () {}, {
     get: (_t, prop: string) => {
       if (prop === 'then') return (ok: (v: unknown) => unknown) => Promise.resolve(answer).then(ok)
@@ -29,8 +31,8 @@ jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_
 jest.mock('@/lib/job-trades-db', () => ({ ensureJobTrades: jest.fn() }))
 jest.mock('@/lib/service-plans-db', () => ({ ensureServiceVisits: jest.fn(async () => undefined), loadVisitsPage: jest.fn(async () => ({ visits: [], total: 0, hasMore: false })), crewDayLinkSubIds: jest.fn(async () => new Set()), createOneOffVisit: jest.fn(), SERVICE_PLANS_NOT_READY: '' }))
 jest.mock('@/lib/visit-window-db', () => ({ emergencyReady: async () => false }))
-jest.mock('@/lib/org-trades', () => ({ loadOrgTrades: async () => [], tradeOptions: () => [], sortTrades: (t: unknown) => t }))
-jest.mock('@/lib/closer-scope', () => ({ filterJobsForPerson: jest.fn(async (..._a: unknown[]) => []) }))
+jest.mock('@/lib/org-trades', () => ({ loadOrgTrades: async () => [], tradeOptions: () => [], sortTrades: (t: unknown) => t, primaryTradeForJobType: () => 'roofing' }))
+jest.mock('@/lib/closer-scope', () => ({ filterJobsForPerson: jest.fn(async (_a: unknown, _p: unknown, jobs: unknown[]) => jobs) }))
 jest.mock('@/lib/company-holidays', () => ({ companyHolidays: async () => ({}) }))
 jest.mock('@/lib/crew-day-db', () => ({ loadCrewDaySettings: async () => ({}) }))
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => false }))
@@ -43,6 +45,7 @@ const statuses: number[] = []
 beforeEach(() => {
   jest.clearAllMocks()
   writes.length = urls.length = statuses.length = 0
+  for (const k of Object.keys(rows)) delete rows[k]
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   global.fetch = jest.fn(async (url: string) => {
     urls.push(url)
@@ -67,4 +70,17 @@ it('the schedule page is unchanged: it still creates the trade crews and tops up
   expect(urls.some((u) => u.includes('readOnly'))).toBe(false)
   expect(ensureJobTrades).toHaveBeenCalledTimes(1)
   expect(ensureServiceVisits).toHaveBeenCalledTimes(1)
+})
+
+it('a dated job with no trade crew yet counts on its day, so the card never says "Open day" over it', async () => {
+  rows.production_jobs = [{ id: 'j1', job_number: '26-0001', job_type: 'roofing', status: 'scheduled', scheduled_date: '2026-12-28', install_days: 2, customer: null, address_text: '12 Oak Street' }]
+  rows.work_orders = []
+  rows.sub_contractors = []
+  const data = await loadSchedule('2026-12-24', '2026-12-30', false, { readOnly: true })
+  expect(data.scheduled).toMatchObject([{ job_id: 'j1', trade: 'roofing', scheduled_date: '2026-12-28', install_days: 2, assigned_sub_id: null, can_roll: false }])
+  const days = ['2026-12-28', '2026-12-29']
+  expect(workByDay(days, data.scheduled, []).map((w) => [w.day, w.job])).toEqual([['2026-12-28', 'j1'], ['2026-12-29', 'j1']])
+  // The schedule page itself is unchanged: it creates the crew first and adds nothing of its own.
+  expect((await loadSchedule('2026-12-24', '2026-12-30', false)).scheduled).toEqual([])
+  expect(writes).toEqual([])
 })

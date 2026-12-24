@@ -12,7 +12,7 @@ import type { QuickCreateData } from '@/lib/home-actions'
  * (only for people who clock in), the one "Needs you" list, the viewer's own day and, for owners and office, the team.
  * The company's logo is not repeated here: the menu carries it. Pure markup: the page decides what each person gets.
  */
-export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup, clock, needs, quiet, needsFooter, schedule, team, teamBeside, actions, progressKey }: {
+export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup, clock, needs, quiet, needsFooter, schedule, weather, team, teamBeside, actions, progressKey }: {
   eyebrow: string
   greeting: string
   quickCreate?: QuickCreateData | null
@@ -26,6 +26,8 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
   quiet?: QuietDay | null
   needsFooter?: ReactNode
   schedule?: ReactNode
+  /** Weather and work: under Needs you on a computer, after the day on a phone. */
+  weather?: ReactNode
   /** Who is where (owners and office). */
   team?: ReactNode
   /** A short list leaves room under it on a computer: the team goes there (`todayTeamBeside`), else under the schedule. */
@@ -56,11 +58,18 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
       {clock ? <div className="today-clock empty:hidden">{clock}</div> : null}
       {clock ? <div className="today-date-after px-1 text-ui-sm">{dateLine}</div> : null}
       {setup}
-      {/* A computer uses its width: the list on the left, the day on the right. A phone reads list, day, team. */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6">
-        <div className="min-w-0 lg:col-start-1 lg:row-start-1">{needs ? <NeedsYouStrip list={needs} quiet={quiet} footer={needsFooter} progressKey={progressKey} /> : null}</div>
-        <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">{schedule}{teamBeside ? null : team}</div>
-        {teamBeside && team ? <div className="min-w-0 lg:col-start-1 lg:row-start-2">{team}</div> : null}
+      {/* A computer uses its width: the list (and weather) on the left, the day on the right. A phone reads list, day, weather, team.
+          On a phone the two columns dissolve (`contents`) and `order-*` sets that reading order. */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-x-6">
+        <div className="contents lg:col-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <div className="order-1 min-w-0">{needs ? <NeedsYouStrip list={needs} quiet={quiet} footer={needsFooter} progressKey={progressKey} /> : null}</div>
+          {weather ? <div className="order-3 min-w-0 empty:hidden">{weather}</div> : null}
+          {teamBeside && team ? <div className="order-4 min-w-0">{team}</div> : null}
+        </div>
+        <div className="contents lg:col-start-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <div className="order-2 flex min-w-0 flex-col gap-4 empty:hidden">{schedule}</div>
+          {!teamBeside && team ? <div className="order-4 min-w-0">{team}</div> : null}
+        </div>
       </div>
     </div>
   )
