@@ -226,10 +226,10 @@ export function whenLabels(clock: WorkClock): Record<WhenKey, { long: string; sh
   const at = (weeks: number) => new Date(`${addDaysYmd(monday, weeks * 7)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return {
     past: { long: 'Date passed', short: 'Late' },
-    w0: { long: 'This week', short: 'Now' },
-    w1: { long: 'Next week', short: 'Next' },
-    w2: { long: `Week of ${at(2)}`, short: '+2w' },
-    w3: { long: `Week of ${at(3)}`, short: '+3w' },
+    w0: { long: 'This week', short: 'This week' },
+    w1: { long: 'Next week', short: 'Next week' },
+    w2: { long: `Week of ${at(2)}`, short: at(2).replace(' ', '\u00a0') },
+    w3: { long: `Week of ${at(3)}`, short: at(3).replace(' ', '\u00a0') },
     later: { long: 'Later', short: 'Later' },
     none: { long: 'No date yet', short: 'No date' },
   }

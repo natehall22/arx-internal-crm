@@ -10,14 +10,14 @@ export function MiniBars({ label, bars, onPick, className }: { label: string; ba
       {bars.map((b) => {
         const body = (
           <>
-            <span className="text-ui-sm font-semibold tabular-nums">{b.count}</span>
-            <span aria-hidden="true" className="flex h-10 w-full items-end justify-center">
+            <span className="text-ui-sm font-semibold leading-4 tabular-nums">{b.count}</span>
+            <span aria-hidden="true" className="flex h-4 w-full items-end justify-center">
               <span className={cn('w-full max-w-7 rounded-t-[4px] transition-[height] motion-reduce:transition-none', b.count ? b.color : 'bg-surface-line')} style={{ height: b.count ? `${Math.max(12, (b.count / max) * 100)}%` : '2px' }} />
             </span>
-            <span className="w-full truncate text-center text-[12px] leading-4">{b.label}</span>
+            <span className="flex w-full items-center justify-center text-balance text-center text-sm leading-[1.1rem]">{b.label}</span>
           </>
         )
-        const cls = cn('flex min-w-0 flex-1 flex-col items-center justify-end gap-0.5 rounded-ui px-0.5 py-1 text-ink', b.selected && 'bg-accent-soft outline outline-2 outline-accent')
+        const cls = cn('flex min-w-0 flex-1 flex-col items-center justify-end rounded-ui px-0.5 py-0.5 text-ink', b.selected && 'bg-accent-soft font-semibold outline outline-2 outline-accent')
         return b.count ? (
           <button key={b.key} type="button" title={b.title} aria-label={b.title} aria-pressed={b.selected === true} onClick={() => onPick(b.key)} className={cn(cls, 'hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent')}>{body}</button>
         ) : (

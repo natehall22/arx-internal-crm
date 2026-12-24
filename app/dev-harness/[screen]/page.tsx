@@ -1841,7 +1841,7 @@ function BoardDemo() {
   return (
     <AtOps>
       {q.get('look') === 'none' ? null : <HarnessLook preset="pearl_sage" />}
-      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} />
+      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" />
     </AtOps>
   )
 }

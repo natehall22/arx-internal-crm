@@ -1,12 +1,10 @@
-import Link from 'next/link'
-
 import CardGrid, { MoreNumbers, TileNumber } from '@/components/dashboard/CardGrid'
 import CompanyCockpit, { type CompanyEditor } from '@/components/dashboard/CompanyCockpit'
-import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { emptyFor } from '@/lib/home-actions'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
+import { EmptyStart } from '@/components/ui/empty-start'
 import { SHORT_LABELS, TILE_ICON, TODAY_CARD_HREF } from '@/lib/today-cards'
 import { foldEmptyCards, formatCardValue, splitPlainNumbers, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
@@ -16,21 +14,7 @@ import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashb
  * was read from an existing source on the server; the cards themselves are drawn by CardGrid (also used by Today's My day).
  */
 
-/** What a brand-new company sees instead of rows of zeros: the next steps, not numbers. */
-export function EmptyStart() {
-  return (
-    <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-5 sm:p-6" data-empty-start>
-      <h2 className="text-lg font-semibold text-ink">Nothing to report yet — let’s get you started</h2>
-      <p className="text-ink mt-1">Your numbers show up here as soon as there is work to count. The quickest way to get there:</p>
-      <ol className="list-decimal pl-5 mt-3 space-y-1 text-ink">
-        <li>Finish setup (logo, price book, your first customer).</li>
-        <li>Add a customer and a quote or a plan.</li>
-        <li>Schedule the first visit or job.</li>
-      </ol>
-      <Button asChild className="mt-4"><Link href="/today">Finish setup</Link></Button>
-    </div>
-  )
-}
+export { EmptyStart }
 
 /** A number card as a ticker tile: the card's own value (never a false 0), its note, and green once a set goal is reached. */
 export function tickerTile(t: TileData): StatTile {

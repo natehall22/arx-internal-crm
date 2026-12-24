@@ -188,6 +188,7 @@ export default async function OpsPage() {
       timeZone={timeZone}
       checklists={await checklistsPromise}
       tradeList={tradeList}
+      quoteHref={ops.permissions.fullAccess || ops.permissions.permissionNames.has('proposals:create') ? '/proposals/builder' : null}
       // Board or List, as this person left it on this device (OpsClient writes the cookie).
       initialView={cookies().get(`ops_view_${profile.id}`)?.value === 'list' ? 'list' : 'board'}
     />

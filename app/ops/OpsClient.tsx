@@ -24,7 +24,8 @@ import { MiniBars } from '@/components/ui/mini-bars'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
-import { STAGE_STATUS, WorkList, type WorkListContext } from '@/components/ops/WorkList'
+import { STAGE_STATUS, WorkList, stateOf, type WorkListContext } from '@/components/ops/WorkList'
+import { EmptyStart } from '@/components/ui/empty-start'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
 import { statusClass } from '@/lib/color-code'
@@ -69,6 +70,8 @@ interface OpsClientProps {
   tradeList?: Array<{ slug: string; label: string }>
   /** Board or List, as this person left it. */
   initialView?: 'board' | 'list'
+  /** Where a new sale starts, for people who may make one: the empty board's button. */
+  quoteHref?: string | null
 }
 
 function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
@@ -101,6 +104,7 @@ export default function OpsClient({
   checklists = false,
   tradeList,
   initialView = 'board',
+  quoteHref = null,
 }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
@@ -341,7 +345,15 @@ export default function OpsClient({
   const panelJob = panel.id ? (jobs.find((j) => j.id === panel.id) ?? null) : null
   const panelOwnerId = panelJob ? effectiveOwnerId(panelJob, jobOwners.defaultOwnerId) : null
 
+  // The state most jobs are in: the company's own, so cards leave it off.
+  const homeState = useMemo(() => {
+    const seen = new Map<string, number>()
+    for (const j of jobs) { const s = stateOf(j.address_text); if (s) seen.set(s, (seen.get(s) ?? 0) + 1) }
+    return Array.from(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  }, [jobs])
+
   const listCtx: WorkListContext = {
+    homeState,
     filtering: searching || mineOnly || holdOnly || stuckOnly || when !== 'all',
     clock,
     targets: workBoardTargets,
@@ -361,6 +373,7 @@ export default function OpsClient({
   }, [])
   const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
 
+  const filtering = filterCount > 0 || stuckOnly || stage !== null || searchQuery !== ''
   // The tiles count what the search and menus leave, not what another tile narrowed, so tapping one never zeroes the rest.
   const tileJobs = searched.filter(
     (job) => (!mineOnly || (!!viewerId && effectiveOwnerId(job, jobOwners.defaultOwnerId) === viewerId)) && (!holdOnly || job.status === 'on_hold')
@@ -425,7 +438,7 @@ export default function OpsClient({
   }, [])
 
   return (
-    <PageShell width="list" nav={!focus}>
+    <PageShell width="list" nav={!focus} className="!gap-3 lg:!pt-4">
       <JobPanel
         canEditJobs={canEditJobs}
         canEditCustomer={canEditCustomer}
@@ -463,7 +476,10 @@ export default function OpsClient({
               {focus ? 'Exit focus' : 'Focus mode'}
             </Button>
             {/* Calendar is the EXISTING schedule month view, one tap; Board and List are remembered. */}
+            <Button asChild variant="secondary" className="lg:hidden"><Link href="/ops/schedule?view=month">Calendar</Link></Button>
+            {/* A phone has one list; Board and List are a computer's two ways to see it. */}
             <Segmented
+              className="hidden lg:inline-flex"
               label="View"
               value={view}
               onChange={(v) => { if (v !== 'calendar') changeView(v) }}
@@ -475,6 +491,18 @@ export default function OpsClient({
           more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
+        {jobs.length === 0 ? (
+          <EmptyStart
+            title="No jobs yet"
+            intro="A job is sold work: the address, the date, the crew and the money in one place. It shows up here when a sale is signed."
+            steps={['Add the customer and send a quote.', 'They sign it.', 'The job appears here, ready to schedule.']}
+            action={quoteHref ? { href: quoteHref, label: 'New quote' } : { href: '/today', label: 'Go to Today' }}
+            tips={[
+              { title: 'Book the date', body: 'Schedule on the job card picks the day and the crew. Calendar shows the month.' },
+              { title: 'Get paid', body: 'Finished jobs wait under To collect until the money is in.' },
+            ]}
+          />
+        ) : null}
         {tiles.length > 0 ? <StatTiles tiles={tiles} /> : null}
 
         {forecastKey ? (
@@ -494,19 +522,19 @@ export default function OpsClient({
             onSearch={setSearchQuery}
             searchId="ops-job-search"
             searchPlaceholder="Name or address"
-            searchClassName="sm:max-w-sm"
-            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters }}
+            searchClassName={filtering ? 'sm:!max-w-[15rem]' : 'sm:!max-w-sm'}
+            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters, inline: false }}
           >
             <div className="grid grid-cols-2 gap-2 sm:flex">
               <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>
               <Chip on={holdOnly} onClick={() => setHoldOnly((v) => !v)}>On hold</Chip>
             </div>
             <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row">
-              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-44">
+              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-36">
                 <option value="all">Any date</option>
                 {WHEN_KEYS.map((k) => <option key={k} value={k}>{labels[k].long}</option>)}
               </Select>
-              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-44">
+              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-36">
                 <option value="all">All types</option>
                 {jobTypeOptions.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -525,10 +553,13 @@ export default function OpsClient({
                   <option value="none">Not set</option>
                 </Select>
               )}
-              {filterCount > 0 || stuckOnly || stage || searchQuery ? (
+              {filtering ? (
+                <>
+                <p data-testid="showing-count" role="status" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount}</p>
                 <Button variant="secondary" className="hidden sm:inline-flex" onClick={() => { clearFilters(); setSearchQuery('') }}>
                   <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Reset filters
                 </Button>
+                </>
               ) : null}
             </div>
           </FilterBar>
@@ -541,7 +572,7 @@ export default function OpsClient({
             <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
           </p>
         ) : null}
-        <WorkList view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
+        {jobs.length > 0 ? <WorkList view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
 
         {cancelledJobs.length > 0 && (
           <details>

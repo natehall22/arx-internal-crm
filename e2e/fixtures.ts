@@ -137,7 +137,7 @@ export function harnessBoardDemo(n = 22, now = new Date()) {
   const day = (offset: number) => new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10)
   const at = (offset: number) => `${day(offset)}T15:00:00Z`
   const names = ['Dana Whitfield', 'Marcus and Lena Ortiz', 'Pat Lee', 'Priya Raman', 'Harold Benson', 'Sunrise Church of Concord', 'Tomika Greene', 'Jon Bartlett', 'Carla Mendes', 'Devon Pruitt', 'Grace Okafor', 'Ray Kimball', 'Nora Vance', 'Luis Ferreira', 'The Hendersons', 'Amy Zhou', 'Cedar Hollow HOA', 'Walt Jennings', 'Keisha Boyd', 'Owen Marsh', 'Ines Calderon', 'Bill Stratton']
-  const streets = ['112 Maple Street, Concord NC', '48 Briar Lane, Kannapolis NC', '2310 Odell School Road, Concord NC', '17 Foxglove Court, Harrisburg NC', '904 Union Street South, Concord NC', '63 Larkin Drive, Mooresville NC', '5 Heron Cove, Davidson NC', '781 Pitts School Road, Concord NC', '29 Juniper Way, Huntersville NC', '1406 Rogers Lake Road, Kannapolis NC']
+  const streets = ['112 Maple Street, Concord NC', '48 Briar Lane, Kannapolis NC', '2310 Odell School Road, Concord NC', '17 Foxglove Court, Harrisburg NC', '904 Union Street South, Concord NC', '63 Larkin Drive, Mooresville NC', '5 Heron Cove, Davidson NC', '781 Pitts School Road, Concord NC', '29 Juniper Way, Fort Mill SC', '1406 Rogers Lake Road, Kannapolis NC']
   const trades = [['roofing', 'Roofing'], ['roofing', 'Roofing'], ['gutters', 'Gutters'], ['siding', 'Siding'], ['windows', 'Windows']].map(([slug, label]) => ({ slug, label }))
   // [status, install day from today, sold days ago, started days ago, finished days ago, collected share, has crew]
   const shapes: Array<[string, number | null, number, number | null, number | null, number, boolean]> = [

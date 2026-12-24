@@ -6,6 +6,7 @@ import { CountTo } from '@/components/ui/count-to'
 import { HomeIcon } from '@/components/home/HomeIcon'
 import { Sparkline } from '@/components/ui/sparkline'
 import { computeStatChange } from '@/lib/stat-change'
+import { hueColor } from '@/lib/color-code'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
 type StatTileBase = {
@@ -69,23 +70,25 @@ function Bullet({ share, target }: { share: number; target: number }) {
 const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
 
 /**
- * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone small
- * name-over-number tiles (three across, then the rest), so the list below starts on the first screen.
+ * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
+ * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
  */
 function FilterTiles({ tiles, className }: { tiles: StatTile[]; className?: string }) {
-  // A phone's six columns: five tiles = three then two; four = two and two; three = one row.
-  const span = (i: number) => (tiles.length === 5 ? (i < 3 ? 'col-span-2' : 'col-span-3') : tiles.length === 4 || tiles.length === 2 ? 'col-span-3' : tiles.length === 3 ? 'col-span-2' : 'col-span-6')
   return (
-    <div data-testid="filter-tiles" className={cn('grid grid-cols-6 gap-2 lg:flex lg:gap-3', className)}>
+    <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', className)}>
       {tiles.map((t, i) => (
-        <div key={t.key ?? `${i}-${t.label}`} className={cn('look-stat look-plain home-card flex min-w-0 lg:flex-1', span(i), t.extra && 'lg:flex-[2.8]', t.selected && 'outline outline-2 outline-accent')}>
-          <button type="button" onClick={t.onClick} aria-pressed={t.selected === true} title={t.hint} className="relative flex min-h-tap min-w-0 flex-1 flex-col justify-center rounded-[inherit] px-3 py-1.5 text-left hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent lg:justify-start lg:gap-1 lg:p-4">
-            {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden [@media(min-width:1360px)]:block"><HomeIcon name={t.icon} /></span> : null}
-            <span className="home-label min-w-0">{t.label}</span>
-            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
-            {t.hint ? <span className="hidden truncate text-ui-sm text-ink-muted lg:block">{t.hint}</span> : null}
+        <div key={t.key ?? `${i}-${t.label}`} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none lg:min-w-0 lg:flex-1 lg:shrink lg:max-w-[16rem]', t.extra && 'lg:max-w-[36rem] lg:flex-[3]', t.selected && '!border-accent ring-2 ring-accent')}>
+          <button type="button" onClick={t.onClick} aria-pressed={t.selected === true} title={t.hint} className={cn('flex min-h-tap min-w-0 flex-1 flex-col justify-center rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:justify-start lg:px-3 lg:py-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="home-label min-w-0 truncate">{t.label}</span>
+              {t.icon && !t.extra ? <span className="-my-1.5 hidden shrink-0 [@media(min-width:1400px)]:block"><HomeIcon name={t.icon} /></span> : null}
+            </span>
+            <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
+              {t.hint ? <span className={cn('hidden min-w-0 truncate text-ui-sm lg:block', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected ? 'Showing these' : t.hint}</span> : null}
+            </span>
           </button>
-          {t.extra ? <div className="hidden min-w-0 flex-[2.2] items-end py-2 pr-2 lg:flex">{t.extra}</div> : null}
+          {t.extra ? <div className="hidden min-w-0 flex-[3] items-end py-1 pr-2 lg:flex">{t.extra}</div> : null}
         </div>
       ))}
     </div>

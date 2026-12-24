@@ -76,6 +76,10 @@ html, body {
   animation: fade-in 0.2s ease-out;
 }
 
+/* A card settling into place. `backwards` so the hover lift still works afterwards. */
+@keyframes ui-settle { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: no-preference) { .ui-settle { animation: ui-settle 180ms ease-out backwards; } }
+
 /* Prevent text selection on buttons */
 button, a {
   -webkit-tap-highlight-color: transparent;

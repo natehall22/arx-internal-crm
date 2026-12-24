@@ -771,7 +771,8 @@ const SCREENS: Screen[] = [
     states: [
       // The tiles filter the board; List and Board are one switch; Calendar is a link to the existing month view.
       { name: 'stage-tile', run: async (p) => { await p.getByRole('button', { name: /^Scheduled/ }).first().click(); await p.locator('#work-group-scheduled').waitFor(); if (await p.locator('#work-group-in_progress').count()) throw new Error('only the picked stage should show') } },
-      { name: 'list-view', run: async (p) => { await p.getByRole('button', { name: 'List', exact: true }).click(); if ((await p.getByRole('link', { name: 'Calendar', exact: true }).getAttribute('href')) !== '/ops/schedule?view=month') throw new Error('Calendar should open the month view') } },
+      // A phone has one list and the Calendar link; Board / List are a computer's.
+      { name: 'calendar-link', run: async (p) => { if ((await p.getByRole('link', { name: 'Calendar', exact: true }).first().getAttribute('href')) !== '/ops/schedule?view=month') throw new Error('Calendar should open the month view') } },
       { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'done-fold', run: async (p) => { const done = p.locator('#work-group-done'); if (await done.count()) await done.locator('summary').click() } },
@@ -2022,8 +2023,7 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
       { name: 'stuck-chip', run: async (p) => {
-        await p.getByRole('button', { name: /^Filters/ }).click()
-        await p.getByRole('button', { name: 'Stuck', exact: true }).click()
+        await p.getByTestId('filter-tiles').getByRole('button', { name: /^Stuck/ }).click()
         await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
       { name: 'mine-chip', run: async (p) => {

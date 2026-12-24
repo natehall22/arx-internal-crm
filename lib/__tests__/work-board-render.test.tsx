@@ -80,9 +80,10 @@ describe('Work board: no job is lost', () => {
   })
 
   it('one job is drawn once in either view, and Calendar is a link to the existing month view', () => {
-    const { container, getByRole } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    const { container, getByRole, getAllByRole } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
     expect(container.querySelector('[data-testid="board"]')).not.toBeNull()
-    expect(getByRole('link', { name: 'Calendar' }).getAttribute('href')).toBe('/ops/schedule?view=month')
+    // Two of them: the phone's button and the one in the computer's view switch.
+    for (const a of getAllByRole('link', { name: 'Calendar' })) expect(a.getAttribute('href')).toBe('/ops/schedule?view=month')
     fireEvent.click(getByRole('button', { name: 'List' }))
     expect(container.querySelector('[data-testid="board"]')).toBeNull()
     expect(container.querySelector('[data-testid="table-head"]')).not.toBeNull()
