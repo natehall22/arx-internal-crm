@@ -15,7 +15,8 @@ const SIGNED_FOLDERS = ['signing/requests/', 'signing/contract/', 'signing/chang
  */
 export function storedDocumentBucket(orgId: string, path: string): string | null {
   if (!orgId || !isSafeFilesPath(path)) return null
-  if (pathInOrg(path, orgId)) return FILES_BUCKET
+  const upload: boolean = pathInOrg(path, orgId) // typed: the guard would narrow `path` to never below
+  if (upload) return FILES_BUCKET
   return SIGNED_FOLDERS.some((f) => path.startsWith(`org/${orgId}/${f}`)) ? FILES_OBJECT_BUCKET : null
 }
 
