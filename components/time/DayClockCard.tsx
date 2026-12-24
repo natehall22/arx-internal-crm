@@ -212,8 +212,7 @@ export function DayClockCard({
               <p className="text-base">
                 <span className="block font-semibold">Who’s working today?</span>
                 {crewNames.length ? crewNames.join(', ') : 'nobody ticked'}
-                {' · '}
-                <button type="button" className="min-h-[52px] px-1 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+                <button type="button" className="mx-auto block min-h-[52px] px-4 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
                   {changing ? 'Done' : 'Change'}
                 </button>
               </p>
