@@ -6,7 +6,7 @@ import { crewApiPrefix } from '@/lib/crew-offline'
 import type { StopPhotos } from '@/lib/crew-photo-queue'
 import { useTimeClockQueue } from '@/lib/time-clock-queue'
 
-const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold text-[#2c2c2a]'
+const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold text-[#2c2c2a]'
 
 /**
  * The crew page's ONE line about saves (the outbox, lib/time-clock-queue.ts, and the photos, lib/crew-photo-queue.ts):

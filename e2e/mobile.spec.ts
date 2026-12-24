@@ -1467,7 +1467,7 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'cant-finish', run: async (p) => { await p.getByRole('button', { name: 'Can’t finish' }).click(); await p.getByRole('button', { name: 'Material short' }).waitFor() } },
+      { name: 'cant-finish', run: async (p) => { await p.getByRole('button', { name: 'Can’t finish' }).click(); await p.getByRole('button', { name: 'Not enough material' }).waitFor() } },
       { name: 'pause', run: async (p) => { await p.getByRole('button', { name: 'Pause', exact: true }).click(); await p.waitForSelector('text=Back from pause') } },
     ] },
   { name: 'crew-day-shift', path: '/dev-harness/crew-day-shift', ready: 'text=End day',
@@ -1496,8 +1496,8 @@ const SCREENS: Screen[] = [
       })
     },
     states: [
-      { name: 'change-crew', run: async (p) => { await p.getByRole('button', { name: 'Change' }).click(); await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=Crew: Marcus Lead, Dee Crew') } },
-      { name: 'started', run: async (p) => { await p.getByRole('button', { name: 'Start day', exact: true }).click(); await p.waitForSelector('text=Day started') } },
+      { name: 'change-crew', run: async (p) => { await p.getByRole('button', { name: 'Change' }).click(); await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=Marcus Lead, Dee Crew'); await p.getByText('Who’s working today?').waitFor() } },
+      { name: 'started', run: async (p) => { await p.getByRole('button', { name: 'Start day', exact: true }).click(); await p.getByTestId('start-job').waitFor(); if (await p.getByRole('button', { name: 'Start day', exact: true }).count()) throw new Error('the day is started') } },
     ] },
   { name: 'my-day-clock', path: '/dev-harness/my-day-clock', ready: 'text=End day',
     mock: async (p) => {
@@ -1537,8 +1537,13 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'big-buttons', run: async (p) => {
+        // Extra items are one row until tapped; with Finish open they are out of the way.
+        await p.getByTestId('lot-extras').click()
+        const add = await p.getByTestId('lot-add-item').boundingBox()
+        if (!add || add.height < 48) throw new Error(`+ Add item is ${add?.height}px tall`)
         await p.getByTestId('finish-job').click()
-        for (const name of ['Same as scope', '+ Add item', 'Take Left photo', 'Take Right photo', 'Done']) {
+        if (await p.getByTestId('lot-add-items').isVisible()) throw new Error('extras hide while Finish is open')
+        for (const name of ['Used all', 'Take Left photo', 'Take Right photo', 'Done']) {
           const b = await p.getByRole('button', { name: new RegExp(`^${name.replace('+', '\\+')}`) }).first().boundingBox()
           if (!b || b.height < 48) throw new Error(`${name} is ${b?.height}px tall (crew buttons need 48px+)`)
         }
@@ -1549,15 +1554,15 @@ const SCREENS: Screen[] = [
         await p.getByTestId('finish-job').click()
         const inp = p.getByLabel('Pallets used', { exact: true })
         if ((await inp.getAttribute('inputmode')) !== 'decimal') throw new Error('pallets input needs the number keypad')
-        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
-        if ((await inp.inputValue()) !== '10') throw new Error('Same as scope should fill the scope count')
+        await p.getByRole('button', { name: 'Used all 10' }).click()
+        if ((await inp.inputValue()) !== '10') throw new Error('Used all should fill the scope count')
       } },
       { name: 'add-item-search', run: async (p) => {
-        await p.getByRole('button', { name: '+ Add item' }).click()
+        await p.getByTestId('lot-extras').click(); await p.getByRole('button', { name: '+ Add item' }).click()
         await p.getByLabel('Find an item').fill('pine'); await p.getByRole('button', { name: /Pine straw bale/ }).waitFor()
       } },
       { name: 'add-item-steppers', run: async (p) => {
-        await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
+        await p.getByTestId('lot-extras').click(); await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
         const q = p.getByLabel('Quantity')
         if ((await q.getAttribute('inputmode')) !== 'numeric') throw new Error('whole-number item needs the numeric keypad')
         await p.getByRole('button', { name: 'More', exact: true }).click()
@@ -1625,7 +1630,7 @@ const SCREENS: Screen[] = [
         const sent: Array<{ url: string; body: Record<string, unknown> }> = []
         p.on('request', (r) => { if (r.method() === 'POST') sent.push({ url: r.url(), body: JSON.parse(r.postData() || '{}') }) })
         await p.getByTestId('finish-job').first().click()
-        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
+        await p.getByRole('button', { name: 'Used all 10' }).click()
         await p.getByTestId('finish-done').click()
         await p.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
         await p.waitForTimeout(800)
@@ -1711,7 +1716,7 @@ const SCREENS: Screen[] = [
       await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
       const t = await p.getByTestId('crew-run-sheet').innerText()
       if (/\$/.test(t)) throw new Error('no money on a crew run sheet')
-      await p.getByRole('button', { name: /^Scope/ }).click(); await p.getByText('24 bales').waitFor()
+      await p.getByRole('button', { name: /^Work to do/ }).click(); await p.getByText('24 bales').waitFor()
     } }] },
   { name: 'job-clock', path: '/dev-harness/job-clock', ready: 'text=My time',
     // Stateful like the server: after the tap, the re-read shows the person clocked in on this job.
@@ -2803,7 +2808,7 @@ test('crew day offline / taps queue with no signal, then send once each', async 
   await context.setOffline(true)
   offline = true
   await page.getByTestId('finish-job').first().click()
-  await page.getByRole('button', { name: 'Same as scope (10)' }).click()
+  await page.getByRole('button', { name: 'Used all 10' }).click()
   await page.getByTestId('finish-done').click()
   await page.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
   const waiting = page.getByTestId('crew-outbox-waiting')

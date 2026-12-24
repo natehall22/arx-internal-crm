@@ -17,7 +17,7 @@ export type ProblemInput = { reason: string; palletsSoFar: string; note: string;
  */
 export default function StopProblemSheet({ mode, askPallets, busy, onSend, onCancel }: { mode: 'cant' | 'problem'; askPallets: boolean; busy: boolean; onSend: (p: ProblemInput) => Promise<boolean>; onCancel: () => void }) {
   const reasons: Array<{ key: string; label: string }> =
-    mode === 'cant' ? CANT_FINISH_REASONS.map((r) => ({ key: r, label: CANT_FINISH_LABELS[r] })) : ROLL_REASONS.map((r) => ({ key: r, label: ROLL_REASON_LABELS[r] }))
+    mode === 'cant' ? CANT_FINISH_REASONS.map((r) => ({ key: r, label: r === 'material_short' ? 'Not enough material' : CANT_FINISH_LABELS[r] })) : ROLL_REASONS.map((r) => ({ key: r, label: ROLL_REASON_LABELS[r] }))
   const [reason, setReason] = useState('')
   const [pallets, setPallets] = useState('')
   const [note, setNote] = useState('')

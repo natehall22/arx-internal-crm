@@ -49,6 +49,7 @@ export default function EndDayCard({
       </p>
       {ended ? <p className="text-base font-bold">Day ended. Nice work.</p> : null}
       {!ended && onEndDay ? (
+        // End day is dark only once every stop is done: until then the stop's own button is the dark one.
         step === 'ask' && openStopLabel ? (
           <div className="flex flex-col gap-2 border-t border-surface-line pt-3" role="alertdialog" aria-label="Job still open">
             <p className="text-base font-bold">{`${openStopLabel} still open — finish or leave for tomorrow?`}</p>
@@ -70,7 +71,7 @@ export default function EndDayCard({
             </button>
           </div>
         ) : (
-          <button type="button" className={`${btn} w-full bg-[#2c2c2a] text-white`} onClick={() => setStep(openStopLabel ? 'ask' : 'confirm')}>
+          <button type="button" className={`${btn} w-full ${stopsDone >= stopsTotal ? 'bg-[#2c2c2a] text-white' : 'border-2 border-[#2c2c2a] bg-white'}`} onClick={() => setStep(openStopLabel ? 'ask' : 'confirm')}>
             <Moon aria-hidden className="h-5 w-5" />
             End day
           </button>

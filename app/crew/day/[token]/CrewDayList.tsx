@@ -92,6 +92,13 @@ const btn = crewBtn
  * Field UI for one crew's day: big targets, dark text on a light ground (readable in sun), one visit per card in stop
  * order. Done can carry photos; Skip needs a reason. Talks only to /api/crew/day/<token>/…
  */
+/** "Lot 14 + Lot 15": the community is on each card, so it is only repeated here when the lots don't share one. */
+export function togetherText(labels: string[]): string {
+  const parts = labels.map((l) => l.split(' · '))
+  const same = parts.every((p) => p.slice(1).join() === parts[0].slice(1).join())
+  return (same ? parts.map((p) => p[0]) : labels).join(' + ')
+}
+
 /** The one plain line before the first job start when the company flags starts away from the lot (the phone's location is sent with Start job). */
 export function startLocationNote(locateStarts: boolean | undefined, anyRunning: boolean): string | null {
   return locateStarts && !anyRunning ? 'Your location is checked when you start a job.' : null
@@ -646,6 +653,13 @@ export default function CrewDayList({
   const stopRefs = useRef<Record<string, HTMLLIElement | null>>({})
   const firstRunning = flow.find((s) => running.has(s.id)) ?? null
   const crewSeconds = people.reduce((t, p) => t + (p.paidTodaySeconds ?? 0), 0)
+  // "started 12:02 PM" under the title (who, only when it isn't the whole crew). An old clock is the day card's yellow box instead.
+  const onDay = clockOn ? people.filter((p) => p.shift) : []
+  const dayStart = onDay.reduce<string | null>((a, p) => (!a || p.shift!.startedAt < a ? p.shift!.startedAt : a), null)
+  const startedText =
+    dayStart && now > 0 && now - Date.parse(dayStart) < 24 * 3600_000
+      ? `${onDay.every((p) => p.onBreak) ? 'on break · ' : ''}started ${clockTime(dayStart, clock.state?.timeZone ?? 'UTC')}${onDay.length < people.length ? ` (${onDay.map((p) => p.name).join(', ')})` : ''}`
+      : null
 
   // ---- Pieces of a stop card ----
   const photoBaseOf = (p: CrewProjectStop) => (p.photoLinkPath ? `/api/crew${p.photoLinkPath.replace(/^\/crew/, '')}/photos` : null)
@@ -700,7 +714,7 @@ export default function CrewDayList({
                 href={`/api/crew/day/${encodeURIComponent(token)}/jobs/${encodeURIComponent(p.jobId)}/drawings/${encodeURIComponent(d.id)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-h-[48px] flex-col justify-center break-words text-base font-semibold text-[#2c2c2a] underline underline-offset-2"
+                className="flex min-h-[52px] flex-col justify-center break-words text-base font-semibold text-[#2c2c2a] underline underline-offset-2"
               >
                 {d.title}
                 <span className="text-sm font-normal no-underline">{`${d.categoryLabel} · v${d.version}${d.revisionDate ? ` · Rev ${formatCalendarDay(d.revisionDate)}` : ''}`}</span>
@@ -712,11 +726,13 @@ export default function CrewDayList({
     )
   }
 
-  function readBox(id: string) {
+  /** Gate code, hazards and notes. They stay up while the job runs; only "Before you" drops away once it has started. */
+  function readBox(id: string, started = false) {
     const p = projectOf(id)
     const v = visitOf(id)
     const sheet = p ? runSheets[p.jobId] : undefined
-    const hasAny = !!(p?.before.length || v?.accessNotes || v?.officeNotes || sheet?.headsUp.length)
+    const before = started ? [] : p?.before ?? []
+    const hasAny = !!(before.length || v?.accessNotes || v?.officeNotes || sheet?.headsUp.length)
     if (!hasAny) return null
     return (
       <div className="mt-3 flex flex-col gap-2">
@@ -733,11 +749,11 @@ export default function CrewDayList({
           </p>
         ) : null}
         {sheet ? <CrewRunSheetBox sheet={sheet} part="read" /> : null}
-        {p && p.before.length > 0 ? (
+        {before.length > 0 ? (
           <div className="rounded-lg bg-[#f1efe8] px-3 py-2 text-base" data-testid="before-you">
             <p className="font-bold">Before you</p>
             <ul>
-              {p.before.map((l) => (
+              {before.map((l) => (
                 <li key={l.trade}>{beforeYouText(l)}</li>
               ))}
             </ul>
@@ -825,7 +841,7 @@ export default function CrewDayList({
             {told[v.id]}
           </p>
         ) : null}
-        {!on || !clockOn ? readBox(s.id) : null}
+        {readBox(s.id, on && clockOn)}
         {drawingsBox(p)}
         {!on && !inGroup && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
           <p className="mt-3 text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
@@ -844,10 +860,10 @@ export default function CrewDayList({
                 {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${now - Date.parse(since) < 24 * 3600_000 ? durationText(now - Date.parse(since)) : 'more than a day ago'}`}
               </p>
             ) : null}
-            {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
+            {sheet ? <div className={m ? 'hidden' : undefined}><CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /></div> : null}
             {v ? <>{visitChecklist(v)}</> : null}
             {p ? jobChecklistBlock(p) : null}
-            {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /> : null}
+            {p && lotItems[p.jobId] ? <div className={m ? 'hidden' : undefined}><LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /></div> : null}
             {m === 'finish' ? finishPanel(s.id) : m ? null : (
               <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
                 <CircleCheck aria-hidden className="h-7 w-7" />
@@ -980,7 +996,7 @@ export default function CrewDayList({
                         <label className="flex flex-col gap-1 text-base font-semibold">
                           Amount ($)
                           <input
-                            className="min-h-[48px] rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-base font-normal"
+                            className="min-h-[52px] rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-base font-normal"
                             inputMode="decimal"
                             autoComplete="off"
                             value={panel.amount}
@@ -991,7 +1007,7 @@ export default function CrewDayList({
                           <label className="flex flex-col gap-1 text-base font-semibold">
                             Check number (optional)
                             <input
-                              className="min-h-[48px] rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-base font-normal"
+                              className="min-h-[52px] rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-base font-normal"
                               inputMode="numeric"
                               autoComplete="off"
                               maxLength={40}
@@ -1076,6 +1092,12 @@ export default function CrewDayList({
   const rolledNote = overlay.lastRoll ? `${overlay.lastRoll.label ?? 'The stop'}${overlay.lastRoll.to ? ` to ${formatDateWeekday(overlay.lastRoll.to)}.` : ' to the next working day. It sends when you have signal.'}` : null
   const offline = mounted ? offlineNote(renderedAt, timeZone, { openedAt, online }) : null
 
+  const loadCard = projects.length > 0 ? (
+    <div id="crew-load-list">
+      <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} />
+    </div>
+  ) : null
+
   if (dead) {
     return (
       <main className="min-h-dvh bg-[#f7f6f2] px-4 py-10 text-[#2c2c2a]">
@@ -1095,9 +1117,9 @@ export default function CrewDayList({
             <p className="text-base font-semibold">{companyName}</p>
             {flow.length > 0 ? (
               <details className="relative" data-testid="crew-more">
-                <summary className="inline-flex min-h-[48px] cursor-pointer list-none items-center rounded-ui border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
+                <summary className="inline-flex min-h-[52px] cursor-pointer list-none items-center rounded-ui border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
                 <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border-2 border-[#2c2c2a] bg-white p-1 shadow-lg">
-                  <a href={`/api/crew/day/${token}/sheet`} target="_blank" rel="noopener noreferrer" className="flex min-h-[48px] items-center rounded px-3 text-base font-semibold">
+                  <a href={`/api/crew/day/${token}/sheet`} target="_blank" rel="noopener noreferrer" className="flex min-h-[52px] items-center rounded px-3 text-base font-semibold">
                     Print today’s sheet
                   </a>
                 </div>
@@ -1107,7 +1129,9 @@ export default function CrewDayList({
           <h1 className="text-2xl font-bold">
             {crewName} — {formatDateWeekday(today)}
           </h1>
-          <p className="text-base">{flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`}</p>
+          <p className="text-base" data-testid="day-line">
+            {[flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`, startedText].filter(Boolean).join(' · ')}
+          </p>
         </header>
         {officeNote ? (
           <section aria-label="Note from the office" className={crewCard}>
@@ -1149,16 +1173,11 @@ export default function CrewDayList({
             onLoadTap={() => document.getElementById('crew-load-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           />
         ) : null}
-        {projects.length > 0 ? (
-          <div id="crew-load-list">
-            <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} />
-          </div>
-        ) : null}
+        {loaded == null ? loadCard : null}
 
         {group.length > 1 ? (
           <section aria-label="Lots side by side" className="flex flex-col gap-3" data-testid="side-by-side">
-            <p className="text-lg font-bold">{`Side by side: ${group.map((g) => projectOf(g.id)?.lot ?? labelOf(g.id)).join(', ')}`}</p>
-            <p className="text-base">One clock, split evenly. Each lot has its own pallets, photos and Done.</p>
+            <p className="text-lg font-bold">{`Do together: ${togetherText(group.map((g) => projectOf(g.id)?.lot ?? labelOf(g.id)))}`}</p>
             <ul className="flex flex-col gap-3">{group.map((g) => nextCard(g, true))}</ul>
             {group.some((g) => !running.has(g.id)) && clockOn && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
               <p className="text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
@@ -1173,6 +1192,8 @@ export default function CrewDayList({
         ) : group.length === 1 ? (
           <ul className="flex flex-col gap-3">{nextCard(group[0], false)}</ul>
         ) : null}
+
+        {loaded != null ? loadCard : null}
 
         {upNext.length > 0 ? (
           // One line (the next stop + how many after it); the rest opens in place. No buttons: finish or skip the open stop first.

@@ -12,7 +12,7 @@ const input = crewInput
 export type FinishInput = { used: string; note: string; result?: string }
 
 /**
- * "Finish job": ONE checklist that slides up under the stop — pallets used (one tap "Same as scope (N)" or a number), the after photos
+ * "Finish job": ONE checklist that slides up under the stop — pallets used (one tap "Used all N" or a number), the after photos
  * (the caller's checklist, camera direct), an optional note, then Done. Done is refused here while photos are missing (the server
  * checks again). A follow-on step visit picks its result instead of a plain Done. Never a price.
  */
@@ -62,7 +62,7 @@ export default function FinishSheet({
           <p className="text-base font-bold">Pallets used</p>
           {pallets.sold > 0 ? (
             <button type="button" aria-pressed={used === String(pallets.sold)} className={`${btn} border-2 ${used === String(pallets.sold) ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-[#2c2c2a] bg-white'}`} onClick={() => setUsed(String(pallets.sold))}>
-              {`Same as scope (${pallets.sold})`}
+              {`Used all ${pallets.sold}`}
             </button>
           ) : null}
           <label className="block text-base font-semibold">

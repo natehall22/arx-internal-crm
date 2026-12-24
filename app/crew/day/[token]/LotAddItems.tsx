@@ -33,6 +33,8 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
   useEffect(() => setMounted(true), [])
   const mine = useMemo<Mine[]>(() => (mounted ? lotLinesOverlay(items.mine, overlayItems(pendingAll, sentAll, token, renderedAt, viewerId), stopId, items.catalog) : items.mine), [mounted, items, pendingAll, sentAll, token, renderedAt, stopId, viewerId])
   const [open, setOpen] = useState(false)
+  // One row until tapped: the stop's next button stays near the top.
+  const [unfolded, setUnfolded] = useState(false)
   const [search, setSearch] = useState('')
   const [itemId, setItemId] = useState('')
   const [optionKey, setOptionKey] = useState('')
@@ -82,8 +84,13 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
   const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
 
   return (
-    <div className="mt-3 rounded-lg bg-[#f1efe8] p-3 text-[#2c2c2a] crew-panel" data-testid="lot-add-items">
-      <p className="text-base font-bold">Extra items for this house</p>
+    <div className="crew-panel mt-3 rounded-ui bg-[#f1efe8] px-3 py-1 text-[#2c2c2a]" data-testid="lot-add-items">
+      <button type="button" aria-expanded={unfolded} className="flex min-h-[52px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => setUnfolded(!unfolded)} data-testid="lot-extras">
+        <span>{`Extra items (${mine.length})${mine.some((l) => l.waiting) ? ' · waiting to send' : ''}`}</span>
+        <span aria-hidden>{unfolded ? 'Hide' : '›'}</span>
+      </button>
+      {!unfolded ? null : (
+      <>
       {mine.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2">
           {mine.map((l) => (
@@ -117,7 +124,7 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
             <>
               <div className="flex items-center justify-between gap-2 rounded-lg border-2 border-[#2c2c2a] bg-white p-3">
                 <p className="break-words text-lg font-bold">{`${item.name}${units(item.unit)}`}</p>
-                <button type="button" className="min-h-[44px] px-2 text-base font-semibold underline" onClick={() => { setItemId(''); setOptionKey('') }}>
+                <button type="button" className="min-h-[52px] px-2 text-base font-semibold underline" onClick={() => { setItemId(''); setOptionKey('') }}>
                   Change
                 </button>
               </div>
@@ -180,6 +187,8 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
         <button type="button" className={`${outline} mt-2 w-full`} onClick={() => setOpen(true)} data-testid="lot-add-item">
           + Add item
         </button>
+      )}
+      </>
       )}
       {msg ? <p className="mt-2 text-base font-bold" role="status">{msg}</p> : null}
     </div>
