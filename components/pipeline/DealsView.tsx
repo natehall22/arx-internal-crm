@@ -511,7 +511,7 @@ export default function DealsView() {
         ...(k === 'won_week' && narrowed && stats ? { href: `/opportunities?tile=${k}` } : {}),
         selected: tile === k,
         onClick: leaves ? undefined : () => pushFiltersToUrl({ ...filters, q: searchInput }, tile === k ? { dropTile: true } : { tile: k }),
-      }
+      } as StatTile // counts only, never money
     })
   }
 

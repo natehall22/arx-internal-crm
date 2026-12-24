@@ -322,7 +322,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
       phoneOrder: t.key === 'not_contacted' ? -1 : undefined,
       selected: api.selected(patch),
       onClick: () => api.pick(patch),
-    }
+    } as StatTile // counts only, never money
   })
   const count = total + dealRows.length
   const anyFilter = !!query.search || Object.values(query.filters).some(Boolean)
