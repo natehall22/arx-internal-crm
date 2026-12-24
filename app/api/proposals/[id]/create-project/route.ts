@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { soldDealPin } from '@/lib/deal-own-pin'
 
 export const dynamic = 'force-dynamic'
 
@@ -152,7 +153,7 @@ export async function POST(
         if (leadId) {
           const { data: lead } = await adminClient
             .from('leads')
-            .select('id, customer_id, homeowner_name, email, phone, address_text')
+            .select('id, customer_id, homeowner_name, email, phone, address_text, lat, lng')
             .eq('id', leadId)
             .eq('org_id', profile.org_id)
             .maybeSingle()
@@ -200,14 +201,15 @@ export async function POST(
 
     // Create the project
     // Valid statuses: 'open', 'in_progress', 'on_hold', 'complete', 'collected'
+    const pin = opportunityData ? await soldDealPin(opportunityData, leadData) : null
     const projectPayload: any = {
       org_id: profile.org_id,
       owner_user_id: proposal.created_by || user.id,
       status: 'open',
       project_type: opportunityData?.project_type || 'roofing',
       address_text: proposal.customer_address || opportunityData?.address_text,
-      lat: opportunityData?.lat,
-      lng: opportunityData?.lng,
+      lat: pin?.lat ?? null,
+      lng: pin?.lng ?? null,
       roof_squares: opportunityData?.roof_squares,
       sold_roof_squares: soldRoofSquares,
       notes: `Created from accepted proposal "${proposal.title || proposal.proposal_number}". Total: $${proposal.total?.toLocaleString() || 0}`,

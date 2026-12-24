@@ -15,6 +15,7 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { soldDealPin } from '@/lib/deal-own-pin'
 import { mayAccessDealDoc } from '@/lib/deal-scope'
 import { orgLogoHref } from '@/lib/files/files-object'
 
@@ -381,7 +382,7 @@ export async function PATCH(
           if (leadId) {
             const { data: lead } = await adminClient
               .from('leads')
-              .select('id, customer_id, homeowner_name, email, phone, address_text')
+              .select('id, customer_id, homeowner_name, email, phone, address_text, lat, lng')
               .eq('id', leadId)
               .eq('org_id', profile.org_id)
               .maybeSingle()
@@ -429,14 +430,15 @@ export async function PATCH(
 
       // Create the project
       // Valid statuses: 'open', 'in_progress', 'on_hold', 'complete', 'collected'
+      const pin = opportunityData ? await soldDealPin(opportunityData, leadData) : null
       const projectPayload: any = {
         org_id: profile.org_id,
         owner_user_id: proposalSnapshot.created_by || user.id,
         status: 'open',
         project_type: opportunityData?.project_type || 'roofing',
         address_text: proposalSnapshot.customer_address || opportunityData?.address_text,
-        lat: opportunityData?.lat,
-        lng: opportunityData?.lng,
+        lat: pin?.lat ?? null,
+        lng: pin?.lng ?? null,
         roof_squares: opportunityData?.roof_squares,
         sold_roof_squares: soldRoofSquares,
         notes: `Created from accepted proposal. Total: $${proposalSnapshot.total?.toLocaleString() || 0}`,
