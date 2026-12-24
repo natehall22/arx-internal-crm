@@ -222,13 +222,14 @@ async function fileOnCustomer(
  *
  * The live `documents_linked_role_guard`: a row with no linked type must have no linked id AND no role (071 / 202611190010).
  * A plan-only quote approval is linked as 'quote_approval' (allowed by migration 202612210040, NOT applied). Until then that
- * insert is refused by the CHECK (23514) and the copies are filed in the guard-legal shape: no link, no role, still
+ * A form sent on its own (send-any-PDF) has no such record: `linkedRecordType` null files it in that same no-link shape. The quote
+ * approval's insert is refused by the CHECK (23514) and the copies are filed in the guard-legal shape: no link, no role, still
  * `is_protected` (found again by storage path). Returns how it was filed, or 'failed' (the caller tells the office).
  */
 export type FiledAs = 'linked' | 'unlinked' | 'failed'
 export async function fileSignedCopies(
   admin: SupabaseClient,
-  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | 'quote_approval'; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
+  a: { orgId: string; customerId: string; linkedRecordType: 'contract' | 'change_order' | 'quote_approval' | null; linkedRecordId: string; uploadedBy: string; path: string; certificatePath: string | null; title: string }
 ): Promise<FiledAs> {
   const paths = [a.path, ...(a.certificatePath ? [a.certificatePath] : [])]
   const { data: existing, error: readErr } = await admin.from('documents').select('id, storage_path').eq('org_id', a.orgId).in('storage_path', paths).or(`linked_record_id.eq.${a.linkedRecordId},linked_record_id.is.null`)
@@ -251,8 +252,8 @@ export async function fileSignedCopies(
       document_role: linked ? r.role : null,
       is_protected: true,
     }))
-  const { error } = await admin.from('documents').insert(shaped(true))
-  if (!error) return 'linked'
+  const { error } = await admin.from('documents').insert(shaped(a.linkedRecordType !== null))
+  if (!error) return a.linkedRecordType ? 'linked' : 'unlinked'
   if (a.linkedRecordType === 'quote_approval' && error.code === '23514') {
     const again = await admin.from('documents').insert(shaped(false))
     if (!again.error) return 'unlinked'

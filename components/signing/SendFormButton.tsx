@@ -13,7 +13,7 @@ type Saved = { id: string; name: string; page_count: number }
  * new form"; none → straight to the send screen. Returns `start` (call it from any button or menu item), `busy`, and the
  * `dialog` node to render OUTSIDE any menu. The caller decides who may see it (maySendForms).
  */
-export function useSendForm(c: Customer) {
+export function useSendForm(c: Customer & { /** The one saved form this is about: skip the list. */ templateId?: string | null }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -23,6 +23,7 @@ export function useSendForm(c: Customer) {
 
   async function start() {
     if (lock.current) return
+    if (c.templateId) return router.push(sendFormHref(c, c.templateId))
     lock.current = true
     setBusy(true)
     try {

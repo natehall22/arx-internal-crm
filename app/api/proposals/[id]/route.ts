@@ -6,7 +6,7 @@ import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavail
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
-import { loadOrgFeatures } from '@/lib/org-features'
+import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 import { approvalAuthorizesWork, resolveOrgProfile } from '@/lib/org-profile'
 import { resolveProposalContent } from '@/lib/proposal-content'
 import { createClient } from '@supabase/supabase-js'
@@ -188,7 +188,15 @@ export async function GET(
 
     const companyBrand = company ? resolveOrgBrand(company) : null
     const orgProfile = resolveOrgProfile(company?.settings)
-    const approvalAuthorizes = !!companyBrand && approvalAuthorizesWork(orgProfile, (await loadOrgFeatures(adminClient, profile.org_id)).quoteApproval, usesOriginalCompanyAssets(companyBrand))
+    // The PDF's note is saved with the copy that goes out, so an unreadable switch is never guessed (one retry, then the page asks for a
+    // reload). A company with built-in contracts never reads it.
+    let approvalAuthorizes = false
+    if (companyBrand && approvalAuthorizesWork(orgProfile, true, usesOriginalCompanyAssets(companyBrand))) {
+      const read = () => readOrgFeatureSettings(adminClient, profile.org_id)
+      const switches = await read().catch(read).catch(() => null)
+      if (!switches) return NextResponse.json({ error: 'Could not load this just now. Please reload the page.' }, { status: 503 })
+      approvalAuthorizes = resolveOrgFeatures(switches, switches.entitlements).quoteApproval
+    }
 
     return NextResponse.json({
       // Sales tax switched off and none on this quote: no "Sales tax (exempt)" row on the page or PDF.

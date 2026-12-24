@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { checkAgreementSend, linkDevelopmentAgreement } from '@/lib/development-agreements-db'
 import { voidRequest } from '@/lib/signing/requests/sign'
-import { firstForeignRef } from '@/lib/supabase/org-db'
+import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 import { canSendDocuments, signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
@@ -60,6 +60,12 @@ export async function POST(request: NextRequest) {
   if (payload.opportunityId) refs.opportunityId = ['opportunities', String(payload.opportunityId)]
   if (payload.jobId) refs.jobId = ['production_jobs', String(payload.jobId)]
   if (await firstForeignRef(g.admin, orgId, refs)) return json({ error: 'Not found' }, 404)
+
+  // Sent from a deal with no customer named: the deal's own customer, so the signed copy is filed on them.
+  if (!payload.customerId && payload.opportunityId) {
+    const { data } = await orgDb(g.admin, orgId).from('opportunities').select('customer_id').eq('id', String(payload.opportunityId)).maybeSingle()
+    payload.customerId = (data as { customer_id?: string | null } | null)?.customer_id ?? null
+  }
 
   // A development agreement: a builder's one signature for every lot in a development (lib/development-agreements.ts). It is this same
   // request, plus a link row, so the builder + development must be real and not already signed or waiting.
