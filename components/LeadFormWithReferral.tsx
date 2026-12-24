@@ -308,6 +308,7 @@ export default function LeadFormWithReferral({
     })
     setSource('')
     setServiceRequested('')
+    setCategory(null)
     setOwnerChoice(userId)
     setSelectedReferrer(null)
     setSelectedSchedule(null)
@@ -325,6 +326,8 @@ export default function LeadFormWithReferral({
 
   const moreSummary = [
     leadSources.find((o) => o.value === source)?.label ?? 'No source',
+    // The picked category is named while folded, so it is never saved unseen.
+    ...(categories && activeCategories(categories).length > 0 ? [categories.find((c) => c.slug === category)?.label ?? 'No category'] : []),
     ...(ownerChoices ? [`Owner: ${ownerChoice === userId ? 'Me' : ownerChoice === 'auto' ? 'Assign automatically' : ownerChoices.find((p) => p.id === ownerChoice)?.name ?? 'Me'}`] : []),
     form.notes.trim() ? 'Notes added' : 'No notes',
   ].join(' · ')
