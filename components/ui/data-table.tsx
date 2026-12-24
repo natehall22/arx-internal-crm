@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import {
   flexRender,
   getCoreRowModel,
@@ -26,8 +27,15 @@ import { cn } from '@/lib/cn'
 export type DataTableColumnMeta = {
   /** Right-align + tabular figures: use for every money / number column. */
   align?: 'right'
-  /** On a phone each row is a card: 'title' is the card heading, 'hide' leaves the column out of the card. */
-  mobile?: 'title' | 'hide'
+  /**
+   * The phone row. 'title' is the name, 'hide' leaves the column out. Giving any column 'line' (one line under the name), 'pill' (the
+   * status row) or 'end' (the amount, on the right) draws the row without "Label: value" pairs; columns with no slot are then left out.
+   */
+  mobile?: 'title' | 'line' | 'pill' | 'end' | 'hide'
+  /** What the phone row draws in this column's slot, when it is not the computer cell. */
+  mobileCell?: (row: any) => React.ReactNode
+  /** 'wide' = a column only a wide screen has room for (hidden under 1400px). */
+  desktop?: 'wide'
   /** Label shown beside the value on the card (defaults to the column header). */
   mobileLabel?: string
 }
@@ -51,6 +59,22 @@ export type TableFilter<T = any> = {
   whenAll?: (row: T) => boolean
   /** Text of the blank choice (default "<label>: all"). */
   allLabel?: string
+  /** A less-used filter: on a computer it sits behind "More filters"; on a phone it is in the Filters sheet with the rest. */
+  more?: boolean
+}
+
+/** What a page's tiles are handed, so their numbers and the list under them come from ONE rule. */
+export type TableApi<T> = {
+  chosen: Record<string, string>
+  search: string
+  /** The rows that pass the search and the filters on screen, with `patch` laid over them (client lists only). */
+  matching: (patch: Record<string, string>) => T[]
+  /** Is exactly this tile filter on? (an '' in the patch = that key must be empty) */
+  selected: (patch: Record<string, string>) => boolean
+  /** A tile tap: put the filter on, keeping the others; tap again to take it off. */
+  pick: (patch: Record<string, string>) => void
+  /** Nothing to list and nothing asked for: a company (or person) with no records yet. */
+  blank: boolean
 }
 
 /** Pure: the rows that pass every chosen filter (an empty value means "all"). Exported so lists and tests share one rule. */
@@ -154,6 +178,14 @@ type Props<T> = {
   keepFilterKeys?: string[]
   /** Long tables: the header row stays visible while scrolling. The table box scrolls (both ways) inside the page, so the header sticks to its top. */
   stickyHeader?: boolean
+  /** Drawn above the filter row (filter tiles). */
+  above?: (api: TableApi<T>) => React.ReactNode
+  /** Rows the tiles may count beyond the ones listed (a list narrowed to one tile still counts the others). Searched by the same rule. */
+  universe?: T[]
+  /** How many rows the list shows now (the page's header line says it). */
+  onShown?: (n: number) => void
+  /** What the rows are, for the phone sheet's "Show 12 leads". */
+  noun?: [string, string]
 }
 
 /**
@@ -165,7 +197,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, noun = ['result', 'results'] }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -174,20 +206,33 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sorting, search, chosen])
   const [page, setPage] = React.useState(server?.page ?? 1)
-  const filtered = React.useMemo(() => (server ? data : applyTableFilters(data, filters, chosen)), [server, data, filters, chosen])
+  // The search runs first, on its own, so the tiles can count searched rows under other filters than the ones on.
+  const searchTable = useReactTable({
+    data: universe ?? data,
+    columns,
+    state: { globalFilter: search },
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    globalFilterFn: 'includesString',
+    manualFiltering: !!server,
+  })
+  const searchedRows = searchTable.getFilteredRowModel().rows
+  const searched = React.useMemo(() => searchedRows.map((r) => r.original), [searchedRows])
+  const listed = React.useMemo(() => {
+    if (!universe) return searched
+    const here = new Set(data)
+    return searched.filter((r) => here.has(r))
+  }, [universe, data, searched])
+  const filtered = React.useMemo(() => (server ? data : applyTableFilters(listed, filters, chosen)), [server, data, listed, filters, chosen])
   const table = useReactTable({
     data: filtered,
     columns,
     getRowId: getRowId ? (r) => getRowId(r) : undefined,
-    state: { sorting, globalFilter: search },
+    state: { sorting },
     onSortingChange: setSorting,
-    onGlobalFilterChange: setSearch,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    globalFilterFn: 'includesString',
     manualSorting: !!server,
-    manualFiltering: !!server,
   })
 
   const store = React.useMemo(() => viewStore ?? (tableKey ? apiViewStore(tableKey) : null), [viewStore, tableKey])
@@ -275,47 +320,121 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     }
   }
 
-  // A hidden filter shows as a chip only when it is not simply what the active built-in view already says (the picker names that).
-  const viewOwn = (systemViews ?? []).find((v) => v.id === activeView)?.state.filters ?? {}
+  // The picker names the view that matches what is on screen (a tile or a dropdown can leave the picked one), never a stale one.
+  const viewKeys = (filters ?? []).map((f) => f.key).filter((k) => !(keepFilterKeys ?? []).includes(k))
+  const says = (v: TableView | undefined) => !!v && viewKeys.every((k) => (chosen[k] || '') === (v.state.filters?.[k] || ''))
+  const nothingChosen = viewKeys.every((k) => !chosen[k])
+  const picked = allViews.find((v) => v.id === activeView)
+  const shownView = says(picked) ? activeView : nothingChosen ? '' : allViews.find(says)?.id ?? 'custom'
+
+  // "Reset" goes back to how the page opens: its default view, or no filter at all.
+  const home = (systemViews ?? []).find((v) => v.id === defaultViewId)
+  const homeFilters: Record<string, string> = home?.state.filters ?? {}
+  const changed = search !== '' || viewKeys.some((k) => (chosen[k] || '') !== (homeFilters[k] || ''))
+  const reset = () => {
+    setSearch('')
+    setChosen((c) => ({ ...keepOnly(c, keepFilterKeys), ...homeFilters }))
+    setActiveView(home?.id ?? '')
+    onViewChange?.(home?.id ?? '')
+  }
+  // Something worth keeping as a view: a search, a sort or filters that no listed view already holds.
+  const sortKey = JSON.stringify(sorting)
+  const worthSaving = search !== '' || (shownView === 'custom') || sortKey !== JSON.stringify(allViews.find((v) => v.id === shownView)?.state.sorting ?? initialSorting)
+
+  const selected = (patch: Record<string, string>) => Object.entries(patch).every(([k, v]) => (chosen[k] || '') === v)
+  const pick = (patch: Record<string, string>) => {
+    const off = selected(patch)
+    const back = Object.fromEntries(Object.keys(patch).map((k) => [k, homeFilters[k] ?? '']))
+    const same = Object.keys(patch).every((k) => back[k] === patch[k])
+    setChosen((c) => ({ ...c, ...(!off ? patch : same ? Object.fromEntries(Object.keys(patch).map((k) => [k, ''])) : back) }))
+  }
+
+  const shownCount = server ? server.total : filtered.length
+  const onShownRef = React.useRef(onShown)
+  onShownRef.current = onShown
+  React.useEffect(() => { onShownRef.current?.(shownCount) }, [shownCount])
+
+  // A company with no records has nothing to search: no filter row. Once shown it stays, so it can't vanish while someone types.
+  const blankNow = !loading && (universe ?? data).length === 0 && !search && !Object.values(chosen).some(Boolean)
+  const hadRows = React.useRef(false)
+  if ((universe ?? data).length > 0) hadRows.current = true
+  const blank = blankNow && !hadRows.current
+
+  const visible = (filters ?? []).filter((f) => !f.hidden)
+  const moreFilters = visible.filter((f) => f.more)
+  const moreOn = moreFilters.filter((f) => chosen[f.key]).length
+  const [moreOpen, setMoreOpen] = React.useState(() => Object.entries(initialFilters ?? {}).some(([k, v]) => !!v && (filters ?? []).some((f) => f.key === k && f.more && !f.hidden)))
+  const onCount = visible.filter((f) => chosen[f.key]).length + (shownView && shownView !== (home?.id ?? '') && !visible.some((f) => chosen[f.key]) ? 1 : 0)
+
+  // A hidden filter shows as a chip only when it is not simply what the shown built-in view already says (the picker names that).
+  const viewOwn = (systemViews ?? []).find((v) => v.id === shownView)?.state.filters ?? {}
   const chipFilters = (filters ?? []).filter((f) => f.hidden && chosen[f.key] && chosen[f.key] !== viewOwn[f.key])
   const rows = table.getRowModel().rows
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   const titleHeader = headers.find((h) => meta(h.column).mobile === 'title') ?? headers[0]
 
+  const control = (f: TableFilter<T>) =>
+    f.type === 'date' ? (
+      <label key={f.key} className="flex w-full items-center gap-2 text-ui-sm text-ink sm:w-auto">
+        <span className="shrink-0">{f.label}</span>
+        <Input type="date" value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} className="min-w-0 flex-1 sm:w-40 sm:flex-none" />
+      </label>
+    ) : (
+      <Select key={f.key} value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} aria-label={f.label} className="w-full sm:w-auto">
+        <option value="">{f.allLabel ?? `${f.label}: all`}</option>
+        {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </Select>
+    )
+
+  const slot = (name: DataTableColumnMeta['mobile']) => headers.filter((h) => meta(h.column).mobile === name)
+  const compact = headers.some((h) => ['line', 'pill', 'end'].includes(meta(h.column).mobile ?? ''))
+  const cellIn = (row: (typeof rows)[number], id: string) => {
+    const cell = row.getVisibleCells().find((c) => c.column.id === id)!
+    const m = meta(cell.column)
+    return m.mobileCell ? m.mobileCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
+  }
+  const wide = 'max-[1399px]:hidden'
+
   return (
     <div className="flex flex-col gap-3">
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder}>
-        {store ? (
+      {above ? above({ chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }) : null}
+      {blank ? null : (
+      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} collapse={{ count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+        {store || (systemViews ?? []).length > 0 ? (
+          <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
+            <option value="">All (default view)</option>
+            {shownView === 'custom' ? <option value="custom" disabled>Custom view</option> : null}
+            {(systemViews ?? []).map((v) => (
+              <option key={v.id} value={v.id}>{v.name}</option>
+            ))}
+            {views.map((v) => (
+              <option key={v.id} value={v.id}>{v.name}</option>
+            ))}
+          </Select>
+        ) : null}
+        {visible.filter((f) => !f.more).map(control)}
+        {moreFilters.length > 0 ? (
           <>
-            <Select value={activeView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
-              <option value="">All (default view)</option>
-              {(systemViews ?? []).map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-              {views.map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-            </Select>
-            <Button variant="secondary" size="sm" onClick={() => setNaming(true)}>Save view</Button>
-            {activeView && !isSystem(activeView) ? <Button variant="ghost" size="sm" onClick={removeView}>Delete view</Button> : null}
+            <Button variant="secondary" className="hidden sm:inline-flex" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+              More filters{moreOn > 0 ? ` (${moreOn})` : ''}
+            </Button>
+            <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}</div>
           </>
         ) : null}
-        {(filters ?? []).filter((f) => !f.hidden).map((f) =>
-          f.type === 'date' ? (
-            <label key={f.key} className="flex w-full items-center gap-2 text-ui-sm text-ink sm:w-auto">
-              <span className="shrink-0">{f.label}</span>
-              <Input type="date" value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} className="min-w-0 flex-1 sm:w-40 sm:flex-none" />
-            </label>
-          ) : (
-            <Select key={f.key} value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} aria-label={f.label} className="w-full sm:w-auto">
-              <option value="">{f.allLabel ?? `${f.label}: all`}</option>
-              {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          )
-        )}
         {toolbar}
+        {store && worthSaving ? <Button variant="secondary" onClick={() => setNaming(true)}>Save view</Button> : null}
+        {store && shownView && shownView === activeView && !isSystem(activeView) ? <Button variant="ghost" onClick={removeView}>Delete view</Button> : null}
+        {changed ? (
+          <>
+            <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>
+            <Button variant="secondary" className="hidden sm:inline-flex" onClick={reset}>
+              <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Reset filters
+            </Button>
+          </>
+        ) : null}
       </FilterBar>
+      )}
 
       {chipFilters.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
@@ -340,19 +459,19 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       ) : (
         <>
           {/* Desktop / tablet: a real table */}
-          <div className={cn('hidden overflow-x-auto rounded-ui border border-surface-line sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
+          <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
             <table className="w-full border-collapse text-ui-base text-ink">
-              <thead className={cn('bg-surface-subtle', stickyHeader && 'sticky top-0 z-20 shadow-[0_1px_0_0_#d1d5db]')}>
+              <thead className={cn('border-b border-surface-line', stickyHeader && 'sticky top-0 z-20 bg-surface shadow-[0_1px_0_0_#d1d5db]')}>
                 <tr>
                   {headers.map((h) => {
                     const m = meta(h.column)
                     const sorted = h.column.getIsSorted()
                     return (
-                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap px-3 py-2 text-left text-ui-sm font-semibold', m.align === 'right' && 'text-right')}>
+                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap px-3 py-1 text-left text-ui-sm font-semibold first:pl-4', m.align === 'right' && 'text-right', m.desktop === 'wide' && wide, !h.column.getCanSort() && 'py-3')}>
                         {h.column.getCanSort() ? (
                           <button type="button" onClick={h.column.getToggleSortingHandler()} className="inline-flex min-h-tap items-center gap-1 font-semibold">
                             {flexRender(h.column.columnDef.header, h.getContext())}
-                            <span aria-hidden>{sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : ''}</span>
+                            {sorted === 'asc' ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : sorted === 'desc' ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : null}
                           </button>
                         ) : (
                           flexRender(h.column.columnDef.header, h.getContext())
@@ -365,48 +484,58 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id} className={cn('border-t border-surface-line hover:bg-surface-subtle', getRowHref && ROW_LINK_TR)}>
+                  <tr key={row.id} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
-                        <td key={cell.id} className={cn('px-3 py-2 align-middle', m.align === 'right' && 'text-right tabular-nums', getRowHref && ROW_LINK_TD)}>
+                        <td key={cell.id} className={cn('px-3 py-2.5 align-middle first:pl-4', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, getRowHref && ROW_LINK_TD)}>
                           {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
                         </td>
                       )
                     })}
-                    {rowActions ? <td className={cn('whitespace-nowrap px-3 py-2 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
+                    {rowActions ? <td className={cn('w-px whitespace-nowrap px-3 py-1.5 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          {/* Phone: one card per row */}
-          <ul className="flex flex-col gap-2 sm:hidden">
+          {/* Phone: one card of divided rows */}
+          <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
             {rows.map((row) => {
               const cells = row.getVisibleCells()
-              const title = cells.find((c) => c.column.id === titleHeader?.column.id) ?? cells[0]
-              const rest = cells.filter((c) => c !== title && meta(c.column).mobile !== 'hide')
-              const body = (
-                <div className="look-plain flex flex-col gap-1.5 rounded-ui border border-surface-line bg-surface p-3">
-                  <div className="text-ui-base font-semibold text-ink">{flexRender(title.column.columnDef.cell, title.getContext())}</div>
-                  {rest.map((c) => {
+              const titleId = titleHeader?.column.id ?? cells[0].column.id
+              const body = compact ? (
+                <span className="flex items-start gap-3">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="line-clamp-2 break-words text-ui-base font-semibold text-ink">{cellIn(row, titleId)}</span>
+                    {slot('line').map((h) => <span key={h.id} className="block truncate text-ui-sm text-ink">{cellIn(row, h.column.id)}</span>)}
+                    {slot('pill').length > 0 ? <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink empty:hidden">{slot('pill').map((h) => <React.Fragment key={h.id}>{cellIn(row, h.column.id)}</React.Fragment>)}</span> : null}
+                  </span>
+                  {slot('end').map((h) => <span key={h.id} className="shrink-0 text-right text-ui-base font-semibold tabular-nums text-ink">{cellIn(row, h.column.id)}</span>)}
+                </span>
+              ) : (
+                <span className="flex flex-col gap-1.5">
+                  <span className="text-ui-base font-semibold text-ink">{cellIn(row, titleId)}</span>
+                  {cells.filter((c) => c.column.id !== titleId && meta(c.column).mobile !== 'hide').map((c) => {
                     const m = meta(c.column)
                     const header = typeof c.column.columnDef.header === 'string' ? c.column.columnDef.header : c.column.id
                     return (
-                      <div key={c.id} className="flex items-baseline justify-between gap-3 text-ui-sm">
+                      <span key={c.id} className="flex items-baseline justify-between gap-3 text-ui-sm">
                         <span className="text-ink-muted">{m.mobileLabel ?? header}</span>
-                        <span className={cn('text-right text-ink', m.align === 'right' && 'tabular-nums')}>{flexRender(c.column.columnDef.cell, c.getContext())}</span>
-                      </div>
+                        <span className={cn('text-right text-ink', m.align === 'right' && 'tabular-nums')}>{cellIn(row, c.column.id)}</span>
+                      </span>
                     )
                   })}
-                </div>
+                </span>
               )
               return (
-                <li key={row.id}>
-                  {getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap text-ink">{body}</Link> : body}
-                  {rowActions ? <div className="mt-1 flex justify-end">{rowActions(row.original)}</div> : null}
+                <li key={row.id} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
+                  {getRowHref ? (
+                    <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap min-w-0 flex-1 px-3 py-3 text-ink focus-visible:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">{body}</Link>
+                  ) : <div className="min-w-0 flex-1 px-3 py-3">{body}</div>}
+                  {rowActions ? <div className={cn('flex shrink-0 justify-end empty:hidden', compact ? 'pr-2' : 'px-3 pb-2')}>{rowActions(row.original)}</div> : null}
                 </li>
               )
             })}
@@ -414,9 +543,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
         </>
       )}
 
-      {server ? (
+      {server && (server.total > server.pageSize || page > 1) ? (
         <nav aria-label="Pages" className="flex items-center justify-between gap-2 text-ui-sm text-ink">
-          <span>{server.total === 0 ? 'No results' : `Page ${page} of ${Math.max(1, Math.ceil(server.total / server.pageSize))} · ${server.total} total`}</span>
+          <span>{`Page ${page} of ${Math.max(1, Math.ceil(server.total / server.pageSize))} · ${server.total.toLocaleString('en-US')} total`}</span>
           <span className="flex gap-2">
             <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</Button>
             <Button variant="secondary" size="sm" disabled={page >= Math.ceil(server.total / server.pageSize)} onClick={() => setPage((p) => p + 1)}>Next</Button>
