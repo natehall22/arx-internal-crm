@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 
 import { crewCard } from '@/components/crew/ui'
 import { durationText } from '@/lib/crew-flow'
+import { formatDateWeekday } from '@/lib/format'
+import { calendarDateYmdInTimezone } from '@/lib/scheduling-prompt'
 
 import { ClockNotices } from './ClockPanel'
 import { clockTime, type Clock, type ClockPerson } from './useClock'
@@ -15,7 +17,6 @@ const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 /** A day clock can't honestly run past a day (forgotten clocks are stopped on read, `autoCloseForgotten`): never show 1000 h. */
 const MAX_SHOWN_MS = 24 * 3600_000
 const flowCard = `${crewCard} flex flex-col gap-2`
-const flowNote = 'rounded-ui bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
 const flowStart = 'look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center rounded-xl bg-green-800 px-4 text-2xl font-extrabold text-white disabled:bg-gray-200 disabled:text-ink' // ui-ok: crew field UI, the green Start day
 
 /** Re-render every half minute so the running time moves. */
@@ -26,6 +27,18 @@ function useNow(everyMs = 30_000): number {
     return () => window.clearInterval(t)
   }, [everyMs])
   return now
+}
+
+/** A clock still running late: since when (the day, once it isn't today), and that it stops by itself and they'll be asked. */
+function LateClock({ startedAt, tz, now }: { startedAt: string; tz: string; now: number }) {
+  const day = calendarDateYmdInTimezone(tz, new Date(startedAt))
+  const since = day === calendarDateYmdInTimezone(tz, new Date(now)) ? clockTime(startedAt, tz) : formatDateWeekday(day)
+  return (
+    <div role="status" className="rounded-ui border border-amber-600 bg-[#fff4cc] px-3 py-2 text-base text-[#2c2c2a]" data-testid="late-clock">
+      <p className="text-lg font-bold">{`Clock still on since ${since}`}</p>
+      <p>It stops on its own. You’ll be asked when you finished.</p>
+    </div>
+  )
 }
 
 /** "2:14" — hours and minutes since an instant (never negative: a phone a little behind shows 0:00). */
@@ -162,11 +175,7 @@ export function DayClockCard({
     return (
       <section aria-label={title} className={flowCard} data-testid="flow-day">
         <ClockNotices clock={clock} showQueue={false} />
-        {late ? (
-          <p role="status" className={flowNote}>
-            {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? End day is at the bottom.`}
-          </p>
-        ) : null}
+        {late ? <LateClock startedAt={earliest!} tz={tz} now={now} /> : null}
         {started ? (
           <>
             {/* One slim line (owner 2026-12-22): when, how long, who. */}
@@ -226,11 +235,7 @@ export function DayClockCard({
       <h2 className="text-lg font-bold">{title}</h2>
       <ClockNotices clock={clock} compact={compactNotices} only={compactNotices ? 'alerts' : undefined} />
 
-      {late ? (
-        <p role="status" className="rounded-ui bg-[#fff4cc] px-3 py-2 text-base font-semibold">
-          {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? Tap End day.`}
-        </p>
-      ) : null}
+      {late ? <LateClock startedAt={earliest!} tz={tz} now={now} /> : null}
 
       <p className="text-center text-base">
         {started

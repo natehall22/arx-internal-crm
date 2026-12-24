@@ -1503,7 +1503,7 @@ const SCREENS: Screen[] = [
     mock: async (p) => {
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_DAY_LATE) : json({ ok: true, done: 2 })))
     },
-    states: [{ name: 'late-reminder', run: async (p) => { await p.waitForSelector('text=Done for the day?') } }] },
+    states: [{ name: 'late-reminder', run: async (p) => { await p.waitForSelector('text=Clock still on since') } }] },
   { name: 'my-day-member-readonly', path: '/dev-harness/my-day-clock', ready: 'text=Your crew lead clocks the crew in and out.',
     mock: async (p) => {
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_MEMBER) : json({ ok: false, error: 'Your crew lead clocks the crew in.' }, 403)))
