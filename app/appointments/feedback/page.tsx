@@ -22,6 +22,8 @@ import {
   isRescheduledOutcomeId,
 } from '@/lib/insurance-call-booking'
 import PhoneLink from '@/components/PhoneLink'
+import { Phone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import FeedbackSteps, { choiceClass, feedbackField, type FeedbackStep } from '@/components/inspection/FeedbackSteps'
 import { todayYmd } from '@/lib/timezone'
@@ -468,6 +470,7 @@ export default function AppointmentFeedbackPage() {
   }
 
   const when = appointmentDate ?? inspectionDate
+  const phone = appointment?.leads?.phone || lead?.phone
   const steps: FeedbackStep[] = [
     {
       key: 'outcome',
@@ -565,6 +568,11 @@ export default function AppointmentFeedbackPage() {
     ready: !!outcome,
     body: (
       <div className="flex flex-col gap-3">
+        <div className="text-base text-ink">
+          {when ? <p>{`Visit: ${when.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' })} at ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })}`}</p> : null}
+          {appointment?.setter?.full_name ? <p>Set by {appointment.setter.full_name}</p> : null}
+          {phone ? <p><PhoneLink value={phone} /></p> : null}
+        </div>
         {showMovingToCloseNote && <p className="text-base text-ink">Next you add photos and notes for the closer, and can book the close.</p>}
         <label className="block text-base font-semibold text-ink">
           Notes (optional)
@@ -580,13 +588,17 @@ export default function AppointmentFeedbackPage() {
       <div className="mx-auto max-w-2xl px-4 pb-[calc(5rem+var(--safe-area-inset-bottom))] pt-4">
         <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
         <PageHeader title={appointment ? 'Visit feedback' : 'Inspection result'} />
-        {/* Who this is about, on every step. */}
-        <div className="mb-3 text-ui-base text-ink">
-          <p className="break-words font-semibold">{appointment?.leads?.homeowner_name || lead?.homeowner_name || 'Customer'}</p>
-          {appointment?.address_text || lead?.address_text ? <p className="break-words">{appointment?.address_text || lead?.address_text}</p> : null}
-          {when ? <p>{`${when.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' })} at ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })}`}</p> : null}
-          {appointment?.setter?.full_name ? <p>Set by {appointment.setter.full_name}</p> : null}
-          {appointment?.leads?.phone || lead?.phone ? <p><PhoneLink value={appointment?.leads?.phone || lead?.phone} /></p> : null}
+        {/* Who this is about, on every step: name, address and a call button. The rest is on the last step. */}
+        <div className="mb-3 flex items-center justify-between gap-3 text-ui-base text-ink">
+          <div className="min-w-0">
+            <p className="break-words font-semibold">{appointment?.leads?.homeowner_name || lead?.homeowner_name || 'Customer'}</p>
+            {appointment?.address_text || lead?.address_text ? <p className="break-words">{appointment?.address_text || lead?.address_text}</p> : null}
+          </div>
+          {phone ? (
+            <Button asChild variant="secondary" className="min-h-[52px] shrink-0 px-4 text-base">
+              <a href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone aria-hidden className="h-5 w-5" />Call</a>
+            </Button>
+          ) : null}
         </div>
         <FeedbackSteps steps={steps} error={error} submitting={submitting} onSubmit={() => void handleSubmit()} fix={appointmentId ? `outcome:${appointmentId}` : undefined} />
       </div>

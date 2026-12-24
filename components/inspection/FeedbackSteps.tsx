@@ -1,11 +1,14 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
 export type FeedbackStep = { key: string; title: string; body: ReactNode; /** false = Next / Submit stays off. */ ready: boolean }
+
+/** How long after a step appears its bar ignores taps. */
+export const STEP_PAUSE_MS = 600
 
 /** The one field look of the visit feedback questions: 52px, dark text, both themes. */
 export const feedbackField = 'box-border min-h-[52px] w-full rounded-ui border border-surface-line bg-surface px-3 text-base text-ink'
@@ -24,15 +27,14 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
   const i = Math.min(at, steps.length - 1)
   const step = steps[i]
   const last = i === steps.length - 1
-  // Submit sits where Next was: a double tap on Next must not send the answers.
-  const [armed, setArmed] = useState(true)
-  useEffect(() => {
-    if (armed) return
-    const t = window.setTimeout(() => setArmed(true), 600)
-    return () => window.clearTimeout(t)
-  }, [armed])
+  // Next, Back and Submit sit in the same place: the second tap of a double tap would skip a question unseen (and book its preset
+  // date). Every change of step starts a short pause in which a tap on the bar does nothing.
+  const changedAt = useRef(0)
+  const tap = (act: () => void) => {
+    if (Date.now() - changedAt.current >= STEP_PAUSE_MS) act()
+  }
   const go = (to: number) => {
-    setArmed(false)
+    changedAt.current = Date.now()
     setAt(to)
     window.scrollTo({ top: 0 })
   }
@@ -48,13 +50,13 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
         {error ? <p role="alert" className="mb-2 rounded-ui border border-red-700 bg-surface p-3 text-base font-semibold text-ink">{error}</p> : null}
         <div className="flex gap-2">
           {i > 0 ? (
-            <Button variant="secondary" className="min-h-[56px] px-4 text-base" onClick={() => go(i - 1)}>
+            <Button variant="secondary" className="min-h-[56px] px-4 text-base" onClick={() => tap(() => go(i - 1))}>
               <ChevronLeft aria-hidden className="h-5 w-5" />
               Back
             </Button>
           ) : null}
           {/* Off = secondary: a disabled primary's label is unreadable in dark mode (its gold-fill text rule still applies). */}
-          <Button key={last ? 'submit' : 'next'} variant={!step.ready || submitting ? 'secondary' : 'primary'} className="min-h-[56px] flex-1 text-base" disabled={!step.ready || submitting} onClick={() => (!last ? go(i + 1) : armed ? onSubmit() : undefined)}>
+          <Button key={last ? 'submit' : 'next'} variant={!step.ready || submitting ? 'secondary' : 'primary'} className="min-h-[56px] flex-1 text-base" disabled={!step.ready || submitting} onClick={() => tap(() => (last ? onSubmit() : go(i + 1)))}>
             {last ? (submitting ? 'Submitting…' : 'Submit feedback') : 'Next'}
           </Button>
         </div>

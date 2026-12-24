@@ -276,7 +276,7 @@ export default function CloseAppointmentFeedbackPage() {
                 <span aria-hidden className={`h-4 w-4 shrink-0 rounded-full ${row.color?.startsWith('#') ? '' : 'bg-gray-500'}`} style={row.color?.startsWith('#') ? { backgroundColor: row.color } : undefined} />
                 <span className="min-w-0 break-words">
                   {row.label}
-                  {row.description ? <span className="block text-base font-normal">{row.description}</span> : null}
+                  {row.description ? <span className="block text-base font-normal">{row.description.replace('Schedule when to return (same as inspection feedback)', 'Pick a date to go back')}</span> : null}
                 </span>
               </button>
             )
@@ -348,10 +348,16 @@ export default function CloseAppointmentFeedbackPage() {
     title: 'Any notes?',
     ready: !!outcome,
     body: (
-      <label className="block text-base font-semibold text-ink">
-        Notes (optional)
-        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} className={`${feedbackField} mt-1 resize-none py-3 leading-normal`} />
-      </label>
+      <div className="flex flex-col gap-3">
+        <div className="text-base text-ink">
+          {scheduledFor ? <p>Visit: {formatEt(scheduledFor)} (ET)</p> : null}
+          {closerName ? <p>Closer: {closerName}</p> : null}
+        </div>
+        <label className="block text-base font-semibold text-ink">
+          Notes (optional)
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} className={`${feedbackField} mt-1 resize-none py-3 leading-normal`} />
+        </label>
+      </div>
     ),
   })
 
@@ -364,8 +370,6 @@ export default function CloseAppointmentFeedbackPage() {
         <div className="mb-3 text-ui-base text-ink">
           <p className="break-words font-semibold">{customerName}</p>
           <p className="break-words">{address}</p>
-          {scheduledFor ? <p>{formatEt(scheduledFor)} (ET)</p> : null}
-          {closerName ? <p>Closer: {closerName}</p> : null}
         </div>
         <FeedbackSteps steps={steps} error={error} submitting={submitting} onSubmit={() => void handleSubmit()} fix={scheduledAppointmentId ? `outcome:${scheduledAppointmentId}` : undefined} />
       </div>
