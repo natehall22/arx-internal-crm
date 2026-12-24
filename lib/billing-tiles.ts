@@ -36,7 +36,7 @@ export function moneyTiles(o: {
   const plus = o.unpaidCapped ? '+' : ''
   const tiles: StatTile[] = [
     { key: 'unpaid', label: 'Unpaid', value: o.unpaid ? `${usd(o.unpaid.owedCents)}${plus}` : null, hint: o.unpaid ? plural(o.unpaid.count, 'invoice') : undefined, href: '/billing' },
-    { key: 'overdue', label: 'Overdue', value: o.unpaid ? `${usd(o.unpaid.overdueCents)}${plus}` : null, hint: o.unpaid ? plural(o.unpaid.overdueCount, 'invoice') : undefined, tone: o.unpaid && o.unpaid.overdueCents > 0 ? 'bad' : undefined, href: '/billing?view=all&show=overdue' },
+    { key: 'overdue', label: 'Overdue', value: o.unpaid ? `${usd(o.unpaid.overdueCents)}${plus}` : null, hint: o.unpaid ? plural(o.unpaid.overdueCount, 'invoice') : undefined, tone: o.unpaid && o.unpaid.overdueCents > 0 ? 'bad' : undefined, href: '/billing?show=overdue' },
   ]
   if (o.readyToBill !== undefined) tiles.push({ key: 'ready', label: 'Ready to bill', value: o.readyToBill, hint: 'visits and months', href: '/billing?view=ready' })
   if (o.billed7dCents !== undefined) tiles.push({ key: 'billed', label: 'Billed, last 7 days', value: o.billed7dCents === null ? null : usd(o.billed7dCents), href: '/billing?view=all' })

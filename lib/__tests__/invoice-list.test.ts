@@ -71,10 +71,20 @@ describe('loadAllInvoices', () => {
     expect(mine!.rows.map((x) => x.id).sort()).toEqual(['1', '2', '3', '4', '7'])
   })
 
-  test('caps the read and says so', async () => {
+  test('caps the read and says so, but an older invoice still owing is never dropped', async () => {
     const r = await loadAllInvoices(db().client as never, ORG, { today: TODAY, cap: 2 })
-    expect(r!.rows).toHaveLength(2)
+    expect(r!.rows.map((x) => x.id)).toEqual(['7', '5', '1'])
     expect(r!.capped).toBe(true)
+  })
+
+  test('unpaid only: just what still owes, read by status, past 1,000 rows', async () => {
+    const some = await loadAllInvoices(db().client as never, ORG, { today: TODAY, unpaidOnly: true, cap: 1 })
+    expect(some!.rows.map((x) => x.id)).toEqual(['7', '5', '1'])
+    expect(some!.capped).toBe(false)
+    const d = db()
+    const many = Array.from({ length: 1500 }, (_, i) => inv('1', { id: `m${i}`, invoice_number: `INV-m${i}`, created_at: `2026-09-01T00:00:00.${String(i).padStart(6, '0')}Z` }))
+    ;(d.tables.job_invoices as unknown[]).push(...many)
+    expect((await loadAllInvoices(d.client as never, ORG, { today: TODAY, unpaidOnly: true }))!.rows).toHaveLength(1503)
   })
 })
 
@@ -138,12 +148,12 @@ describe('routes', () => {
     const { GET: exp } = await import('@/app/api/invoices/export/route')
     const req = (qs = '') => ({ nextUrl: new URL(`http://x/api/invoices/export${qs}`) }) as never
     canBill = false
-    expect((await list()).status).toBe(403)
+    expect((await list(new Request('http://x/api/invoices'))).status).toBe(403)
     expect((await exp(req())).status).toBe(403)
     canBill = true
     finance = true
     canExport = true
-    const ok = await list()
+    const ok = await list(new Request('http://x/api/invoices'))
     expect(ok.status).toBe(200)
     expect((await ok.json()).canExport).toBe(true)
     const csv = await exp(req('?status=overdue'))
@@ -151,7 +161,7 @@ describe('routes', () => {
     expect(csv.headers.get('content-type')).toContain('text/csv')
     finance = false
     expect((await exp(req())).status).toBe(403)
-    expect((await (await list()).json()).canExport).toBe(false)
+    expect((await (await list(new Request('http://x/api/invoices'))).json()).canExport).toBe(false)
     finance = true
     canExport = false
     expect((await exp(req())).status).toBe(403)
