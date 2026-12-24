@@ -305,6 +305,7 @@ export default function CloseAppointmentFeedbackPage() {
       title: 'Send to the follow-up queue?',
       // Both or neither: a reason alone (or months alone) is refused.
       ready: !knockbackReason === !knockbackMonths,
+      optional: true,
       body: (
         <div className="flex flex-col gap-2">
           <p className="text-base text-ink">Skip this with Next if not.</p>

@@ -57,4 +57,19 @@ describe('visit feedback steps', () => {
     tap('Back')
     expect(at()).toBe('2 of 4')
   })
+
+  it('on a phone, Next hides on an unanswered required question and never on one that can be skipped', () => {
+    const one = (over: Partial<FeedbackStep>) => [{ key: 'a', title: 'a', body: null, ready: false, ...over }, steps[3]]
+    const phoneHidden = () => screen.getByRole('button', { name: 'Next' }).className.includes('max-md:hidden')
+    const show = (over: Partial<FeedbackStep>) => {
+      cleanup()
+      render(<FeedbackSteps steps={one(over)} error={null} submitting={false} onSubmit={jest.fn()} />)
+    }
+    show({})
+    expect(phoneHidden()).toBe(true)
+    show({ ready: true })
+    expect(phoneHidden()).toBe(false)
+    show({ optional: true }) // half-filled optional question: shown, off
+    expect(phoneHidden()).toBe(false)
+  })
 })

@@ -5,7 +5,7 @@ import { ChevronLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-export type FeedbackStep = { key: string; title: string; body: ReactNode; /** false = Next / Submit stays off. */ ready: boolean }
+export type FeedbackStep = { key: string; title: string; body: ReactNode; /** false = Next / Submit stays off. */ ready: boolean; /** Can be skipped: its Next never hides. */ optional?: boolean }
 
 /** How long after a step appears its bar ignores taps. */
 export const STEP_PAUSE_MS = 600
@@ -33,6 +33,8 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
   const tap = (act: () => void) => {
     if (Date.now() - changedAt.current >= STEP_PAUSE_MS) act()
   }
+  // On a phone the bar covers choices, so a required question shows Next only once it is answered.
+  const waiting = !step.ready && !step.optional
   const go = (to: number) => {
     changedAt.current = Date.now()
     setAt(to)
@@ -46,7 +48,7 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
         <h2 id="feedback-question" className="mb-4 text-ui-xl font-semibold text-ink">{step.title}</h2>
         {step.body}
       </section>
-      <div className="sticky bottom-[calc(4rem+var(--safe-area-inset-bottom))] z-10 mt-3 bg-surface-subtle py-2 lg:bottom-0">
+      <div className={`sticky bottom-[calc(4rem+var(--safe-area-inset-bottom))] z-10 mt-3 bg-surface-subtle py-2 lg:bottom-0 ${waiting && i === 0 && !error ? 'max-md:hidden' : ''}`}>
         {error ? <p role="alert" className="mb-2 rounded-ui border border-red-700 bg-surface p-3 text-base font-semibold text-ink">{error}</p> : null}
         <div className="flex gap-2">
           {i > 0 ? (
@@ -55,7 +57,7 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
               Back
             </Button>
           ) : null}
-          <Button key={last ? 'submit' : 'next'} className="min-h-[56px] flex-1 text-base" disabled={!step.ready || submitting} onClick={() => tap(() => (last ? onSubmit() : go(i + 1)))}>
+          <Button key={last ? 'submit' : 'next'} className={`min-h-[56px] flex-1 text-base ${waiting ? 'max-md:hidden' : ''}`} disabled={!step.ready || submitting} onClick={() => tap(() => (last ? onSubmit() : go(i + 1)))}>
             {last ? (submitting ? 'Submitting…' : 'Submit feedback') : 'Next'}
           </Button>
         </div>
