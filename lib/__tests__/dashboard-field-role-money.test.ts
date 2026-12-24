@@ -41,6 +41,9 @@ function seed() {
       user_permissions: [
         { user_id: 'u-setter-granted', permission_id: 'perm-ops:dashboard:view', permission: { name: 'ops:dashboard:view' } },
         { user_id: 'u-setter-granted', permission_id: 'perm-jobs:financials:view', permission: { name: 'jobs:financials:view' } },
+        { user_id: 'u-c-jobs', permission_id: 'perm-jobs:view', permission: { name: 'jobs:view' } },
+        { user_id: 'u-c-ops', permission_id: 'perm-ops:dashboard:view', permission: { name: 'ops:dashboard:view' } },
+        { user_id: 'u-c-ops', permission_id: 'perm-jobs:financials:view', permission: { name: 'jobs:financials:view' } },
       ],
       users: [
         { id: 'u-closer', org_id: ORG, full_name: 'Cal Closer', role: 'sales_rep' },
@@ -73,7 +76,16 @@ const FIELD: Array<[string, Profile]> = [
   ['setter granted the ops dashboard by hand', { id: 'u-setter-granted', org_id: ORG, role: 'setter', custom_role_id: null }],
 ]
 const ADMIN: Profile = { id: 'u-admin', org_id: ORG, role: 'admin', custom_role_id: null }
-const OPS_NO_MONEY: Profile = { id: 'u-ops', org_id: ORG, role: 'sales_rep', custom_role_id: 'cr-ops' }
+const OPS_NO_MONEY: Profile = { id: 'u-ops', org_id: ORG, role: 'operations', custom_role_id: 'cr-ops' }
+/**
+ * Closers holding a grant (owner rule 2026-12-22: a grant never widens what a closer sees). The last one was served here until
+ * 2026-12-23: a base role of sales_rep is a closer whatever custom role it carries (isCloserScoped), as on Jobs and Visits.
+ */
+const CLOSERS: Array<[string, Profile]> = [
+  ['closer granted the job board', { id: 'u-c-jobs', org_id: ORG, role: 'closer', custom_role_id: null }],
+  ['closer granted the ops dashboard + job financials', { id: 'u-c-ops', org_id: ORG, role: 'sales_rep', custom_role_id: null }],
+  ['sales_rep with an operations custom role', { id: 'u-c-custom', org_id: ORG, role: 'sales_rep', custom_role_id: 'cr-ops' }],
+]
 
 const MONEY_OR_PRODUCTION = /saleAmount|totalVolume|averageProgress|progressPercent|jobStatus|statusLabel|scheduledDate|completedAt|jobNumber|26-0101|16325|16,325/
 
@@ -85,6 +97,13 @@ describe('GET /api/dashboard/ops', () => {
     const res = await opsGET()
     expect(res.status).toBe(403)
     expect(JSON.stringify(await res.json())).not.toMatch(/26-0101|outstanding|4321/)
+  })
+
+  it.each(CLOSERS)('%s → 404, no customer, address or count', async (_label, p) => {
+    profile = p
+    const res = await opsGET()
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Not found' })
   })
 
   it('an admin gets the dashboard with money', async () => {
@@ -117,6 +136,16 @@ describe('GET /api/dashboard/ops-metrics', () => {
   it.each(FIELD)('%s → 403', async (_label, p) => {
     profile = p
     expect((await get()).status).toBe(403)
+  })
+  it.each(CLOSERS)('%s → 404', async (_label, p) => {
+    profile = p
+    const res = await get()
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Not found' })
+  })
+  it('operations staff keep the counts', async () => {
+    profile = OPS_NO_MONEY
+    expect((await get()).status).toBe(200)
   })
   it('an admin gets the counts', async () => {
     profile = ADMIN

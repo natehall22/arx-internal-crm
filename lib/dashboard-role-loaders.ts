@@ -6,7 +6,7 @@
  * viewer's list never runs its loader.
  */
 import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSettings, type IncentiveGoalRow } from '@/lib/dashboard-roles'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
 import { getOrgMonthlyGoal } from '@/lib/goals-scorecard'
@@ -423,8 +423,8 @@ async function office(ctx: RoleCtx, card: DashboardCard, measure: string): Promi
     }
   }
   if (measure === 'visitsLeft') {
-    // The old Today tile: Today's own visit list ("todays-visits"), counted. A failed read throws: a dash, never a false 0.
-    const q = (await loadServiceVisitQueues(ctx.admin, ctx.orgId, ctx.now)).find((x) => x.id === 'todays-visits')
+    // The old Today tile: Today's own visit list ("todays-visits"), counted: a closer's own visits only. A failed read throws: a dash, never a false 0.
+    const q = (await loadServiceVisitQueues(ctx.admin, ctx.orgId, ctx.now, recordScopeOf(ctx.profile))).find((x) => x.id === 'todays-visits')
     return tile(card, null, q ? q.count : null)
   }
   if (measure === 'notAssigned') {

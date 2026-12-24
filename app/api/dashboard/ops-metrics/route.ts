@@ -1,4 +1,4 @@
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { format } from 'date-fns'
 import { toZonedTime } from 'date-fns-tz'
@@ -24,15 +24,15 @@ export async function GET(request: NextRequest) {
     const supabase = createServiceClient()
 
     // Production counts: field roles never (CLAUDE.md), and only with the ops dashboard permission — same gate as /api/dashboard/ops.
-    // Company-wide totals cannot be cut by work category: not for a person limited to some categories.
-    if (categoryScopeOf(profile).limited) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    }
     if (await resolveIsFieldRole(supabase, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     if (!(await resolveOpsAccess(supabase, profile.id, profile)).canOpsDashboard) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    // Company-wide totals and lists: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
+    if (!seesEveryRecord(recordScopeOf(profile))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
     // Period boundaries on the company's own clock (orgs.timezone).

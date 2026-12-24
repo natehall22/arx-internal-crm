@@ -28,7 +28,7 @@ import type { ReactNode } from 'react'
 import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashboard-roles'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
-import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
+import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, onOpsView, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
 import { anyCardTakesFilters, hasActiveFilters } from '@/lib/dashboard-filters'
 import { withDashboardExtras } from '@/lib/today-cards'
 import { loadDashboardShortcuts } from '@/lib/home-server'
@@ -113,7 +113,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
 
   // Check user's dashboard_view preference
   // If set to 'ops', render the Ops Dashboard
-  if (!roleView && profile.dashboard_view === 'ops') {
+  if (!roleView && onOpsView(profile)) {
     const admin = createServiceClient()
     const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
     return (

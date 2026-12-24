@@ -28,7 +28,7 @@ import { listWaiting } from '@/lib/threads/waiting'
 import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { opensMyDay } from '@/lib/today'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
@@ -116,7 +116,7 @@ export default async function TodayPage() {
     const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
     const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
     if (profileTiles) {
-      const billedWeek = profileTiles.includes('billed-week') && hasFinancials(perms) ? await loadBilledLast7Days(admin, profile) : undefined
+      const billedWeek = profileTiles.includes('billed-week') && hasFinancials(perms) && !recordScopeOf(profile).own ? await loadBilledLast7Days(admin, profile) : undefined
       return profileTiles.flatMap<StatTile>((key) => {
         // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
         if (key === 'visits-left-today') return todayQueues.visitsOn ? [{ key: 'visits-left', label: `${orgProfile.terms.visits} left today`, value: todayQueues.visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
