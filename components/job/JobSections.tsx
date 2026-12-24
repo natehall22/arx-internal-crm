@@ -16,6 +16,7 @@ export function JobSection({
   shown,
   open,
   summary,
+  aside,
   needsAttention,
   onToggle,
   children,
@@ -25,6 +26,8 @@ export function JobSection({
   shown: boolean
   open: boolean
   summary: string | null
+  /** Always shown at the right ("1/2 done"). */
+  aside?: string | null
   needsAttention: boolean
   onToggle: (tab: JobTab) => void
   children: React.ReactNode
@@ -37,6 +40,7 @@ export function JobSection({
           <span className="text-base font-semibold text-ink">{JOB_SECTION_TITLES[tab]}</span>
           {needsAttention ? <Badge tone="warning" className="font-semibold">Needs you</Badge> : null}
           {!open && summary ? <span className="min-w-0 flex-1 truncate text-base text-ink">{summary}</span> : <span className="flex-1" />}
+          {open && aside ? <span className="text-base tabular-nums text-ink">{aside}</span> : null}
           <Chevron aria-hidden="true" className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
         </button>
       </div>
@@ -92,9 +96,6 @@ export function JobProgressNext({
               </li>
             ))}
           </ol>
-          <p className="mt-1.5 text-ui-sm font-medium text-ink sm:hidden" aria-hidden="true">
-            Step {at + 1} of {labels.length}: {labels[at]}
-          </p>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2" data-testid="job-next" data-fix={dataFix}>

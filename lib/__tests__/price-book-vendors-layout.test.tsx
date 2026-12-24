@@ -77,6 +77,7 @@ describe('Billing (hourly) card placement', () => {
   })
   it('renders inside the Money tab, hidden on the other tabs, before Payments', () => {
     const at = client.indexOf('id="billing-setup-section"')
+    expect(client).toContain('MONEY TAB')
     expect(at).toBeGreaterThan(client.indexOf('MONEY TAB'))
     expect(at).toBeLessThan(client.indexOf('id="payments-section"'))
     expect(client.slice(at - 80, at + 120)).toContain("className={onTab('money')}")

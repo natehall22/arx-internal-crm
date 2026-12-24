@@ -117,6 +117,7 @@ async function expectTradesCardContained(p: Page, afterReload?: () => Promise<vo
   expect(bad, `controls past the Schedule & Crews card edge:\n${bad.join('\n')}`).toEqual([])
   if (opts.addCost) {
     // The crew row's "Add cost" (billing viewers only) is there and a 44px tap target.
+    await p.locator('#job-trades').getByTestId('crew-more').first().locator('summary').click()
     const btn = p.locator('#job-trades').getByRole('button', { name: 'Add cost' }).first()
     await expect(btn).toBeVisible()
     expect((await btn.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5)

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { Ellipsis } from 'lucide-react'
 
 import AddCostSheet from '@/components/ops/AddCostSheet'
 import ScheduleJobModal, { fetchScheduleSubs, type ScheduleTrade, type SubContractor } from '@/components/ops/ScheduleJobModal'
@@ -255,18 +256,10 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     }
   }
 
-  const doneCount = trades.filter((t) => t.status === 'completed').length
 
   return (
     <div id="job-trades" className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 scroll-mt-20">
-      <div className="flex items-start justify-end gap-3 empty:hidden">
-        <h2 className="sr-only">Crews</h2>
-        {(trades.length > 1 || (trades.length > 0 && doneCount === trades.length)) && (
-          <span className="mb-2 shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-sm font-medium text-[#2c2c2a]">
-            {doneCount}/{trades.length} done
-          </span>
-        )}
-      </div>
+      <h2 className="sr-only">Crews</h2>
 
       <div data-fix={dataFix}>
       {loading ? (
@@ -275,13 +268,13 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         <p className="text-sm text-red-800">{loadError}</p>
       ) : (
         <ul className="divide-y divide-gray-100">
-          {trades.length === 0 && <li className="py-3 text-sm text-[#57574f]">{recordCrew ? `${recordCrew} is on this job. No crew days are set.` : 'No crews on this job yet.'}</li>}
+          {trades.length === 0 && <li className="py-3 text-sm text-[#2c2c2a]">{recordCrew ? `${recordCrew} is on this job. No crew days are set.` : 'No crews on this job yet.'}</li>}
           {trades.map((t) => {
             const done = t.status === 'completed'
             const busy = busyId === t.id
             const requiredDone = 4 - t.missing_photo_tags.length
             return (
-              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:items-start lg:justify-between lg:gap-4">
+              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -311,12 +304,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
                         {t.scheduled_date && t.sub ? ' · ' : ''}
                         {t.sub ? <span>{t.sub.company_name}</span> : null}
-                        {t.sub?.phone && (
-                          <>
-                            {' · '}
-                            <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />
-                          </>
-                        )}
+                        {t.sub?.phone && <PhoneLink value={t.sub.phone} className="ml-3 inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
                       </p>
                     )}
                     {t.sub && !t.sub.has_scheduling_email && !done && (
@@ -330,7 +318,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       <p className="mt-0.5 text-sm text-[#2c2c2a]">Photos: {t.photo_count}</p>
                     )}
                     {t.scheduled_date && t.photos_required !== false && (
-                      <p className={`mt-0.5 text-sm ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#57574f]'}`}>
+                      <p className={`mt-0.5 text-sm ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#2c2c2a]'}`}>
                         Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
                       </p>
                     )}
@@ -338,7 +326,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                 </div>
 
                 {editable && (
-                  <div className="mt-3 flex flex-wrap gap-2 lg:mt-0 lg:max-w-[45%] lg:shrink-0 lg:justify-end">
+                  <div className="mt-3 flex flex-wrap justify-end gap-2 max-lg:justify-start lg:mt-0 lg:shrink-0 [&:has(details[open])]:w-full">
                     {!done && (
                       <button
                         type="button"
@@ -359,16 +347,6 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Mark done
                       </button>
                     )}
-                    {t.crew_link_url && !done && (
-                      <button
-                        type="button"
-                        onClick={() => void copyLink(t.crew_link_url as string)}
-                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                      >
-                        Copy crew photo link
-                      </button>
-                    )}
-                    {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
                     {done && (
                       <button
                         type="button"
@@ -379,35 +357,52 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Reopen
                       </button>
                     )}
-                    {!done && t.scheduled_date && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                      >
-                        {busy ? 'Unscheduling…' : 'Unschedule'}
-                      </button>
-                    )}
-                    {!done && !t.scheduled_date && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                      >
-                        {busy ? 'Removing…' : 'Remove'}
-                      </button>
-                    )}
-                    {canAddCost && (
-                      <button
-                        type="button"
-                        onClick={() => setCostFor(t)}
-                        className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                      >
-                        Add cost
-                      </button>
-                    )}
+                    <details className="[&[open]]:basis-full" data-testid="crew-more">
+                      <summary aria-label="More" className="ml-auto flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
+                        <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+                      </summary>
+                      <div className="mt-2 flex flex-wrap justify-end gap-2 max-lg:justify-start">
+                        {t.crew_link_url && !done && (
+                          <button
+                            type="button"
+                            onClick={() => void copyLink(t.crew_link_url as string)}
+                            className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                          >
+                            Copy crew photo link
+                          </button>
+                        )}
+                        {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
+                        {!done && t.scheduled_date && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void unschedule(t)}
+                            className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                          >
+                            {busy ? 'Unscheduling…' : 'Unschedule'}
+                          </button>
+                        )}
+                        {!done && !t.scheduled_date && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void remove(t)}
+                            className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                          >
+                            {busy ? 'Removing…' : 'Remove'}
+                          </button>
+                        )}
+                        {canAddCost && (
+                          <button
+                            type="button"
+                            onClick={() => setCostFor(t)}
+                            className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                          >
+                            Add cost
+                          </button>
+                        )}
+                      </div>
+                    </details>
                   </div>
                 )}
                 {!editable && canAddCost && (

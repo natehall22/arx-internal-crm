@@ -36,7 +36,11 @@ describe('job page parity', () => {
 
   it('money and profit blocks keep their permission gates', () => {
     expect(src).toContain('canViewProfitability && canViewReportFinancials')
-    expect(src).toContain('canViewJobBilling && paymentSummary')
-    expect(src).toMatch(/\{canViewJobBilling && \(/)
+    // Every money number and card sits behind job billing access (the "Balance owed" line it replaced did too).
+    expect(src).toContain('const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null')
+    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<JobPaymentsCard/)
+    expect(src).toMatch(/\{canViewJobBilling && \(\s*<div[^>]*id="invoices-section"[^>]*>\s*<JobInvoicesCard/)
+    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<PanelFact label="Balance owed"/)
+    expect(src.match(/<JobPaymentsCard|<JobInvoicesCard|label="Balance owed"/g)).toHaveLength(3)
   })
 })

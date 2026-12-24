@@ -44,7 +44,6 @@ interface JobMaterialsCardProps {
   /** Called after this card adds, edits or deletes a cost. */
   onLedgerMutated?: () => void
   onAttachReceiptInvoice?: () => void
-  registerOpenAddJobCost?: (openForm: (() => void) | null) => void
   /** From financed sale — lender dealer fee (read-only COGS line). */
   dealerFeeAmount?: number | null
 }
@@ -68,7 +67,6 @@ export default function JobMaterialsCard({
   ledgerVersion = 0,
   onLedgerMutated,
   onAttachReceiptInvoice,
-  registerOpenAddJobCost,
   dealerFeeAmount,
 }: JobMaterialsCardProps) {
   const [lines, setLines] = useState<CostLine[]>([])
@@ -100,14 +98,6 @@ export default function JobMaterialsCard({
   useEffect(() => {
     loadLines()
   }, [loadLines, ledgerVersion])
-
-  useEffect(() => {
-    if (!registerOpenAddJobCost) return
-    registerOpenAddJobCost(() => setSheet({ line: null }))
-    return () => {
-      registerOpenAddJobCost(null)
-    }
-  }, [registerOpenAddJobCost])
 
   const afterMutation = () => {
     loadLines()

@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, Ellipsis, Info, ExternalLink } from 'lucide-react'
+import { ChevronDown, Ellipsis, Info, ExternalLink, ChevronRight } from 'lucide-react'
 import ContactActions from '@/components/customer/ContactActions'
 import { Badge, StatusPill } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -45,7 +45,6 @@ import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
 import SettledExternallyCard from '@/components/ops/SettledExternallyCard'
 import AINoteSummary from '@/components/jobs/AINoteSummary'
 import JobWorkOrdersCard from '@/components/ops/JobWorkOrdersCard'
-import { pipelineFor } from '@/lib/job-pipeline'
 import JobLaborCard from '@/components/ops/JobLaborCard'
 import LotJobCard from '@/components/ops/LotJobCard'
 import AgreementFormLine from '@/components/signing/AgreementFormLine'
@@ -461,6 +460,22 @@ const INSURANCE_STAGES: { value: string; label: string; probability: number }[] 
   { value: 'fully_collected',       label: CLAIM_STAGE_LABELS.fully_collected,          probability: 100 },
 ]
 
+/** The claim behind one line; a retail job shows the source buttons as they are. */
+function ClaimFold({ folded, line, children }: { folded: boolean; line: Array<string | null>; children: React.ReactNode }) {
+  if (!folded) return <>{children}</>
+  return (
+    <details className="group">
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-base text-ink [&::-webkit-details-marker]:hidden" data-testid="claim-fold">
+        <span className="min-w-0 flex-1 break-words">
+          <span className="font-semibold">Claim</span> {line.filter(Boolean).join(' · ')} {/* roofing-ok: insurance-gated */}
+        </span>
+        <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 group-open:rotate-90" strokeWidth={1.75} />
+      </summary>
+      {children}
+    </details>
+  )
+}
+
 function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial<Job>) => void }) {
   const isInsurance = job.job_source === 'insurance'
   const [open, setOpen] = useState(isInsurance)
@@ -704,10 +719,6 @@ export default function JobDetailClient({
   const registerOpenCostAttachmentShortcut = useCallback((openPicker: (() => void) | null) => {
     openCostAttachmentShortcutRef.current = openPicker
   }, [])
-  const openAddCostShortcutRef = useRef<(() => void) | null>(null)
-  const registerOpenAddCostShortcut = useCallback((openForm: (() => void) | null) => {
-    openAddCostShortcutRef.current = openForm
-  }, [])
   // The job page: the five tabs. Deep link wins, then the next thing that needs doing, then the last tab used.
   // One scroll: every section is on the page. `openTabs` = which are expanded; one that needs somebody opens itself, a tap on a
   // section header opens / closes it, and a shortcut or a #link opens its section.
@@ -743,6 +754,7 @@ export default function JobDetailClient({
     openSection('money')
     setChangeOrderOpenSignal((n) => n + 1)
   }, [openSection])
+  const [claimNext, setClaimNext] = useState<string | null>(null)
   const openFixSpot = useCallback((el: HTMLElement) => {
     const tab = el.closest('[data-job-tab]')?.getAttribute('data-job-tab')
     if (tab) openSection(tab as JobTab)
@@ -1163,10 +1175,14 @@ export default function JobDetailClient({
     () => jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep, allowed: jobTabs }),
     [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, materialsStep, jobTabs]
   )
+  // The header tile and the closed Crews card name the same crew.
+  const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
+  const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
+  const crewNamed = job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')
   const sectionSummary = (tab: Exclude<JobTab, 'notes'>): string | null => {
     if (tab === 'crews') {
       const live = jobTrades.filter((t) => t.status !== 'cancelled')
-      if (live.length === 0) return 'No crew yet'
+      if (live.length === 0) return crewNamed
       const dates = live.map((t) => t.scheduled_date).filter((d): d is string => !!d).sort()
       const when = dates[0] ? new Date(`${dates[0]}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'not scheduled'
       return `${live.length} ${live.length === 1 ? 'crew' : 'crews'} · ${when}`
@@ -1450,6 +1466,10 @@ export default function JobDetailClient({
     }
   }
 
+  // Narrow (a phone, or inside the customer file): the header's tools sit behind "...".
+  const compact = isPhone || embedded
+  // A phone outside the customer file calls and texts from the bottom bar.
+  const rowInMenu = isPhone && !embedded && !!job.customer
   const taskTarget = { jobId: job.id, ...(job.customer?.id ? { customerId: job.customer.id } : {}) }
   // Every job cost comes from the one ledger (job_cost_lines) — Materials "+ Add a cost" and
   // Photos & files "+ Add a cost" write the same list. The old production_jobs.labor_cost /
@@ -1515,10 +1535,6 @@ export default function JobDetailClient({
   const mapHref = job.address_text ? `https://maps.google.com/?q=${encodeURIComponent(job.address_text)}` : null
   const liveLotStage = lotJob && lotJob.stage != null && lotJob.stageIndex != null ? { stage: lotJob.stage, index: lotJob.stageIndex } : null
   const lotStages = liveLotStage && !isCancelled ? { labels: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: liveLotStage.index } : null
-  // The deposit milestone (was a step on the old pipeline): only while the job is Sold, only where the company has that step.
-  const depositSteps = job.status === 'sold' && !lotJob ? pipelineFor(job, { roofing: isRoofingProfile }) : null
-  const deposit = !depositSteps?.stages.includes('Deposit') ? null : depositSteps.stages[depositSteps.index] === 'Sold' ? 'out' : (job.deposit ?? 0) > 0 ? 'in' : null
-
   // ONE next step: the gold button does what the "Next" words say. Every other available action sits quietly beside it.
   const workflow = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
   const workflowIds = isCancelled ? [] : [workflow.primary, ...workflow.secondary]
@@ -1555,6 +1571,7 @@ export default function JobDetailClient({
   // Beside a gold "Start Job", say when the crew is due instead of "Nothing is waiting on you".
   const shownNext = lead === 'startJob' && nextStep.tab === null && job.scheduled_date
     ? { ...nextStep, text: job.scheduled_date === todayYmd ? 'Crew starts today' : `Crew ${job.scheduled_date > todayYmd ? 'starts' : 'was due'} ${new Date(`${job.scheduled_date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` }
+    : lead === 'schedule' && !job.scheduled_date && nextStep.tab !== 'crews' ? { text: 'No crew date is set. Schedule the crew.', tab: 'crews' as const, done: false }
     : nextStep
   const measureLink = orgFeatures.roofMeasure ? (
     <Link href={`/ops/jobs/${job.id}/measure`} className={buttonVariants({ variant: 'secondary' })}>
@@ -1606,14 +1623,6 @@ export default function JobDetailClient({
     }, 100)
   }
 
-  const handleAddCostShortcut = () => {
-    selectJobTab('money')
-    setTimeout(() => {
-      openAddCostShortcutRef.current?.()
-      document.getElementById('job-costs-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 100)
-  }
-
   const jobMaterialsCard = (
     <JobMaterialsCard
       jobId={job.id}
@@ -1626,7 +1635,6 @@ export default function JobDetailClient({
       ledgerVersion={ledgerVersion}
       onLedgerMutated={bumpLedgerVersion}
       onAttachReceiptInvoice={handleAttachReceiptInvoiceShortcut}
-      registerOpenAddJobCost={registerOpenAddCostShortcut}
     />
   )
 
@@ -1717,13 +1725,13 @@ export default function JobDetailClient({
         <Card className="flex flex-col gap-4 p-3 max-md:gap-2 sm:p-5" data-testid="job-header">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
             <div className="min-w-0 flex-1">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
+              <div className="mb-2 flex items-start gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <span className="text-ui-sm tabular-nums text-ink">{job.job_number}</span>
-                <StatusPill domain="job" value={job.status} />
+                <StatusPill domain="job" value={job.status} className={job.status === 'materials' ? 'plain-dot' : undefined} />
                 {job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
                 )}
-                {deposit === 'out' ? <Badge tone="warning">Deposit not in</Badge> : deposit === 'in' ? <Badge tone="success">Deposit in</Badge> : null}
                 {canViewJobBilling && paymentSummary && (() => {
                   const saleCents = Math.round((job.sale_amount || 0) * 100)
                   if (saleCents <= 0) return null
@@ -1733,7 +1741,6 @@ export default function JobDetailClient({
                   return (
                     <Badge
                       tone={full ? 'success' : partial ? 'info' : 'neutral'}
-                      className={deposit === 'out' ? 'max-md:hidden' : undefined}
                       title={
                         full
                           ? 'Recorded payments cover the contract amount'
@@ -1746,35 +1753,36 @@ export default function JobDetailClient({
                 })()}
                 {isPhone ? null : <span className="contents max-md:hidden">{methodAndTrade}</span>}
               </div>
+                {compact ? (
+                  <div className="relative shrink-0">
+                    <Button type="button" variant="secondary" size="icon" aria-label="More" data-testid="job-phone-more-toggle" aria-expanded={phoneMore} onClick={() => setPhoneMore((o) => !o)}>
+                      <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+                    </Button>
+                    {phoneMore && (
+                      <div className="absolute right-0 top-full z-[55] mt-1 flex w-64 flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-3 shadow-lg" data-testid="job-phone-more">
+                        {measureLink}
+                        <JobHistoryButton jobId={job.id} />
+                        {rowInMenu && job.customer ? (
+                          <>
+                            <ContactActions dealId={job.opportunity_id ?? null} phone={null} email={job.customer.email} surface="job" />
+                            <Link href={`/customers/${job.customer.id}`} className={buttonVariants({ variant: 'secondary' })}>View customer</Link>
+                          </>
+                        ) : null}
+                        {isPhone ? <div className="flex flex-wrap items-center gap-2">{methodAndTrade}</div> : null}
+                        {overflowAllowed ? <div className="border-t border-surface-line pt-1" onClick={() => setPhoneMore(false)}>{overflowItems}</div> : null}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
               {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
               <div className="flex items-center gap-2">
                 <h1 className="look-h1 min-w-0 flex-1 break-words text-ui-title text-ink max-md:truncate">{job.customer?.name || 'Customer'}</h1>
-                {isPhone ? (
-                  <>
-                    {orgFeatures.reminders && <RemindButton target={taskTarget} />}
-                    <div className="relative">
-                      <Button type="button" variant="secondary" size="icon" aria-label="More" data-testid="job-phone-more-toggle" aria-expanded={phoneMore} onClick={() => setPhoneMore((o) => !o)}>
-                        <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-                      </Button>
-                      {phoneMore && (
-                        <div className="absolute right-0 top-full z-[55] mt-1 flex w-64 flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-3 shadow-lg" data-testid="job-phone-more">
-                          {measureLink}
-                          <JobHistoryButton jobId={job.id} />
-                          {job.customer ? (
-                            <>
-                              <ContactActions dealId={job.opportunity_id ?? null} phone={null} email={job.customer.email} surface="job" />
-                              <Link href={`/customers/${job.customer.id}`} className={buttonVariants({ variant: 'secondary' })}>View customer</Link>
-                            </>
-                          ) : null}
-                          <div className="flex flex-wrap items-center gap-2">{methodAndTrade}</div>
-                          {overflowAllowed ? <div className="border-t border-surface-line pt-1" onClick={() => setPhoneMore(false)}>{overflowItems}</div> : null}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : null}
+                {compact && orgFeatures.reminders ? <RemindButton target={taskTarget} /> : null}
               </div>
-              {mapHref ? (
+              {isPhone && !embedded && job.address_text ? (
+                <p className="truncate text-ui-base leading-6 text-ink">{job.address_text}</p>
+              ) : mapHref ? (
                 <a href={mapHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center gap-1.5 break-words text-ui-base text-ink underline underline-offset-2 sm:min-h-0">
                   <span className="min-w-0 break-words max-md:line-clamp-1">{job.address_text}</span>
                   <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -1783,7 +1791,7 @@ export default function JobDetailClient({
                 <p className="text-ui-base text-ink">No address</p>
               )}
             </div>
-            {isPhone ? null : (
+            {compact ? null : (
               <div className="flex flex-wrap items-center gap-2 max-md:hidden lg:justify-end">
                 {orgFeatures.reminders && <RemindButton target={taskTarget} />}
                 {measureLink}
@@ -1802,8 +1810,8 @@ export default function JobDetailClient({
           </div>
 
           <FixSpotlight jobId={job.id} open={openFixSpot} />
-          {isPhone && job.customer ? null : (
-            <div className={job.customer ? 'max-md:hidden' : 'max-md:order-2'}>
+          {rowInMenu ? null : (
+            <div className={job.customer ? (embedded ? undefined : 'max-md:hidden') : 'max-md:order-2'}>
               <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
             </div>
           )}
@@ -1825,7 +1833,7 @@ export default function JobDetailClient({
             </div>
           )}
 
-          <div className={`border-t border-surface-line pt-4 max-md:order-1 ${isCancelled ? 'max-md:hidden' : ''}`}>
+          <div className={`max-md:order-1 ${isCancelled ? 'empty:hidden max-md:hidden lg:hidden' : 'md:border-t md:border-surface-line md:pt-4'}`}>
             <JobProgressNext
               data-fix="crews_done_job_open paid_not_marked_collected"
               status={job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
@@ -1834,8 +1842,7 @@ export default function JobDetailClient({
               next={isCancelled ? null : shownNext}
               action={
                 <>
-                  {/* Under md the bottom bar holds the gold button, so it is not on the screen twice. */}
-                  {leadButton ? <span className={embedded ? 'contents' : 'contents max-md:hidden'}>{leadButton}</span> : null}
+                  {leadButton}
                   {otherButtons}
                 </>
               }
@@ -1844,7 +1851,7 @@ export default function JobDetailClient({
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
               <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>
             ) : null}
-            {lotJob?.lotLine && !isCancelled ? <p className="mt-2 text-ui-base font-semibold text-ink" data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
+            {lotJob?.lotLine && !isCancelled && !(liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`)) ? <p className="mt-2 text-ui-base font-semibold text-ink" data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
           </div>
 
           <div className="empty:hidden max-md:order-3">
@@ -1858,13 +1865,13 @@ export default function JobDetailClient({
           </div>
 
           {/* Facts. Each opens the section that holds it. A read that has not come back shows a dash. */}
-          <div className="grid grid-cols-2 gap-3 max-md:order-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2 max-md:[&>*]:min-h-16 max-md:[&>*]:py-2 max-md:[&>*:nth-child(n+5)]:hidden [&_.panel-tile>div]:!text-ink">
+          <div className={`grid grid-cols-2 gap-3 max-md:order-4 max-md:[&>*]:min-h-16 max-md:[&>*]:py-2 max-md:[&>*:nth-child(n+5)]:hidden [&_.panel-tile>div]:!text-ink ${isCancelled ? 'sm:grid-cols-4' : embedded ? '[&>*:nth-child(n+5)]:hidden' : 'sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2'}`}>
             {isCancelled ? null : <PanelFact label="Crews" onSelect={goToCrews}>
-              {jobTrades.length === 0
-                ? job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')
-                : jobTrades.every((t) => t.status === 'completed')
-                  ? `${jobTrades.length}/${jobTrades.length} done`
-                  : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
+              {liveTrades.length === 0
+                ? crewNamed
+                : doneTrades === liveTrades.length
+                  ? `${doneTrades}/${liveTrades.length} done`
+                  : `${liveTrades.filter((t) => t.scheduled_date).length}/${liveTrades.length} scheduled`}
             </PanelFact>}
             {isCancelled ? null : <PanelFact label="Scheduled" onSelect={goToCrews}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>}
             {materialsStep && !isCancelled ? (
@@ -1992,7 +1999,7 @@ export default function JobDetailClient({
             <JobCategory jobId={job.id} />
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-            <JobSection tab="crews" shown={jobTabs.includes('crews')} open={isOpen('crews')} summary={sectionSummary('crews')} needsAttention={tabAttention.includes('crews')} onToggle={toggleJobTab}>
+            <JobSection tab="crews" aside={liveTrades.length > 1 || (liveTrades.length > 0 && doneTrades === liveTrades.length) ? `${doneTrades}/${liveTrades.length} done` : null} shown={jobTabs.includes('crews')} open={isOpen('crews')} summary={sectionSummary('crews')} needsAttention={tabAttention.includes('crews')} onToggle={toggleJobTab}>
             <div data-job-tab="crews" className={onTab('crews')}>
               <JobTradesCard
                 data-fix="no_install_date install_past_due crew_past_due crew_not_done trade_done_no_photos"
@@ -2165,6 +2172,7 @@ export default function JobDetailClient({
             </div>
             </JobSection>
             <JobSection tab="money" shown={jobTabs.includes('money')} open={isOpen('money')} summary={sectionSummary('money')} needsAttention={tabAttention.includes('money')} onToggle={toggleJobTab}>
+            {/* MONEY TAB */}
             {billingSlot ? (
               <div data-job-tab="money" id="billing-setup-section" className={onTab('money')}>
                 {billingSlot}
@@ -2200,9 +2208,10 @@ export default function JobDetailClient({
               </div>
             )}
             <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} data-fix="completed_no_costs">
+              <span id="job-files-workspace-section" data-job-tab="money" className="block scroll-mt-20" />
               {jobMaterialsCard}
             </div>
-            <div data-job-tab="money" id="job-files-workspace-section" className={onTab('money')}>
+            <div data-job-tab="money" className={`has-[#job-costs-section.hidden]:!hidden ${onTab('money') ?? ''}`}>
               <JobFileWorkspaceCard
                 jobId={job.id}
                 userRole={userRole}
@@ -2462,6 +2471,8 @@ export default function JobDetailClient({
             )}
             {orgFeatures.insurance && (
             <div data-job-tab="money" className={`job-group ${onTab('money') ?? ''}`}>
+            {/* An insurance job's claim is one line until opened: number, stage, next step. */}
+            <ClaimFold folded={job.job_source === 'insurance'} line={[job.claim_number || 'No claim number', INSURANCE_STAGES.find((x) => x.value === job.insurance_stage)?.label ?? 'No stage yet', claimNext]}> {/* roofing-ok: insurance-gated */}
             <InsuranceCard job={job} onUpdate={(fields) => {
               setJob(j => ({ ...j, ...fields }))
               fetch(`/api/ops/jobs/${job.id}`, {
@@ -2470,7 +2481,8 @@ export default function JobDetailClient({
                 body: JSON.stringify(fields),
               })
             }} />
-            {job.job_source === 'insurance' && <div className="mt-4" data-fix={`claim:${job.id}`}><InsuranceClaimCard jobId={job.id} stage={job.insurance_stage ?? null} canEdit={canEditJobs} /></div>}
+            {job.job_source === 'insurance' && <div className="mt-4" data-fix={`claim:${job.id}`}><InsuranceClaimCard jobId={job.id} stage={job.insurance_stage ?? null} canEdit={canEditJobs} onNextStep={setClaimNext} /></div>}
+            </ClaimFold>
             </div>
             )}
             </JobSection>
@@ -2561,7 +2573,13 @@ export default function JobDetailClient({
           <JobPhoneBar
             contact={job.customer?.phone ? <ContactActions dealId={job.opportunity_id ?? null} phone={job.customer.phone} email={null} surface="job" showLog={false} iconOnly /> : null}
             mapHref={mapHref}
-            action={leadButton}
+            action={
+              !isCancelled && shownNext.tab ? (
+                <Button type="button" variant="secondary" onClick={() => selectJobTab(shownNext.tab as JobTab)}>
+                  {`Open ${{ crews: 'crews', materials: 'materials', money: 'money', files: 'files', notes: 'notes' }[shownNext.tab]}`}
+                </Button>
+              ) : null
+            }
             onNotes={toggleNotes}
           />
         )}
