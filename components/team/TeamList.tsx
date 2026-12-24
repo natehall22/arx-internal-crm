@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
+import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/cn'
 import { initialsOf, type TeamStatusTone } from '@/lib/team-status'
 import type { TeamPerson } from '@/lib/team-status-server'
@@ -32,7 +33,8 @@ export function Avatar({ name, online, size, tintKey, glyph }: { name: string; o
 export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]; limit?: number; everyoneHref?: string }) {
   const shown = limit ? people.slice(0, limit) : people
   return (
-    <section aria-label="Team right now" className="rounded-card border border-surface-line bg-surface px-4 py-2 shadow-card sm:px-5">
+    <section aria-label="Team right now">
+      <Card className="px-4 py-2 sm:px-5">
       <div className="flex items-center justify-between">
         <h2 className="text-ui-lg font-semibold text-ink">Team right now</h2>
         {everyoneHref ? <Link href={everyoneHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Everyone</Link> : null}
@@ -50,6 +52,7 @@ export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]
           ))}
         </ul>
       )}
+      </Card>
     </section>
   )
 }

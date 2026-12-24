@@ -137,7 +137,7 @@ export function NeedsYouStrip({ list, empty, footer, progressKey }: { list: Need
         {progress}
         {chips ? (
           <div className="mt-2 overflow-x-auto">
-            <Segmented<NeedsYouKind | 'all'> label="Show" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${rows.length}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length}` }))]} />
+            <Segmented<NeedsYouKind | 'all'> label="Show" className="[&>button]:flex-none" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${rows.length}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length}` }))]} />
           </div>
         ) : null}
         <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} />)}</ul>

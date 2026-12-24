@@ -1,6 +1,6 @@
 'use client'
 
-import { statusClass } from '@/lib/color-code'
+import { statusColor, type StatusKey } from '@/lib/color-code'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
@@ -8,14 +8,13 @@ import { CrewRows } from '@/components/today/TodaysCrews'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { FillBar } from '@/components/ui/fill-bar'
-import { cn } from '@/lib/cn'
 import type { PulseData } from '@/lib/dashboard-cards'
 import type { PulseRange, PulseRangeData } from '@/lib/today-pulse-server'
 import { PULSE_LABEL, PULSE_ORDER, type CrewPill, type CrewRangeRow } from '@/lib/today-crews-view'
 import { TODAY_RANGES, TODAY_RANGE_LABEL, isTodayRange, type TodayRange } from '@/lib/today-ranges'
 
-// Colors are text tokens drawn through currentColor, so the dark theme (lib/theme-tokens.ts) recolors them like any text.
-const RING: Record<CrewPill, string> = { on_site: statusClass('in_progress').ink, scheduled: statusClass('scheduled').ink, needs_crew: statusClass('waiting').ink, done: statusClass('done').ink }
+// The same `solid` values the Dashboard's charts use (lib/color-code.ts): they follow light / dark and the company's picks.
+const RING: Record<CrewPill, StatusKey> = { on_site: 'in_progress', scheduled: 'scheduled', needs_crew: 'waiting', done: 'done' }
 const R = 40
 const C = 2 * Math.PI * R
 /** This device remembers the range the person last picked (a view choice, never a number). */
@@ -126,7 +125,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
             <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={`${total} ${range === 'today' ? 'on today' : 'in this range'}: ${PULSE_ORDER.map((p) => `${counts[p]} ${PULSE_LABEL[p].toLowerCase()}`).join(', ')}`}>
               <circle cx="50" cy="50" r={R} fill="none" strokeWidth="14" stroke="currentColor" strokeOpacity={0.15} className="text-ink-muted" />
               {arcs.map((a) => (
-                <circle key={a.pill} cx="50" cy="50" r={R} fill="none" strokeWidth="14" stroke="currentColor" className={RING[a.pill]} strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset} />
+                <circle key={a.pill} cx="50" cy="50" r={R} fill="none" strokeWidth="14" stroke={statusColor(RING[a.pill])} strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset} />
               ))}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -137,7 +136,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
           <ul className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-1 text-ui-sm xl:grid-cols-2">
             {PULSE_ORDER.map((p) => (
               <li key={p} className="flex items-center gap-2">
-                <span aria-hidden="true" className={cn('h-3 w-3 shrink-0 rounded-sm bg-current', RING[p])} />
+                <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: statusColor(RING[p]) }} />
                 <span className="min-w-0 flex-1 truncate text-ink">{PULSE_LABEL[p]}</span>
                 <span className="font-bold tabular-nums text-ink">{counts[p]}</span>
               </li>

@@ -421,6 +421,7 @@ select.bg-slate-950:-webkit-autofill {
   :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-track { background: var(--theme-track-from); }
   :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-target { background: var(--theme-heading); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] aside[aria-label="Main"] .border-gray-700 { border-color: var(--theme-edge); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] header.look-topbar .look-nav-brand { color: var(--theme-top-text); }

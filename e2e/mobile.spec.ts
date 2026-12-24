@@ -1736,7 +1736,11 @@ const SCREENS: Screen[] = [
   { name: 'today-clear', path: '/dev-harness/today-clear', ready: 'text=You’re all caught up' },
   { name: 'today-crew-clock', path: '/dev-harness/today-crew', ready: 'text=Start day',
     mock: async (p) => { await p.route('**/api/time/clock', (route) => route.fulfill(json(HARNESS_CLOCK_STATE))) },
+    // A normal morning. (A clock left running from an earlier day puts the clock's own "what time did they finish?" question above the button, as it always has.)
     states: [{ name: 'start-day-on-first-screen', run: async (p) => {
+      await p.route('**/api/time/clock', (route) => route.fulfill(json({ ...HARNESS_CLOCK_STATE, finishQuestions: [] })))
+      await p.reload()
+      await p.getByRole('button', { name: /^Start day/ }).first().waitFor()
       await p.evaluate(() => window.scrollTo(0, 0))
       const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
       const start = await p.getByRole('button', { name: /^Start day/ }).first().boundingBox()
