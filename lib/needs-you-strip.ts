@@ -9,7 +9,7 @@
  * person who manages them (lib/equipment.ts `canManageStock`). Not drawn because no source exists yet: jobs waiting on an inspection.
  */
 import type { DataHealthReport } from '@/lib/data-health'
-import { outcomeSpot } from '@/lib/data-health'
+import { outcomeSpot } from '@/lib/appointment-outcome'
 import { aimRow, fixSpot } from '@/lib/needs-target'
 import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
 import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'

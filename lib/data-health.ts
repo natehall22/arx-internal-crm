@@ -29,6 +29,7 @@ import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
+import { appointmentOutcomeHref, outcomeSpot } from '@/lib/appointment-outcome'
 import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
@@ -471,6 +472,8 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
   return problems
 }
 
+export { appointmentOutcomeHref, outcomeSpot }
+
 export type HealthAppointmentRow = {
   id: string
   status: string
@@ -491,19 +494,6 @@ export function appointmentNeedsOutcome(appt: HealthAppointmentRow, now: Date): 
   return start + durationMs + APPOINTMENT_OUTCOME_GRACE_HOURS * 3_600_000 < now.getTime()
 }
 
-/** Where the outcome for this appointment is logged today (one tap from the list). */
-export function appointmentOutcomeHref(appt: HealthAppointmentRow): string {
-  const type = appt.appointment_type || 'inspection'
-  if (type === 'inspection') {
-    const params = new URLSearchParams({ id: appt.id })
-    if (appt.lead_id) params.set('lead_id', appt.lead_id)
-    return `/appointments/feedback?${params.toString()}`
-  }
-  if (appt.opportunity_id) return `/opportunities/${appt.opportunity_id}`
-  if (appt.lead_id) return `/leads/${appt.lead_id}`
-  return `/appointments/feedback?id=${encodeURIComponent(appt.id)}`
-}
-
 /**
  * A close appointment's outcome is written to `close_appointments` (app/api/close-appointments/submit), which leaves the calendar
  * row `scheduled`. These are the appointments whose outcome is already in: nothing may ask for it again. A failed read throws.
@@ -516,19 +506,6 @@ export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: st
     for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string }>) out.add(r.scheduled_appointment_id)
   }
   return out
-}
-
-/**
- * Where Today sends a past appointment. `log` = a form for exactly this appointment's outcome (the visit form, or the close form).
- * Anything else with a deal opens the deal: a close form can mark a deal won or lost, so an insurance call never lands there.
- * No deal and no form = null: it is not listed.
- */
-export function outcomeSpot(appt: { id: string; appointment_type?: string | null; lead_id?: string | null; opportunity_id: string | null }): { log: boolean; href: string } | null {
-  const type = appt.appointment_type || 'inspection'
-  if (type === 'inspection') return { log: true, href: appointmentOutcomeHref({ ...appt, lead_id: appt.lead_id ?? null } as HealthAppointmentRow) }
-  if (!appt.opportunity_id) return null
-  if (type === 'close') return { log: true, href: `/appointments/close-feedback?scheduled_appointment_id=${appt.id}&opportunity_id=${appt.opportunity_id}` }
-  return { log: false, href: `/opportunities/${appt.opportunity_id}` }
 }
 
 const APPOINTMENT_TYPE_LABELS: Record<string, string> = {
