@@ -1,5 +1,6 @@
 'use client'
 
+import { BottomBar } from '@/components/ui/bottom-bar'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect, useRef } from 'react'
 
@@ -61,6 +62,8 @@ export default function LeadFormWithReferral({
   ownerChoices = null,
   leadSources = MANUAL_LEAD_SOURCES,
 }: LeadFormWithReferralProps) {
+  /** Phone only: the folded fields. */
+  const [more, setMore] = useState(false)
   const router = useRouter()
   const orgProfile = useOrgProfile()
   const effectiveNameLabel = nameLabel ?? t(orgProfile, 'leadName')
@@ -320,6 +323,12 @@ export default function LeadFormWithReferral({
       })
     : null
 
+  const moreSummary = [
+    leadSources.find((o) => o.value === source)?.label ?? 'No source',
+    ...(ownerChoices ? [`Owner: ${ownerChoice === userId ? 'Me' : ownerChoice === 'auto' ? 'Assign automatically' : ownerChoices.find((p) => p.id === ownerChoice)?.name ?? 'Me'}`] : []),
+    form.notes.trim() ? 'Notes added' : 'No notes',
+  ].join(' · ')
+
   return (
     <>
       {savedLeadId && (
@@ -328,7 +337,7 @@ export default function LeadFormWithReferral({
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/leads/${savedLeadId}`}
-              className="inline-flex items-center rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+              className="min-h-[44px] items-center inline-flex items-center rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
             >
               Open lead →
             </Link>
@@ -336,7 +345,7 @@ export default function LeadFormWithReferral({
               <button
                 type="button"
                 onClick={() => setScheduleModalOpen(true)}
-                className="inline-flex rounded-md border border-green-700 bg-white px-4 py-2 text-sm font-semibold text-green-900 hover:bg-green-50"
+                className="min-h-[44px] items-center inline-flex rounded-md border border-green-700 bg-white px-4 py-2 text-sm font-semibold text-green-900 hover:bg-green-50"
               >
                 Schedule {effectiveInspectionWord}…
               </button>
@@ -344,7 +353,7 @@ export default function LeadFormWithReferral({
             <button
               type="button"
               onClick={startAnotherLead}
-              className="inline-flex rounded-md px-4 py-2 text-sm font-medium text-gray-700 underline-offset-4 hover:underline"
+              className="min-h-[44px] items-center inline-flex rounded-md px-4 py-2 text-sm font-medium text-gray-700 underline-offset-4 hover:underline"
             >
               Create another lead
             </button>
@@ -427,21 +436,6 @@ export default function LeadFormWithReferral({
             placeholder="Start typing the address"
           />
         </div>
-        <div>
-          <label className="text-sm font-medium text-[#2c2c2a]">Source</label>
-          <select
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
-          >
-            <option value="">Select source</option>
-            {leadSources.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </div>
         {serviceChoices.length > 0 && (
           <div>
             <label htmlFor="lead-service" className="text-sm font-medium text-[#2c2c2a]">Service requested</label>
@@ -454,31 +448,6 @@ export default function LeadFormWithReferral({
               <option value="">Not sure</option>
               {serviceChoices.map((s) => (
                 <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-        )}
-        {categories && activeCategories(categories).length > 0 && (
-          <div>
-            <span className="text-sm font-medium text-[#2c2c2a]">Category</span>
-            <div className="mt-2">
-              <CategoryPicker options={categories} value={category} onChange={setCategory} label="Category" />
-            </div>
-          </div>
-        )}
-        {ownerChoices && (
-          <div>
-            <label htmlFor="lead-owner" className="text-sm font-medium text-[#2c2c2a]">Owner</label>
-            <select
-              id="lead-owner"
-              value={ownerChoice}
-              onChange={(e) => setOwnerChoice(e.target.value)}
-              className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
-            >
-              <option value={userId}>Me</option>
-              <option value="auto">Assign automatically</option>
-              {ownerChoices.filter((p) => p.id !== userId).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </div>
@@ -507,7 +476,7 @@ export default function LeadFormWithReferral({
                 <button
                   type="button"
                   onClick={() => setSelectedSchedule(null)}
-                  className="rounded-md border border-green-700 bg-white px-3 py-2 text-sm font-semibold text-green-900 hover:bg-green-50"
+                  className="min-h-[44px] rounded-ui border border-gray-300 bg-white px-3 py-2 text-base font-semibold text-ink hover:bg-gray-50"
                 >
                   Clear
                 </button>
@@ -516,7 +485,7 @@ export default function LeadFormWithReferral({
                 type="button"
                 onClick={() => setSlotPickerOpen(true)}
                 disabled={!schedulingResources?.allowed}
-                className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-ink"
+                className="min-h-[44px] rounded-ui border border-green-800 bg-white px-4 py-2 text-base font-semibold text-green-900 hover:bg-green-50 disabled:cursor-not-allowed disabled:border-gray-400 disabled:bg-gray-200 disabled:text-ink"
               >
                 {selectedSchedule ? 'Change slot' : 'Pick available slot'}
               </button>
@@ -553,7 +522,8 @@ export default function LeadFormWithReferral({
                 <button
                   type="button"
                   onClick={clearReferrer}
-                  className="text-gray-600 hover:text-red-500"
+                  aria-label="Remove referrer"
+                  className="flex h-11 w-11 items-center justify-center text-gray-700 hover:text-red-600"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -570,7 +540,8 @@ export default function LeadFormWithReferral({
                     type="number"
                     value={bonusAmount}
                     onChange={(e) => setBonusAmount(e.target.value)}
-                    className="w-full pl-7 pr-3 py-1.5 border border-gray-300 rounded text-sm"
+                    aria-label="Referral bonus amount"
+                    className="min-h-[44px] w-full pl-7 pr-3 border border-gray-300 rounded text-base"
                   />
                 </div>
               </div>
@@ -586,7 +557,7 @@ export default function LeadFormWithReferral({
                   value={referralSearch}
                   onChange={(e) => setReferralSearch(e.target.value)}
                   placeholder="Search by name, phone, or address..."
-                  className="w-full px-4 py-2 border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                  className="min-h-[44px] w-full px-4 py-2 text-base border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
                 {searching && (
                   <div className="absolute right-3 top-1/2 -translate-y-1/2">
@@ -647,41 +618,97 @@ export default function LeadFormWithReferral({
         </div>
       )}
 
-      {/* Notes */}
+      {/* A phone folds the fields that already have a good answer; the closed row says what they hold. A referral opens it. */}
       <div>
+        <button
+          type="button"
+          aria-expanded={more}
+          aria-controls="lead-more"
+          onClick={() => setMore((v) => !v)}
+          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-ui border border-gray-300 px-3 text-left text-base text-[#2c2c2a] md:hidden"
+        >
+          <span className="min-w-0">
+            <span className="font-semibold">More details</span>
+            <span className="block truncate text-sm">{moreSummary}</span>
+          </span>
+          <span aria-hidden="true">{more ? '▲' : '▼'}</span>
+        </button>
+        <div id="lead-more" className={`${more ? 'mt-3 grid' : 'hidden'} grid-cols-1 gap-4 md:mt-0 md:grid md:grid-cols-2`}>
+        <div>
+          <label className="text-sm font-medium text-[#2c2c2a]">Source</label>
+          <select
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
+          >
+            <option value="">Select source</option>
+            {leadSources.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {categories && activeCategories(categories).length > 0 && (
+          <div>
+            <span className="text-sm font-medium text-[#2c2c2a]">Category</span>
+            <div className="mt-2">
+              <CategoryPicker options={categories} value={category} onChange={setCategory} label="Category" />
+            </div>
+          </div>
+        )}
+        {ownerChoices && (
+          <div>
+            <label htmlFor="lead-owner" className="text-sm font-medium text-[#2c2c2a]">Owner</label>
+            <select
+              id="lead-owner"
+              value={ownerChoice}
+              onChange={(e) => setOwnerChoice(e.target.value)}
+              className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
+            >
+              <option value={userId}>Me</option>
+              <option value="auto">Assign automatically</option>
+              {ownerChoices.filter((p) => p.id !== userId).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+      {/* Notes */}
+      <div className="md:col-span-2">
         <label className="text-sm font-medium text-[#2c2c2a]">Notes</label>
         <textarea
           value={form.notes}
           onChange={(e) => setForm(prev => ({ ...prev, notes: e.target.value }))}
-          rows={4}
+          rows={3}
           className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
           placeholder="Add details about the lead..."
         />
       </div>
+        </div>
+      </div>
 
-      {/* Submit */}
-      <div className="flex items-center gap-4">
+      {source !== 'referral' && (
+          <button
+            type="button"
+            onClick={() => { setSource('referral'); setMore(true) }}
+            className="min-h-[44px] text-base font-medium text-brand-700 hover:text-brand-900"
+          >
+            This is a referral
+          </button>
+      )}
+
+      {/* Submit: pinned above the tabs on a phone, in the page from sm up. */}
+      <div aria-hidden="true" className="h-16 sm:hidden" />
+      <BottomBar nav>
         <button
           type="submit"
           disabled={saving || !!savedLeadId}
-          className="min-h-[44px] rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+          className="min-h-[48px] w-full rounded-ui bg-brand-700 px-6 py-2 text-base font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 sm:w-auto"
         >
           {saving ? 'Creating...' : savedLeadId ? 'Lead created' : 'Create lead'}
         </button>
-        
-        {source !== 'referral' && (
-          <button
-            type="button"
-            onClick={() => setSource('referral')}
-            className="min-h-[44px] text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            This is a referral
-          </button>
-        )}
-      </div>
+      </BottomBar>
     </form>
     </>
   )

@@ -1363,6 +1363,7 @@ const SCREENS: Screen[] = [
     // The one-tap category picker (every chip is a 44px target; picking one is a radio, not a dropdown).
     states: [
       { name: 'category', run: async (p) => {
+        await p.getByRole('button', { name: /More details/ }).click()
         await p.getByRole('radio', { name: 'Commercial' }).click()
         if ((await p.getByRole('radio', { name: /Commercial/ }).getAttribute('aria-checked')) !== 'true') throw new Error('Commercial not selected')
         if ((await p.getByRole('radio', { name: 'Not set' }).getAttribute('aria-checked')) !== 'false') throw new Error('Not set still selected')
