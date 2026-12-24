@@ -65,7 +65,7 @@ const baseColumns: ColumnDef<Customer, any>[] = [
     },
     meta: { mobile: 'title', mobileCell: (c: Customer) => c.name || 'No name' },
   },
-  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => c.address_text || contactOf(c) || 'No address' } },
+  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => <span className="block whitespace-normal">{c.address_text || contactOf(c) || 'No address'}</span> } },
 ]
 // Filters with no dropdown of their own: the view picker and the tiles set them.
 const yes = [{ value: 'yes', label: 'Yes' }]

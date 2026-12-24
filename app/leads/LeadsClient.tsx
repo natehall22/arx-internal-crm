@@ -248,7 +248,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         },
         meta: { mobile: 'title', mobileCell: nameOf },
       },
-      { id: 'address', header: 'Address', enableSorting: false, accessorFn: (l) => l.address_text ?? '', cell: (c) => <span className="block min-w-[11rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (l: Lead) => l.address_text || (l.phone ? formatPhone(l.phone) : l.email || 'No contact') } },
+      { id: 'address', header: 'Address', enableSorting: false, accessorFn: (l) => l.address_text ?? '', cell: (c) => <span className="block min-w-[14rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (l: Lead) => <span className="block whitespace-normal">{l.address_text || (l.phone ? formatPhone(l.phone) : l.email || 'No contact')}</span> } },
       {
         id: 'status', header: 'Status', enableSorting: false, accessorFn: (l) => l.status,
         cell: (c) => <StatusPill domain={c.row.original.deal_only ? 'opportunity' : 'lead'} value={c.getValue()} className="whitespace-nowrap" />,

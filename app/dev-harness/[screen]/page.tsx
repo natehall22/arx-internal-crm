@@ -1330,7 +1330,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'customers': {
       // The page as app/customers draws it. ?n= that many made-up people (0 = none), ?look=pearl = the Pearl & Sage look.
       const people = searchParams?.n === undefined ? HARNESS_CUSTOMERS.map((c, i) => ({ ...c, owes_cents: i < 3 ? 120000 : undefined })) : harnessPeople(Number(searchParams.n))
-      return <PageShell width="list">{harnessLook(searchParams)}<CustomersPageClient customers={people} query="" tiles={customerTiles(people, { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: people.filter((c) => c.owes_cents).length })} /></PageShell>
+      return <PageShell width="list">{harnessLook(searchParams)}<CustomersPageClient customers={people} query="" canStart listFailed={searchParams?.fail === '1'} tiles={customerTiles(people, { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: people.filter((c) => c.owes_cents).length })} /></PageShell>
     }
     case 'customers-empty-lawn':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={[]} query="" customerFile showLinkTools={false} /></div>

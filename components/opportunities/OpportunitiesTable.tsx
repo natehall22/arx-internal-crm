@@ -95,7 +95,7 @@ export default function OpportunitiesTable({
       }
       return [
         { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''} ${o.lead_phone ?? ''} ${o.customer_phone ?? ''}`, cell: (c) => <span className="line-clamp-2 min-w-[9rem]">{nameOf(c.row.original)}</span>, meta: { mobile: 'title', mobileCell: nameOf } },
-        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', cell: (c) => <span className="block min-w-[11rem]"><AddressLines value={c.row.original.address_text} empty="No address" /></span>, meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
+        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', cell: (c) => <span className="block min-w-[14rem]"><AddressLines value={c.row.original.address_text} empty="No address" /></span>, meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => <span className="block whitespace-normal">{o.address_text || 'No address'}</span> } },
         ...(mixedTypes ? [{ enableGlobalFilter: false, id: 'type', header: 'Type', meta: { desktop: 'wide' as const }, accessorFn: (o: OpportunityListRow) => o.project_type ?? '', cell: (c: any) => typeName(c.row.original) } as ColumnDef<OpportunityListRow, any>] : []),
         {
           enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} className="whitespace-nowrap" />,

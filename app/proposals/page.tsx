@@ -181,7 +181,7 @@ function ProposalsPageInner() {
           },
           meta: { mobile: 'title', mobileCell: (p: Proposal) => p.customer_name },
         },
-        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <><span className="block truncate">{p.customer_address}</span><span className="block">{p.proposal_number}</span></> } },
+        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <><span className="block whitespace-normal">{p.customer_address}</span><span className="block">{p.proposal_number}</span></> } },
         {
           accessorKey: 'status',
           header: 'Status',
