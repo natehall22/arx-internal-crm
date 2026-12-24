@@ -130,16 +130,19 @@ export function straightSides(points: readonly LatLngPoint[]): Side[] {
     if (first > 0) ring = [...ring.slice(first), ...ring.slice(0, first)]
     ring = [...ring, ring[0]]
   }
-  const sides: Side[] = []
+  const sides: Array<Side & { raw: number }> = []
   let from = 0
   for (let i = 1; i < ring.length; i++) {
     if (i < ring.length - 1 && runCorners([ring[i - 1], ring[i], ring[i + 1]]) === 0) continue
     const piece = ring.slice(from, i + 1)
-    const feet = runFeet(piece)
-    if (feet > 0) sides.push({ feet, ...longestSegment(piece) })
+    const raw = pathLengthFeet(piece)
+    sides.push({ raw, feet: Math.floor(raw), ...longestSegment(piece) })
     from = i
   }
-  return sides
+  // Whole feet that add up to the run's own number: the feet left over go to the sides cut the most.
+  let over = runFeet(points) - sides.reduce((a, s) => a + s.feet, 0)
+  for (const s of [...sides].sort((x, y) => y.raw - y.feet - (x.raw - x.feet))) if (over-- > 0) s.feet++
+  return sides.filter((s) => s.feet > 0).map(({ feet, a, b }) => ({ feet, a, b }))
 }
 
 /** "1 · 95 ft": the label beside a run, on the map, in the list and on the crew's photo. */

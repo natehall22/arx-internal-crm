@@ -26,9 +26,10 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
   const xs = all.map((p) => p[0])
   const ys = all.map((p) => p[1])
   const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1)
-  const pad = size * 0.2
+  const u = size / 100
+  // Room around the house for the side lengths.
+  const pad = u * 34
   const box = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad * 2, Math.max(...ys) - Math.min(...ys) + pad * 2]
-  const u = Math.max(box[2], box[3]) / 130
   // Side lengths sit outside the drawing's middle, so they read away from the house.
   const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
   return (
@@ -45,7 +46,7 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
             let ny = (s.b[0] - s.a[0]) / length
             if (nx * (x - mid[0]) + ny * (y - mid[1]) < 0) [nx, ny] = [-nx, -ny]
             return (
-              <text key={i} data-side x={x + nx * u * 6} y={y + ny * u * 7} textAnchor={nx > 0.5 ? 'start' : nx < -0.5 ? 'end' : 'middle'} dominantBaseline="central" fontSize={u * 7} fontWeight="700" fill="currentColor">
+              <text key={i} data-side x={x + nx * u * 8} y={y + ny * u * 11} textAnchor={nx > 0.5 ? 'start' : nx < -0.5 ? 'end' : 'middle'} dominantBaseline="central" fontSize={u * 8} fontWeight="700" fill="currentColor">
                 {s.feet} ft
               </text>
             )
@@ -60,14 +61,14 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
         const y = (s.a[1] + s.b[1]) / 2
         return (
           <g key={l.n}>
-            <circle cx={x} cy={y} r={u * 5} fill="#ffffff" stroke="currentColor" strokeWidth={u} />
+            <circle cx={x} cy={y} r={u * 5.5} fill="#ffffff" stroke="currentColor" strokeWidth={u} />
             <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={u * 7} fontWeight="700" fill="#111827">
               {l.n}
             </text>
           </g>
         )
       })}
-      <text x={box[0] + box[2] - u * 3} y={box[1] + u * 7} textAnchor="end" fontSize={u * 7} fontWeight="700" fill="currentColor">
+      <text x={box[0] + box[2] - u * 3} y={box[1] + u * 9} textAnchor="end" fontSize={u * 8} fontWeight="700" fill="currentColor">
         N ↑
       </text>
     </svg>

@@ -418,13 +418,17 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
   // Between the first and third point a phone shows just the feet.
   const quietStatus = !hint && !!draft && draft.length > 0 && draft.length < 3
   const drawing = draft !== null
+  /** Phones: the run list takes the toolbar's place, so it never reaches up over the header. */
+  const listOnly = sheetOpen && !drawing && !choice && typing === null
 
   React.useEffect(() => {
     const el = pickerRef.current
     if (!wantPicker || !el) return
     setWantPicker(false)
-    el.scrollIntoView?.({ block: 'center' })
-    el.focus()
+    // Scroll the list only: scrollIntoView would also push the fixed screen's header off the top.
+    const list = el.closest<HTMLElement>('[data-testid=gutter-details]')
+    if (list) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - 48
+    el.focus({ preventScroll: true })
   }, [wantPicker, sheetOpen, companyOpen])
 
   const canTarget = !mouse
@@ -490,7 +494,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           {mapError ? (
             <div className="flex h-full items-center justify-center p-4 text-center text-ui-base text-ink">{mapError}. You can still type each length.</div>
           ) : (
-            <div ref={mapDivRef} data-testid="yard-map" className="absolute inset-0" style={{ touchAction: 'none' }} />
+            <div ref={mapDivRef} data-testid="yard-map" className="map-surface absolute inset-0" style={{ touchAction: 'none' }} />
           )}
           {draft && !mapError && canTarget ? (
             <svg aria-hidden data-testid="gutter-target" className="pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2" viewBox="0 0 48 48" fill="none">
@@ -503,8 +507,8 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
 
         {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
         <aside aria-label="Gutter tools" className="relative flex shrink-0 flex-col border-t border-surface-line bg-surface lg:min-h-0 lg:w-[23rem] lg:border-l lg:border-t-0">
-          <div className={`flex shrink-0 flex-col p-2 lg:gap-2 lg:p-3 ${drawing ? 'gap-1.5 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'gap-2'}`}>
-            {choice ? null : (
+          <div className={`flex shrink-0 flex-col p-2 lg:gap-2 lg:p-3 ${listOnly ? 'max-lg:hidden ' : ''}${drawing ? 'gap-1.5 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'gap-2'}`}>
+            {choice || typing !== null ? null : (
               <p className={`text-ui-sm font-semibold text-ink lg:text-ui-base ${quietStatus ? 'max-lg:sr-only' : ''}`} role="status" data-testid="gutter-status">
                 {hint ?? status}
               </p>
@@ -639,7 +643,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
                     +
                   </button>
                   {r.note || noteOpen === r.id ? null : (
-                    <button type="button" className={`${linkBtn} ml-auto px-1`} aria-label={`Add note to run ${i + 1}`} onClick={() => setNoteOpen(r.id)}>
+                    <button type="button" className="ml-auto min-h-tap whitespace-nowrap text-sm font-semibold text-brand-800 underline" aria-label={`Add note to run ${i + 1}`} onClick={() => setNoteOpen(r.id)}>
                       Add note
                     </button>
                   )}
@@ -728,7 +732,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
             ) : null}
           </div>
 
-          <div data-testid="gutter-save-bar" className={`${drawing || choice ? 'max-lg:hidden' : ''} flex shrink-0 flex-col gap-2 border-t border-surface-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:p-3`}>
+          <div data-testid="gutter-save-bar" className={`${drawing ? 'hidden' : choice || typing !== null ? 'max-lg:hidden' : 'flex'} shrink-0 flex-col gap-2 border-t border-surface-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:p-3`}>
             <p className="text-ui-lg font-bold text-ink" data-testid="gutter-total">
               {gutterSummary(totals)}
             </p>

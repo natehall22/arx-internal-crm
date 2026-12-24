@@ -216,5 +216,5 @@ export function useDragHandles(opts: {
       if (raf) cancelAnimationFrame(raf)
       markers.forEach((m: any) => m.setMap(null))
     }
-  }, [mapRef, editKey, stroke, points.length, mapReady])
+  }, [mapRef, editKey, stroke, handle, points.length, mapReady])
 }

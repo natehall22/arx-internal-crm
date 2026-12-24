@@ -602,10 +602,10 @@ const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.
 /** A house with a cornered run, a run across the back and a typed side. */
 const HARNESS_GUTTERS = {
   soldFeet: 110,
-  totals: { feet: 123, corners: 1, downspouts: 5 },
+  totals: { feet: 122, corners: 1, downspouts: 5 },
   runs: [
     { points: [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], typed: false, feet: 82, downspouts: 3, note: 'Back left corner, downspout into the drain' },
-    { points: [{ lat: 30.17599, lng: -84.3751 }, { lat: 30.17599, lng: -84.37505 }], typed: false, feet: 17, downspouts: 1, note: null },
+    { points: [{ lat: 30.17599, lng: -84.3751 }, { lat: 30.17599, lng: -84.37505 }], typed: false, feet: 16, downspouts: 1, note: null },
     { points: [], typed: true, feet: 24, downspouts: 1, note: 'Back porch' },
   ],
 }

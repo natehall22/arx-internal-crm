@@ -101,6 +101,10 @@ describe('straight sides (the crew drawing)', () => {
   it('splits a run at its corners and keeps a slight bend in one side', () => {
     expect(straightSides([at(0, 0), at(0, 20), at(1, 40), at(31, 40)]).map((s) => s.feet)).toEqual([40, 30])
   })
+  it('the sides add up to the run, to the foot', () => {
+    const run = [at(0, 0), at(0, 40.4), at(30.4, 40.4)]
+    expect(straightSides(run).reduce((a, s) => a + s.feet, 0)).toBe(runFeet(run))
+  })
   it('a closed loop started mid-side still has four sides', () => {
     const loop = [at(0, 20), at(0, 40), at(30, 40), at(30, 0), at(0, 0), at(0, 20)]
     expect(straightSides(loop).map((s) => s.feet).sort((a, b) => a - b)).toEqual([30, 30, 40, 40])
