@@ -51,11 +51,17 @@ export default function PricebookView({
   const groups = new Map<string, PricebookRow[]>()
   for (const r of shown) groups.set(r.category, [...(groups.get(r.category) ?? []), r])
   const cols = showTaxable ? 'sm:grid-cols-[8rem_minmax(0,1fr)_6rem_5rem_9rem_3.5rem_4.5rem]' : 'sm:grid-cols-[8rem_minmax(0,1fr)_6rem_5rem_9rem_3.5rem]'
-  const add = canAdd ? <Link href={PRICE_SETUP_HREF} className={buttonVariants({ className: 'min-h-[44px]' })}>Add item</Link> : null
+  // On a phone "+" sits on the title's row.
+  const add = canAdd ? (
+    <Link href={PRICE_SETUP_HREF} className={buttonVariants({ className: 'min-h-[44px] max-sm:min-w-[44px] max-sm:px-0' })}>
+      <span aria-hidden="true" className="text-xl sm:hidden">+</span>
+      <span className="max-sm:sr-only">Add item</span>
+    </Link>
+  ) : null
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-4 sm:py-8">
-      <PageHeader title="Pricebook" primary={rows.length > 0 ? add : null} />
+      <PageHeader title="Pricebook" inline primary={rows.length > 0 ? add : null} />
 
       {lists.length > 1 && selectedList ? <PriceListPicker value={selectedList} lists={lists} /> : null}
 
@@ -64,7 +70,7 @@ export default function PricebookView({
           <EmptyState title="Couldn’t load your price book" body="Nothing was changed." action={<a href="/pricebook" className={buttonVariants({ variant: 'secondary' })}>Try again</a>} />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState title="No items on this price list yet." body={canAdd ? 'Items you add show up here and in every quote.' : 'Ask your admin to add items.'} action={add} />
+        <EmptyState title="No items on this price list yet." body={canAdd ? 'Items you add show up here and in every quote.' : 'Ask your admin to add items.'} action={canAdd ? <Link href={PRICE_SETUP_HREF} className={buttonVariants({ className: 'min-h-[44px]' })}>Add item</Link> : null} />
       ) : (
         <>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search items" placeholder="Search items" className="mb-4 min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base text-ink sm:max-w-sm" />
@@ -78,9 +84,9 @@ export default function PricebookView({
                 </div>
                 <ul className="divide-y divide-gray-200">
                   {items.map((item) => (
-                    <li key={item.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 text-ink ${cols}`} data-testid="pricebook-row">
-                      {/* Phone: the photo sits under the item, so the name keeps the width. */}
-                      <div className="order-last col-span-2 empty:hidden sm:order-none sm:col-span-1">
+                    <li key={item.id} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 text-ink ${cols}`} data-testid="pricebook-row">
+                      {/* Phone: the picture alone, left of the name. */}
+                      <div>
                         <PricebookItemPhotoCell itemId={item.id} itemName={item.name} initialImageUrl={item.imageUrl} canEdit={canEditPhotos} />
                       </div>
                       <div className="min-w-0 break-words">
