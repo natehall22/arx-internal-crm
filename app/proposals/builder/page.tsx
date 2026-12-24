@@ -308,7 +308,7 @@ function ProposalBuilder() {
   /** Sales tax switched off (e.g. prices already include it): the builder says nothing about tax. Not set up (null) = the original typed rate. */
   const chargesTax = salesTax?.enabled !== false
   /** The quote as it was loaded: its stored tax rows and total, and whether the customer was sent it. */
-  const [savedQuote, setSavedQuote] = useState<{ taxLines: TaxLine[] | null; total: number; sent: boolean } | null>(null)
+  const [savedQuote, setSavedQuote] = useState<{ taxLines: TaxLine[] | null; total: number; sent: boolean; taxRate: number } | null>(null)
   const [pricebookItems, setPricebookItems] = useState<PricebookItem[]>([])
   /** The company's price lists and the one this quote uses (a dropdown only when there is more than one). */
   const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean }>>([])
@@ -443,7 +443,7 @@ function ProposalBuilder() {
         toast('This customer is no longer tax exempt — the company’s sales tax rates were added. Check them before saving.')
       }
       setTaxRateIds(initialTax.ids)
-      setSavedQuote(data.existingProposal ? { taxLines: savedTaxLines, total: Number(data.existingProposal.proposal?.total) || 0, sent: quoteWasSent(data.existingProposal.proposal) } : null)
+      setSavedQuote(data.existingProposal ? { taxLines: savedTaxLines, total: Number(data.existingProposal.proposal?.total) || 0, sent: quoteWasSent(data.existingProposal.proposal), taxRate: Number(data.existingProposal.proposal?.tax_rate) || 0 } : null)
       setPricebookItems(data.pricebookItems || [])
       setAdders(data.adders || [])
       setPriceLists(data.priceLists || [])
@@ -2947,7 +2947,8 @@ function ProposalBuilder() {
                   </div>
                 </div>
 
-                {taxRateIds === null ? (
+                {/* Sales tax off: no rate box, unless this older quote really carries one. */}
+                {taxRateIds === null ? (chargesTax || (savedQuote?.taxRate ?? 0) > 0) && (
                   <div>
                     <label className="block text-sm font-medium text-ink mb-2">Tax Rate (%)</label>
                     <input

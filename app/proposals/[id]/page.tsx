@@ -798,8 +798,8 @@ export default function ProposalDetailPage() {
                     <span>-${displayPricing.discountAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                   </div>
                 )}
-                {/* A $0 row on a quote with no tax rate (a company that charges none) says nothing; an exempt customer still reads it. */}
-                {pricing.taxLines.filter((row) => row.amount !== 0 || Number(proposal.tax_rate) > 0 || proposal.tax_exempt === true).map((row, i) => (
+                {/* A $0 row says nothing when the company has sales tax off, or the quote has no rate and no exemption. */}
+                {pricing.taxLines.filter((row) => row.amount !== 0 || (!company?.sales_tax_off && (Number(proposal.tax_rate) > 0 || proposal.tax_exempt === true))).map((row, i) => (
                   <div key={`${i}-${row.label}`} className="flex justify-between text-gray-900">
                     <span>{row.label}</span>
                     <span>${row.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
