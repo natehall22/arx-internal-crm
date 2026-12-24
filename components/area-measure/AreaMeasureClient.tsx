@@ -21,7 +21,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
-import { useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
+import { ADDRESS_NOT_EXACT, useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
 import { Button, Input } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -157,7 +157,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   const unsaved = sig !== (savedSig ?? initialSig)
 
   // ---- map (components/area-measure/map-engine.ts) ----
-  const { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint } = useMeasureMap({
+  const { mapDivRef, mapRef, mapReady, mapError, findAddress, pointToSave } = useMeasureMap({
     lat: props.lat,
     lng: props.lng,
     address: addressText,
@@ -172,6 +172,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
       setDraft((d) => (d ? { ...d, points: [...d.points, p] } : d))
     },
     onAddressFound: () => setHint(null),
+    onAddressNotExact: () => setHint(ADDRESS_NOT_EXACT),
     onAddressNotFound: () => setHint('Could not find that address. Check it and try again.'),
   })
 
@@ -419,7 +420,6 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     if (!canSave || shapes.length === 0 || saving || saveBlocked) return
     setSaving(true)
     setSaveMsg(null)
-    const c = mapRef.current?.getCenter?.()
     try {
       const res = await fetch('/api/area-measure', {
         method: 'POST',
@@ -427,8 +427,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
         body: JSON.stringify({
           ...refs,
           address: addressText.trim() || null,
-          lat: propertyPoint.current ? propertyPoint.current.lat : c ? c.lat() : props.lat,
-          lng: propertyPoint.current ? propertyPoint.current.lng : c ? c.lng() : props.lng,
+          ...pointToSave(shapes.flatMap((x) => x.points)),
           shapes: shapes.map((s) => ({ id: s.id, type: s.type, name: s.name, points: s.points, sqft: s.sqft, feet: s.feet, takesFrom: s.takesFrom, stories: s.stories, perimeterFeet: s.perimeterFeet })),
         }),
       })

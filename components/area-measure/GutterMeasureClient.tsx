@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import { addRunLabel, middleOf } from '@/components/area-measure/gutter-map-label'
-import { useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
+import { ADDRESS_NOT_EXACT, useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
 import { Button, Input } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -144,7 +144,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     setDraft((d) => (d && d.length < GUTTER_LIMITS.maxPoints ? [...d, p] : d))
   }
 
-  const { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint } = useMeasureMap({
+  const { mapDivRef, mapRef, mapReady, mapError, findAddress, pointToSave } = useMeasureMap({
     lat: props.lat,
     lng: props.lng,
     address: addressText,
@@ -160,6 +160,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
       startRun([p])
     },
     onAddressFound: () => setHint(null),
+    onAddressNotExact: () => setHint(ADDRESS_NOT_EXACT),
     onAddressNotFound: () => setHint('Could not find that address. Check it and try again.'),
   })
 
@@ -318,7 +319,6 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
 
   // ---- save, then quote ----
   async function save(): Promise<boolean> {
-    const c = mapRef.current?.getCenter?.()
     try {
       const res = await fetch('/api/gutter-measure', {
         method: 'POST',
@@ -326,8 +326,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
         body: JSON.stringify({
           ...refs,
           address: addressText.trim() || null,
-          lat: propertyPoint.current ? propertyPoint.current.lat : c ? c.lat() : props.lat,
-          lng: propertyPoint.current ? propertyPoint.current.lng : c ? c.lng() : props.lng,
+          ...pointToSave(runs.flatMap((x) => x.points)),
           runs,
           corners: cornersSet,
         }),
@@ -533,14 +532,15 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
         <aside aria-label="Gutter tools" className="relative flex shrink-0 flex-col border-t border-surface-line bg-surface lg:min-h-0 lg:w-[23rem] lg:border-l lg:border-t-0">
           <div className={`flex shrink-0 flex-col p-2 lg:gap-2 lg:p-3 ${listOnly ? 'max-lg:hidden ' : ''}${drawing ? 'gap-1.5 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'gap-2'}`}>
             {choice || typing !== null ? null : drawing ? (
-              // One line of one height from the first tap to Done, so the map (and the house on it) never moves.
-              <p className="flex h-7 items-baseline gap-2 overflow-hidden whitespace-nowrap text-ink" role="status" data-testid="gutter-status">
+              // One line of one height from the first tap to Done, so the map (and the house on it) never moves. A message
+              // (an address that was not found) may take a second line: it is read whole, and the ground stays still.
+              <p className={`flex min-h-7 items-baseline gap-2 text-ink ${hint ? '' : 'h-7 overflow-hidden whitespace-nowrap'}`} role="status" data-testid="gutter-status">
                 {feetLine && !hint ? (
                   <span className="text-lg font-bold leading-7" data-testid="gutter-drawing-feet">
                     {feetLine}
                   </span>
                 ) : null}
-                {hint || status ? <span className="min-w-0 truncate text-sm font-semibold leading-7">{hint ?? status}</span> : null}
+                {hint ? <span className="text-sm font-semibold leading-5">{hint}</span> : status ? <span className="min-w-0 truncate text-sm font-semibold leading-7">{status}</span> : null}
               </p>
             ) : (
               <p className="text-ui-sm font-semibold text-ink lg:text-ui-base" role="status" data-testid="gutter-status">

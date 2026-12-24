@@ -13,6 +13,46 @@ import { loadGoogleMaps } from '@/lib/google-maps-client'
 const PROPERTY_ZOOM = 20
 const COMPACT_QUERY = '(max-width: 1023px)'
 
+export const ADDRESS_NOT_EXACT = "Couldn't find that exact address. Move the map to the house."
+/** Near enough to see the street, far enough to find the house from there. */
+const NEARBY_ZOOM = 17
+
+/** Did the geocoder find this house, and not just something like it (a partial match, a street, a town)? */
+export function isExactAddress(result: any): boolean {
+  if (!result || result.partial_match) return false
+  if (result.geometry?.location_type === 'ROOFTOP') return true
+  return (result.types ?? []).some((t: string) => t === 'street_address' || t === 'premise' || t === 'subpremise')
+}
+
+/** A second tap this close to the last one, this soon after it, is a double tap on one spot: one point. */
+const DOUBLE_TAP_PX = 8
+const DOUBLE_TAP_MS = 500
+
+/** How far apart two places are on screen at a zoom (Web Mercator). */
+function screenPxApart(a: LatLngPoint, b: LatLngPoint, zoom: number): number {
+  const world = 256 * 2 ** zoom
+  const y = (lat: number) => Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)
+  return Math.hypot((b.lng - a.lng) / 360, y(b.lat) - y(a.lat)) * world
+}
+
+/**
+ * Every tap on the map counts once. Google reports two quick taps as a double click even when they are far apart (and does
+ * not always report the second as a click), so both events are taps; the same spot twice in a moment is one. A pan is neither.
+ */
+function listenForTaps(map: any, onTap: (p: LatLngPoint) => void) {
+  let last: { p: LatLngPoint; at: number } | null = null
+  const take = (e: any) => {
+    if (!e?.latLng) return
+    const p = { lat: e.latLng.lat(), lng: e.latLng.lng() }
+    const at = Date.now()
+    if (last && at - last.at < DOUBLE_TAP_MS && screenPxApart(last.p, p, map.getZoom?.() ?? PROPERTY_ZOOM) <= DOUBLE_TAP_PX) return
+    last = { p, at }
+    onTap(p)
+  }
+  map.addListener('click', take)
+  map.addListener('dblclick', take)
+}
+
 /** Centre on a point at the closest zoom the satellite photo really has there (MaxZoomService), never past PROPERTY_ZOOM. */
 function zoomToProperty(g: any, map: any, center: any) {
   map.setCenter(center)
@@ -99,6 +139,8 @@ export function useMeasureMap(opts: {
   keepGround?: boolean
   onTap: (p: LatLngPoint) => void
   onAddressFound: () => void
+  /** The map went near the address, not to the house (`ADDRESS_NOT_EXACT`). */
+  onAddressNotExact: () => void
   onAddressNotFound: () => void
 }) {
   const mapDivRef = React.useRef<HTMLDivElement>(null)
@@ -108,6 +150,8 @@ export function useMeasureMap(opts: {
   const fitCapped = React.useRef(false)
   // The property's own point (its saved coordinates, else the geocoded address). Saved with the measurement; the map centre is only the last resort.
   const propertyPoint = React.useRef<LatLngPoint | null>(opts.lat !== null && opts.lng !== null ? { lat: opts.lat, lng: opts.lng } : null)
+  /** The last address looked up did not lead to a house, so the map's centre says nothing about where the property is. */
+  const lost = React.useRef(false)
   const optsRef = React.useRef(opts)
   optsRef.current = opts
 
@@ -116,13 +160,22 @@ export function useMeasureMap(opts: {
     const map = mapRef.current
     if (!g || !map || !text.trim()) return
     new g.Geocoder().geocode({ address: text.trim() }, (results: any[], status: string) => {
-      if (status === 'OK' && results?.[0]?.geometry?.location) {
-        const loc = results[0].geometry.location
+      const found = status === 'OK' ? results?.[0] : null
+      const loc = found?.geometry?.location
+      if (!loc) {
+        lost.current = !propertyPoint.current
+        optsRef.current.onAddressNotFound()
+      } else if (isExactAddress(found)) {
+        lost.current = false
         propertyPoint.current = { lat: loc.lat(), lng: loc.lng() }
         zoomToProperty(g, map, loc)
         optsRef.current.onAddressFound()
       } else {
-        optsRef.current.onAddressNotFound()
+        lost.current = true
+        propertyPoint.current = null
+        map.setCenter(loc)
+        map.setZoom(NEARBY_ZOOM)
+        optsRef.current.onAddressNotExact()
       }
     })
   }
@@ -150,10 +203,7 @@ export function useMeasureMap(opts: {
           disableDoubleClickZoom: true,
         })
         mapRef.current = map
-        map.addListener('click', (e: any) => {
-          if (!e?.latLng) return
-          optsRef.current.onTap({ lat: e.latLng.lat(), lng: e.latLng.lng() })
-        })
+        listenForTaps(map, (p) => optsRef.current.onTap(p))
         if (initialPoints.length > 0) {
           // Re-opened measurement: fit the drawn shapes (with a margin), but never closer than the photo goes.
           const b = new g.LatLngBounds()
@@ -182,7 +232,18 @@ export function useMeasureMap(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint }
+  /**
+   * The point to save with a drawing: the property's own; else the map's centre. After an address that was not found
+   * exactly, only a point the person drew (it is on the house) or nothing: never the wrong place.
+   */
+  function pointToSave(drawn: LatLngPoint[]): { lat: number | null; lng: number | null } {
+    if (propertyPoint.current) return propertyPoint.current
+    if (lost.current) return drawn[0] ?? { lat: null, lng: null }
+    const c = mapRef.current?.getCenter?.()
+    return c ? { lat: c.lat(), lng: c.lng() } : { lat: optsRef.current.lat, lng: optsRef.current.lng }
+  }
+
+  return { mapDivRef, mapRef, mapReady, mapError, findAddress, pointToSave }
 }
 
 /** A 14 px ring (white on the outline colour) with a clear middle, centred in a 44 px image. */
