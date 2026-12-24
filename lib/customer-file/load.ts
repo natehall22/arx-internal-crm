@@ -62,6 +62,8 @@ export type FileContext = {
   pinned: ThreadMessage[]
   canViewJobBilling: boolean
   signedContract: boolean
+  /** The sale is an approved quote and nothing was signed. */
+  approvedQuoteOnly: boolean
   /** Won deal with no job but an active recurring service plan on the customer (no step is current; shown as "Active plan"). */
   activePlan?: boolean
   proposalCount: number
@@ -125,7 +127,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
   const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
     admin.from('proposals').select('id, status').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
-    admin.from('order_form_contracts').select('id', { count: 'exact', head: true }).eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed'),
+    admin.from('order_form_contracts').select('id, quote_approval_id').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
     loadInspectionVisits(admin, viewer.orgId, dealId),
@@ -136,7 +138,9 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const proposalCount = proposalRows.length
   const acceptedProposalCount = proposalRows.filter((p) => p.status === 'accepted').length
   const declinedProposalCount = proposalRows.filter((p) => p.status === 'declined').length
-  const signedContract = (contracts.count ?? 0) > 0
+  const contractRows = (contracts.data ?? []) as Array<{ quote_approval_id?: string | null }>
+  const signedContract = contractRows.length > 0
+  const approvedQuoteOnly = signedContract && contractRows.every((c) => !!c.quote_approval_id)
 
   const cancelled = job?.status === 'cancelled'
   // Won, no job: an active recurring plan on the customer means it is sold and running (plans link to the customer, not the deal).
@@ -151,6 +155,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
+    byApproval: approvedQuoteOnly || (!signedContract && orgProfile.features.quoteApproval && orgProfile.id !== 'roofing'),
     recurring: activePlan,
     job: job
       ? {
@@ -194,6 +199,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     pinned,
     canViewJobBilling: await callerCanAccessJobBilling(admin, profile),
     signedContract,
+    approvedQuoteOnly,
     proposalCount,
     acceptedProposalCount,
     declinedProposalCount,

@@ -18,7 +18,6 @@ import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { ownAgreementName } from '@/lib/org-profile'
 import { showsLinePrices } from '@/lib/proposal-content'
 import { quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { loadTemplates } from '@/lib/service-plans-db'
@@ -82,9 +81,7 @@ export type QuoteContext = {
   settings: QuoteApprovalSettings
   /** The company shows a price on each line to customers (`showsLinePrices`). Absent = no. */
   showLinePrices?: boolean
-  /** The company's own name for its agreement (absent = the default name). */
-  agreementName?: string
-  /** The company's settings could not be read: its agreement name is unknown, so an approval must wait and be tried again. */
+  /** The company's settings could not be read: its terms and price display are unknown, so an approval must wait and be tried again. */
   settingsUnread?: true
   customerId: string | null
   /** Today in the company's time zone (YYYY-MM-DD): recurring estimates count visits from max(line start, today). */
@@ -224,7 +221,6 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     tax,
     settings: readQuoteApprovalSettings(orgSettings),
     showLinePrices: showsLinePrices(orgSettings),
-    ...(ownAgreementName(orgSettings) ? { agreementName: ownAgreementName(orgSettings)! } : {}),
     ...(orgRow.error ? { settingsUnread: true as const } : {}),
     customerId,
     today,
@@ -327,8 +323,6 @@ export type QuoteView = {
   title: string
   number: string
   scope: string
-  /** The company's own word for its agreement (Settings), only when it set one: said before they approve, since it heads their signed copy. */
-  agreementName?: string
   /**
    * Line prices are off (the default). This object is sent to the customer's browser, so it then holds NO line or unit price:
    * no `cents` on items (a discount line keeps its amount), `lines` is empty, no small-order rules, and `price` carries the total
@@ -430,7 +424,6 @@ export function buildQuoteView(args: {
     title: p.title ?? 'Quote',
     number: p.proposal_number ?? '',
     scope: p.scope_of_work ?? '',
-    ...(ctx.agreementName ? { agreementName: ctx.agreementName } : {}),
     ...(hide ? { hideLinePrices: true as const, price: customerPrice(ctx, ctx.lines.filter((l) => isOptionalLine(l) && l.optional_default_on === true).map((l) => l.id)) } : {}),
     required,
     options,

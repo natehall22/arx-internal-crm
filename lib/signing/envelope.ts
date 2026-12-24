@@ -7,8 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { agreementNamesFor } from '@/lib/contracts/agreement-names'
-import { agreementTitle, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { agreementTitle, APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
 import { loadOrgProfileStrict, t } from '@/lib/org-profile'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { SIGNING_TABLES } from '@/lib/signing-tokens'
@@ -40,13 +39,13 @@ export function envelopeTitle(env: Pick<EnvelopeRow, 'documents'> | null | undef
 
 /**
  * The agreement name a contract gets when its envelope is first made. A document not yet signed takes the company's
- * CURRENT word; an online quote approval, the name its snapshot recorded. A contract already signed when its envelope is first
+ * CURRENT word; an online quote approval is an "Approved Quote", never the company's agreement. A contract already signed when its envelope is first
  * made was signed before envelopes existed (every newer signing makes its envelope when the link is sent or opened): it was
  * signed as the default "Installation Agreement" and keeps it, whatever the company calls its agreement today.
  */
 async function installNameFor(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
   if (kind !== 'contract' || (row.agreement_type || 'installation') !== 'installation') return DEFAULT_AGREEMENT_NAME
-  if (row.quote_approval_id) return (await agreementNamesFor(admin, String(row.org_id), [String(row.id)])).get(String(row.id)) ?? DEFAULT_AGREEMENT_NAME
+  if (row.quote_approval_id) return APPROVED_QUOTE_NAME
   if (row.customer_signed_at) return DEFAULT_AGREEMENT_NAME
   const { profile, ok } = await loadOrgProfileStrict(admin, row.org_id ? String(row.org_id) : null)
   if (!ok) throw new Error('signing envelope: the company agreement name could not be read')

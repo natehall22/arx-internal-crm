@@ -88,12 +88,6 @@ function companyTerms(s: Record<string, unknown>): Partial<Terms> {
   return name ? { agreement: name } : {}
 }
 
-/** Pure: the name a company gave its agreement (whole `orgs.settings`), or null when it uses the default. */
-export function ownAgreementName(settings: unknown): string | null {
-  const name = companyTerms(asObject(settings)).agreement
-  return name && name !== BASE_TERMS.agreement ? name : null
-}
-
 /** Pure: profile defaults + the company's own settings (`orgs.settings`, whole object) + the plan (`orgs.plan_entitlements`, see lib/org-features.ts). */
 export function resolveOrgProfile(settings: unknown, entitlements?: unknown): ResolvedOrgProfile {
   const s = asObject(settings)
@@ -138,6 +132,14 @@ export function builtInContractsAvailable(
 ): boolean {
   if ((profile?.id ?? DEFAULT_INDUSTRY_PROFILE) !== 'roofing') return false
   return original === true
+}
+
+/**
+ * Is a customer's online approval what authorizes the work? Yes when quotes are approved online and no built-in contract is signed
+ * after them. `quoteApproval` = the company's switch with its plan applied (`loadOrgFeatures`).
+ */
+export function approvalAuthorizesWork(profile: Pick<ResolvedOrgProfile, 'id'>, quoteApproval: boolean, original?: boolean): boolean {
+  return quoteApproval && !builtInContractsAvailable(profile, original)
 }
 
 /** The company's profile hides this page / Settings entry (menu, hub, header shortcut). Roofing hides none. */

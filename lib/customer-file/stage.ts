@@ -9,6 +9,8 @@ export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
   signed: boolean
+  /** The sale step is an online quote approval, not a signature: the step reads "Approved". Absent = "Signed", as always. */
+  byApproval?: boolean
   /** Won, no job, and the customer has an active recurring service plan (a plan sold on the spot has no quote or contract): past every pre-sale step, the plan's visits are the schedule, so nothing is left to "do". Absent = false; every other deal is unchanged. */
   recurring?: boolean
   job: null | {
@@ -38,7 +40,7 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     ['lead', 'Lead', 'sales'],
     ['inspection', terms.inspection, 'sales'],
     ['proposal', terms.proposal, 'sales'],
-    ['signed', 'Signed', 'sales'],
+    ['signed', i.byApproval ? 'Approved' : 'Signed', 'sales'],
     ['scheduled', 'Scheduled', 'job'],
     ['installed', terms.installed, 'job'],
     ['paid', 'Paid', 'money'],
@@ -63,7 +65,7 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
     lead: `Set the ${terms.inspection.toLowerCase()}`,
     inspection: `Do the ${terms.inspection.toLowerCase()}`,
     proposal: `Build the ${terms.proposal.toLowerCase()}`,
-    signed: 'Get it signed',
+    signed: cur.label === 'Approved' ? 'Get it approved' : 'Get it signed',
     scheduled: `Schedule the ${terms.install.toLowerCase()}`,
     installed: `Mark ${terms.installed.toLowerCase()}`,
     paid: 'Collect payment',

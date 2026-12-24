@@ -85,7 +85,7 @@ export async function loadPortalJobs(
   if (!jobs.length) return []
   const ids = jobs.map((j) => j.id)
 
-  const [trades, payments, facts, openInvoices] = await Promise.all([
+  const [trades, payments, facts, openInvoices, approvals] = await Promise.all([
     rows<{ id: string; job_id: string; trade: string | null; status: string; scheduled_date: string | null; scheduled_time_start: string | null; scheduled_time_end: string | null; work_order_type: string | null }>('trades', () =>
       db.from('work_orders').select('id, job_id, trade, status, scheduled_date, scheduled_time_start, scheduled_time_end, work_order_type').in('job_id', ids).eq('work_order_type', 'install').not('trade', 'is', null)
     ),
@@ -93,7 +93,9 @@ export async function loadPortalJobs(
     rows<{ job_id: string; amount_cents: number | null; funding_status: string | null }>('payments', () => admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids)),
     loadJobInvoiceFacts(admin, ids).catch(() => new Map()),
     rows<{ job_id: string }>('open invoices', () => db.from('job_invoices').select('job_id').in('job_id', ids).in('status', ['sent', 'partially_paid'])),
+    rows<{ job_id: string }>('quote approvals', () => db.from('quote_approvals').select('job_id').in('job_id', ids)),
   ])
+  const approvedJobs = new Set(approvals.map((r) => r.job_id))
   const jobsWithOpenInvoice = new Set(openInvoices.map((r) => r.job_id))
 
   // Claim progress: only for a company with the insurance switch on AND the owner's portal switch, only for insurance jobs.
@@ -127,7 +129,7 @@ export async function loadPortalJobs(
     })
     out.push({
       ...base,
-      stages: buildJobStages({ status: j.status, materialsKey: materials.key, hasScheduledTrade, paidInFull: collection.paidInFull, materialsStep }, ctx.terms),
+      stages: buildJobStages({ status: j.status, materialsKey: materials.key, hasScheduledTrade, paidInFull: collection.paidInFull, materialsStep, ...(approvedJobs.has(j.id) ? { approvedQuote: true } : {}) }, ctx.terms),
       installs: myTrades
         .filter((t) => t.status === 'completed' || !!t.scheduled_date)
         .sort((a, b) => String(a.scheduled_date ?? '9').localeCompare(String(b.scheduled_date ?? '9')))

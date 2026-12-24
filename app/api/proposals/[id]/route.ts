@@ -1,3 +1,4 @@
+import { lockedQuoteError } from '@/lib/contracts/terms'
 import { readSalesTaxSettings, readStoredTaxLines } from '@/lib/sales-tax'
 import { NextRequest, NextResponse } from 'next/server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
@@ -5,7 +6,8 @@ import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavail
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
-import { resolveOrgProfile } from '@/lib/org-profile'
+import { loadOrgFeatures } from '@/lib/org-features'
+import { approvalAuthorizesWork, resolveOrgProfile } from '@/lib/org-profile'
 import { resolveProposalContent } from '@/lib/proposal-content'
 import { createClient } from '@supabase/supabase-js'
 import { PROPOSAL_DELETE_PRIVILEGED_ROLES } from '@/lib/proposal-delete-access'
@@ -185,6 +187,8 @@ export async function GET(
       .maybeSingle()
 
     const companyBrand = company ? resolveOrgBrand(company) : null
+    const orgProfile = resolveOrgProfile(company?.settings)
+    const approvalAuthorizes = !!companyBrand && approvalAuthorizesWork(orgProfile, (await loadOrgFeatures(adminClient, profile.org_id)).quoteApproval, usesOriginalCompanyAssets(companyBrand))
 
     return NextResponse.json({
       // Sales tax switched off and none on this quote: no "Sales tax (exempt)" row on the page or PDF.
@@ -199,7 +203,7 @@ export async function GET(
       rep: proposalForClient.users,
       measurement,
       // The words on the PDF's cover / process / why-us pages, resolved once here (lib/proposal-content.ts) so the snapshot holds what was shown.
-      content: resolveProposalContent(company, resolveOrgProfile(company?.settings)),
+      content: resolveProposalContent(company, orgProfile, { approvalAuthorizes }),
       has_completed_installation_contract: Boolean(signedSaleAgreement),
       role: profile.role,
       current_user_id: user.id,
@@ -275,7 +279,7 @@ export async function PATCH(
 
     const { data: signedSaleAgreement } = await adminClient
       .from('order_form_contracts')
-      .select('id')
+      .select('id, quote_approval_id')
       .eq('org_id', profile.org_id)
       .eq('proposal_id', params.id)
       .in('agreement_type', SALE_AGREEMENT_TYPES)
@@ -285,7 +289,7 @@ export async function PATCH(
 
     if (signedSaleAgreement) {
       return NextResponse.json(
-        { error: 'Cannot edit a proposal after a signed Installation or Repair Agreement exists' },
+        { error: lockedQuoteError(signedSaleAgreement) },
         { status: 400 }
       )
     }

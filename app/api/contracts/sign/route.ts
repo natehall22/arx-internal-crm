@@ -179,6 +179,8 @@ async function finishSignedContract(
         return null
       })
   const agreementLabel = documentName ?? 'Agreement'
+  // Internal notes: an approved quote is never called a signed agreement.
+  const madeFrom = isQuoteApproval ? 'the approved quote' : `signed ${agreementLabel}`
   const printName = contract.customer_print_name
   const clientIp = contract.customer_ip
   const customerSignedAt = contract.customer_signed_at
@@ -439,7 +441,7 @@ async function finishSignedContract(
             address_text: contract.project_address,
             roof_squares: contract.total_squares,
             sold_roof_squares: soldRoofSquares,
-            notes: `Contract signed on ${new Date(customerSignedAt).toLocaleDateString()}`,
+            notes: `${isQuoteApproval ? 'Quote approved' : 'Contract signed'} on ${new Date(customerSignedAt).toLocaleDateString()}`,
             scope_of_work: [
               contract.scope_roof_replacement && 'Roof Replacement',
               contract.scope_roof_repair && 'Roof Repair',
@@ -485,7 +487,7 @@ async function finishSignedContract(
             project_id: projectId,
             user_id: contract.created_by,
             type: 'status_change',
-            body: 'Project created from signed contract.',
+            body: isQuoteApproval ? 'Project created from the approved quote.' : 'Project created from signed contract.',
           })
 
           // Auto-create production job when contract is signed
@@ -575,7 +577,7 @@ async function finishSignedContract(
                   project_id: projectId,
                   user_id: contract.created_by,
                   type: 'status_change',
-                  body: `Production job ${newJob.job_number} auto-created from signed ${agreementLabel}.`,
+                  body: `Production job ${newJob.job_number} auto-created from ${madeFrom}.`,
                 })
               }
             } else {
@@ -772,7 +774,7 @@ async function finishSignedContract(
                 project_id: projectId,
                 user_id: contract.created_by,
                 type: 'status_change',
-                body: `Production job ${newJob.job_number} auto-created from signed ${agreementLabel}.`,
+                body: `Production job ${newJob.job_number} auto-created from ${madeFrom}.`,
               })
             }
           } else {
@@ -848,7 +850,7 @@ async function finishSignedContract(
         opportunity_id: contract.opportunity_id,
         user_id: contract.created_by,
         type: 'status_change',
-        body: `${agreementLabel} signed by ${printName} from IP ${clientIp}`,
+        body: `${isQuoteApproval ? 'Quote approved' : `${agreementLabel} signed`} by ${printName} from IP ${clientIp}`,
       })
     }
 
