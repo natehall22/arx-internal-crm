@@ -115,9 +115,12 @@ describe('margin bar', () => {
     ]
     render(<QuoteMarginPanel lines={lines} itemsById={items} saleCents={58500} targetPercent={30} overheadCents={2500} />)
     expect(screen.queryByTestId('margin-dial-plants')).toBeNull()
-    expect(screen.getByTestId('margin-cost').textContent).toBe('$251.20')
+    // One line has no cost, so the bar shows no cost or profit; the details say what the known lines and overhead add up to.
+    expect(screen.getByTestId('margin-cost').textContent).toBe('—')
+    expect(screen.getByTestId('margin-profit').textContent).toBe('—')
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     const detail = screen.getByTestId('quote-margin-detail')
+    expect(detail.textContent).toContain('price book $226.20 + overhead $25.00')
     expect(detail.contains(screen.getByTestId('margin-dial-plants'))).toBe(true)
     expect(screen.getByTestId('margin-dial-sod')).toBeTruthy()
     expect(screen.queryByTestId('margin-dial-site-work')).toBeNull()

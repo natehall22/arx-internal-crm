@@ -28,6 +28,7 @@ type Status = {
 
 const money = (c: number) => (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' })
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 /**
  * Staff side of quote approval, on the proposal page (switch `quoteApproval`): send the customer's link, copy it, stop it,
@@ -145,7 +146,7 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
             {/* Folded: both are usually right already. It opens by itself when no one is picked for the sale. */}
             <details className="group rounded-ui border border-surface-line px-3" data-testid="quote-terms" open={termsOpen === true} onToggle={(e) => setTermsOpen(e.currentTarget.open)}>
               <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-2 py-1 font-semibold [&::-webkit-details-marker]:hidden">
-                <span>Deposit and sale credit{credit?.closerUserId ? ` · ${users.find((u) => u.id === credit.closerUserId)?.full_name ?? ''}` : ''}</span>
+                <span className="text-sm">Deposit and credit{credit?.closerUserId ? ` · ${users.find((u) => u.id === credit.closerUserId)?.full_name ?? ''}` : ''}</span>
                 <ChevronDown aria-hidden="true" className="h-[18px] w-[18px] shrink-0 group-open:rotate-180" />
               </summary>
               <div className="flex flex-col gap-4 pb-3">
@@ -200,11 +201,12 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               </div>
             ) : null}
             {s.link ? (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <p>
-                {s.link.revoked ? 'Link stopped.' : s.link.active ? `Link works until ${when(s.link.expiresAt)}.` : 'Link expired.'}
-                {s.link.sentTo ? ` Sent to ${s.link.sentTo}.` : ''}
-                {s.link.firstOpenedAt ? ` Opened ${when(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}.` : ' Not opened yet.'}
+                {s.link.revoked ? 'Link stopped' : s.link.active ? `Works until ${day(s.link.expiresAt)}` : 'Link expired'}
+                {s.link.firstOpenedAt ? ` · Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : ' · Not opened yet'}
+                {/* Only when it went somewhere other than what the Send to box holds. */}
+                {s.link.sentTo && s.link.sentTo !== email.trim() ? <span className="block break-all">Sent to {s.link.sentTo}</span> : null}
               </p>
               {s.link.active ? <Button className="min-h-tap" variant="ghost" loading={busy} onClick={() => void act({ action: 'revoke' }, 'Link stopped')}>Stop link</Button> : null}
               </div>

@@ -560,7 +560,7 @@ export default function LeadFormWithReferral({
                   type="text"
                   value={referralSearch}
                   onChange={(e) => setReferralSearch(e.target.value)}
-                  placeholder="Search by name, phone, or address..."
+                  placeholder="Name, phone or address"
                   className="min-h-[44px] w-full px-4 py-2 text-base border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
                 {searching && (
@@ -629,7 +629,7 @@ export default function LeadFormWithReferral({
           aria-expanded={more}
           aria-controls="lead-more"
           onClick={() => setMore((v) => !v)}
-          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-ui border border-gray-300 px-3 text-left text-base text-[#2c2c2a] md:hidden"
+          className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-ui border border-gray-300 px-3 py-2 text-left text-base text-[#2c2c2a] md:hidden"
         >
           <span className="min-w-0">
             <span className="font-semibold">More details</span>

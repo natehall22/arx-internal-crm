@@ -63,6 +63,8 @@ export default function QuoteMarginPanel({
   sectionLabel,
   tone = 'plain',
   footer,
+  staffOpen,
+  onStaffOpenChange,
 }: {
   lines: readonly MarginLine[]
   itemsById: ReadonlyMap<string, CostedItem>
@@ -76,10 +78,15 @@ export default function QuoteMarginPanel({
   tone?: UiTone
   /** The step's own buttons: they sit inside this bar, so the screen has one bottom bar. */
   footer?: ReactNode
+  /** The phone "Staff only" fold, when the page also hides costs elsewhere behind it. Left out, the panel keeps its own. */
+  staffOpen?: boolean
+  onStaffOpenChange?: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
   /** Phone only: the customer can see the screen, so cost, profit and margin start folded every time the builder opens. */
-  const [staff, setStaff] = useState(false)
+  const [ownStaff, setOwnStaff] = useState(false)
+  const staff = staffOpen ?? ownStaff
+  const setStaff = onStaffOpenChange ?? setOwnStaff
   const phoneHidden = staff ? '' : 'max-sm:hidden'
   const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
   useEffect(() => setOverheadRaw((overheadCents / 100).toFixed(2)), [overheadCents])
@@ -97,6 +104,8 @@ export default function QuoteMarginPanel({
   // The Total dial: gray (no reading) when there are no lines or no line has a cost; gray too when some lines lack a cost
   // (the margin shown is too high), never a goal-met color on a guess. Same rule as a section dial.
   const totalNoCost = m.status !== 'empty' && costCents === 0 && uncosted > 0
+  // A line with no cost means the cost, and so the profit, is not known: a dash, never a number that reads as real.
+  const costUnknown = uncosted > 0
   const totalTone: DialTone = empty || uncosted > 0 ? 'neutral' : statusTone(m.status, m.marginBp, targetPercent)
   const totalShare = empty || m.status === 'empty' || totalNoCost ? null : marginShare(m.marginBp)
   // The same counted value as the Margin column, so the two never disagree mid-count.
@@ -134,6 +143,8 @@ export default function QuoteMarginPanel({
 
   const headline =
     empty || m.status === 'empty' ? 'Add lines to see the margin.'
+    : totalNoCost ? 'No line has a cost yet.'
+    : costUnknown && m.status !== 'below_cost' && m.status !== 'below_target' ? 'Some lines have no cost, so the margin is not known.'
     : m.status === 'below_cost' ? `Below cost. Charge ${formatCents(m.breakEvenShortCents)} more to break even.`
     : m.status === 'below_target' ? `Below your ${targetPercent}% goal. Charge ${formatCents(m.targetShortCents)} more to reach it.`
     : hasGoal ? `Goal met (${targetPercent}%).`
@@ -149,14 +160,14 @@ export default function QuoteMarginPanel({
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {warningText ? <p className="mt-1 text-sm font-semibold text-[#8A1C12]" data-testid="margin-warnings-full">{warningText}</p> : null}
-            {!empty && m.targetPriceCents > 0 && (
+            {!empty && !costUnknown && m.targetPriceCents > 0 && (
               <p className="mt-1 text-base" data-testid="margin-target-price">
                 {!hasGoal ? `Break-even price: ${formatCents(m.targetPriceCents)}.`
                   : m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.`
                   : `Lowest price for your ${targetPercent}% goal: ${formatCents(m.targetPriceCents)}.`}
               </p>
             )}
-            <p className="mt-1 text-sm">Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
+            <p className={cn('mt-1 text-sm', totalNoCost && 'hidden')}>Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
             <label className="mt-2 block text-sm">
               Overhead for this quote ($)
               <input
@@ -172,7 +183,7 @@ export default function QuoteMarginPanel({
             </label>
             {uncosted > 0 && (
               <p className="mt-2 text-sm" data-testid="margin-uncosted">
-                {uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book, so the cost shown is low.
+                {uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book.
               </p>
             )}
             {sections.length > 0 ? (
@@ -202,7 +213,7 @@ export default function QuoteMarginPanel({
           </Card>
         )}
         <div ref={barRef}>
-        <button type="button" aria-expanded={staff} onClick={() => setStaff((v) => !v)} className="flex min-h-[44px] w-full items-center justify-end gap-1 text-sm font-semibold sm:hidden" data-testid="margin-staff-toggle">
+        <button type="button" aria-expanded={staff} onClick={() => setStaff(!staff)} className="flex min-h-[44px] w-full items-center justify-end gap-1 text-sm font-semibold sm:hidden" data-testid="margin-staff-toggle">
           Staff only
           <ChevronUp aria-hidden="true" className={cn('h-4 w-4 transition-transform', staff && 'rotate-180')} />
         </button>
@@ -219,8 +230,8 @@ export default function QuoteMarginPanel({
           >
             <span className="grid grid-cols-3 gap-x-3 text-sm sm:gap-x-5" data-testid="margin-figures">
               <span className="flex min-w-0 flex-col"><span>Quote</span><Money cents={m.saleCents} testId="margin-sale" /></span>
-              <span className="flex min-w-0 flex-col"><span>Cost</span><Money cents={m.costCents} testId="margin-cost" /></span>
-              <span className="flex min-w-0 flex-col"><span>Profit</span>{empty ? <span className="text-sm font-bold sm:text-base" data-testid="margin-profit">—</span> : <Money cents={m.profitCents} testId="margin-profit" />}</span>
+              <span className="flex min-w-0 flex-col"><span>Cost</span>{costUnknown ? <span className="text-sm font-bold sm:text-base" data-testid="margin-cost">—</span> : <Money cents={m.costCents} testId="margin-cost" />}</span>
+              <span className="flex min-w-0 flex-col"><span>Profit</span>{empty || costUnknown ? <span className="text-sm font-bold sm:text-base" data-testid="margin-profit">—</span> : <Money cents={m.profitCents} testId="margin-profit" />}</span>
             </span>
             <span className="sr-only">{open ? 'Hide margin details' : 'Show margin details'}</span>
           </button>

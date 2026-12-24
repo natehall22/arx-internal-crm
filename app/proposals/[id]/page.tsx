@@ -1,6 +1,7 @@
 'use client'
 
 import { formatQty } from '@/lib/numeric-input-draft'
+import { perUnitLabel, unitLabel } from '@/lib/price-list'
 import { Badge } from '@/components/ui/badge'
 import { formatMoney, formatDate, formatDateTimeYear, formatUnitPrice } from '@/lib/format'
 import { useState, useEffect } from 'react'
@@ -116,6 +117,13 @@ export default function ProposalDetailPage() {
   const orgProfile = useOrgProfile()
   // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
+  /** Admin line table under 400px: header and rows share these columns. */
+  const narrowRow = showVisibilityToggle
+    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5.5rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:p-2'
+    : 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5.5rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:p-2'
+  /** "30.8 squares", "1 square": the unit agrees with the number. */
+  const quantityText = (item: { quantity: number; unit: string }) =>
+    `${formatQty(item.quantity)} ${!item.unit || item.unit === 'percent' ? item.unit ?? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
   const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().original)
   // Roofing keeps its exact words; other companies get their own visit word and a neutral example.
   const visitWord = t(orgProfile, 'inspection')
@@ -870,8 +878,8 @@ export default function ProposalDetailPage() {
           <div className={`min-w-0 rounded-2xl bg-white p-4 shadow-sm empty:hidden sm:p-6 ${mainSpan} lg:col-start-1 lg:row-start-2`}>
             {measurement && (
               <div className="mb-6" data-testid="roof-measurements">
-                <h3 className="mb-2 text-sm font-medium text-gray-700">Roof Measurements</h3>
-                <div className="grid grid-cols-4 gap-2">
+                <h3 className="mb-3 text-lg font-semibold text-gray-900">Roof Measurements</h3>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                   {[
                     { v: measurement.total_squares?.toFixed(1) || '-', l: 'Squares' },
                     { v: measurement.total_area_sqft?.toLocaleString() || '-', l: 'Sq Ft' },
@@ -975,28 +983,29 @@ export default function ProposalDetailPage() {
                   </div>
                 </div>
                 <div className="border rounded-xl overflow-hidden">
-                  <table className="w-full">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="px-2 py-3 sm:px-4 text-left text-sm font-medium text-gray-700">Item</th>
+                  <table className="w-full max-[399px]:block">
+                    <thead className="bg-gray-50 max-[399px]:block">
+                      <tr className={narrowRow}>
+                        <th className="px-2 py-3 sm:px-4 text-left text-sm font-medium text-gray-700 max-[399px]:p-0">Item</th>
                         <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 sm:table-cell">Qty</th>
-                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 sm:table-cell">Unit Price</th>
-                        <th className="px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700">Total</th>
-                        {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-sm font-medium text-gray-700"><span className="sm:hidden">Show</span><span className="max-sm:hidden">Show to Customer</span></th> : null}
+                        <th className="hidden whitespace-nowrap px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 sm:table-cell">Unit price</th>
+                        <th className="px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 max-[399px]:p-0">Total</th>
+                        {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-sm font-medium text-gray-700 max-[399px]:p-0">Show</th> : null}
                       </tr>
                     </thead>
-                    <tbody className="divide-y">
+                    <tbody className="divide-y max-[399px]:block">
                       {lineItems.map((item) => (
-                        <tr key={item.id} >
-                          <td className="px-2 py-3 sm:px-4">
-                            <p className="font-medium text-gray-900">{item.name}</p>
-                            <p className="text-sm text-gray-700">{item.category}</p>
-                            <p className="text-sm text-gray-700 sm:hidden">{formatQty(item.quantity)} {item.unit} × {formatUnitPrice(item.unit_price)}</p>
+                        // Under 400px: the name across the row, then quantity x price, total and switch on one line.
+                        <tr key={item.id} className={narrowRow}>
+                          <td className="px-2 py-3 sm:px-4 max-[399px]:contents">
+                            <p className="font-medium text-gray-900 max-[399px]:col-span-full">{item.name}</p>
+                            <p className="text-sm text-gray-700 max-[399px]:hidden">{item.category}</p>
+                            <p className="text-sm text-gray-700 sm:hidden">{quantityText(item)} × {formatUnitPrice(item.unit_price)}</p>
                           </td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatQty(item.quantity)} {item.unit}</td>
+                          <td className="hidden whitespace-nowrap px-4 py-3 text-right text-gray-900 sm:table-cell">{quantityText(item)}</td>
                           <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatUnitPrice(item.unit_price)}</td>
-                          <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900">{formatMoney(item.line_total)}</td>
-                          {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center">
+                          <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900 max-[399px]:p-0 max-[399px]:text-sm">{formatMoney(item.line_total)}</td>
+                          {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center max-[399px]:p-0">
                             <button
                               type="button"
                               role="switch"
@@ -1022,8 +1031,8 @@ export default function ProposalDetailPage() {
                 </div>
                 {showVisibilityToggle ? <p className="text-sm text-gray-700 mt-2">
                   {content?.linePrices === false
-                    ? 'Items with "Show to Customer" enabled are listed on the customer-facing proposal without prices (a discount still shows its amount). '
-                    : 'Items with "Show to Customer" enabled will be itemized on the customer-facing proposal. '}
+                    ? 'Items with "Show" on are listed on the customer-facing proposal without prices (a discount still shows its amount). '
+                    : 'Items with "Show" on will be itemized on the customer-facing proposal. '}
                   Hidden items are still included in the total price.
                 </p> : null}
               </div>

@@ -1,4 +1,4 @@
-/** "Deposit and sale credit" opens by itself when no one is picked, and stays open while the rep picks: the setter must not fold away. */
+/** "Deposit and credit" opens by itself when no one is picked, and stays open while the rep picks: the setter must not fold away. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ canvassing: true }), useRoofingWord: () => (a: string) => a }))

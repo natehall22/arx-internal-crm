@@ -23,6 +23,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
 import { canEditProposalSettings } from '@/lib/price-list-access'
+import { cn } from '@/lib/cn'
 import FastStartSheet, { type FastStartDone } from '@/components/proposals/FastStartSheet'
 import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
@@ -45,7 +46,7 @@ import {
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
 import { LOOK_CLASS, toneClass, type UiTone } from '@/lib/company-look'
-import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -318,6 +319,8 @@ function ProposalBuilder() {
   const [quantityModalOption, setQuantityModalOption] = useState<string | null>(null)
   const [adders, setAdders] = useState<PricebookItem[]>([])
   const [selectedAdderCategory, setSelectedAdderCategory] = useState<string>('all')
+  /** Phones: the "Staff only" fold, shared by the margin bar and quick pricing so no cost shows until staff open it. */
+  const [staffOpen, setStaffOpen] = useState(false)
   const [showAddItem, setShowAddItem] = useState(false)
   const [userRole, setUserRole] = useState<string>('')
   const [roofingTypes, setRoofingTypes] = useState<RoofingType[]>([])
@@ -1040,12 +1043,12 @@ function ProposalBuilder() {
   }
 
   /** Taxable / Optional switches for one one-time line, shown on the line's own row (an automatic charge has none). */
-  const lineSwitches = (item: LineItem) => {
+  const lineSwitches = (item: LineItem, place?: string) => {
     if (item.auto_kind) return null
     const showTax = taxRateIds !== null && salesTax?.enabled && !customerTaxExempt
     if (!showTax && !orgFeatures.quoteApproval) return null
     return (
-      <div className="mt-1 flex flex-wrap items-center gap-x-4 text-base text-[#2c2c2a]">
+      <div className={cn('flex flex-wrap items-center gap-x-4 text-base text-[#2c2c2a]', place ?? 'mt-1')}>
         {showTax && (
           <label className="flex min-h-[44px] items-center gap-2">
             <input type="checkbox" className="h-5 w-5" checked={item.taxable !== false} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, taxable: e.target.checked } : li)))} />
@@ -1686,8 +1689,8 @@ function ProposalBuilder() {
               squaresOn && (bannerSquares.value || urlSquares) ? `${bannerSquares.value || urlSquares} ${rw('sq', 'units')}${bannerSquares.withWaste ? ' w/ waste' : ''}` : null,
               measurementData.total_area_sqft ? `${Math.round(measurementData.total_area_sqft).toLocaleString('en-US')} sq ft` : null,
               measurementData.predominant_pitch ? `${measurementData.predominant_pitch} pitch` : null,
-              measurementData.facet_count ? `${measurementData.facet_count} sections` : null,
             ].filter(Boolean).join(' · ')}
+            {measurementData.facet_count ? <span className="max-[399px]:hidden"> · {measurementData.facet_count} sections</span> : null}
           </p>
         )}
         {measurementData && roofingOr(orgProfile, true, false) && step === 1 && (
@@ -2185,20 +2188,21 @@ function ProposalBuilder() {
         {step === 4 && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl shadow-sm p-4 sm:p-6 md:p-8">
-              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4">Project Items</h2>
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Project Items</h2>
+                {['admin', 'operations'].includes(userRole) ? (
+                  <button
+                    onClick={() => setShowAddItem(true)}
+                    className="min-h-[44px] shrink-0 rounded-ui border border-gray-300 bg-white px-4 font-medium text-ink hover:bg-gray-50"
+                  >
+                    + Add Item
+                  </button>
+                ) : null}
+              </div>
 
               {/* Admin/Ops view - can see and edit line items */}
               {['admin', 'operations'].includes(userRole) ? (
                 <>
-                  <div className="flex justify-end mb-4">
-                    <button
-                      onClick={() => setShowAddItem(true)}
-                      className="min-h-[44px] rounded-ui border border-gray-300 bg-white px-4 font-medium text-ink hover:bg-gray-50"
-                    >
-                      + Add Item
-                    </button>
-                  </div>
-
                   {lineItems.filter(i => !i.is_adder && !i.auto_kind).length === 0 ? (
                     <div className="text-center py-12 border-2 border-dashed border-gray-200 rounded-xl">
                       <p className="text-gray-700 mb-4">No items added yet</p>
@@ -2352,9 +2356,8 @@ function ProposalBuilder() {
                           {isPercent ? (
                             <p className="text-sm text-gray-700">{item.unit_price}% of project total</p>
                           ) : (
-                            <p className="text-sm text-gray-700">{formatUnitPrice(item.unit_price)} per {perUnitLabel(item.unit)}</p>
+                            <p className="text-sm text-gray-700">{formatUnitPrice(item.unit_price)} {perUnitPhrase(item.unit)}</p>
                           )}
-                          {lineSwitches(item)}
                           {isAuto && item.small_order_item_id ? (() => {
                             const itemId = item.small_order_item_id
                             const so = readSmallOrder(itemsById.get(itemId)?.small_order)
@@ -2398,7 +2401,7 @@ function ProposalBuilder() {
                                 {(editingPriceId === item.id || (differs && !(item.price_reason ?? '').trim())) && (
                                   <div className="mt-1 flex flex-col gap-2 rounded-ui border border-gray-300 bg-gray-50 p-2">
                                     <label className="text-sm text-gray-800">
-                                      Price per {perUnitLabel(item.unit)} (price book {formatMoney(list)})
+                                      Price {perUnitPhrase(item.unit)} (price book {formatMoney(list)})
                                       <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
                                     </label>
                                     {differs && (
@@ -2415,6 +2418,8 @@ function ProposalBuilder() {
                           })() : null}
                         </div>
                         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+                          {/* Phones: a line of its own under the quantity; from 640px on the quantity row. */}
+                          {lineSwitches(item, 'max-sm:order-last max-sm:basis-full')}
                           {/* Quantity controls for "each" type items (not for percentage items) */}
                           {!isPercent && !isAuto && needsQuantityInput(item.unit) ? (
                             <div className="flex items-center gap-1 sm:gap-2">
@@ -2596,6 +2601,7 @@ function ProposalBuilder() {
                   categoryLabel={priceListCategoryLabel}
                   saleCents={Math.round((totals.afterDiscount || 0) * 100)}
                   showCosts={quoteMargin !== null}
+                  staffOpen={staffOpen}
                   canEditPricebook={canEditProposalSettings(userRole)}
                   problems={scratch ? [] : [
                     ...(!form.customer_name?.trim() ? [{ key: 'name', label: 'Customer name is missing', onFix: () => setStep(1) }] : []),
@@ -2696,7 +2702,7 @@ function ProposalBuilder() {
                         ) : (
                           <>
                             <p className="font-bold text-ink">{readPriceOptions(adder.price_options).length > 0 ? 'from ' : ''}{formatUnitPrice((adder.unit_price || 0))}</p>
-                            <p className="text-sm text-gray-600">per {perUnitLabel(adder.unit)}</p>
+                            <p className="text-sm text-gray-600">{perUnitPhrase(adder.unit)}</p>
                           </>
                         )}
                       </div>
@@ -3193,7 +3199,7 @@ function ProposalBuilder() {
                         </div>
                         <div className="text-right">
                           <p className="font-bold text-ink">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}{formatUnitPrice((item.unit_price || 0))}</p>
-                          <p className="text-sm text-gray-600">per {perUnitLabel(item.unit)}</p>
+                          <p className="text-sm text-gray-600">{perUnitPhrase(item.unit)}</p>
                         </div>
                       </button>
                     ))}
@@ -3237,7 +3243,7 @@ function ProposalBuilder() {
                     </div>
                     <div className="text-right">
                       <p className="font-bold text-ink">{modalOptions.length > 0 && !quantityModalOption ? 'Pick a size' : `${formatUnitPrice(modalPrice)}`}</p>
-                      <p className="text-sm text-gray-600">per {perUnitLabel(quantityModalItem.unit)}</p>
+                      <p className="text-sm text-gray-600">{perUnitPhrase(quantityModalItem.unit)}</p>
                     </div>
                   </div>
 
@@ -3381,7 +3387,7 @@ function ProposalBuilder() {
                       )}
                     </div>
                     {(quantityModalSqftOpen || quantityModalSqftRaw !== '') && (
-                      <label className="block mt-3 text-sm text-gray-900">Area in sq ft ({modalCoverage.toLocaleString()} sq ft per {perUnitLabel(quantityModalItem.unit)})
+                      <label className="block mt-3 text-sm text-gray-900">Area in sq ft ({modalCoverage.toLocaleString()} sq ft {perUnitPhrase(quantityModalItem.unit)})
                         <input
                           type="text"
                           inputMode="decimal"
@@ -3436,7 +3442,7 @@ function ProposalBuilder() {
                     </span>
                   </div>
                   <p className="text-sm text-gray-700 mt-1">
-                    {quantityModalValue} × {formatUnitPrice(modalPrice)} per {perUnitLabel(quantityModalItem.unit)}
+                    {quantityModalValue} × {formatUnitPrice(modalPrice)} {perUnitPhrase(quantityModalItem.unit)}
                   </p>
                 </div>
               </div>
@@ -3484,6 +3490,8 @@ function ProposalBuilder() {
             overheadCents={quoteMargin.overheadCents}
             sectionLabel={priceListCategoryLabel}
             tone={uiTone}
+            staffOpen={staffOpen}
+            onStaffOpenChange={setStaffOpen}
           />
         </>
       )}

@@ -217,7 +217,8 @@ describe('unit words', () => {
     expect(unitLabel('Pallet')).toBe('pallets')
     // old per-phrase: singular for visit / month / hour, the usual label otherwise
     expect(perUnitLabel('hour')).toBe('hour')
-    expect(perUnitLabel('square')).toBe('squares')
+    expect(perUnitLabel('square')).toBe('square')
+    expect([units.perUnitPhrase('each'), units.perUnitPhrase('sheet'), units.perUnitPhrase('lf')]).toEqual(['each', 'per sheet', 'per linear ft'])
   })
 })
 
