@@ -1684,9 +1684,9 @@ const SCREENS: Screen[] = [
         const body = await p.getByTestId('crew-run-sheet').first().innerText()
         if (!/Septic line is 1 ft under grade/.test(body)) throw new Error('heads-up note missing')
         if (/\$|price|total/i.test(body)) throw new Error('a crew run sheet must never show money')
-        const t = p.getByRole('button', { name: /^Scope/ }); const tb = await t.boundingBox()
-        if (!tb || tb.height < 48) throw new Error(`Scope toggle is ${tb?.height}px tall`)
-        // Running (no clock on this page): the scope is open; the notes sit above Finish job.
+        const t = p.getByRole('button', { name: /^Work to do/ }); const tb = await t.boundingBox()
+        if (!tb || tb.height < 48) throw new Error(`Work to do toggle is ${tb?.height}px tall`)
+        // Running (no clock on this page): the work list is open; the notes sit above Finish job.
         await p.getByText('24 bales').first().waitFor()
         const a = await p.getByTestId('crew-heads-up').boundingBox(); const b = await p.getByTestId('finish-job').boundingBox()
         if (!a || !b || a.y > b.y) throw new Error('Read before you start must sit above the stop actions')
@@ -1710,7 +1710,7 @@ const SCREENS: Screen[] = [
         await p.emulateMedia({ media: 'screen' })
       } },
     ] },
-  // A sub's per-job crew link shows the same "Read before you start" + Scope (counts only), above the photo steps.
+  // A sub's per-job crew link shows the same "Read before you start" + Work to do (counts only), above the photo steps.
   { name: 'crew-capture-themed', path: '/dev-harness/crew-capture-themed', ready: 'text=Front of house',
     states: [{ name: 'run-sheet', run: async (p) => {
       await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
