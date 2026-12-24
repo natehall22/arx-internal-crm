@@ -156,7 +156,7 @@ describe('Leads view (rendered)', () => {
     expect(fetchLog.filter((u) => u.includes('statuses='))).toEqual([])
     expect(fetchLog.filter((u) => u.startsWith('/api/pipeline/stats'))).toEqual(['/api/pipeline/stats?view=leads'])
     await waitFor(() => expect(within(screen.getAllByText('Not contacted yet').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
-    expect(screen.queryByText('Estimate sent')).toBeNull()
+    expect(screen.queryByText('Estimate sent', { selector: ':not(option)' })).toBeNull()
   })
 })
 
@@ -184,7 +184,7 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
       const DealsView = (await import('@/components/pipeline/DealsView')).default
       render(<DealsView />)
       await waitFor(() => expect(screen.getByText('2 opportunities')).toBeTruthy())
-      fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 5' } })
+      fireEvent.change(screen.getByPlaceholderText('Name, phone or address'), { target: { value: 'Stage 5' } })
       await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
       expect(screen.queryByText('Customers', { selector: 'a' })).toBeNull()
     })
@@ -225,7 +225,7 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
-    fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 3' } })
+    fireEvent.change(screen.getByPlaceholderText('Name, phone or address'), { target: { value: 'Stage 3' } })
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Customers'))
     expect(screen.getByText('Customers', { selector: 'a' }).getAttribute('href')).toBe('/customers?view=customers&q=Stage%203')
   })

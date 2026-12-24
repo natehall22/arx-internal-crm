@@ -49,7 +49,7 @@ describe('ilikeContains', () => {
 describe('typed text reaches .or() only through the helper', () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
   it.each([
-    ['app/customers/page.tsx', 'ilikeContains(query)'],
+    ['app/api/leads/route.ts', 'ilikeContains(search)'],
     ['app/api/referrals/route.ts', 'ilikeContains(query)'],
     ['app/api/referrals/from-customer/route.ts', 'postgrestQuoted(customerId)'],
     ['app/api/referrals/link-search/route.ts', 'ilikeContains(query)'],

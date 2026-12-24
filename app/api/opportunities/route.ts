@@ -60,6 +60,7 @@ export async function GET(request: NextRequest) {
       `)
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
+      .order('id')
       if (leadIdFilter.length > 0) q = q.in('lead_id', leadIdFilter)
       return q
     }
@@ -83,7 +84,8 @@ export async function GET(request: NextRequest) {
     // Internal / reporting calls keep their bypass.
     const orgProfileP = loadOrgProfile(adminClient, profile.org_id)
     const dealScope = bypassRoleFilter ? ({ kind: 'all' } as const) : await loadDealScope(adminClient, { id: authContext.authUser.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
-    const scoped = await fetchScopedDeals<any>(dealScope, buildQuery)
+    // Read in pages: the list and its numbers must never stop quietly at one read's 1,000 rows.
+    const scoped = await fetchScopedDeals<any>(dealScope, buildQuery, { paged: true })
     const opportunities = scoped.data ? scoped.data.sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at))) : null
     const oppsError = scoped.error
 
@@ -270,7 +272,11 @@ export async function GET(request: NextRequest) {
         pipeline = undefined
       }
     }
-    return NextResponse.json({ opportunities: enrichedOpportunities, projectTypeFilter, ...(pipeline ? { pipeline } : {}) })
+    // The full list sends only what its screens read: every byte here is times every deal the company has.
+    const rows = fullData
+      ? enrichedOpportunities.map(({ org_id: _o, setter_user_id: _s, updated_at: _u, inspection_outcome_at: _i, lead_email: _le, customer_email: _ce, ...row }: any) => row)
+      : enrichedOpportunities
+    return NextResponse.json({ opportunities: rows, projectTypeFilter, ...(pipeline ? { pipeline } : {}) })
   } catch (error) {
     console.error('Opportunities API error:', error)
     return NextResponse.json({ 

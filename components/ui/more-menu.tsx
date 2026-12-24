@@ -34,6 +34,7 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
   const phone = usePhone()
   const [open, setOpen] = React.useState(false)
   const [alignRight, setAlignRight] = React.useState(false)
+  const [at, setAt] = React.useState<React.CSSProperties | null>(null)
   const box = React.useRef<HTMLDivElement>(null)
   const trigger = React.useRef<HTMLButtonElement>(null)
   const id = React.useId()
@@ -47,8 +48,11 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
     const leave = (e: FocusEvent) => { if (box.current && e.target instanceof Node && !box.current.contains(e.target)) setOpen(false) }
     document.addEventListener('keydown', esc)
     document.addEventListener('focusin', leave)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); document.removeEventListener('focusin', leave) }
-  }, [open, phone])
+    // A fixed list does not move with its button, so scrolling closes it.
+    const scrolled = () => { if (icon) setOpen(false) }
+    window.addEventListener('scroll', scrolled, true)
+    return () => { window.removeEventListener('scroll', scrolled, true); document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); document.removeEventListener('focusin', leave) }
+  }, [open, phone, icon])
 
   if (items.length === 0) return null
 
@@ -76,6 +80,11 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
           // Which side keeps the panel on screen is decided here, before it renders (no first-frame jump).
           const r = trigger.current?.getBoundingClientRect()
           if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
+          // An icon menu sits in rows that scroll sideways (tables): pin the list to the screen, above the button near the bottom.
+          if (r && icon) {
+            const up = r.bottom + items.length * 44 + 16 > window.innerHeight
+            setAt({ position: 'fixed', top: up ? undefined : r.bottom, bottom: up ? window.innerHeight - r.top : undefined, right: Math.max(8, window.innerWidth - r.right) })
+          }
           setOpen((o) => !o)
         }}
         className={icon ? 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui text-ink hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : cn(buttonVariants({ variant: primary ? 'primary' : 'secondary' }), phoneIcon && 'max-sm:min-w-tap max-sm:px-0')}
@@ -89,7 +98,7 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
           </DialogContent>
         </Dialog>
       ) : open ? (
-        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-box border border-surface-line bg-surface py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
+        <div id={id} style={icon ? at ?? undefined : undefined} className={`${icon ? 'fixed' : 'absolute'} z-30 mt-1 min-w-[14rem] rounded-box border border-surface-line bg-surface py-1 shadow-lg ${icon ? '' : alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
       ) : null}
     </div>
   )
