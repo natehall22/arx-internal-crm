@@ -207,18 +207,25 @@ describe('unit words', () => {
     expect(units.quantityWithUnit(3, 'each')).toBe('3')
     expect(units.quantityWithUnit(3, '')).toBe('3')
     for (const q of [1, 0, null, undefined]) expect(units.quantityWithUnit(q, 'acre')).toBe('')
-    expect(units.unitAllowsFraction('acre') && units.unitAllowsFraction('yard') && units.unitAllowsFraction('hour')).toBe(true)
-    expect(units.unitAllowsFraction('each') || units.unitAllowsFraction('lf') || units.unitAllowsFraction('square')).toBe(false)
+  })
+  it('a typed quantity is never changed, whatever the unit: two decimals, at least 0.01', () => {
+    expect([12.4, 2.5, 0.5, 2.6, '3.25'].map(units.typedQuantity)).toEqual([12.4, 2.5, 0.5, 2.6, 3.25])
+    expect([1.005 * 10, 0.001, 0, '', -2, 'x'].map(units.typedQuantity)).toEqual([10.05, 0.01, 0, 0, 0, 0])
+  })
+  it('one tap of + / -: half an acre, one linear foot; minus never goes up', () => {
+    expect([units.unitStep('acre'), units.unitStep('lf'), units.unitStep('each')]).toEqual([0.5, 1, 1])
+    expect([units.stepDown('lf', 12.4), units.stepDown('lf', 0.4), units.stepDown('acre', 2), units.stepDown('each', 1)]).toEqual([11.4, 0.4, 1.5, 1])
   })
   it('the roofing words are exactly what the builder always said', () => {
-    const old: Record<string, string> = { per_sqft: 'sq ft', sqft: 'sq ft', 'sq ft': 'sq ft', sf: 'sq ft', square: 'squares', sq: 'squares', squares: 'squares', lf: 'linear ft', each: 'each', job: 'job', hour: 'hours', visit: 'visits', month: 'months', watt: 'watts', bundle: 'bundles', roll: 'rolls', sheet: 'sheets', percent: '% of total' }
+    const old: Record<string, string> = { per_sqft: 'sq ft', sqft: 'sq ft', 'sq ft': 'sq ft', sf: 'sq ft', square: 'squares', sq: 'squares', squares: 'squares', lf: 'feet', each: 'each', job: 'job', hour: 'hours', visit: 'visits', month: 'months', watt: 'watts', bundle: 'bundles', roll: 'rolls', sheet: 'sheets', percent: '% of total' }
     for (const [u, w] of Object.entries(old)) expect([u, unitLabel(u)]).toEqual([u, w])
     expect(unitLabel('')).toBe('units')
     expect(unitLabel('Pallet')).toBe('pallets')
     // old per-phrase: singular for visit / month / hour, the usual label otherwise
     expect(perUnitLabel('hour')).toBe('hour')
     expect(perUnitLabel('square')).toBe('square')
-    expect([units.perUnitPhrase('each'), units.perUnitPhrase('sheet'), units.perUnitPhrase('lf')]).toEqual(['each', 'per sheet', 'per linear ft'])
+    expect([units.perUnitPhrase('each'), units.perUnitPhrase('sheet'), units.perUnitPhrase('lf')]).toEqual(['each', 'per sheet', 'per ft'])
+    expect([units.perUnitPhrase('linear foot'), units.perUnitPhrase('percent'), units.unitLabel('lf')]).toEqual(['per ft', 'of total', 'feet'])
   })
 })
 

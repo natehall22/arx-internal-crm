@@ -8,7 +8,6 @@
  * QuickBooks and paid-in-full all run through the writers that already exist.
  */
 import { lineTotalCents } from '@/lib/invoice-lines'
-import { unitAllowsFraction } from '@/lib/price-list'
 
 export type LotWorkLine = {
   id: string
@@ -78,18 +77,17 @@ export function cleanLotNote(v: unknown): { ok: true; note: string | null } | { 
 
 /** What the crew phone page gets for one lot stop: names, units and sizes to pick from, and the lines THIS crew added. Never a price. */
 export type CrewLotItems = {
-  catalog: Array<{ id: string; name: string; unit: string; fraction: boolean; options: Array<{ key: string; label: string }> }>
-  mine: Array<{ id: string; description: string; unit: string | null; qty: number; note: string | null; fraction: boolean; canChange: boolean }>
+  catalog: Array<{ id: string; name: string; unit: string; options: Array<{ key: string; label: string }> }>
+  mine: Array<{ id: string; description: string; unit: string | null; qty: number; note: string | null; canChange: boolean }>
 }
 
 export const MAX_LOT_LINE_QTY = 100_000
 
-/** The quantity rule: more than zero, two decimals at most, and a whole number unless the unit is sold in part-amounts (acre / yard / hour). */
-export function checkLotQty(qty: unknown, unit: string | null | undefined): { ok: true; qty: number } | { ok: false; error: string } {
+/** The quantity rule: more than zero, two decimals at most, any unit (2.5 pallets is 2.5). */
+export function checkLotQty(qty: unknown): { ok: true; qty: number } | { ok: false; error: string } {
   if (typeof qty !== 'number' || !Number.isFinite(qty) || qty <= 0 || qty > MAX_LOT_LINE_QTY) return { ok: false, error: 'Quantity must be more than zero' }
   const hundredths = Math.round(qty * 100)
   if (Math.abs(hundredths - qty * 100) > 1e-6) return { ok: false, error: 'Quantity can have two decimals at most' }
-  if (!unitAllowsFraction(unit) && !Number.isInteger(qty)) return { ok: false, error: 'This item is sold in whole units' }
   return { ok: true, qty: hundredths / 100 }
 }
 

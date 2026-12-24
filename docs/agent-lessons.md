@@ -394,3 +394,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: a shared "which ones" rule can also decide who gets an EMAIL. Check: before widening any shared list rule, grep its callers for customer messages, pay and automatic jobs.
 - 2026-12-24: a menu that opens a dialog must sit under it: menus z-40 to 49, dialogs z-50. Check: open every dialog from every menu on a phone and test what is on top.
 - 2026-12-24: `lib/job-run-sheet.ts` is in a browser bundle (JobSheetsEditor imports a constant from it). Anything it imports must not reach `lib/auth` or `next/server`: tsc passes, but `next build` and jsdom suites fail. Check: load the job sheets screen on the dev server.
+- 2026-12-24: a value preselected on load (default roofing type) is not the same as a tapped one: the tap handler added the price line, Continue did not. Check: walk every step with Continue only and read what is SAVED.
+- 2026-12-24: two "find the first match" searches over one list can pick the same item, or a stand-in for what a later step adds. Check: test an item that matches both, and count the saved lines.
+- 2026-12-24: before making a line automatic, look for real accepted records without it (a gutters-only quote on a measured roof) and give people a way to say so.
+- 2026-12-24: "add it if it is missing" also undoes a deletion. Check: delete the automatic line, go Back and forward, save, and count.
+- 2026-12-24: a choice that lives only on the screen is gone on reopen, and automatic steps run again. Check: save, reopen, save again, and compare every saved field, not only the lines.
+- 2026-12-24: a success toast tested `emailed === false` but the route returns `{ ok }`, so a failed email said "Quote sent". Check: run the failure answer of every send button through the screen.
+- 2026-12-24: a status button on an open page can overwrite what the customer just did. Check: change the row between the route's read and its write; the write itself must name the status it expects.

@@ -1,21 +1,27 @@
-/** The staff quote page: "Mark as sent" emails nothing and says so; delivery stays a visible button; a tax-off quote shows no zero tax row. */
+/** The staff quote page: "Mark as presented or sent" emails nothing and says so; delivery stays a visible button; a tax-off quote shows no zero tax row. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const features = { quoteApproval: false }
+const brand = { original: false }
+let extra: Record<string, unknown> = {}
+let lines: Array<Record<string, unknown>> = []
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }), useParams: () => ({ id: 'p1' }), usePathname: () => '/proposals/p1', useSearchParams: () => new URLSearchParams() }))
 jest.mock('@/components/Nav', () => function Stub() { return null })
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => features,
   useOrgProfile: () => jest.requireActual('@/lib/org-profile').resolveOrgProfile({}),
-  useOrgBrandNames: () => ({ original: false }),
+  useOrgBrandNames: () => brand,
+  useOrgTimeZone: () => 'America/New_York',
   useRoofingWord: () => (a: string) => a,
 }))
 jest.mock('@/components/proposals/ProposalSnapshotHistory', () => function Stub() { return null })
 jest.mock('@/components/quotes/PriceApprovalCard', () => function Stub() { return null })
-jest.mock('@/components/quotes/QuoteLinkCard', () => function Stub() { return <div>link card</div> })
+jest.mock('@/components/quotes/QuoteLinkCard', () => ({ __esModule: true, default: function Stub() { return <div>link card</div> }, MARK_SENT_LABEL: jest.requireActual('@/components/quotes/QuoteLinkCard').MARK_SENT_LABEL }))
+jest.mock('@/components/contracts/ContractModal', () => function Stub({ isOpen }: { isOpen: boolean }) { return isOpen ? <div>contract form</div> : null })
 jest.mock('@/components/proposal-pdf-render', () => ({ renderProposalPdfBlob: jest.fn() }))
 const toastOk = jest.fn()
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
+const toastPlain = jest.fn()
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign((m: string) => toastPlain(m), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
 
 import QuotePage from '@/app/proposals/[id]/page'
 
@@ -28,20 +34,57 @@ beforeEach(() => {
   toastOk.mockClear()
   features.quoteApproval = false
   company = { name: 'Co' }
+  brand.original = false
+  extra = {}
+  lines = []
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null })
-    return { ok: true, status: 200, json: async () => ({ proposal, lineItems: [], company, role: 'sales_rep', current_user_id: 'u1' }) }
+    return { ok: true, status: 200, json: async () => ({ proposal: { ...proposal, ...(extra.proposal as object) }, lineItems: lines, company, role: (extra.role as string) ?? 'sales_rep', current_user_id: 'u1', already: extra.already, agreement: extra.agreement ?? null }) }
   }) as never
 })
 
-it('Mark as sent patches the status once and says nothing was emailed', async () => {
-  render(<QuotePage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as sent' }))
-  await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Marked as sent. Nothing was emailed.'))
-  const patches = calls.filter((c) => c.method === 'PATCH')
-  expect(patches).toHaveLength(1)
-  expect(patches[0].body.status).toBe('sent')
+describe('"Mark as presented or sent" on a saved quote', () => {
+  const mark = 'Mark as presented or sent'
+  it.each([['online approval off', false], ['online approval on', true]])('%s: a visible button at the top, not in More; one tap patches the status once', async (_n, on) => {
+    features.quoteApproval = on
+    render(<QuotePage />)
+    const button = await screen.findByRole('button', { name: mark })
+    // Before the quote itself, beside the send button: what the page opens on after a save.
+    expect(button.compareDocumentPosition(screen.getByText('Investment Summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('quote-send-row').contains(button)).toBe(true)
+    expect(!!screen.queryByRole('link', { name: 'Send proposal' })).toBe(on)
+    openMore()
+    expect(screen.getAllByText(mark)).toHaveLength(1)
+    extra = { proposal: { status: 'sent', sent_at: '2026-12-24T15:00:00Z' } }
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Marked as sent. Nothing was emailed.'))
+    const patches = calls.filter((c) => c.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect(patches[0].body).toEqual({ status: 'sent' }) // the date is the server's
+    await screen.findByText('Investment Summary')
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+    expect(screen.getByText(/^Sent on /)).toBeTruthy()
+  })
+  it('the customer approved while the page was open: it says so and reloads as approved', async () => {
+    features.quoteApproval = true
+    render(<QuotePage />)
+    const button = await screen.findByRole('button', { name: mark })
+    extra = { proposal: { status: 'accepted', accepted_at: '2026-12-24T15:00:00Z' }, already: 'Already approved' }
+    fireEvent.click(button)
+    await waitFor(() => expect(toastPlain).toHaveBeenCalledWith('Already approved'))
+    expect(await screen.findByText('Accepted')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+    expect(toastOk).not.toHaveBeenCalled()
+  })
+  it.each(['sent', 'viewed', 'accepted', 'declined'])('a %s quote has no such button', async (status) => {
+    features.quoteApproval = true
+    extra = { proposal: { status } }
+    render(<QuotePage />)
+    await screen.findByText('Investment Summary')
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+  })
 })
 
 it('with online approval off, Download PDF is a button on the page, not a menu row', async () => {
@@ -73,4 +116,43 @@ it('shows a zero tax row only for a company that has sales tax on', async () => 
   expect(screen.getByText('Tax (6%)')).toBeTruthy()
   proposal.tax_rate = 0
   proposal.tax_amount = 0
+})
+
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: /More/ }))
+
+it('a signed agreement: the next step is View project once, and Create Contract is only in More', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted', project_id: 'pr1' }, agreement: { state: 'signed', pdfUrl: null } }
+  render(<QuotePage />)
+  expect(await screen.findByText('The agreement is signed.')).toBeTruthy()
+  expect(screen.getAllByRole('link', { name: /view project/i })).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Create Contract' })).toBeNull()
+  openMore()
+  fireEvent.click(screen.getByRole('button', { name: 'Create Contract' }))
+  expect(await screen.findByText('contract form')).toBeTruthy()
+})
+
+it('an agreement waiting for a signature says so and links to it', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted' }, agreement: { state: 'waiting', pdfUrl: null } }
+  render(<QuotePage />)
+  expect(await screen.findByText(/Waiting for the customer’s signature/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'View agreement' }).getAttribute('href')).toBe('/opportunities/o1')
+  expect(screen.queryByRole('button', { name: 'Create Contract' })).toBeNull()
+})
+
+it('with no agreement yet, Create Contract stays the next step', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted' } }
+  render(<QuotePage />)
+  expect(await screen.findByRole('button', { name: 'Create Contract' })).toBeTruthy()
+})
+
+it('a percentage line reads 3%, never $3.00', async () => {
+  extra = { role: 'admin' }
+  lines = [{ id: 'l1', category: 'addons', name: 'Card fee', unit: 'percent', quantity: 1, unit_price: 3, line_total: 30 }]
+  render(<QuotePage />)
+  expect((await screen.findAllByText('3%')).length).toBeGreaterThan(0)
+  expect(screen.getByText('3% of total')).toBeTruthy()
+  expect(screen.queryByText('$3.00')).toBeNull()
 })

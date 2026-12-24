@@ -3,7 +3,7 @@
 import { formatQty } from '@/lib/numeric-input-draft'
 import { perUnitLabel, unitLabel } from '@/lib/price-list'
 import { Badge } from '@/components/ui/badge'
-import { formatMoney, formatDate, formatDateTimeYear, formatUnitPrice } from '@/lib/format'
+import { formatMoney, formatDate, formatDateTimeYear, formatItemPrice, formatUnitPrice } from '@/lib/format'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -23,8 +23,8 @@ import SatelliteImageEditor from '@/components/SatelliteImageEditor'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import { isCountedLine } from '@/lib/quotes/pricing'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
-import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
-import { useOrgBrandNames, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import QuoteLinkCard, { MARK_SENT_LABEL } from '@/components/quotes/QuoteLinkCard'
+import { useOrgBrandNames, useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, roofingOr, t } from '@/lib/org-profile'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
@@ -34,7 +34,7 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import EmailLink from '@/components/EmailLink'
-import { filesObjectHref, filesObjectHrefOrExternal } from '@/lib/files/files-object'
+import { filesObjectHref, filesObjectHrefOrExternal, filesDocHref } from '@/lib/files/files-object'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface Proposal {
@@ -115,15 +115,16 @@ export default function ProposalDetailPage() {
   const orgFeatures = useOrgFeatures()
   const phone = usePhone()
   const orgProfile = useOrgProfile()
+  const timeZone = useOrgTimeZone()
   // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
   /** Admin line table under 400px: header and rows share these columns. */
   const narrowRow = showVisibilityToggle
-    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
+    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_4.75rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-2 max-[399px]:px-1.5 max-[399px]:py-2'
     : 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
   /** "30.8 squares", "1 square": the unit agrees with the number. */
   const quantityText = (item: { quantity: number; unit: string }) =>
-    `${formatQty(item.quantity)} ${!item.unit || item.unit === 'percent' ? item.unit ?? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
+    item.unit === 'percent' ? '' : `${formatQty(item.quantity)} ${!item.unit ? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
   const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().original)
   // Roofing keeps its exact words; other companies get their own visit word and a neutral example.
   const visitWord = t(orgProfile, 'inspection')
@@ -147,6 +148,9 @@ export default function ProposalDetailPage() {
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [showSatelliteEditor, setShowSatelliteEditor] = useState(false)
   const [hasCompletedInstallationContract, setHasCompletedInstallationContract] = useState(false)
+  const [agreement, setAgreement] = useState<{ state: 'signed' | 'waiting'; pdfUrl: string | null } | null>(null)
+  /** Create Contract opened from More, once an agreement already exists. */
+  const [contractOpen, setContractOpen] = useState(false)
   
   // PDF options
   const [pdfTheme, setPdfTheme] = useState<'dark' | 'print'>('print')
@@ -194,6 +198,7 @@ export default function ProposalDetailPage() {
       setMeasurement(data.measurement)
       setContent(data.content ?? null)
       setHasCompletedInstallationContract(Boolean(data.has_completed_installation_contract))
+      setAgreement(data.agreement ?? null)
       setUserRole(data.role || '')
       setCurrentUserId(typeof data.current_user_id === 'string' ? data.current_user_id : '')
       // Restore inspection notes from proposal (persisted in DB)
@@ -229,15 +234,21 @@ export default function ProposalDetailPage() {
       const response = await fetch(`/api/proposals/${proposalId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'sent',
-          sent_at: new Date().toISOString()
-        })
+        body: JSON.stringify({ status: 'sent' })
       })
 
       if (!response.ok) {
         const data = await response.json()
         toast.error(`Failed to send proposal: ${data.error}`)
+        setSending(false)
+        return
+      }
+
+      // It moved on while this page was open (the customer approved it): nothing was marked. Show it as it is now.
+      const { already } = (await response.json().catch(() => ({}))) as { already?: string }
+      if (already) {
+        toast(already)
+        await loadProposal()
         setSending(false)
         return
       }
@@ -625,48 +636,69 @@ export default function ProposalDetailPage() {
     }
   }
 
-  // Less-used actions, plain rows. Mark as sent sits in the Next step card when there is no quote link card.
+  // Less-used actions, plain rows.
   // With online approval off nothing can be sent from here, so the PDF is the way to deliver: it is a button, not a menu row.
   const pdfButton = !orgFeatures.quoteApproval
   const downloadPdf = () => { setPdfTheme('print'); void generatePDF('print') }
+  // The quote's own agreement (built-in contracts): once one exists, the next step is to look at it, and making another moves to More.
+  const existing = builtInContracts && !declined ? agreement : null
+  const signedHref = existing?.state === 'signed' ? filesDocHref(null, existing.pdfUrl) : null
+  const dealHref = proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/opportunities'
+  const projectInNextStep = existing?.state === 'signed' && !!proposal.project_id
   const moreItems: MoreMenuItem[] = [
+    ...(projectInNextStep && signedHref ? [{ key: 'agreement', label: 'View signed agreement', onSelect: () => { window.open(signedHref, '_blank', 'noopener,noreferrer') } }] : []),
+    ...(existing ? [{ key: 'contract', label: 'Create Contract', ...(proposal.opportunity_id ? { onSelect: () => setContractOpen(true) } : { href: '/opportunities' }) }] : []),
     ...(canEditProposal ? [{ key: 'edit', label: `Edit ${word.toLowerCase()}`, href: proposalBuilderHref, phoneOnly: true }] : []),
     ...(pdfButton ? [] : [{ key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: downloadPdf }]),
     { key: 'pdf-dark', label: 'Download PDF, dark (iPad)', disabled: generating, onSelect: () => { setPdfTheme('dark'); void generatePDF('dark') } },
     ...(proposal.pdf_url ? [{ key: 'view', label: 'View saved PDF', onSelect: () => { window.open(proposal.pdf_url as string, '_blank', 'noopener,noreferrer') } }] : []),
-    ...(proposal.status === 'draft' && linkCard ? [{ key: 'sent', label: 'Mark as sent', disabled: sending, onSelect: () => void sendProposal() }] : []),
     ...(!declined ? [{ key: 'decline', label: `Decline ${word.toLowerCase()}`, onSelect: () => void declineProposal() }] : []),
     ...(canDeleteProposal ? [{ key: 'delete', label: `Delete ${word.toLowerCase()}`, disabled: deletingProposal, onSelect: () => void handleDeleteProposal() }] : []),
   ]
 
   const contractGold = !linkCard || accepted
   const contractClass = buttonVariants({ variant: contractGold ? 'primary' : 'secondary', className: 'min-h-[48px] w-full' })
+  const contractProps = {
+    proposalId: proposal.id,
+    customerName: proposal.customer_name,
+    customerEmail: proposal.customer_email,
+    customerPhone: proposal.customer_phone,
+    projectAddress: proposal.customer_address,
+    projectCost:
+      proposal.financed_contract_total != null && proposal.financed_contract_total > 0
+        ? proposal.financed_contract_total
+        : proposal.total,
+    defaultFinanceCompany: proposal.financing_lender_name,
+    totalSquares: resolveContractTotalSquares(proposal, lineItems) ?? undefined,
+    scopeOfWork: proposal.scope_of_work,
+  }
   const contractAction = declined ? null : !builtInContracts && orgFeatures.quoteApproval && accepted ? null /* the approval card has the one Send button */ : !builtInContracts ? (
     <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className={contractClass}>
       Send an agreement
     </Link>
+  ) : existing ? (
+    <>
+      <p className="text-base text-ink">{existing.state === 'signed' ? 'The agreement is signed.' : 'Agreement sent. Waiting for the customer’s signature.'}</p>
+      {existing.state === 'signed' && proposal.project_id ? (
+        <Link href={`/projects/${proposal.project_id}`} className={contractClass}>View project</Link>
+      ) : existing.state === 'signed' && signedHref ? (
+        <a href={signedHref} target="_blank" rel="noopener noreferrer" className={contractClass}>View signed agreement</a>
+      ) : (
+        <Link href={dealHref} className={contractClass}>View agreement</Link>
+      )}
+      {proposal.opportunity_id ? <CreateContractButton {...contractProps} opportunityId={proposal.opportunity_id} open={contractOpen} onClose={() => setContractOpen(false)} /> : null}
+    </>
   ) : proposal.opportunity_id ? (
     <CreateContractButton
+      {...contractProps}
       className={contractClass}
       opportunityId={proposal.opportunity_id}
-      proposalId={proposal.id}
-      customerName={proposal.customer_name}
-      customerEmail={proposal.customer_email}
-      customerPhone={proposal.customer_phone}
-      projectAddress={proposal.customer_address}
-      projectCost={
-        proposal.financed_contract_total != null && proposal.financed_contract_total > 0
-          ? proposal.financed_contract_total
-          : proposal.total
-      }
-      defaultFinanceCompany={proposal.financing_lender_name}
-      totalSquares={resolveContractTotalSquares(proposal, lineItems) ?? undefined}
-      scopeOfWork={proposal.scope_of_work}
     />
   ) : (
     <Link href="/opportunities" className={contractClass}>Create Contract</Link>
   )
-  const markSent = proposal.status === 'draft' && !linkCard
+  // Most quotes are shown in person, never emailed: one tap says the customer has it (status Sent), so it joins the waiting lists.
+  const markSent = proposal.status === 'draft' && !hasCompletedInstallationContract
   // A declined quote has nothing left to do, so the quote takes the whole width.
   const mainSpan = declined ? 'lg:col-span-3' : 'lg:col-span-2'
 
@@ -696,15 +728,20 @@ export default function ProposalDetailPage() {
           className={pdfButton ? undefined : 'max-sm:flex-row max-sm:items-start max-sm:justify-between'}
         />
         {/* A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it. */}
-        {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'mb-4 min-h-[48px] w-full lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+        {(linkCard && !accepted && !declined) || markSent ? (
+          <div className="mb-4 flex flex-col gap-2 empty:hidden sm:flex-row" data-testid="quote-send-row">
+            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1 lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+            {markSent ? <Button variant={linkCard ? 'secondary' : 'primary'} className="min-h-[48px] w-full sm:flex-1 lg:flex-none lg:w-auto" loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button> : null}
+          </div>
+        ) : null}
 
         {accepted && (
           <div className="mb-4 flex flex-col gap-3 rounded-box border border-green-300 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-lg font-bold text-green-900">{word} Accepted</p>
-              <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at) : 'N/A'}</p>
+              <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at, timeZone) : 'N/A'}</p>
             </div>
-            {proposal.project_id ? (
+            {projectInNextStep ? null : proposal.project_id ? (
               <Link href={`/projects/${proposal.project_id}`} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>View Project</Link>
             ) : (
               <Button variant="secondary" className="min-h-[44px]" onClick={createProject}>Create Project</Button>
@@ -714,7 +751,7 @@ export default function ProposalDetailPage() {
         {declined && (
           <div className="mb-4 rounded-box border border-red-300 bg-red-50 p-4">
             <p className="text-lg font-bold text-red-900">{word} Declined</p>
-            <p className="text-ink">Declined on {proposal.declined_at ? formatDateTimeYear(proposal.declined_at) : 'N/A'}</p>
+            <p className="text-ink">Declined on {proposal.declined_at ? formatDateTimeYear(proposal.declined_at, timeZone) : 'N/A'}</p>
             {proposal.declined_reason && <p className="mt-1 text-ink">Reason: {proposal.declined_reason}</p>}
           </div>
         )}
@@ -862,13 +899,12 @@ export default function ProposalDetailPage() {
           <div id="next-step" className={`flex min-w-0 scroll-mt-4 flex-col gap-4 lg:col-start-3 lg:row-span-2 lg:row-start-1 ${accepted ? 'max-lg:order-first' : ''}`} data-testid="quote-next">
             <div data-fix={`quote:${proposal.id}`} className="flex flex-col gap-4 [&>*]:!mt-0">
               <PriceApprovalCard proposalId={proposal.id} />
-              {linkCard ? <QuoteLinkCard proposalId={proposal.id} /> : null}
+              {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
-            {contractAction || markSent ? (
+            {contractAction ? (
               <Card className="flex flex-col gap-2 p-4">
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
                 {contractAction}
-                {markSent ? <Button variant="secondary" className="min-h-[48px] w-full" loading={sending} onClick={() => void sendProposal()}>Mark as sent</Button> : null}
               </Card>
             ) : null}
           </div>
@@ -1000,10 +1036,10 @@ export default function ProposalDetailPage() {
                           <td className="px-2 py-3 sm:px-4 max-[399px]:contents">
                             <p className="font-medium text-gray-900 max-[399px]:col-span-full">{item.name}</p>
                             <p className="text-sm text-gray-700 max-[399px]:hidden">{item.category}</p>
-                            <p className="whitespace-nowrap text-sm text-gray-700 sm:hidden">{quantityText(item)} × {formatUnitPrice(item.unit_price)}</p>
+                            <p className="whitespace-nowrap text-sm text-gray-700 sm:hidden">{item.unit === 'percent' ? `${formatItemPrice(item.unit_price, item.unit)} of total` : `${quantityText(item)} × ${formatUnitPrice(item.unit_price)}`}</p>
                           </td>
                           <td className="hidden whitespace-nowrap px-4 py-3 text-right text-gray-900 sm:table-cell">{quantityText(item)}</td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatUnitPrice(item.unit_price)}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatItemPrice(item.unit_price, item.unit)}</td>
                           <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900 max-[399px]:p-0 max-[399px]:text-sm">{formatMoney(item.line_total)}</td>
                           {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center max-[399px]:p-0">
                             <button
@@ -1043,30 +1079,30 @@ export default function ProposalDetailPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-3 h-3 rounded-full bg-green-500" />
-                  <span className="text-gray-900">Created on {formatDateTimeYear(proposal.created_at)}</span>
+                  <span className="text-gray-900">Created on {formatDateTimeYear(proposal.created_at, timeZone)}</span>
                 </div>
                 {proposal.sent_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-blue-500" />
-                    <span className="text-gray-900">Sent on {formatDateTimeYear(proposal.sent_at)}</span>
+                    <span className="text-gray-900">Sent on {formatDateTimeYear(proposal.sent_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.viewed_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-amber-500" />
-                    <span className="text-gray-900">Viewed on {formatDateTimeYear(proposal.viewed_at)}</span>
+                    <span className="text-gray-900">Viewed on {formatDateTimeYear(proposal.viewed_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.accepted_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-green-500" />
-                    <span className="text-gray-900">Accepted on {formatDateTimeYear(proposal.accepted_at)}</span>
+                    <span className="text-gray-900">Accepted on {formatDateTimeYear(proposal.accepted_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.declined_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-red-500" />
-                    <span className="text-gray-900">Declined on {formatDateTimeYear(proposal.declined_at)}</span>
+                    <span className="text-gray-900">Declined on {formatDateTimeYear(proposal.declined_at, timeZone)}</span>
                   </div>
                 )}
               </div>
@@ -1081,11 +1117,11 @@ export default function ProposalDetailPage() {
                   <p className="font-medium text-gray-800 mb-1">Legacy on-file signatures</p>
                   <p>
                     {proposal.rep_signed_at && (
-                      <>Rep: {proposal.rep_signed_name || '—'} · {formatDateTimeYear(proposal.rep_signed_at)}</>
+                      <>Rep: {proposal.rep_signed_name || '—'} · {formatDateTimeYear(proposal.rep_signed_at, timeZone)}</>
                     )}
                     {proposal.rep_signed_at && proposal.customer_signed_at && <br />}
                     {proposal.customer_signed_at && (
-                      <>Customer: {proposal.customer_signed_name || '—'} · {formatDateTimeYear(proposal.customer_signed_at)}</>
+                      <>Customer: {proposal.customer_signed_name || '—'} · {formatDateTimeYear(proposal.customer_signed_at, timeZone)}</>
                     )}
                   </p>
                 </div>

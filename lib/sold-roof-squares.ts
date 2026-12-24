@@ -1,3 +1,7 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { quoteSavedWithoutRoof } from '@/lib/proposal-line-squares'
+
 type ProposalLike = {
   sold_squares?: number | null
   measured_squares?: number | null
@@ -116,4 +120,34 @@ export function resolveProposalWastePercent(
   lineItems: ProposalLineItemLike[] = []
 ): number | null {
   return roundSquares(proposal?.sold_waste_percent) ?? inferSoldWastePercentFromLineItems(lineItems)
+}
+
+/**
+ * The quote whose squares prefill a new agreement on a deal: the accepted one, else the latest sent one, else the deal's ONLY quote
+ * (saving a quote no longer marks it sent). With several drafts nobody has said which one the customer is taking: none.
+ */
+export function quoteForContractSquares<T extends { status?: string | null }>(proposals: readonly T[] | null | undefined): T | null {
+  const list = proposals ?? []
+  return list.find((p) => p.status === 'accepted') ?? list.find((p) => p.status === 'sent') ?? (list.length === 1 && list[0].status === 'draft' ? list[0] : null)
+}
+
+/**
+ * Total Squares a new agreement on a deal opens with: the presented quote's, else the deal's own `roof_squares`. A "No roof on this quote"
+ * (gutters, siding only; `quoteSavedWithoutRoof`, the builder's own rule) has none, so the deal's roof is not put on its agreement.
+ */
+export async function dealContractSquares(
+  admin: SupabaseClient,
+  orgId: string,
+  proposals: ReadonlyArray<ProposalLike & { id: string; status?: string | null; recommended_order_squares?: number | null }> | null | undefined,
+  dealRoofSquares: number | null | undefined
+): Promise<number | undefined> {
+  const quote = quoteForContractSquares(proposals)
+  const own = resolveContractTotalSquares(quote)
+  if (own) return own
+  if (!dealRoofSquares) return undefined
+  if (quote) {
+    const { data } = await admin.from('proposal_line_items').select('unit, is_adder').eq('proposal_id', quote.id).eq('org_id', orgId)
+    if (quoteSavedWithoutRoof(quote, (data ?? []) as Array<{ unit: string | null; is_adder: boolean | null }>)) return undefined
+  }
+  return dealRoofSquares
 }

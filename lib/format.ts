@@ -34,6 +34,13 @@ export function formatUnitPrice(v: Maybe<number | string>): string {
   return n == null ? EMPTY : UNIT_PRICE.format(n)
 }
 
+/** A price-book price as shown: a percentage item reads "3%", never "$3.00". Display only. */
+export function formatItemPrice(v: Maybe<number | string>, unit: string | null | undefined): string {
+  if (unit !== 'percent') return formatUnitPrice(v)
+  const n = num(v)
+  return n == null ? EMPTY : `${n}%`
+}
+
 /** Money stored as integer cents. */
 export function formatCents(cents: Maybe<number | string>): string {
   const n = num(cents)
@@ -57,11 +64,11 @@ function toDate(v: Maybe<string | Date>): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-function inTz(v: Maybe<string | Date>, pattern: string, bareDay = false): string {
+function inTz(v: Maybe<string | Date>, pattern: string, bareDay = false, zone: string = CALENDAR_BUSINESS_TZ): string {
   const d = toDate(v)
   if (!d) return EMPTY
   // Calendar days (no time) must not be zone-shifted.
-  const tz = bareDay && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? 'UTC' : CALENDAR_BUSINESS_TZ
+  const tz = bareDay && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? 'UTC' : zone
   return formatInTimeZone(d, tz, pattern)
 }
 
@@ -79,8 +86,8 @@ export const formatDateDue = (v: Maybe<string>, today: string) => (v?.slice(0, 4
 export const formatPrice = (v: Maybe<number | string>) => formatMoney(v, { whole: Number(v) % 1 === 0 })
 /** 3:30 PM */
 export const formatTime = (v: Maybe<string | Date>) => inTz(v, 'h:mm a')
-/** Oct 22, 2026, 3:30 PM */
-export const formatDateTimeYear = (v: Maybe<string | Date>) => inTz(v, 'MMM d, yyyy, h:mm a')
+/** Oct 22, 2026, 3:30 PM in the company's zone (client screens: `useOrgTimeZone()`). Required, so no caller falls back to Eastern unnoticed. */
+export const formatDateTimeYear = (v: Maybe<string | Date>, timeZone: string) => inTz(v, 'MMM d, yyyy, h:mm a', false, timeZone)
 /** Oct 22, 3:30 PM */
 export const formatDateTime = (v: Maybe<string | Date>) => inTz(v, 'MMM d, h:mm a')
 

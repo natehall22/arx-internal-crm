@@ -23,7 +23,7 @@ import { assessQuote, chargeEditsOf, type QuoteAssessment } from '@/lib/quote-pr
 import { PRICE_CHECK_UNKNOWN, QuotePricingReadError } from '@/lib/quote-pricing-db'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
-import { createProposal, mergeFinancingIntoProposal, missingSoldSquareColumn, PRICE_CHECK_FAILED, PRICE_NOTE, priceLockFor, proposalLineItemRow, settleAndGate, stripSoldSquareFields, withoutLockFields, type PriceLock } from '@/lib/proposals/create-proposal'
+import { createProposal, mergeFinancingIntoProposal, missingSoldSquareColumn, PRICE_NOTE, priceLockFor, proposalLineItemRow, settleAndGate, stripSoldSquareFields, withoutLockFields, type PriceLock } from '@/lib/proposals/create-proposal'
 
 export const dynamic = 'force-dynamic'
 
@@ -462,7 +462,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: existing, error: existingError } = await adminClient
       .from('proposals')
-      .select('id, org_id, status, sent_at, opportunity_id, updated_at, tax_lines')
+      .select('id, org_id, status, sent_at, opportunity_id, updated_at, tax_lines, viewed_at')
       .eq('id', proposal_id)
       .eq('org_id', profile.org_id)
       .single()
@@ -530,7 +530,9 @@ export async function PUT(request: NextRequest) {
       customer_address: String(proposal.customer_address).trim(),
       opportunity_id: proposal.opportunity_id ? String(proposal.opportunity_id) : null,
       title: proposal.title ? String(proposal.title) : roofingOr(orgProfile, 'Roofing Proposal', t(orgProfile, 'proposal')),
-      status: proposal.status ? String(proposal.status) : 'draft',
+      // Saving never sends and never un-sends: a draft / sent / viewed quote keeps its status and sent_at, whatever the browser says.
+      // Only an emailed quote link or "Mark as presented or sent" makes a quote sent. Any other state (expired) opens again as a draft, as before.
+      ...(['draft', 'sent', 'viewed'].includes(String(existing.status)) ? {} : { status: 'draft' }),
       subtotal: roundMoney(Number(proposal.subtotal) || 0),
       discount_amount: roundMoney(Number(proposal.discount_amount) || 0),
       discount_percent: Number(proposal.discount_percent) || 0,
@@ -631,17 +633,6 @@ export async function PUT(request: NextRequest) {
     })
     Object.assign(cleanProposal, financingMerged)
 
-    // Saving a draft as sent is "sending": stamp when it started waiting (this path never wrote it, so follow-up queues
-    // had no date). Only on the change to 'sent' — re-saving an already-sent proposal must not restart its clock.
-    // With the price lock on the quote is NOT marked sent by this write: the gate decides from the stored rows first (settleAndGate), and only
-    // then is it marked sent (nothing is written and taken back).
-    const wantsSend = lock.on && cleanProposal.status === 'sent' && existing.status !== 'sent'
-    if (wantsSend) {
-      cleanProposal.status = existing.status ?? 'draft'
-    } else if (cleanProposal.status === 'sent' && existing.status !== 'sent' && !existing.sent_at) {
-      cleanProposal.sent_at = new Date().toISOString()
-    }
-
     // A re-save with no small-order rule left clears the frozen copy (best effort: a database without the column has nothing to clear).
     if (priced && Object.keys(priced.smallOrderRules).length === 0) {
       const { data: had, error: hadErr } = await adminClient.from('proposals').select('small_order_rules').eq('id', proposal_id).eq('org_id', profile.org_id).maybeSingle()
@@ -712,13 +703,9 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    const gate = lock.on ? await settleAndGate(adminClient, profile.org_id, proposal_id, { ...profile, id: user.id }, lock.free, lock.settings.repBandPercent, { wanted: wantsSend, sentAtBefore: (existing.sent_at as string | null) ?? null }) : null
-    if (gate?.failed) {
-      console.error('[builder] price check after save failed', gate.error)
-      // Saved, but never sent on an unfinished check. (A save that did not ask to send still succeeded; the send gate recomputes on its own.)
-      if (wantsSend) return NextResponse.json({ error: PRICE_CHECK_FAILED, code: 'price_check_failed', proposal: updated }, { status: 503 })
-    }
-    return NextResponse.json({ proposal: gate && !gate.failed && gate.sentNow ? { ...updated, ...gate.sentNow } : updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) })
+    const gate = lock.on ? await settleAndGate(adminClient, profile.org_id, proposal_id, { ...profile, id: user.id }, lock.free, lock.settings.repBandPercent) : null
+    if (gate?.failed) console.error('[builder] price check after save failed', gate.error) // saved; the send gate recomputes on its own
+    return NextResponse.json({ proposal: updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) })
   } catch (error) {
     console.error('Proposal builder PUT error:', error)
     return NextResponse.json(

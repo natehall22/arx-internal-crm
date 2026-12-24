@@ -207,5 +207,21 @@
   {
     "old": "approval == a signed sale agreement.** Approving a quote (`/q/<token>`, typed name + time + IP) runs `approveQuote` → `finalizeApproval` (`lib/quotes/approve.ts`):",
     "reason": "Owner decision 2026-12-23: approving a quote makes the sale but is not the company's signed agreement. Reworded in docs/rules/quotes-and-signing.md; the pipeline description is kept."
+  },
+  {
+    "old": "marking sent, the builder's own send, AND the customer's approval (`approveQuote`:",
+    "reason": "Owner decision 2026-12-24: saving never sends a quote; only an emailed quote link or \"Mark as presented or sent\" does (docs/rules/quotes-and-signing.md, When a quote is \"sent\")."
+  },
+  {
+    "old": "the quote is NEVER written as `sent` up front:",
+    "reason": "Owner decision 2026-12-24: saving never sends a quote; only an emailed quote link or \"Mark as presented or sent\" does (docs/rules/quotes-and-signing.md, When a quote is \"sent\")."
+  },
+  {
+    "old": "and only a clear gate then writes `status 'sent'` + `sent_at`",
+    "reason": "Owner decision 2026-12-24: saving never sends a quote; only an emailed quote link or \"Mark as presented or sent\" does (docs/rules/quotes-and-signing.md, When a quote is \"sent\")."
+  },
+  {
+    "old": "A check that cannot finish leaves it unsent (503 `price_check_failed`).",
+    "reason": "Owner decision 2026-12-24: saving never sends a quote; only an emailed quote link or \"Mark as presented or sent\" does (docs/rules/quotes-and-signing.md, When a quote is \"sent\")."
   }
 ]

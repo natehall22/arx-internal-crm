@@ -166,11 +166,10 @@ describe('lot work lines', () => {
   })
   afterEach(() => { jest.useRealTimers() })
 
-  it('pure rules: fractions only for acre / yard / hour, two decimals, price change needs money access and a reason', () => {
-    expect(checkLotQty(1.5, 'yard')).toEqual({ ok: true, qty: 1.5 })
-    expect(checkLotQty(1.5, 'each')).toMatchObject({ ok: false })
-    expect(checkLotQty(0, 'yard')).toMatchObject({ ok: false })
-    expect(checkLotQty(1.234, 'acre')).toMatchObject({ ok: false })
+  it('pure rules: part amounts for any unit, two decimals, price change needs money access and a reason', () => {
+    expect(checkLotQty(1.5)).toEqual({ ok: true, qty: 1.5 })
+    expect(checkLotQty(0)).toMatchObject({ ok: false })
+    expect(checkLotQty(1.234)).toMatchObject({ ok: false })
     expect(priceChangeRefusal({ listCents: 900, priceCents: 900, mayChangePrice: false, reason: null })).toBeNull()
     expect(priceChangeRefusal({ listCents: 900, priceCents: 800, mayChangePrice: false, reason: 'x' })).toContain('billing access')
     expect(priceChangeRefusal({ listCents: 900, priceCents: 800, mayChangePrice: true, reason: ' ' })).toContain('why')
@@ -191,7 +190,7 @@ describe('lot work lines', () => {
     expect(view.ok && view.workToBillCents).toBe(11250 + 10000)
     expect(view.ok && view.lines[0].addedByName).toBe('Dana Ops')
   })
-  it('an item with sizes needs one; an item not on this builder\'s list, a whole-unit item with a fraction, and a non-lot job are refused', async () => {
+  it('an item with sizes needs one; an item not on this builder\'s list, and a non-lot job are refused; 1.5 of a counted item is kept', async () => {
     const db = createFakeDb(base())
     const c = db.client as never
     expect(await addLotWorkLine(c, O, U, 'j1', { itemId: 'i-size', optionKey: null, qty: 1, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: false, status: 400 })
@@ -199,7 +198,8 @@ describe('lot work lines', () => {
     expect(sized.ok).toBe(true)
     expect(db.tables.lot_work_lines[0].unit_price_cents).toBe(6000)
     expect(await addLotWorkLine(c, O, U, 'j1', { itemId: 'not-listed', optionKey: null, qty: 1, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: false, status: 404 })
-    expect(await addLotWorkLine(c, O, U, 'j1', { itemId: 'i-each', optionKey: null, qty: 1.5, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: false, status: 400 })
+    expect(await addLotWorkLine(c, O, U, 'j1', { itemId: 'i-each', optionKey: null, qty: 1.5, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: true })
+    expect(db.tables.lot_work_lines[1].qty).toBe(1.5)
     expect(await addLotWorkLine(c, 'other-org', U, 'j1', { itemId: 'i-each', optionKey: null, qty: 1, lineDate: null, priceCents: null, reason: null }, false)).toMatchObject({ ok: false, status: 404 })
   })
   it('ops without money access cannot change a price; with it, a reason is required and kept', async () => {

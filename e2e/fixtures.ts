@@ -987,10 +987,10 @@ export const HARNESS_CREW_DAY_PROJECTS = [
 export const HARNESS_CREW_LOT = {
   pallets: { 'job-grade-1': { sold: 10, used: null, note: null } },
   lotItems: { 'job-grade-1': { catalog: [
-    { id: 'it1', name: 'Pine straw bale, long-lasting premium blend for beds', unit: 'bale', fraction: false, options: [] },
-    { id: 'it2', name: 'Sod pallet', unit: 'pallet', fraction: false, options: [{ key: 's', label: 'Small' }, { key: 'l', label: 'Large' }] },
-    { id: 'it3', name: 'Topsoil', unit: 'yard', fraction: true, options: [] },
-  ], mine: [{ id: 'l1', description: 'Mulch, dark brown', unit: 'yard', qty: 2, note: 'Corner lot needed more', fraction: true, canChange: true }] } },
+    { id: 'it1', name: 'Pine straw bale, long-lasting premium blend for beds', unit: 'bale', options: [] },
+    { id: 'it2', name: 'Sod pallet', unit: 'pallet', options: [{ key: 's', label: 'Small' }, { key: 'l', label: 'Large' }] },
+    { id: 'it3', name: 'Topsoil', unit: 'yard', options: [] },
+  ], mine: [{ id: 'l1', description: 'Mulch, dark brown', unit: 'yard', qty: 2, note: 'Corner lot needed more', canChange: true }] } },
   afterTags: { 'wo-grade-1': ['final_front', 'final_back'] },
 }
 

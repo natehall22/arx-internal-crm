@@ -8,6 +8,7 @@ import { formatDateTimeYear } from '@/lib/format'
 import { useEffect, useState } from 'react'
 
 import { renderProposalPdfBlob } from '@/components/proposal-pdf-render'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { toast } from '@/components/ui/toast'
 import { formatMoney } from '@/lib/format'
 import type { ProposalPdfSnapshot, SnapshotSummary } from '@/lib/proposal-snapshots'
@@ -16,6 +17,7 @@ const REASON_LABEL: Record<SnapshotSummary['reason'], string> = { pdf: 'PDF made
 
 export default function ProposalSnapshotHistory({ proposalId, refreshKey = 0 }: { proposalId: string; refreshKey?: number }) {
   const [items, setItems] = useState<SnapshotSummary[]>([])
+  const timeZone = useOrgTimeZone()
   const [busy, setBusy] = useState<string | null>(null)
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function ProposalSnapshotHistory({ proposalId, refreshKey = 0 }: 
         {items.map((s) => (
           <li key={s.id} className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 text-[#2c2c2a]">
-              <p className="text-base font-medium">{formatDateTimeYear(s.createdAt)}</p>
+              <p className="text-base font-medium">{formatDateTimeYear(s.createdAt, timeZone)}</p>
               <p className="text-sm">
                 {REASON_LABEL[s.reason] ?? s.reason}
                 {s.createdByName ? ` · ${s.createdByName}` : ''}
