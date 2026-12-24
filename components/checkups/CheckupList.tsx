@@ -120,8 +120,11 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
   const overlaps = c.status === 'booked' && c.onCalendar && c.calendar_error === CHECKUP_OVERLAP_FLAG
   const calendarProblem = c.status === 'booked' && !overlaps && (!c.onCalendar || !!c.calendar_error)
   const [more, setMore] = useState(false)
+  const hours = windowLabel(c.booked_start, c.booked_end)
   const due = c.status === 'booked'
-    ? overdue ? `Visit was ${fmt(c.booked_for)} — record result` : `Booked ${fmt(c.booked_for)}${windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}`
+    ? overdue ? `Visit was ${fmt(c.booked_for)} — record result`
+      // One span so the badge stays one line of text: it may break after the date, never inside the hours.
+      : <span>{`Booked ${fmt(c.booked_for)}`}{hours ? <>{'\u00a0· '}<span className="whitespace-nowrap">{hours}</span></> : null}</span>
     : open ? (overdue ? `Overdue · ${fmt(c.due_on)}` : `Due ${fmt(c.due_on)}`) : STATUS_TEXT[c.status]
 
   return (

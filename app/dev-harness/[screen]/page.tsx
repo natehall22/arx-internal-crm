@@ -242,6 +242,9 @@ import type { QuoteView } from '@/lib/quotes/load'
 import { saveRepStep } from '@/lib/soft-wash-rep-step'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
 import type { PayPageView } from '@/lib/online-payments/public'
+import AppointmentFeedbackPage from '@/app/appointments/feedback/page'
+import CloseFeedbackPage from '@/app/appointments/close-feedback/page'
+import CrewPicker from '@/components/crew/CrewPicker'
 import CrewDayList, { type CrewDayVisit } from '@/app/crew/day/[token]/CrewDayList'
 import CustomerMessagesSettings from '@/components/admin/CustomerMessagesSettings'
 import TextingSettings from '@/components/admin/TextingSettings'
@@ -1594,12 +1597,26 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <CrewDayList token="harness-token-harness-token-harness-1" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} />
     case 'crew-day-note':
       return <CrewDayList token="harness-token-harness-token-harness-6" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} officeNote={'Gate code changed to 9921.\nBring the long hose for the Oak Ridge stop.'} />
+    case 'crew-day-empty':
+      return <CrewDayList token="harness-token-harness-token-harness-e" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} clock={HARNESS_CLOCK_STATE as unknown as ClockState} tomorrow="Tomorrow: 4 stops, first Lot 16 · Pafford" />
+    case 'crew-day-done':
+      return <CrewDayList token="harness-token-harness-token-harness-d" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={(HARNESS_CREW_DAY as CrewDayVisit[]).map((v) => ({ ...v, status: 'completed' }))} clock={HARNESS_CLOCK_STATE_DAY as unknown as ClockState} />
+    case 'my-day-full':
+      // /my-day for a lead of one crew: the app's menu above the same crew day.
+      return <><Nav /><CrewDayList token="me.harness-crew" viewerId="u1" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_DAY as unknown as ClockState} /></>
+    case 'my-day-picker':
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto max-w-md px-4 py-6"><CrewPicker crews={[{ id: 'a', name: 'Green Team' }, { id: 'b', name: 'Sod Crew B' }]} /></main></div>
     case 'crew-day-money':
       return <CrewDayList token="harness-token-harness-token-harness-5" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY_MONEY as CrewDayVisit[]} />
     case 'crew-day-clock':
       return <CrewDayList token="harness-token-harness-token-harness-2" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE as unknown as ClockState} />
     case 'crew-day-clocked-in':
       return <CrewDayList token="harness-token-harness-token-harness-3" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_IN as unknown as ClockState} />
+    case 'visit-feedback':
+      // The two visit feedback forms (ids from the query; APIs mocked by the caller).
+      return <AppointmentFeedbackPage />
+    case 'close-feedback':
+      return <CloseFeedbackPage />
     case 'my-day-clock':
       // Today / My day: the day clock card on its own, as Today places it (mocked /api/time/clock).
       return <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4"><MyDayClock /></div>
@@ -1616,6 +1633,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="mx-auto max-w-2xl p-4"><AfterPhotosSettingsCard /></div>
     case 'crew-day-flow':
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-8" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW as unknown as ClockState} rememberedCrew={['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002']} palletsLoaded={{ ready: true, value: 30 }} />
+    case 'crew-day-load':
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-l" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW as unknown as ClockState} rememberedCrew={['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002']} palletsLoaded={{ ready: true, value: null }} />
+    case 'crew-day-offline':
+      return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-8" renderedAt="2026-11-10T11:58:00.000Z" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW as unknown as ClockState} rememberedCrew={['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002']} palletsLoaded={{ ready: true, value: 30 }} />
     case 'crew-day-flow-running':
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-9" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} lotItems={{ 'job-lot-1': HARNESS_CREW_LOT.lotItems['job-grade-1'] }} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} />
     case 'crew-day-checklist':

@@ -2,16 +2,17 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 
+import { crewBtn, crewInput } from '@/components/crew/ui'
 import { MAX_PALLETS_NOTE } from '@/lib/lot-pallets'
 import { RESULT_TONE_CLASS, type StepResultOption } from '@/lib/service-plans'
 
-const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
+const btn = crewBtn
+const input = crewInput
 
 export type FinishInput = { used: string; note: string; result?: string }
 
 /**
- * "Finish job": ONE checklist that slides up under the stop — pallets used (one tap "Same as scope (N)" or a number), the after photos
+ * "Finish job": ONE checklist that slides up under the stop — pallets used (one tap "Used all N" or a number), the after photos
  * (the caller's checklist, camera direct), an optional note, then Done. Done is refused here while photos are missing (the server
  * checks again). A follow-on step visit picks its result instead of a plain Done. Never a price.
  */
@@ -54,14 +55,14 @@ export default function FinishSheet({
     if (!ok) setErr(null)
   }
   return (
-    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-[#f1efe8] p-3 text-[#2c2c2a]" role="group" aria-label="Finish job" data-testid="finish-sheet">
+    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-card border border-surface-line bg-[#f1efe8] p-3 text-[#2c2c2a]" role="group" aria-label="Finish job" data-testid="finish-sheet">
       <p className="text-lg font-bold">Finish job</p>
       {pallets ? (
         <div className="flex flex-col gap-2" data-testid="pallets-used">
           <p className="text-base font-bold">Pallets used</p>
           {pallets.sold > 0 ? (
             <button type="button" aria-pressed={used === String(pallets.sold)} className={`${btn} border-2 ${used === String(pallets.sold) ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-[#2c2c2a] bg-white'}`} onClick={() => setUsed(String(pallets.sold))}>
-              {`Same as scope (${pallets.sold})`}
+              {`Used all ${pallets.sold}`}
             </button>
           ) : null}
           <label className="block text-base font-semibold">
