@@ -359,7 +359,8 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   React.useEffect(() => { onShownRef.current?.(shownCount) }, [shownCount])
 
   // A company with no records has nothing to search: no filter row. Once shown it stays, so it can't vanish while someone types.
-  const blankNow = !loading && (universe ?? data).length === 0 && !search && !Object.values(chosen).some(Boolean)
+  // The page's own default view is not a question asked: a brand-new company opens on one (Customers, open quotes).
+  const blankNow = !loading && (universe ?? data).length === 0 && (server ? !search && !Object.values(chosen).some(Boolean) : !changed)
   const hadRows = React.useRef(false)
   if ((universe ?? data).length > 0) hadRows.current = true
   const blank = blankNow && !hadRows.current

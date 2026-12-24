@@ -93,8 +93,8 @@ export default function OpportunitiesTable({
         return word[0].toUpperCase() + word.slice(1)
       }
       return [
-        { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''}`, cell: (c) => nameOf(c.row.original), meta: { mobile: 'title', mobileCell: nameOf } },
-        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
+        { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''}`, cell: (c) => <span className="inline-block min-w-[12rem]">{nameOf(c.row.original)}</span>, meta: { mobile: 'title', mobileCell: nameOf } },
+        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', cell: (c) => <span className="line-clamp-2 min-w-[11rem]">{c.row.original.address_text || 'No address'}</span>, meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
         ...(mixedTypes ? [{ enableGlobalFilter: false, id: 'type', header: 'Type', meta: { desktop: 'wide' as const }, accessorFn: (o: OpportunityListRow) => o.project_type ?? '', cell: (c: any) => typeName(c.row.original) } as ColumnDef<OpportunityListRow, any>] : []),
         {
           enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} />,
