@@ -3,6 +3,7 @@
 import CrewRunSheetBox from '@/components/crew/CrewRunSheetBox'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 import { useRef, useState } from 'react'
+import { Camera } from 'lucide-react'
 
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
@@ -147,9 +148,9 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
 
   return (
     <main className={`crew-skin min-h-screen px-4 pb-10 pt-6 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
-      <div className="mx-auto max-w-md">
+      <div className="mx-auto max-w-md md:max-w-xl">
         <div className="look-header">
-        <p className="text-base font-semibold uppercase tracking-wide text-[#2c2c2a]">{brand.casualName} · Job #{jobNumber}</p>
+        <p className="text-base font-semibold uppercase tracking-wide text-[#2c2c2a]">{[brand.casualName, `Job #${jobNumber}`].filter(Boolean).join(' · ')}</p>
         <h1 className="mt-1 text-2xl font-bold">{tradeLabel} photos</h1>
         {lot && <p className="mt-1 text-lg font-bold">{lot}</p>}
         {addressText && <p className="mt-1 text-lg">{addressText}</p>}
@@ -158,7 +159,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         {runSheet ? <CrewRunSheetBox sheet={runSheet} /> : null}
 
         {crewNotes && crewNotes.length > 0 && (
-          <section aria-label={`Notes from ${brand.shortName}`} className="mt-4 rounded-lg border-2 border-amber-500 bg-amber-50 p-4">
+          <section aria-label={`Notes from ${brand.shortName}`} className="mt-4 rounded-card border border-amber-600 bg-amber-50 p-4">
             <h2 className="text-lg font-bold">{`Notes from ${brand.shortName}`}</h2>
             <ul className="mt-2 space-y-2">
               {crewNotes.map((n) => <li key={n.id} className="whitespace-pre-wrap break-words text-lg">{n.body}</li>)}
@@ -168,18 +169,21 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
 
         {!photosRequired && !allRequiredDone && <p className="mt-5 text-lg">Photo of the finished work (optional). Adding it marks your part done.</p>}
 
-        {photosRequired && <ol className="mt-5 space-y-2">
+        {photosRequired && !allRequiredDone && (
+          <p className="mt-5 text-lg font-bold" data-testid="photo-count">{`${REQUIRED_FINAL_PHOTO_TAGS.length - missing.length} of ${REQUIRED_FINAL_PHOTO_TAGS.length} done`}</p>
+        )}
+        {photosRequired && <ol className="mt-2 space-y-2">
           {REQUIRED_FINAL_PHOTO_TAGS.map((tag) => {
             const done = Boolean(counts[tag])
             return (
               <li
                 key={tag}
-                className={`flex min-h-[52px] items-center justify-between rounded-lg border px-4 text-lg ${
-                  done ? 'border-emerald-300 bg-emerald-50' : 'border-[#d6d3ca] bg-white'
+                className={`flex min-h-[52px] items-center justify-between rounded-ui border px-4 text-lg ${
+                  done ? 'border-emerald-700 bg-emerald-50' : tag === currentStep ? 'border-[#2c2c2a] bg-white ring-1 ring-[#2c2c2a]' : 'border-surface-line bg-white'
                 }`}
               >
                 <span className="font-medium">{STEP_LABELS[tag]}</span>
-                <span className={`font-bold ${done ? 'text-emerald-800' : 'text-[#57574f]'}`}>{done ? '✓ Done' : '—'}</span>
+                <span className={`font-bold ${done ? 'text-emerald-800' : 'text-[#2c2c2a]'}`}>{done ? '✓ Done' : tag === currentStep ? 'Next' : ''}</span>
               </li>
             )
           })}
@@ -222,8 +226,9 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
                 setStarted(true)
                 cameraInputRef.current?.click()
               }}
-              className="look-btn-primary min-h-[64px] w-full rounded-xl bg-[#2c2c2a] px-4 text-xl font-bold text-white active:bg-black"
+              className="look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center gap-3 rounded-card bg-[#2c2c2a] px-4 text-xl font-bold text-white active:bg-black"
             >
+              <Camera aria-hidden className="h-6 w-6 shrink-0" />
               {!photosRequired
                 ? 'Add “work done” photo'
                 : started || missing.length < REQUIRED_FINAL_PHOTO_TAGS.length

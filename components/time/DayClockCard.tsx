@@ -2,19 +2,21 @@
 
 import { useEffect, useState } from 'react'
 
+import { crewCard } from '@/components/crew/ui'
 import { durationText } from '@/lib/crew-flow'
+import { formatDateWeekday } from '@/lib/format'
+import { calendarDateYmdInTimezone } from '@/lib/scheduling-prompt'
 
 import { ClockNotices } from './ClockPanel'
 import { clockTime, type Clock, type ClockPerson } from './useClock'
 
-const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
+const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
 const primary = `${btn} bg-[#2c2c2a] text-white`
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 // The crew day flow's day card (crew phone page): same sun-readable field style as the rest of the crew page.
 /** A day clock can't honestly run past a day (forgotten clocks are stopped on read, `autoCloseForgotten`): never show 1000 h. */
 const MAX_SHOWN_MS = 24 * 3600_000
-const flowCard = 'look-card flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]' // ui-ok: crew field UI, matches the crew stop cards
-const flowNote = 'rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
+const flowCard = `${crewCard} flex flex-col gap-2`
 const flowStart = 'look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center rounded-xl bg-green-800 px-4 text-2xl font-extrabold text-white disabled:bg-gray-200 disabled:text-ink' // ui-ok: crew field UI, the green Start day
 
 /** Re-render every half minute so the running time moves. */
@@ -27,6 +29,18 @@ function useNow(everyMs = 30_000): number {
   return now
 }
 
+/** A clock still running late: since when (the day, once it isn't today), and that it stops by itself and they'll be asked. */
+function LateClock({ startedAt, tz, now }: { startedAt: string; tz: string; now: number }) {
+  const day = calendarDateYmdInTimezone(tz, new Date(startedAt))
+  const since = day === calendarDateYmdInTimezone(tz, new Date(now)) ? clockTime(startedAt, tz) : formatDateWeekday(day)
+  return (
+    <div role="status" className="rounded-ui border border-amber-600 bg-[#fff4cc] px-3 py-2 text-base text-[#2c2c2a]" data-testid="late-clock">
+      <p className="text-lg font-bold">{`Clock still on since ${since}`}</p>
+      <p>It stops on its own. You’ll be asked when you finished.</p>
+    </div>
+  )
+}
+
 /** "2:14" — hours and minutes since an instant (never negative: a phone a little behind shows 0:00). */
 export function runningTime(startedAt: string, now: number): string {
   const mins = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000))
@@ -37,7 +51,7 @@ export function runningTime(startedAt: string, now: number): string {
 export function ReadOnlyDayStatus({ person, tz, title = 'My day', clock }: { person: ClockPerson; tz: string; title?: string; clock?: Clock }) {
   const sh = person.shift
   return (
-    <section aria-label={title} className="flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label={title} className={`${crewCard} flex flex-col gap-2 !p-4`}>
       <h2 className="text-lg font-bold">{title}</h2>
       {clock ? <ClockNotices clock={clock} /> : null}
       <p className="text-base font-semibold">
@@ -159,20 +173,11 @@ export function DayClockCard({
   if (variant === 'flow') {
     const crewNames = people.filter((p) => selected.includes(p.userId)).map((p) => p.name)
     return (
-      <section aria-label={title} className={flowCard} data-testid="flow-day">
+      <section aria-label={title} className={started ? 'flex flex-col gap-2 text-[#2c2c2a] empty:hidden' : flowCard} data-testid="flow-day">
         <ClockNotices clock={clock} showQueue={false} />
-        {late ? (
-          <p role="status" className={flowNote}>
-            {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? End day is at the bottom.`}
-          </p>
-        ) : null}
+        {late ? <LateClock startedAt={earliest!} tz={tz} now={now} /> : null}
         {started ? (
           <>
-            {/* One slim line (owner 2026-12-22): when, how long, who. */}
-            <p className="text-base">
-              <span className="font-bold">{everyBreak ? 'On break' : 'Day started'} {earliest ? `${clockTime(earliest, tz)}${now - Date.parse(earliest) < MAX_SHOWN_MS ? ` · ${durationText(now - Date.parse(earliest))}` : ''}` : ''}</span>
-              {` · ${onShift.length === people.length && multi ? 'whole crew' : onShift.map((p) => p.name).join(', ')}`}
-            </p>
             {/* At a stop, Pause sits on the running job; between stops the break is here. */}
             {onClock.length > 0 && !people.some((p) => p.open) ? (
               <button type="button" aria-pressed={everyBreak} className={outline} onClick={() => void tap(anyBreak ? 'break_end' : 'break_start', { userIds: anyBreak ? onClock.filter((p) => p.onBreak).map((p) => p.userId) : onClock.map((p) => p.userId) })}>
@@ -205,10 +210,9 @@ export function DayClockCard({
             </button>
             {multi ? (
               <p className="text-base">
-                <span className="font-semibold">Crew: </span>
+                <span className="block font-semibold">Who’s working today?</span>
                 {crewNames.length ? crewNames.join(', ') : 'nobody ticked'}
-                {' · '}
-                <button type="button" className="min-h-[48px] px-1 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+                <button type="button" className="mx-auto block min-h-[52px] px-4 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
                   {changing ? 'Done' : 'Change'}
                 </button>
               </p>
@@ -221,22 +225,16 @@ export function DayClockCard({
   }
 
   return (
-    <section aria-label={title} data-day-not-started={started ? undefined : true} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label={title} data-day-not-started={started ? undefined : true} className={`${crewCard} flex flex-col gap-3 !p-4`}>
       <h2 className="text-lg font-bold">{title}</h2>
       <ClockNotices clock={clock} compact={compactNotices} only={compactNotices ? 'alerts' : undefined} />
 
-      {late ? (
-        <p role="status" className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold">
-          {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? Tap End day. (It stops on its own soon, and you’ll be asked what time you finished.)`}
-        </p>
-      ) : null}
+      {late ? <LateClock startedAt={earliest!} tz={tz} now={now} /> : null}
 
       <p className="text-center text-base">
         {started
           ? `${everyBreak ? 'On break' : 'Day started'} — ${onShift.length === people.length && multi ? 'whole crew' : onShift.map((p) => p.name).join(', ')}`
-          : multi
-            ? 'Day not started. Who’s working today?'
-            : 'Day not started.'}
+          : 'Day not started.'}
         {started && earliest ? ` · since ${clockTime(earliest, tz)}` : ''}
       </p>
 
@@ -266,7 +264,12 @@ export function DayClockCard({
       </div>
 
       {/* Today reads Start day, names, finish question: nothing but the card's title above the button, so it is on a phone's first screen. */}
-      {namesUnderStart ? picker(idle, true) : null}
+      {namesUnderStart ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-center text-base font-semibold">Who’s working today?</p>
+          {picker(idle, true)}
+        </div>
+      ) : null}
       {compactNotices ? <div className="flex flex-col gap-2 empty:hidden sm:mx-auto sm:w-full sm:max-w-[480px]"><ClockNotices clock={clock} compact only="questions" /></div> : null}
 
       {confirmEnd ? (
@@ -291,7 +294,7 @@ export function DayClockCard({
 
       {multi && !namesUnderStart && (started || idle.length > 0) ? (
         <div className="flex flex-col gap-2">
-          {started ? <p className="text-base font-semibold">{idle.length > 0 ? 'Tick who’s at the next stop · tick the rest to start their day' : 'Tick who’s at the next stop'}</p> : null}
+          <p className="text-base font-semibold">{!started ? 'Who’s working today?' : idle.length > 0 ? 'Tick who’s at the next stop · tick the rest to start their day' : 'Tick who’s at the next stop'}</p>
           {picker(started ? people : idle)}
           {started && idle.length > 0 ? (
             <button type="button" className={primary} disabled={startIds.length === 0} onClick={() => void tap('day_start', { userIds: startIds })}>
