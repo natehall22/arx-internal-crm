@@ -10,7 +10,7 @@ import { DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
  * Neither stored = sent under the default name. Never throws: an unreadable name shows the default.
  */
 export async function agreementNamesFor(admin: SupabaseClient, orgId: string, contractIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
-  const ids = [...new Set(contractIds.filter((x): x is string => !!x))]
+  const ids = Array.from(new Set(contractIds.filter((x): x is string => !!x)))
   const names = new Map(ids.map((id) => [id, DEFAULT_AGREEMENT_NAME]))
   if (ids.length === 0) return names
   try {
