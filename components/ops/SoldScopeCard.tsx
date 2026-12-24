@@ -1,5 +1,6 @@
 'use client'
 
+import { Sparkles } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import GenerateJobPacketButton from './GenerateJobPacketButton'
@@ -178,9 +179,9 @@ export default function SoldScopeCard({
   const showEmptyState = !hasProposal
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-6">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
       {/* Header with title and Job Packet button */}
-      <div className="flex items-center justify-between mb-4">
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${showEmptyState ? 'mb-1' : 'mb-4'}`}>
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-gray-900">Sold Scope</h2>
           {hasProposal && (
@@ -212,7 +213,7 @@ export default function SoldScopeCard({
               onClick={() => setPacketModalOpen(true)}
               className="min-h-[44px] px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm"
             >
-              ✨ AI Summary
+              <span className="inline-flex items-center gap-1.5"><Sparkles aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />AI Summary</span>
             </button>
           )}
         </div>
@@ -246,12 +247,12 @@ export default function SoldScopeCard({
       )}
 
       {showEmptyState ? (
-        <div className="text-center py-4">
+        <div className="flex flex-wrap items-center gap-x-4">
           <p className="text-sm text-gray-700">No accepted proposal linked to this job.</p>
 
           {/* Linking a proposal is the Financials "Edit source" picker (the one writer); this only opens it. */}
           {jobId && onPickProposal && (
-            <div className="mt-3">
+            <div>
               <button type="button" onClick={onPickProposal} className="min-h-[40px] text-sm font-medium text-brand-700 hover:text-brand-900">
                 Link a proposal →
               </button>

@@ -136,10 +136,10 @@ export default function GenerateJobPacketButton({ jobId }: GenerateJobPacketButt
     <button
       onClick={() => handleGenerate(false)}
       disabled={generating}
-      className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-md ${
+      className={`inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 text-sm font-medium rounded-md ${
         generating
           ? 'bg-gray-300 text-gray-700 cursor-not-allowed'
-          : 'bg-brand-700 text-white hover:bg-brand-800'
+          : 'border border-gray-300 bg-white text-gray-900 hover:bg-gray-50'
       }`}
     >
       {generating ? (
