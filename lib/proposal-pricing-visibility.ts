@@ -97,6 +97,11 @@ export function computeProposalTotals(input: {
 /** Customer-facing tax rows: one per stacked rate, or the legacy "Tax (7%)" row. */
 export type ProposalTaxRow = { label: string; amount: number }
 
+/** The ONE rule for which tax rows a staff screen and the PDF list: a company with sales tax off sees no $0 row. */
+export function visibleTaxRows<T extends { amount: number }>(rows: readonly T[], salesTaxOff: boolean | undefined): T[] {
+  return rows.filter((row) => !salesTaxOff || row.amount !== 0)
+}
+
 export function getProposalDisplayPricing(proposal: ProposalPricingInput) {
   const subtotalCents = toCents(proposal.subtotal || 0)
   const discountCents = proposalDiscountCents(subtotalCents, proposal.discount_percent, proposal.discount_amount)

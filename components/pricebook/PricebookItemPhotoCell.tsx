@@ -11,5 +11,5 @@ interface Props {
 
 /** The price-book row's photo cell: the shared photo control (picker + drag and drop) in its 40px thumbnail layout. */
 export default function PricebookItemPhotoCell({ itemId, itemName, initialImageUrl, canEdit }: Props) {
-  return <PhotoField layout="thumb" endpoint={`/api/admin/pricing/items/${itemId}/image`} name={itemName} imageUrl={initialImageUrl} canEdit={canEdit} />
+  return <PhotoField layout="thumb" stackOnPhone endpoint={`/api/admin/pricing/items/${itemId}/image`} name={itemName} imageUrl={initialImageUrl} canEdit={canEdit} />
 }
