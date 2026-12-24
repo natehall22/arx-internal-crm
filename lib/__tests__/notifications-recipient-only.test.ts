@@ -7,7 +7,7 @@
  *    must filter on `recipient_user_id` itself. This scans the source so a new
  *    reader without that filter fails CI.
  * 3. No browser ('use client') code reads notifications directly — the bell and
- *    the notifications page go through /api/notifications(/stream).
+ *    the notifications page go through /api/notifications(/poll).
  */
 import fs from 'fs'
 import path from 'path'
@@ -89,11 +89,11 @@ describe('every app read/update of notifications filters by recipient', () => {
   })
 
   it('finds the known readers (scanner sanity check)', () => {
-    // /api/notifications GET x2 + PATCH x2, stream x3, setter x2, lib/threads/waiting.ts x3, end-of-day bell dedupe (lib/schedule-nightly-db.ts) x1,
+    // /api/notifications GET x2 + PATCH x2, poll x2 (+1 above), setter x2, lib/threads/waiting.ts x3, end-of-day bell dedupe (lib/schedule-nightly-db.ts) x1,
     // crew lead heads-up coalescing (lib/schedule-crew-alerts.ts: read + 2 updates) x3,
     // "Make task" clearing my own waiting item (lib/note-task.ts) x1,
     // Undo of a task (lib/reminders.ts cancelReminder): withdraw the assignee's bell + reopen my waiting item x2,
-    // Gopher suggestions (lib/gopher/suggestions.ts): told before, my own one, the answer x3
+    // Gopher suggestions (lib/gopher/suggestions.ts: told before, my own one, the answer x3; the poll's unread ones x1)
     expect(readers).toBe(22)
   })
 

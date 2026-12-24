@@ -17,7 +17,7 @@ export interface ChangeOrderData {
   repName: string
   repSignature: string
   originalContractDate: string | null
-  /** What the change order modifies (lib/contracts/change-order-wording.ts); left out = "Installation Agreement". */
+  /** What the change order modifies (lib/contracts/change-order-wording.ts; the company's agreement name); left out = the default name. */
   documentName?: string
 }
 

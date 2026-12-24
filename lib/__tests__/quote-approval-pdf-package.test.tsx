@@ -42,3 +42,13 @@ describe('approval PDF recurring value line', () => {
     expect(approvalHasPackage({ snapshot: { recurring: [{ ...gold, chosen: false }] } })).toBe(false)
   })
 })
+
+describe('approval PDF heading', () => {
+  const heading = (extra: object) => renderToStaticMarkup(<QuoteApprovalPDF data={approvalPdfData({ ...base, snapshot: { ...snap([mow]), ...extra } } as never, { name: 'Co' }, { name: '', address: '' })} />).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  it('a company that named its agreement: that name, then the quote number and day', () => {
+    const t = heading({ agreementName: 'Contractor Agreement', proposalNumber: 'P-12' })
+    expect(t).toContain('Contractor Agreement Quote P-12, approved Dec 10, 2026')
+    expect(t).not.toContain('Approved Quote')
+  })
+  it('no name on the snapshot: "Approved Quote P-12" exactly as before', () => expect(heading({ proposalNumber: 'P-12' })).toContain('Approved Quote P-12'))
+})

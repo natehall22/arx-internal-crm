@@ -70,6 +70,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { agreementTitle } from '@/lib/contracts/terms'
 import { profileHasRoofMaterials, roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
@@ -173,7 +174,7 @@ interface Job {
     payment_method?: string | null
     sold_roof_squares?: number | null
   } | null
-  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
+  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
   /** Sold scope card extras read with the job (total null without job financials). */
@@ -2671,7 +2672,7 @@ export default function JobDetailClient({
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>
-                      View {job.installation_agreement.agreement_type === 'repair' ? 'Repair Agreement' : 'Installation Agreement'}
+                      View {agreementTitle(job.installation_agreement.agreement_type, job.installation_agreement.agreement_name)}
                     </a>
                   ) : (
                     <div className="min-h-[44px] flex items-center gap-2 text-sm text-gray-700 mb-3">

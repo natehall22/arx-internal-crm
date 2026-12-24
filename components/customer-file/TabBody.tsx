@@ -8,6 +8,7 @@ import FilesPanel from '@/components/customer-file/FilesPanel'
 import MoneyCards from '@/components/customer-file/MoneyCards'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import ContractListItem from '@/components/contracts/ContractListItem'
+import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import JobView from '@/app/ops/jobs/[id]/JobView'
 import SalesTab from '@/components/customer-file/SalesTab'
@@ -196,7 +197,7 @@ async function Files({ customerId, dealId }: { customerId: string; dealId: strin
         <CardHeader><CardTitle>Contracts</CardTitle></CardHeader>
         <CardContent>
           {(contracts ?? []).length === 0 ? <p className="text-ui-base text-ink-muted">No contracts yet.</p> : (
-            <div className="space-y-3">{(contracts ?? []).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
+            <div className="space-y-3">{(await withAgreementNames(admin, ctx.viewer.orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
           )}
         </CardContent>
       </Card>

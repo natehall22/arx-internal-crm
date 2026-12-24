@@ -353,7 +353,7 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/needs-you` | GET | 200 | 401 | 401 | yes |
 | `/api/notifications` | GET | 200 | 401 | 401 | no |
 | `/api/notifications` | PATCH | 200 | 401 | 401 | no |
-| `/api/notifications/stream` | GET | 200 | 401 | 401 | no |
+| `/api/notifications/poll` | GET | 200 | 401 | 401 | no |
 | `/api/opportunities` | GET | 200 | 401 | 401 | yes |
 | `/api/opportunities/[id]` | DELETE | 404 | 401 | 401 | yes |
 | `/api/opportunities/[id]` | GET | 404 | 401 | 401 | yes |

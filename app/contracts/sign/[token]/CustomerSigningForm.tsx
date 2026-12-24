@@ -9,6 +9,7 @@ import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
+  agreementTitle,
   CONTINGENCY_TERMS,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
@@ -57,25 +58,23 @@ interface CustomerSigningFormProps {
   token: string
   /** Company identity (letterhead spellings) — loaded server-side from the contract's org. */
   brand: DocumentBrand
-  /** Installation Agreement Notice of Cancellation, computed server-side as if signed now (the same rule as the PDF). */
+  /** The installation agreement's Notice of Cancellation, computed server-side as if signed now (the same rule as the PDF). */
   cancellationNotice: CancellationNotice
   /** The e-sign notice, when the company's consent step is on (null/absent = the page is exactly as it always was). */
   consent?: ConsentDisclosure | null
   /** Show "I can't sign this" (the company's decline switch). */
   declineEnabled?: boolean
+  /** The document's title (lib/signing/envelope.ts contractDocumentTitle: the company's agreement name, frozen once sent). */
+  agreementLabel?: string
 }
 
-export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title }: CustomerSigningFormProps) {
   useSigningBeacon('contract', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
   const isContingency = contract.agreement_type === 'contingency'
   const isRepair = contract.agreement_type === 'repair'
-  const agreementLabel = isContingency
-    ? 'Insurance Contingency Agreement'
-    : isRepair
-      ? 'Repair Agreement'
-      : 'Installation Agreement'
+  const agreementLabel = title || agreementTitle(contract.agreement_type)
   const [preferredContact, setPreferredContact] = useState<'phone' | 'email'>('phone')
   const [printName, setPrintName] = useState('')
   const [signature, setSignature] = useState<string | null>(null)

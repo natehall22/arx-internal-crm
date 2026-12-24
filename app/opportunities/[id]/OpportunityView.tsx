@@ -29,6 +29,7 @@ import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
+import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppointmentStatusSection'
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
@@ -369,7 +370,7 @@ export default async function OpportunityView({
         .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
-      orderFormContracts = data
+      orderFormContracts = await withAgreementNames(supabase, profile.org_id, data)
     } catch (e) {
       // Table may not exist yet - migration not run
       console.log('order_form_contracts table not available')

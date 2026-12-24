@@ -4,6 +4,7 @@ import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { revalidatePath } from 'next/cache'
 
 import ContractListItem from '@/components/contracts/ContractListItem'
+import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
 import RemindButton from '@/components/reminders/RemindButton'
@@ -199,7 +200,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         </CardHeader>
         <CardContent>
           {(contracts ?? []).length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : (
-            <div className="space-y-3">{(contracts ?? []).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
+            <div className="space-y-3">{(await withAgreementNames(admin, orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
           )}
         </CardContent>
       </Card>

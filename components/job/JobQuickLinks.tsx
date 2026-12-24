@@ -1,6 +1,7 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { agreementTitleInLabel } from '@/lib/contracts/terms'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import Link from 'next/link'
 
@@ -9,7 +10,7 @@ import { filesDocHref } from '@/lib/files/files-object'
 type LinkJob = {
   id: string
   customer?: { id: string } | null
-  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
+  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: unknown
   /** The server's `loadJobRoofWork` answer. */
@@ -31,7 +32,7 @@ export default function JobQuickLinks({ job, orgProfile = null }: { job: LinkJob
       ) : null}
       {agreement?.pdf_url ? (
         <a className={row} href={filesDocHref(null, agreement.pdf_url) ?? undefined} target="_blank" rel="noopener noreferrer">
-          {agreement.agreement_type === 'repair' ? 'Repair agreement' : 'Installation agreement'} <span aria-hidden>↗</span>
+          {agreementTitleInLabel(agreement.agreement_type, agreement.agreement_name)} <span aria-hidden>↗</span>
         </a>
       ) : null}
       {job.roof_report?.pdf_generated_at ? (

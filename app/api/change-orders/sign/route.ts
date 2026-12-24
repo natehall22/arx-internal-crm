@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
         repName: changeOrder.rep_name || '',
         repSignature: changeOrder.rep_signature_data || '',
         originalContractDate: changeOrder.original_contract_date || null,
-        documentName: await changeOrderDocumentName(supabase, changeOrder.org_id),
+        documentName: await changeOrderDocumentName(supabase, changeOrder.org_id, changeOrder.original_contract_id),
       }, documentBrand)
 
       const fileName = `${String(changeOrder.co_number || 'co').replace(/-/g, '_')}_${Date.now()}.pdf`

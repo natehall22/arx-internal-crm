@@ -44,8 +44,12 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
  * - leadName: the name field label on the New Lead form (roofing: "Homeowner Name")
  * - subs: Settings → Subcontractors + the /admin/subs heading. Roofing never says "Crews" here (crews = the per-trade
  *   crews on a job). Lawn says "Crews & subcontractors" (Nathan, 2026-11-30): its own crews live on this list.
+ * - agreement: the company's name for its main signed agreement (agreement_type 'installation'): PDF, signing page, emails,
+ *   envelope, change-order wording, staff labels. The one key a COMPANY may set for itself (Settings → Quotes & signing →
+ *   Agreement name, `settings.terms.agreement`, lib/org-profile.ts); no profile sets it (Nathan, 2026-12-23: Precision calls
+ *   theirs "Contractor Agreement"). A signed document keeps the name its envelope froze (lib/signing/envelope.ts).
  */
-export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'visit', 'visits', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel', 'customerLabel'] as const
+export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'visit', 'visits', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel', 'customerLabel', 'agreement'] as const
 export type TermKey = (typeof TERM_KEYS)[number]
 export type Terms = Record<TermKey, string>
 
@@ -69,6 +73,7 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   proposalSettings: 'Quotes & price book settings heading',
   subLabel: 'Assigned crew on a job card ("Sub: …")',
   customerLabel: 'Customer box on the job run sheet PDF (roofing keeps "Homeowner")',
+  agreement: 'The main signed agreement (PDF, signing page, emails, staff screens); the company can rename it in Settings',
 })
 
 /**
@@ -99,6 +104,7 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   proposalSettings: 'Proposal Settings',
   subLabel: 'Sub',
   customerLabel: 'Homeowner',
+  agreement: 'Installation Agreement',
 })
 
 /**

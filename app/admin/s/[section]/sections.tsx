@@ -13,6 +13,7 @@ import ReportLinksCard from '@/components/admin/ReportLinksCard'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
 import ProposalContentCard from '@/components/admin/ProposalContentCard'
+import AgreementNameCard from '@/components/admin/AgreementNameCard'
 import QuickBooksActivityCard from '@/components/admin/QuickBooksActivityCard'
 import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
@@ -40,7 +41,9 @@ import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { canEditJobCatchUpSettings } from '@/lib/job-catch-up-settings'
 import { loadOrgEntitlements, resolveOrgEntitlements } from '@/lib/org-features'
-import type { ResolvedOrgProfile } from '@/lib/org-profile'
+import { agreementNameWhere } from '@/lib/contracts/terms'
+import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { builtInContractsAvailable, type ResolvedOrgProfile } from '@/lib/org-profile'
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
@@ -145,6 +148,13 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       { anchor: 'price-lock', render: () => <QuotePriceLockCard /> },
       { anchor: 'margin-travel', render: () => <QuoteMarginCard /> },
       { anchor: 'signing', render: () => <SigningSettingsCard /> },
+      {
+        anchor: 'agreement-name',
+        render: async ({ admin, profile, orgProfile }) => {
+          const builtIn = builtInContractsAvailable(orgProfile, usesOriginalCompanyAssets(await getOrgBrand(admin, profile.org_id)))
+          return <AgreementNameCard initialName={orgProfile.terms.agreement} where={agreementNameWhere({ builtIn, quoteApproval: orgProfile.features.quoteApproval })} />
+        },
+      },
       { anchor: 'report-links', render: () => <ReportLinksCard /> },
     ],
   },

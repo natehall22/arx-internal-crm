@@ -12,7 +12,7 @@ import { tryOrgAppUrl } from '@/lib/company-links'
 import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { emailCompanyFromBrand } from '@/lib/signing/complete'
-import { documentTitle, ensureEnvelope, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
+import { documentTitle, ensureEnvelope, envelopeTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
 import { latestEventAt, recordSigningEvent } from '@/lib/signing/events'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -121,7 +121,7 @@ async function sendInvitation(admin: SupabaseClient, a: { kind: SigningKind; row
   const url = await signingLinkFor(admin, a.kind, a.row)
   if (!url) return 'no_link'
   const brand = await getDocumentBrand(admin, a.row.org_id)
-  const title = documentTitle(a.kind, a.row)
+  const title = envelopeTitle(a.env) ?? documentTitle(a.kind, a.row)
   // Re-read: a resend may just have extended the link.
   const row = (await loadDocRow(admin, a.kind, a.row.org_id, a.row.id)) ?? a.row
   const until = row.token_expires_at ? new Date(row.token_expires_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : ''
@@ -212,7 +212,7 @@ export async function voidEnvelope(
   const at = new Date().toISOString()
   await patchEnvelope(admin, o.env, { status: 'voided', voided_at: at, void_reason: reason, voided_by: a.actor.userId }, { status: ['sent', 'viewed'] })
   await recordSigningEvent(admin, { org_id: a.orgId, envelope_id: o.env.id, doc_kind: a.kind, doc_id: a.docId, event: 'voided', actor_type: 'staff', actor_user_id: a.actor.userId, actor_name: a.actor.name ?? null, meta: { reason } })
-  await note(admin, a.kind, o.row, `${documentTitle(a.kind, o.row)} voided${a.actor.name ? ` by ${a.actor.name}` : ''}: ${reason}`)
+  await note(admin, a.kind, o.row, `${envelopeTitle(o.env) ?? documentTitle(a.kind, o.row)} voided${a.actor.name ? ` by ${a.actor.name}` : ''}: ${reason}`)
   await releaseSelection(admin, a.kind, o.row, 'was voided')
   return { ok: true }
 }
@@ -277,7 +277,7 @@ export async function declineEnvelope(
   const name = String(o.row.customer_name || o.row.customer_print_name || '')
   await patchEnvelope(admin, o.env, { status: 'declined', declined_at: nowIso, decline_reason: reason }, { status: ['sent', 'viewed'] })
   await recordSigningEvent(admin, { org_id: a.row.org_id, envelope_id: o.env.id, doc_kind: a.kind, doc_id: a.row.id, event: 'declined', signer_key: 'customer', actor_type: 'signer', actor_name: name, actor_email: o.row.customer_email ?? null, ip: a.ip, user_agent: a.userAgent, meta: { reason } })
-  const title = documentTitle(a.kind, o.row)
+  const title = envelopeTitle(o.env) ?? documentTitle(a.kind, o.row)
   await note(admin, a.kind, o.row, `${name || 'The customer'} declined to sign ${title}: ${reason}`)
   await releaseSelection(admin, a.kind, o.row, 'was declined by the customer')
   if (settings.emails.declineNotice) await notifyDecline(admin, { row: o.row, title, name, reason })

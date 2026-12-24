@@ -9,7 +9,7 @@ import React from 'react'
 import { Document, Image, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
 
 import { DOOR_SALE_CANCEL_STATEMENT, type DoorSaleCancelNotice } from '@/lib/contracts/terms'
-import { formatCents, formatDateTime } from '@/lib/format'
+import { formatCents, formatDate, formatDateTime } from '@/lib/format'
 import { quantityWithUnit } from '@/lib/price-list'
 import { recurringValueLines } from '@/lib/quotes/recurring'
 
@@ -17,6 +17,8 @@ export type QuoteApprovalPdfData = {
   company: { name: string; phone?: string; email?: string; address?: string }
   /** `false` = no price per line and no subtotal (the company's "Show line prices" setting at signing). Absent = prices print. */
   linePrices?: false
+  /** The company's own name for its agreement when this was approved (snapshot): the PDF's heading. Absent = "Approved Quote", as always. */
+  agreementName?: string
   number: string | null
   title: string | null
   customerName: string
@@ -92,7 +94,12 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
       <Page size="LETTER" style={styles.page}>
         <Text style={styles.brand}>{c.name}</Text>
         <Text style={styles.small}>{[c.phone, c.email, c.address].filter(Boolean).join('  |  ')}</Text>
-        <Text style={styles.h1}>Approved Quote{data.number ? ` ${data.number}` : ''}</Text>
+        {data.agreementName ? (
+          <>
+            <Text style={styles.h1}>{data.agreementName}</Text>
+            <Text style={{ marginTop: 2, marginBottom: 6 }}>{`Quote${data.number ? ` ${data.number},` : ''} approved ${formatDate(data.approval.approvedAt)}`}</Text>
+          </>
+        ) : <Text style={styles.h1}>Approved Quote{data.number ? ` ${data.number}` : ''}</Text>}
         {data.title ? <Text>{data.title}</Text> : null}
         <Text style={{ marginTop: 6 }}>{data.customerName}</Text>
         <Text>{data.customerAddress}</Text>

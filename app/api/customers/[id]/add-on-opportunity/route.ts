@@ -1,3 +1,4 @@
+import { loadOrgProfile, t } from '@/lib/org-profile'
 import { insertCustomerDealWithLead } from '@/lib/new-deal'
 import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
@@ -124,7 +125,7 @@ export async function POST(
         lat: hasSourceCoordinates ? opportunityLat : geocodedCoords?.lat ?? null,
         lng: hasSourceCoordinates ? opportunityLng : geocodedCoords?.lng ?? null,
         ...(pickedProperty ? { property_id: pickedProperty.id } : {}),
-        notes: `Add-on opportunity created from customer file on ${new Date(now).toLocaleDateString()}. Use this for new post-completion scope with a separate proposal and Installation Agreement.`,
+        notes: `Add-on opportunity created from customer file on ${new Date(now).toLocaleDateString()}. Use this for new post-completion scope with a separate proposal and ${t(await loadOrgProfile(supabase, profile.org_id), 'agreement')}.`,
       }, 'id')
 
     if (insertError || !opportunity?.id) {

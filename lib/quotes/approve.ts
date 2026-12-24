@@ -47,7 +47,7 @@ import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine }
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
-import type { DoorSaleCancelFacts } from '@/lib/contracts/terms'
+import { signedAgreementTitle, type DoorSaleCancelFacts } from '@/lib/contracts/terms'
 import { consentCheck } from '@/lib/signing/consent'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
@@ -86,6 +86,8 @@ export type ApprovalRow = {
 export type ApprovalSnapshot = {
   /** `false` = the customer saw no line prices, so the stored PDF prints none. Absent = prices print (every earlier approval). */
   linePrices?: false
+  /** The company's own name for its agreement when this was approved (absent = the default name). Later renames never change it. */
+  agreementName?: string
   proposalNumber: string | null
   title: string | null
   /** The customer as the approved quote named them (the PDF reads this, not the live proposal). */
@@ -211,6 +213,8 @@ export async function approveQuote(
   // link the customer holds (the link is also ended when a save makes a sent quote need approval). Nothing here tells the customer why.
   const priceHold = await quotePriceBlock(admin, orgId, p.id)
   if (priceHold) return priceHold.status === 503 ? { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' } : { ok: false, status: 409, error: 'This quote can no longer be approved online. Please contact us.' }
+  // The record freezes the company's words (agreement name, price display) for good: settings that could not be read are never guessed.
+  if (ctx.settingsUnread) return { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' }
   if (input.agreed !== true) return { ok: false, status: 400, error: 'Please tick the box to agree' }
   const name = cleanTypedName(input.typedName)
   if (!name) return { ok: false, status: 400, error: 'Type your full name to approve' }
@@ -302,6 +306,7 @@ export async function approveQuote(
   })
   const snapshot: ApprovalSnapshot = {
     ...(ctx.showLinePrices ? {} : { linePrices: false as const }),
+    ...(ctx.agreementName ? { agreementName: ctx.agreementName } : {}),
     proposalNumber: p.proposal_number,
     title: p.title,
     customer: { name: (p.customer_name ?? '').trim(), address: (p.customer_address ?? '').trim() },
@@ -651,7 +656,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
           signerName: approval.typed_name,
           signedAt: approval.approved_at,
           pdfPath,
-          documentTitle: `Signed agreement${proposal.proposal_number ? ` ${proposal.proposal_number}` : ''}`,
+          documentTitle: signedAgreementTitle(snap.agreementName, proposal.proposal_number),
           documentNumber: proposal.proposal_number,
           customerId: (o as { customer_id?: string | null } | null)?.customer_id ?? null,
           link: approval.opportunity_id ? `/opportunities/${approval.opportunity_id}` : `/proposals/${proposal.id}`,
@@ -672,7 +677,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
       // The customer's copy goes through the signing-token download route (never a bucket URL), like a signed contract's.
       const copyUrl = pdfPath && contractToken ? customerSignedDocUrl('contract', contractToken, await tryOrgAppUrl(orgId, 'quote approval copy')) : null
       // A door sale: the signed copy (agreement + the two cancellation notices) goes WITH the email, so the buyer holds it at once.
-      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, proposal.proposal_number) : []
+      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, signedAgreementTitle(snap.agreementName, proposal.proposal_number)) : []
       const sent = await sendApprovalConfirmation(admin, orgId, approval, proposal.customer_email, opts.pageUrl ?? null, copyUrl, plans, attachments).catch((e) => {
         console.error('quote approval confirmation failed', e)
         return false
@@ -693,11 +698,11 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
 }
 
 /** The stored signed PDF as an email attachment ([] when it cannot be read: the email still goes, with the download link). */
-async function signedCopyAttachment(admin: SupabaseClient, path: string, number: string | null): Promise<Array<{ filename: string; content: Buffer; contentType: string }>> {
+async function signedCopyAttachment(admin: SupabaseClient, path: string, title: string): Promise<Array<{ filename: string; content: Buffer; contentType: string }>> {
   try {
     const { data, error } = await admin.storage.from('files').download(path)
     if (error || !data) return []
-    return [{ filename: `Signed agreement${number ? ` ${number}` : ''}.pdf`, content: Buffer.from(await (data as Blob).arrayBuffer()), contentType: 'application/pdf' }]
+    return [{ filename: `${title}.pdf`, content: Buffer.from(await (data as Blob).arrayBuffer()), contentType: 'application/pdf' }]
   } catch (e) {
     console.error('signed copy could not be attached (the email still goes)', e)
     return []

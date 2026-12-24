@@ -8,7 +8,7 @@ import { noticeOfCancellation } from '@/lib/contracts/terms'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
-import { ensureEnvelope } from '@/lib/signing/envelope'
+import { contractDocumentTitle, ensureEnvelope } from '@/lib/signing/envelope'
 import CustomerSigningForm from './CustomerSigningForm'
 
 export default async function ContractSigningPage({
@@ -134,6 +134,8 @@ export default async function ContractSigningPage({
   void _t; void _h; void _e
 
   const signing = await loadSigningSettings(supabase, contract.org_id)
+  // The agreement's name as this contract carries it (frozen by its envelope once sent).
+  const agreementLabel = await contractDocumentTitle(supabase, 'contract', contract)
   const consent = signing.consentStep && !contract.quote_approval_id ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null
 
   return (
@@ -144,6 +146,7 @@ export default async function ContractSigningPage({
       cancellationNotice={cancellationNotice}
       consent={consent}
       declineEnabled={signing.declineEnabled && !contract.quote_approval_id}
+      agreementLabel={agreementLabel}
     />
   )
 }

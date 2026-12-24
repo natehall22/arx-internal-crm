@@ -47,6 +47,8 @@ export type ProposalPdfContent = {
   listAllLines?: true
   /** `false` when the company's "Show line prices" setting is off (the default): "Project Includes" lists Description / Qty / Unit with no dollar amount per line (a discount line still shows its amount). Absent = prices print (the owner switched them on, and every snapshot saved before this existed, so a rebuilt old PDF still prints them). */
   linePrices?: false
+  /** The company's own name for its agreement (Settings → Quotes & signing), set only when it differs from the default, so roofing snapshots stay unchanged. Absent = "Installation Agreement". */
+  agreementWord?: string
   /** Set with `linePrices: false`: the investment page prints no Subtotal either. A separate key so a snapshot saved before it rebuilds as it was sent. */
   hideSubtotal?: true
 }
@@ -107,7 +109,7 @@ export function showsLinePrices(settings: unknown): boolean {
 }
 
 /** THE reader: profile defaults + the company's edits (`org.settings`) + the company's word for the document. */
-export function resolveProposalContent(org: { settings?: unknown } | null | undefined, profile: { id: IndustryProfileId; terms: { proposal: string; inspection?: string } }): ProposalPdfContent {
+export function resolveProposalContent(org: { settings?: unknown } | null | undefined, profile: { id: IndustryProfileId; terms: { proposal: string; inspection?: string; agreement?: string } }): ProposalPdfContent {
   const d = defaultProposalContent(profile.id)
   const e = readProposalContentEdits(org?.settings)
   return {
@@ -122,6 +124,7 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     findingsTitle: profile.terms.inspection && profile.terms.inspection !== BASE_TERMS.inspection ? `${profile.terms.inspection} notes` : 'Inspection Findings',
     ...(profile.id !== 'roofing' ? { listAllLines: true as const } : {}),
     ...(showsLinePrices(org?.settings) ? {} : { linePrices: false as const, hideSubtotal: true as const }),
+    ...(profile.terms.agreement && profile.terms.agreement !== BASE_TERMS.agreement ? { agreementWord: profile.terms.agreement } : {}),
   }
 }
 
