@@ -2,6 +2,7 @@
  * What owners see: every event the worker handled or is holding — what was sent, when, a link to the QuickBooks record, and
  * (when something needs a person) the reason in plain words. Read-only except Retry / Skip, which only reset or close a row.
  */
+import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
@@ -149,6 +150,6 @@ export async function loadQuickBooksStuckQueue(admin: SupabaseClient, orgId: str
     title: 'Not in QuickBooks yet',
     count: rows.length,
     empty: 'Everything has reached QuickBooks.',
-    items: rows.slice(0, 5).map((r) => ({ id: r.id, title: VERB[r.event_type] ?? 'QuickBooks', detail: r.last_error ?? 'Needs a look', href: '/admin/s/payments#quickbooks', ref: 'QuickBooks', note: 'Open QuickBooks activity' })),
+    items: rows.slice(0, listCap(5)).map((r) => ({ id: r.id, title: VERB[r.event_type] ?? 'QuickBooks', detail: r.last_error ?? 'Needs a look', href: '/admin/s/payments#quickbooks', ref: 'QuickBooks', note: 'Open QuickBooks activity' })),
   }
 }

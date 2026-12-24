@@ -41,11 +41,8 @@ const every = (label: string, token: string, href?: string): RowTarget => ({ kin
 const visits = (c: RowSpotContext) => `/ops/schedule?view=visits${c.day ? `&from=${c.day}` : ''}`
 const job: RowTarget = { kind: 'job' }
 const inline: RowTarget = { kind: 'inline' }
-// A close appointment's outcome is logged on its own form, not on the deal page its row used to open.
-const outcome = one('Log the outcome', 'outcome', (c) => {
-  const deal = c.href.match(/^\/opportunities\/([0-9a-fA-F-]{36})/)?.[1]
-  return deal ? `/appointments/close-feedback?scheduled_appointment_id=${c.id}&opportunity_id=${deal}` : c.href
-})
+// Only an outcome form is ringed (lib/data-health.ts `outcomeSpot`): a row that opens a deal or a lead keeps its plain link.
+const outcome: RowTarget = { kind: 'spot', label: 'Log the outcome', to: (c) => ({ at: /^\/appointments\/(close-)?feedback\?/.test(c.href) ? [fixSpot(`outcome:${c.id}`)] : [] }) }
 
 export const ROW_TARGETS: Record<string, RowTarget> = {
   // Jobs (lib/needs-fix.ts rules)

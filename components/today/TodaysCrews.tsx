@@ -7,7 +7,7 @@ import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-c
 
 const PILL: Record<CrewPill, string> = { on_site: statusClass('in_progress').pill, scheduled: statusClass('scheduled').pill, done: statusClass('done').pill, needs_crew: statusClass('waiting').pill }
 
-const ROW = 'grid min-h-[56px] grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[4.75rem_minmax(0,1fr)_auto]'
+const ROW = 'grid min-h-[56px] grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[4.75rem_minmax(0,1fr)_auto] lg:grid-cols-[4.75rem_minmax(0,1fr)] min-[1400px]:grid-cols-[4.75rem_minmax(0,1fr)_auto]'
 
 /** Today's crew rows (time, place, trade · crew, status pill): ONE list markup for Today's crews and the Operations pulse. */
 export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: number; empty: string }) {
@@ -23,7 +23,7 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
                   <span className="block font-semibold text-ink">{r.where}</span>
                   <span className="block text-ui-sm text-ink">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
                 </span>
-                <span className={cn('col-start-2 inline-flex items-center gap-1 justify-self-start rounded-[8px] border px-2.5 py-0.5 text-ui-sm font-medium sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
+                <span className={cn('col-start-2 inline-flex items-center gap-1 justify-self-start rounded-[8px] border px-2.5 py-0.5 text-ui-sm font-medium sm:col-start-3 lg:col-start-2 min-[1400px]:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
               </>
             )
             return (

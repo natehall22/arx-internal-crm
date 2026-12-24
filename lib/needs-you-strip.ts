@@ -9,6 +9,7 @@
  * person who manages them (lib/equipment.ts `canManageStock`). Not drawn because no source exists yet: jobs waiting on an inspection.
  */
 import type { DataHealthReport } from '@/lib/data-health'
+import { outcomeSpot } from '@/lib/data-health'
 import { aimRow, fixSpot } from '@/lib/needs-target'
 import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
 import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
@@ -79,6 +80,8 @@ export type NeedsYouRow = {
   detail?: string
   rank: NeedsYouRank
   action?: { label: string; href: string }
+  /** A row with no button of its own still opens its record (a reminder's customer, job or lead). */
+  href?: string
   /** A reminder is finished in place. */
   reminder?: { id: string; visit?: NonNullable<NeedsItem['queueItem']>['visit'] }
   /** The owner's one-tap pay plan fix. */
@@ -121,13 +124,15 @@ const JOB_QUEUES: Record<string, FixKey> = {
   'awaiting-payment': 'awaiting_payment',
   'crew-not-done': 'crew_not_done',
 }
+/** An office person who may not fix a job's money still sees it listed (as Today always did), with a plain link. */
+const PLAIN_JOB_PROBLEM: Partial<Record<FixKey, string>> = { awaiting_payment: 'finished, waiting on payment' }
 
 /** Everything else: how its sentence ends and what the button says. Unlisted queues use their title and "Open". */
 const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
   'unsigned-proposals': ['quote waiting for a signature', 'Open quote'],
   'leads-waiting': ['waiting for a call', 'Call'],
-  'no-outcome': ['appointment has no outcome', 'Log outcome'],
-  'outcomes-to-log': ['appointment has no outcome', 'Log outcome'],
+  'no-outcome': ['no outcome logged', 'Log outcome'],
+  'outcomes-to-log': ['no outcome logged', 'Log outcome'],
   'ai-changes': ['needs your approval', 'Review'],
   'unpaid-invoices': ['', 'Open invoice'],
 }
@@ -172,7 +177,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber)
   }
 
-  const needs = queuesToNeeds(input.queues)
+  // A queue drawn under the schedule is not here: not as rows, not in "+ N more", not in the headline.
+  const needs = queuesToNeeds(input.queues.filter((q) => !input.inSchedule?.includes(q.id)))
   const upcoming: NeedsYouRow[] = []
   const fromQueue = (item: NeedsItem, later: boolean) => {
     const q = item.queueItem
@@ -183,6 +189,9 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (!q) return void rows.push({ key, sentence: item.title, detail: item.detail, rank: 1, at: at++ })
     // Only a row that IS a job. A builder-lot summary sits in the jobs queue but opens its development board.
     if (!later && JOB_QUEUES[id] && (id === 'crew-not-done' || q.href === `/ops/jobs/${q.id}`)) {
+      if (!canFix(JOB_QUEUES[id], caps) && PLAIN_JOB_PROBLEM[JOB_QUEUES[id]]) {
+        return void rows.push({ key, sentence: `${names?.get(q.id) || q.title}: ${PLAIN_JOB_PROBLEM[JOB_QUEUES[id]]}`, detail: [names?.get(q.id) ? q.ref : null, q.note].filter(Boolean).join(' · ') || undefined, rank, kind: 'money', at: at++, action: { label: 'Open', href: q.href } })
+      }
       const jobId = id === 'crew-not-done' ? q.href.split('/').pop() ?? '' : q.id
       const issue = JOB_QUEUES[id]
       return addIssue(jobId, issue, rank, id === 'crew-not-done' ? null : q.ref.replace(/^Job\s*/, '') || null, id === 'crew-not-done' ? undefined : q.note || undefined)
@@ -190,21 +199,21 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (id === 'unpaid-invoices') {
       // Not due yet = nothing to do today.
       if (!q.overdue) return
-      if (q.jobId) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
+      if (q.jobId && caps.billing) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
       return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
     }
     if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
     const row = { key, rank, at: at++ }
     const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
     const built: NeedsYouRow & { at: number } = q.reminderId
-      ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit } }
-      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
+      // '/today' is the queue's stand-in for "about no record".
+      ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit }, ...(q.href && q.href !== '/today' ? { href: q.href } : {}) }
+      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${q.open ? 'appointment not closed out' : QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: q.open ? 'Open deal' : QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
     if (later) upcoming.push(built)
     else rows.push(built)
   }
-  const shown = (i: NeedsItem) => !input.inSchedule?.includes(i.source)
-  for (const item of needs.items.filter(shown)) fromQueue(item, false)
-  for (const item of needs.upcoming.filter(shown)) fromQueue(item, true)
+  for (const item of needs.items) fromQueue(item, false)
+  for (const item of needs.upcoming) fromQueue(item, true)
 
   jobs.forEach((job, jobId) => {
     // Data health's narrower materials rule says the same thing louder.
@@ -228,7 +237,12 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 
   for (const a of input.health?.appointments ?? []) {
     const p = a.problems[0]
-    if (p) rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${a.addressText || 'Appointment'}: no outcome logged`, rank: 1, at: at++, action: { label: 'Log outcome', href: p.fixHref } })
+    if (!p) continue
+    // Data health's link names the deal for anything that is not a visit.
+    const spot = outcomeSpot({ id: a.appointmentId, appointment_type: a.appointmentType, opportunity_id: p.fixHref.match(/^\/opportunities\/([^/?#]+)/)?.[1] ?? null })
+    if (!spot) continue
+    const where = a.addressText || 'Appointment'
+    rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${where}: ${spot.log ? 'no outcome logged' : 'appointment not closed out'}`, rank: 1, at: at++, action: { label: spot.log ? 'Log outcome' : 'Open deal', href: a.appointmentType === 'inspection' ? p.fixHref : spot.href } })
   }
   for (const g of input.health?.payPlans ?? []) {
     aims.set(`plan:${g.kind ?? 'no_plan'}:${g.role}`, { spots: g.people.map((p) => fixSpot(`user:${p.id}`)) })
@@ -272,7 +286,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const more = moreForms > 0 ? [...needs.more, { group: 'Forms', count: moreForms }] : needs.more
 
   rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
-  const total = rows.length + more.reduce((n, m) => n + m.count, 0)
+  // The headline counts the rows "See all" opens; "+ N more" lines say what lies beyond them.
+  const total = rows.length
   const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
     // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
     !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }

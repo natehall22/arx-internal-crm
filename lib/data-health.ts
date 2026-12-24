@@ -71,6 +71,8 @@ export type HealthProblemCode =
   | 'appointment_no_outcome'
 
 export type HealthProblem = {
+  /** The one record behind it, when there is one (a crew line). */
+  itemId?: string
   code: HealthProblemCode
   area: HealthArea
   /** Plain English, one line, no jargon. */
@@ -422,6 +424,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       if (t.status !== 'completed' && last && last < input.todayYmd) {
         problems.push({
           code: 'crew_past_due',
+          itemId: t.id,
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew was due ${last} and isn't marked done.`,
           fixLabel: 'Open crews',
@@ -440,6 +443,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       if (missing.length > 0) {
         problems.push({
           code: 'trade_done_no_photos',
+          itemId: t.id,
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew is marked done with ${4 - Math.min(4, missing.length)} of 4 required photos.`,
           fixLabel: 'Add photos',
@@ -498,6 +502,33 @@ export function appointmentOutcomeHref(appt: HealthAppointmentRow): string {
   if (appt.opportunity_id) return `/opportunities/${appt.opportunity_id}`
   if (appt.lead_id) return `/leads/${appt.lead_id}`
   return `/appointments/feedback?id=${encodeURIComponent(appt.id)}`
+}
+
+/**
+ * A close appointment's outcome is written to `close_appointments` (app/api/close-appointments/submit), which leaves the calendar
+ * row `scheduled`. These are the appointments whose outcome is already in: nothing may ask for it again. A failed read throws.
+ */
+export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin.from('close_appointments').select('scheduled_appointment_id').eq('org_id', orgId).in('scheduled_appointment_id', ids.slice(i, i + 200)).not('outcome_submitted_at', 'is', null)
+    if (error) throw error
+    for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string }>) out.add(r.scheduled_appointment_id)
+  }
+  return out
+}
+
+/**
+ * Where Today sends a past appointment. `log` = a form for exactly this appointment's outcome (the visit form, or the close form).
+ * Anything else with a deal opens the deal: a close form can mark a deal won or lost, so an insurance call never lands there.
+ * No deal and no form = null: it is not listed.
+ */
+export function outcomeSpot(appt: { id: string; appointment_type?: string | null; lead_id?: string | null; opportunity_id: string | null }): { log: boolean; href: string } | null {
+  const type = appt.appointment_type || 'inspection'
+  if (type === 'inspection') return { log: true, href: appointmentOutcomeHref({ ...appt, lead_id: appt.lead_id ?? null } as HealthAppointmentRow) }
+  if (!appt.opportunity_id) return null
+  if (type === 'close') return { log: true, href: `/appointments/close-feedback?scheduled_appointment_id=${appt.id}&opportunity_id=${appt.opportunity_id}` }
+  return { log: false, href: `/opportunities/${appt.opportunity_id}` }
 }
 
 const APPOINTMENT_TYPE_LABELS: Record<string, string> = {
@@ -783,7 +814,9 @@ export async function loadDataHealthWithRows(
         .order('scheduled_for', { ascending: false })
         .range(from, to)
     )
+    const logged = await loggedCloseAppointmentIds(admin, orgId, appts.map((a) => a.id))
     appointmentHealth = appts
+      .filter((a) => !logged.has(a.id))
       .map((a) => ({
         kind: 'appointment' as const,
         appointmentId: a.id,

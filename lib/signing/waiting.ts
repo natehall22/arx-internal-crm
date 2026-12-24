@@ -1,3 +1,4 @@
+import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -34,7 +35,7 @@ export async function loadWaitingForSignature(
     // Nothing waiting: Today shows a slim "Forms" link instead (the page is not in the menu), for exactly these people.
     // "Send" is only promised to people who can: the existing send check (contracts:send + the company's customDocuments switch).
     if (waiting.length === 0) return { ...none, mayOpenForms: true, maySend: await maySendForms(admin, profile.org_id, profile) }
-    const shown = waiting.slice(0, WAITING_SHOWN)
+    const shown = waiting.slice(0, listCap(WAITING_SHOWN))
     const ids = Array.from(new Set(shown.map((r) => r.customer_id).filter((v): v is string => !!v)))
     const [zone, customers] = await Promise.all([
       loadOrgTimeZone(admin, profile.org_id),

@@ -24,11 +24,11 @@ export const FIX_ISSUES = {
   materials_to_order: { problem: 'materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   awaiting_payment: { problem: 'finished, waiting on payment', label: 'Collect the payment', action: 'Collect', needs: 'billing' },
   invoice_overdue: { problem: 'invoice is overdue', label: 'This invoice is overdue', action: 'Collect', needs: 'billing' },
-  crew_not_done: { problem: 'crew work not marked done', label: 'Mark it done or move it', action: 'Update crew', needs: 'edit' },
+  crew_not_done: { problem: 'crew not marked done', label: 'Mark it done or move it', action: 'Update crew', needs: 'edit' },
   // Data health (lib/data-health.ts codes)
   materials_not_ordered: { problem: 'crew soon, materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   permit_pending: { problem: 'permit not approved', label: 'Needs permit approval', action: 'Update permit', needs: 'edit' },
-  crew_past_due: { problem: 'crew day passed, not marked done', label: 'Mark the crew done or move it', action: 'Update crew', needs: 'edit' },
+  crew_past_due: { problem: 'crew not marked done', label: 'Mark the crew done or move it', action: 'Update crew', needs: 'edit' },
   trade_done_no_photos: { problem: 'finished crew is missing photos', label: 'Needs final photos', action: 'Add photos', needs: 'edit' },
   crews_done_job_open: { problem: 'crews done, job still open', label: 'Mark the job complete', action: 'Complete job', needs: 'edit' },
   completed_no_costs: { problem: 'done, no costs entered', label: 'Needs its costs', action: 'Add costs', needs: 'edit' },

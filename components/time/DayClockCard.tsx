@@ -136,8 +136,8 @@ export function DayClockCard({
     if (fresh.length) void tap('day_end', { userIds: fresh })
   }
 
-  const picker = (list: ClockPerson[]) => (
-    <div className="flex flex-wrap gap-2">
+  const picker = (list: ClockPerson[], centered = false) => (
+    <div className={`flex flex-wrap gap-2${centered ? ' w-full justify-center' : ''}`}>
       {list.map((p) => {
         const on = selected.includes(p.userId)
         return (
@@ -266,7 +266,7 @@ export function DayClockCard({
       </div>
 
       {/* Today reads Start day, names, finish question: nothing but the card's title above the button, so it is on a phone's first screen. */}
-      {namesUnderStart ? <div className="flex justify-center">{picker(idle)}</div> : null}
+      {namesUnderStart ? picker(idle, true) : null}
       {compactNotices ? <div className="flex flex-col gap-2 empty:hidden sm:mx-auto sm:w-full sm:max-w-[480px]"><ClockNotices clock={clock} compact only="questions" /></div> : null}
 
       {confirmEnd ? (

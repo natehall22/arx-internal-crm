@@ -146,9 +146,11 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       let next: State
       try {
         const res = await window.fetch(ask.url, { cache: 'no-store' })
-        if (!res.ok) return // not theirs, or a failed read: never "fixed"
+        if (res.status >= 500) return void (stopped || setNote('Couldn’t check'))
+        if (!res.ok) return // not theirs: never "fixed"
         next = (await res.json()) as State
       } catch {
+        if (!stopped) setNote('Couldn’t check')
         return
       }
       if (stopped || !Array.isArray(next?.open)) return

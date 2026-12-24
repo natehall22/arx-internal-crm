@@ -93,8 +93,8 @@ export default async function TodayPage() {
   const hello = todayGreeting(new Date(), timeZone, (profile as { full_name?: string | null }).full_name ?? null)
   // Today's schedule: owners and office = crews out today; a rep = their appointments; a setter = the map they work from.
   const appointments = queues.find((q) => q.id === 'today-appointments')
-  // A crew's stops (the dashboard's own My day list; its two count tiles stay on Dashboard).
-  const stops = myDay.filter((c) => c.key === 'my-day')
+  // A crew's day (the dashboard's own My day cards). The one with the clock goes on top; the counts follow the stops.
+  const stops = [...myDay].sort((a, b) => Number(b.key === 'my-day') - Number(a.key === 'my-day'))
   // The schedule keeps its Today / Week view switch for whoever had it (the owner's card list per role); same rows, no extra read.
   const pulse = seesCrews && crews && todayCardKeys(kind === 'owner' ? 'owner' : 'ops', readTodaySettings((await orgRowPromise)?.settings), orgProfile.today.ownerTiles).includes('operations-pulse')
 
@@ -125,7 +125,7 @@ export default async function TodayPage() {
           dashboardHref={home?.items.some((i) => i.href === '/dashboard') ? '/dashboard' : null}
           setup={finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
           // Only for someone on a time-tracked crew (or leading one), and only one clock on the page: My day's card carries it when it has it.
-          clock={myDayHasClock ? <CardGrid cards={stops} /> : orgProfile.features.timeTracking ? <MyDayClock /> : null}
+          clock={myDayHasClock ? <CardGrid cards={stops.filter((c) => c.key === 'my-day')} /> : orgProfile.features.timeTracking ? <MyDayClock /> : null}
           needs={needs}
           progressKey={`${hello.dateLabel}|capitol.today.seen.${profile.id}`}
           actions={ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : undefined}
@@ -137,7 +137,7 @@ export default async function TodayPage() {
           </>}
           schedule={<>
             {schedule}
-            {!myDayHasClock && stops.length > 0 ? <CardGrid cards={stops} /> : null}
+            {(myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops).length > 0 ? <CardGrid cards={myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops} /> : null}
           </>}
           team={team ? <TeamList people={team.people} limit={6} everyoneHref="/team" /> : null}
           teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse })}

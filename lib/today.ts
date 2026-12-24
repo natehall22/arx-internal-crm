@@ -3,7 +3,8 @@
  * capped and every row links straight to where the work is done. One definition per queue — the owner view is the same
  * queues counted org-wide, "exceptions only".
  */
-import { appointmentOutcomeHref } from '@/lib/data-health'
+import { listCap } from '@/lib/list-cap'
+import { loggedCloseAppointmentIds, outcomeSpot } from '@/lib/data-health'
 import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, ORDER_MATERIALS_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -45,6 +46,8 @@ export type QueueItem = { id: string; title: string; detail: string; href: strin
   visit?: { customerId: string; propertyId: string | null; date: string; today: string; text: string }
   /** An invoice row on a job: what the Needs you list needs to link to the spot (lib/needs-you-strip.ts). */
   jobId?: string; overdue?: boolean
+  /** An appointment with no outcome form: the row opens its deal and is not worded "log outcome". */
+  open?: boolean
   /** The record's own day and, when a row stands for several records, their spots (lib/needs-target.ts). */
   day?: string; spots?: string[] }
 export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number }
@@ -68,6 +71,7 @@ export function opensMyDay(args: { ledCrews: number; canJobBoard: boolean; kind:
 }
 
 const LIST_CAP = 8
+const cut = () => listCap(LIST_CAP)
 
 /** A failed query must never look like an empty queue ("All clear"): throw so the page shows an error. */
 function ok<T extends { error: unknown }>(r: T): T {
@@ -79,18 +83,28 @@ const NY = 'America/New_York'
 type ApptRow = { id: string; address_text: string | null; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type?: string | null }
 const apptHref = (a: ApptRow) => (a.opportunity_id ? `/opportunities/${a.opportunity_id}` : a.lead_id ? `/leads/${a.lead_id}` : '/appointments')
 
+/** Past appointments still waiting for an outcome: not one already logged, not one with nowhere to log it. */
+async function awaitingOutcome(admin: SupabaseClient, orgId: string, rows: ApptRow[], count: number): Promise<{ rows: ApptRow[]; count: number }> {
+  const logged = await loggedCloseAppointmentIds(admin, orgId, rows.map((r) => r.id))
+  const keep = rows.filter((r) => !logged.has(r.id) && outcomeSpot(r))
+  return { rows: keep, count: Math.max(keep.length, count - (rows.length - keep.length)) }
+}
+/** Read wide, then drop the logged ones, so the list is still full. */
+const OUTCOME_READ = 200
+
 export function apptQueue(id: string, title: string, rows: ApptRow[], count: number, empty: string, withDay = false): Queue {
   return {
     id,
     title,
     count,
     empty,
-    items: rows.slice(0, LIST_CAP).map((a) => ({
+    items: rows.slice(0, cut()).map((a) => ({
+      // A past appointment: where its outcome is logged, or (no form for it) the deal it belongs to.
+      ...(withDay && outcomeSpot(a)?.log === false ? { open: true } : {}),
       id: a.id,
       title: a.address_text || 'Appointment',
       detail: withDay ? `${formatDateShort(a.scheduled_for)} · ${formatTime(a.scheduled_for)}` : formatTime(a.scheduled_for),
-      // A past appointment's row opens where its outcome is logged (data health's own rule).
-      href: withDay ? appointmentOutcomeHref(a as never) : apptHref(a),
+      href: withDay ? outcomeSpot(a)?.href ?? apptHref(a) : apptHref(a),
       ref: 'Appointment',
       note: withDay ? `${formatDateShort(a.scheduled_for)} · ${formatTime(a.scheduled_for)}` : formatTime(a.scheduled_for),
     })),
@@ -163,7 +177,7 @@ export async function loadUnsignedProposals(
   opts: { createdBy?: string; olderThan?: Date } = {}
 ): Promise<{ rows: ProposalRow[]; count: number }> {
   const open = await listUnsignedProposals(admin, orgId, opts)
-  return { rows: open.slice(0, LIST_CAP), count: open.length }
+  return { rows: open.slice(0, cut()), count: open.length }
 }
 /** `money` = the viewer has reports:financials; without it the proposal total is not shown. */
 /** Quotes whose customer tried to approve while the sale credit was never confirmed (lib/quotes/blocked.ts): first in the list. */
@@ -174,10 +188,11 @@ export function withHeldQuotes(queue: Queue, held: Array<{ proposalId: string; c
     title: h.customerName || 'Quote',
     detail: 'Customer tried to approve — confirm who gets credit, then send the quote again',
     href: `/proposals/${h.proposalId}`,
+    spots: [`quote:${h.proposalId}`],
     ref: h.proposalNumber ? `Proposal #${h.proposalNumber}` : 'Proposal',
     note: 'approval on hold',
   }))
-  return { ...queue, count: queue.count + held.length, items: [...items, ...queue.items].slice(0, LIST_CAP) }
+  return { ...queue, count: queue.count + held.length, items: [...items, ...queue.items].slice(0, cut()) }
 }
 
 export function proposalQueue(rows: ProposalRow[], count: number, money = false): Queue {
@@ -186,7 +201,7 @@ export function proposalQueue(rows: ProposalRow[], count: number, money = false)
     title: 'Proposals waiting for a signature',
     count,
     empty: 'Nothing waiting on a customer.',
-    items: rows.slice(0, LIST_CAP).map((p) => ({
+    items: rows.slice(0, cut()).map((p) => ({
       id: p.id,
       title: p.customer_name || 'Proposal',
       detail: `${p.proposal_number ? `#${p.proposal_number} · ` : ''}${money ? formatMoney(p.total) : ''}`.replace(/ · $/, '') || 'Sent',
@@ -204,7 +219,7 @@ export function jobQueue(id: string, title: string, rows: JobRow[], count: numbe
     title,
     count,
     empty,
-    items: rows.slice(0, LIST_CAP).map((j) => ({
+    items: rows.slice(0, cut()).map((j) => ({
       id: j.id,
       title: `Job ${j.job_number ?? ''}`.trim(),
       detail: [j.address_text, j.scheduled_date ? `install ${j.scheduled_date}` : null].filter(Boolean).join(' · '),
@@ -226,7 +241,7 @@ export async function loadCrewNotDoneQueue(admin: SupabaseClient, orgId: string,
     title: 'Crew work not marked done',
     count: rows.length,
     empty: 'Nothing waiting.',
-    items: rows.slice(0, LIST_CAP).map((r) => ({ id: r.workOrderId, title: r.label, detail: 'Mark it done or move it', href: `/ops/jobs/${r.jobId}`, ref: r.label, note: 'Mark it done or move it' })),
+    items: rows.slice(0, cut()).map((r) => ({ id: r.workOrderId, title: r.label, detail: 'Mark it done or move it', href: `/ops/jobs/${r.jobId}`, ref: r.label, note: 'Mark it done or move it' })),
   }
 }
 
@@ -273,7 +288,7 @@ export async function loadCrewWeekQueue(admin: SupabaseClient, orgId: string, no
     title: 'Crews this week',
     count: live.length,
     empty: 'No crews on the calendar this week.',
-    items: live.slice(0, LIST_CAP).map((r) => {
+    items: live.slice(0, cut()).map((r) => {
       const job = jobById.get(r.job_id as string)!
       const trade = r.trade ? tradeLabel(r.trade, orgTrades) : 'Crew'
       const sub = (r.assigned_sub_id && subById.get(r.assigned_sub_id)) || 'no crew assigned'
@@ -295,14 +310,15 @@ export async function loadCloserQueues(admin: SupabaseClient, orgId: string, use
   const since = new Date(now.getTime() - 30 * 86_400_000).toISOString()
   const apptCols = 'id, address_text, scheduled_for, opportunity_id, lead_id, appointment_type'
   const [todayAppts, pastAppts, unsigned] = await Promise.all([
-    admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').gte('scheduled_for', start.toISOString()).lt('scheduled_for', end.toISOString()).gte('scheduled_for', now.toISOString()).order('scheduled_for').limit(LIST_CAP),
-    admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
+    admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').gte('scheduled_for', start.toISOString()).lt('scheduled_for', end.toISOString()).gte('scheduled_for', now.toISOString()).order('scheduled_for').limit(cut()),
+    admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(OUTCOME_READ),
     loadUnsignedProposals(admin, orgId, { createdBy: userId }),
   ])
   ;[todayAppts, pastAppts].forEach(ok)
+  const past = await awaitingOutcome(admin, orgId, (pastAppts.data ?? []) as ApptRow[], pastAppts.count ?? 0)
   return [
     apptQueue('today-appointments', "Today's appointments", (todayAppts.data ?? []) as ApptRow[], todayAppts.count ?? 0, 'No more appointments today.'),
-    apptQueue('outcomes-to-log', 'Outcomes to log', (pastAppts.data ?? []) as ApptRow[], pastAppts.count ?? 0, 'Every past appointment has an outcome.', true),
+    apptQueue('outcomes-to-log', 'Outcomes to log', past.rows, past.count, 'Every past appointment has an outcome.', true),
     withHeldQuotes(proposalQueue(unsigned.rows, unsigned.count, opts.money), await listBlockedQuotes(admin, orgId, { createdBy: userId })),
   ]
 }
@@ -316,18 +332,18 @@ async function jobsToScheduleQueue(admin: SupabaseClient, orgId: string, run: (l
   const empty = 'Every sold job has an install date.'
   const lots = (await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'projectTools')) ? await (await import('@/lib/lot-jobs-queue')).loadLotJobsToSchedule(admin, orgId) : null
   if (!lots || lots.jobIds.size === 0) {
-    const r = ok(await run(LIST_CAP))
+    const r = ok(await run(cut()))
     return jobQueue('jobs-to-schedule', 'Jobs to schedule', (r.data ?? []) as JobRow[], r.count ?? 0, empty)
   }
   const { lotSummaryText } = await import('@/lib/lot-jobs-queue')
-  const r = ok(await run(Math.min(1000, LIST_CAP + lots.jobIds.size)))
+  const r = ok(await run(Math.min(1000, cut() + lots.jobIds.size)))
   const others = ((r.data ?? []) as JobRow[]).filter((j) => !lots.jobIds.has(j.id))
   const q = jobQueue('jobs-to-schedule', 'Jobs to schedule', others, r.count ?? 0, empty)
-  const summaries = lots.byDevelopment.slice(0, LIST_CAP).map((d) => {
+  const summaries = lots.byDevelopment.slice(0, cut()).map((d) => {
     const text = lotSummaryText(d.name, d.count)
     return { id: `lots-${d.name}`, title: text, detail: '', href: developmentBoardHref(null, d.name), ref: text, note: '' }
   })
-  return { ...q, items: [...summaries, ...q.items].slice(0, LIST_CAP) }
+  return { ...q, items: [...summaries, ...q.items].slice(0, cut()) }
 }
 
 export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: { only?: 'jobs-to-schedule' } = {}): Promise<Queue[]> {
@@ -348,8 +364,8 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
     // Roofing: unchanged (8 rows + the count). Per job: a wider read, narrowed below to the jobs that need materials.
     perJob
       ? admin.from('production_jobs').select(toOrderCols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled').in('status', [...ORDER_MATERIALS_STATUSES]).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(1000)
-      : base().in('status', [...ORDER_MATERIALS_STATUSES]).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
-    base().eq('status', AWAITING_PAYMENT_STATUS).order('sale_date', { ascending: true }).limit(LIST_CAP),
+      : base().in('status', [...ORDER_MATERIALS_STATUSES]).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(cut()),
+    base().eq('status', AWAITING_PAYMENT_STATUS).order('sale_date', { ascending: true }).limit(cut()),
   ])
   ;[toOrderRaw, awaiting].forEach(ok)
   let toOrder: { data: unknown[] | null; count: number | null } = toOrderRaw
@@ -394,7 +410,7 @@ type StormAlertRow = {
  * (`storm_opportunity_alerts`); nothing is re-matched here. One line per deal (its biggest hit), newest storm first.
  * Lost deals drop off; sold deals are listed as "customer" (installed or not). Inside-sales routing is untouched; this only lists.
  */
-export async function loadStormHitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = LIST_CAP): Promise<Queue> {
+export async function loadStormHitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = cut()): Promise<Queue> {
   const since = new Date(now.getTime() - STORM_HIT_DAYS * 86_400_000).toISOString()
   const alerts = ok(
     await admin
@@ -486,10 +502,10 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
   // All seven reads side by side, at most OWNER_LIST_CONCURRENCY at a time (this list runs inside Today's own capped block); a failed
   // read still fails or degrades exactly as before. Results come back in list order whatever answers first.
   const [noOutcome, stale, overdue, unscheduled, texts, leadsWaiting, sisu] = await runTasksCapped([
-    () => admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id, appointment_type', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
+    () => admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id, appointment_type', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(OUTCOME_READ),
     () => loadUnsignedProposals(admin, orgId, { olderThan: weekAgo }),
-    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(LIST_CAP),
-    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
+    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(cut()),
+    () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(cut()),
     () => loadSmsInboxQueue(admin, orgId),
     // Inbound leads nobody has contacted (only for companies that turned the reminder on).
     () => loadLeadsWaitingQueue(admin, orgId, now).catch((e): Queue => {
@@ -503,8 +519,9 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
     }),
   ] as const, OWNER_LIST_CONCURRENCY)
   ;[noOutcome, overdue, unscheduled].forEach(ok)
+  const unlogged = await awaitingOutcome(admin, orgId, (noOutcome.data ?? []) as ApptRow[], noOutcome.count ?? 0)
   const queues = [
-    apptQueue('no-outcome', 'Appointments with no outcome logged', (noOutcome.data ?? []) as ApptRow[], noOutcome.count ?? 0, '', true),
+    apptQueue('no-outcome', 'Appointments with no outcome logged', unlogged.rows, unlogged.count, '', true),
     { ...proposalQueue(stale.rows, stale.count, opts.money), title: 'Proposals waiting over a week, still unsigned' },
     jobQueue('overdue-installs', 'Installs past their date and not started', (overdue.data ?? []) as JobRow[], overdue.count ?? 0, ''),
     jobQueue('unscheduled-jobs', 'Sold jobs with no install date', (unscheduled.data ?? []) as JobRow[], unscheduled.count ?? 0, ''),
@@ -542,14 +559,14 @@ export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): 
   if (cashCount) items.unshift({ id: 'sisu-cash-lines', title: `${cashCount} contest / heat cash line${cashCount === 1 ? '' : 's'} waiting for your approval`, detail: 'Only an owner approves these. A pending one holds the week from being locked.', href: '/admin/bonuses', ref: 'Bonuses', note: '' })
   const requestCount = requests.error ? 0 : requests.count ?? 0
   if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store/manage', ref: 'Prize store', note: '' })
-  return { ...empty, count: cashCount + review.flags.length + review.cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, LIST_CAP) }
+  return { ...empty, count: cashCount + review.flags.length + review.cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, cut()) }
 }
 
 /**
  * Texts nobody has answered (lib/sms/inbound.ts): a number we could not match to one customer, or a "wrong number".
  * Email-safe: masked number only, never the message body. Empty (and quiet) until the texting migration is applied.
  */
-export async function loadSmsInboxQueue(admin: SupabaseClient, orgId: string, cap = LIST_CAP): Promise<Queue> {
+export async function loadSmsInboxQueue(admin: SupabaseClient, orgId: string, cap = cut()): Promise<Queue> {
   const empty = { id: 'texts-waiting', title: 'Texts waiting for you', count: 0, items: [] as QueueItem[], empty: 'No texts waiting.' }
   // Texting is off for this company (or not in its plan): nothing to answer, nothing to show.
   if (!(await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'texting'))) return empty
@@ -577,7 +594,7 @@ export async function loadSmsInboxQueue(admin: SupabaseClient, orgId: string, ca
  * earlier that still have no result.
  * Email-safe like every other queue here — job number and plain facts, no customer name or address.
  */
-export async function loadCheckupsDueQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = LIST_CAP): Promise<Queue> {
+export async function loadCheckupsDueQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = cut()): Promise<Queue> {
   const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: NY }).format(now)
   const rows = (await loadCheckups(admin, orgId, { open: true })).filter(
     (c) => (c.status === 'due' && c.due_on <= todayYmd) || (c.status === 'booked' && !!c.booked_for && c.booked_for <= todayYmd)
@@ -607,7 +624,7 @@ export async function loadCheckupsDueQueue(admin: SupabaseClient, orgId: string,
  * was sent and the carrier has not answered in N days. Email-safe: job number + stage words and day counts, never a name, address or
  * a person's typed step text (`detail` is the screen version and may name the step).
  */
-export async function loadInsuranceClaimsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = LIST_CAP): Promise<Queue> {
+export async function loadInsuranceClaimsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = cut()): Promise<Queue> {
   const { loadClaimQueueRows } = await import('@/lib/insurance-claims/db')
   const { rows, count } = await loadClaimQueueRows(admin, orgId, now, cap)
   return {
@@ -667,14 +684,14 @@ export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: strin
       title: "Today's visits",
       count: todays.filter((v) => v.status === 'scheduled').length,
       empty: 'No visits left today.',
-      items: crewItems.slice(0, LIST_CAP),
+      items: crewItems.slice(0, cut()),
     },
     {
       id: 'skipped-visits',
       title: 'Visits skipped this week',
       count: skipped.length,
       empty: 'No visits skipped.',
-      items: skipped.slice(0, LIST_CAP).map((v) => {
+      items: skipped.slice(0, cut()).map((v) => {
         const why = v.skipReason ? SKIP_REASON_LABELS[v.skipReason as keyof typeof SKIP_REASON_LABELS] ?? v.skipReason : 'skipped'
         const note = `${formatDateShort(v.scheduledDate)} · ${why}`
         return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
@@ -692,7 +709,7 @@ export function visibleVisitQueues(queues: Queue[]): Queue[] {
  * Visits from the last 14 days that are still "scheduled" — the crew never marked them done or skipped. Behind, by the
  * calendar's own count (visits carry no planned time, so "behind" is never guessed from the clock). Cancelled ones are left out.
  */
-export async function loadCarriedOverVisitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = LIST_CAP, scope?: CategoryScope): Promise<Queue> {
+export async function loadCarriedOverVisitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = cut(), scope?: CategoryScope): Promise<Queue> {
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
   const rows = (await loadVisits(admin, orgId, { from: addDaysYmd(today, -14), to: addDaysYmd(today, -1), accessNotes: false, scope })).filter((v) => v.status === 'scheduled')
   return {
@@ -708,7 +725,7 @@ export async function loadCarriedOverVisitsQueue(admin: SupabaseClient, orgId: s
 }
 
 /** Visits in the next 7 days (today included) with no crew and no person on them: nobody is going. */
-export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = LIST_CAP, scope?: CategoryScope): Promise<Queue> {
+export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: string, now = new Date(), cap = cut(), scope?: CategoryScope): Promise<Queue> {
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
   const rows = (await loadVisits(admin, orgId, { from: today, to: addDaysYmd(today, 6), accessNotes: false, scope })).filter((v) => v.status === 'scheduled' && !v.subId && !v.userId)
   return {
@@ -732,7 +749,7 @@ export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: st
  * Email-safe: `ref`/`note` carry no customer name; the on-screen title does. Null-safe before migration 202611110060.
  */
 export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: string, now = new Date(), opts: { money?: boolean; cap?: number; loaded?: Awaited<ReturnType<typeof loadUnpaidInvoices>> } = {}): Promise<Queue> {
-  const cap = opts.cap ?? LIST_CAP
+  const cap = opts.cap ?? cut()
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
   // A caller that already read the unpaid list (the Money page's tiles) passes it in: one read, not two.
   const loaded = opts.loaded !== undefined ? opts.loaded : await loadUnpaidInvoices(admin, orgId)
@@ -767,7 +784,7 @@ export async function loadDoorCollectionsQueue(admin: SupabaseClient, orgId: str
     title: 'Cash and checks to confirm',
     count: rows.length,
     empty: 'Nothing to confirm.',
-    items: rows.slice(0, opts.cap ?? LIST_CAP).map((r) => {
+    items: rows.slice(0, opts.cap ?? cut()).map((r) => {
       const note = [opts.money ? formatCents(r.amountCents) : null, r.method === 'check' ? `check${r.checkNumber ? ` #${r.checkNumber}` : ''}` : 'cash', r.crewName].filter(Boolean).join(' · ')
       return { id: r.id, title: r.customerName, detail: note, href: '/billing?view=door', ref: 'Collected at the door', note }
     }),
@@ -798,7 +815,7 @@ export async function loadAiChangesQueue(admin: SupabaseClient, orgId: string, u
       .eq('status', 'pending')
       .gt('expires_at', now.toISOString())
       .order('created_at', { ascending: false })
-      .limit(LIST_CAP)
+      .limit(cut())
   )
   const rows = (data ?? []) as Array<{ id: string; preview: { title?: string } | null; created_at: string }>
   return {
@@ -855,7 +872,7 @@ export async function loadRemindersQueue(
   const due = picked.filter((r) => r.dueOn <= today)
   const later = picked.filter((r) => r.dueOn > today)
   const upcoming = later.map(asItem)
-  const base = { count: due.length, items: due.slice(0, LIST_CAP).map(asItem), empty: 'Nothing due.', ...(later.length > 0 ? { upcoming } : {}) }
+  const base = { count: due.length, items: due.slice(0, cut()).map(asItem), empty: 'Nothing due.', ...(later.length > 0 ? { upcoming } : {}) }
   return scope === 'mine' ? { id: 'my-reminders', title: 'My reminders', ...base } : { id: 'all-reminders', title: 'Everyone’s reminders', ...base }
 }
 

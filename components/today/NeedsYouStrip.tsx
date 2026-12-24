@@ -87,7 +87,7 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
   const cut = row.sentence.indexOf(': ')
   const [name, problem] = cut > 0 ? [row.sentence.slice(0, cut), row.sentence.slice(cut + 2)] : [row.sentence, '']
   const words = problem
-    ? <><span className="max-sm:block max-sm:truncate">{name}</span><span className="max-sm:hidden">: </span><span className="max-sm:block max-sm:text-ui-sm max-sm:font-normal">{problem}</span></>
+    ? <><span className="max-sm:block max-sm:truncate">{name}</span><span className="max-sm:hidden">: </span><span className="max-sm:block max-sm:text-ui-sm max-sm:font-normal max-sm:first-letter:uppercase">{problem}</span></>
     : name
   return (
     <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key}>
@@ -96,6 +96,8 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
         {/* The whole row opens the spot; the button says what you will do there. */}
         {row.action
           ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{words}</Link>
+          : row.href
+          ? <Link href={row.href} className="break-words text-ui-base font-semibold text-ink underline-offset-4 after:absolute after:inset-0 hover:underline">{words}</Link>
           : <span className="break-words text-ui-base font-semibold text-ink">{words}</span>}
         {row.detail || row.tag ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink max-sm:flex-nowrap">
@@ -122,6 +124,27 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
     </li>
   )
 }
+
+/** An empty list that must not say "all caught up": what is coming up and the links under the list stay. */
+function Quiet({ title, body, upcoming, footer }: { title?: string; body?: string; upcoming: NeedsYouRow[]; footer?: React.ReactNode }) {
+  return (
+    <section aria-label="Needs you">
+      <Card className="p-4 sm:p-5 [&:not(:has(a,h2,summary))]:hidden">
+        {title ? <h2 className="text-ui-lg font-semibold text-ink">{title}</h2> : null}
+        {body ? <p className="text-ui-base text-ink">{body}</p> : null}
+        {upcoming.length ? <Upcoming rows={upcoming} /> : null}
+        <div className="flex flex-wrap items-center gap-x-6">{footer}</div>
+      </Card>
+    </section>
+  )
+}
+
+const Upcoming = ({ rows }: { rows: NeedsYouRow[] }) => (
+  <details>
+    <summary className="min-h-tap cursor-pointer py-2 text-ui-sm font-semibold text-ink">Upcoming ({rows.length})</summary>
+    <ul className="divide-y divide-surface-line">{rows.map((r) => <Row key={r.key} row={r} />)}</ul>
+  </details>
+)
 
 /** What a quiet day shows besides "all caught up": only things the page already has. */
 export type QuietDay = { /** Crew bookings already marked done today. */ done?: number; /** The next thing worth doing. */ next?: { label: string; href: string } | null }
@@ -167,7 +190,13 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
   const [kind, setKind] = useState<NeedsYouKind | 'all'>('all')
   const cleared = useCleared(list, progressKey)
   const { rows, upcoming, more, total, hiddenOldAppointments } = list
-  if (total === 0 && hiddenOldAppointments === 0) return quiet ? <AllCaughtUp quiet={quiet} cleared={cleared} upcoming={upcoming} footer={footer} /> : null
+  if (total === 0 && hiddenOldAppointments === 0) {
+    // Something could not be read: nothing listed is not the same as nothing to do.
+    if (list.partial) return <Quiet title="Couldn’t check everything" body="Reload to try again." upcoming={upcoming} footer={footer} />
+    // A new company still setting up hears no "all caught up", but keeps what it can do from here.
+    if (!quiet) return upcoming.length || footer ? <Quiet upcoming={upcoming} footer={footer} /> : null
+    return <AllCaughtUp quiet={quiet} cleared={cleared} upcoming={upcoming} footer={footer} />
+  }
   const progress = cleared > 0 ? (
     <div className="pt-1">
       <p className="text-ui-sm font-medium text-ink">{cleared} of {cleared + total} done today</p>
@@ -206,12 +235,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
         ) : null}
           {footer}
         </div>
-        {upcoming.length > 0 ? (
-          <details>
-            <summary className="min-h-tap cursor-pointer py-2 text-ui-sm font-semibold text-ink">Upcoming ({upcoming.length})</summary>
-            <ul className="divide-y divide-surface-line">{upcoming.map((r) => <Row key={r.key} row={r} />)}</ul>
-          </details>
-        ) : null}
+        {upcoming.length > 0 ? <Upcoming rows={upcoming} /> : null}
       </Card>
     </section>
   )

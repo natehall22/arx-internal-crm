@@ -76,7 +76,8 @@ describe('links', () => {
     const r = list([q('jobs-to-schedule', 'j1'), q('unpaid-invoices', 'i2', { jobId: 'j2', overdue: true }), q('orders-to-send', 'j1')])
     expect(r.rows.map((x) => x.key)).toEqual(['job:j2', 'job:j1'])
     expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs an install date', detail: 'Job 1 · +1 more' })
-    expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows).toEqual([])
+    // Nothing to fix for them; the job waiting on payment stays a plain row that opens the job, as it did before.
+    expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows.map((x) => [x.key, x.action?.href])).toEqual([['awaiting-payment:j1', '/ops/jobs/j1']])
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
   })
   it('every issue has a highlight target on the job page', () => {
@@ -139,6 +140,6 @@ describe('Today’s schedule and the list never say the same thing twice', () =>
     const l = list({ waiting: [{ id: 'n1', priority: 'needs_reply', title: 'Dana', body: 'Call me', link_url: '/c/1' }], signatures: { total: 3, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] } })
     expect(l.rows.map((r) => [r.sentence, r.action?.label, r.waitingId])).toEqual([['Dana: Call me', 'Reply', 'n1'], ['Pat Lee: Photo release not signed', 'Open', undefined]])
     expect(l.more).toEqual([{ group: 'Forms', count: 2 }])
-    expect(l.total).toBe(4)
+    expect(l.total).toBe(2) // the headline counts rows; "+ 2 more in Forms" says what lies beyond them
   })
 })

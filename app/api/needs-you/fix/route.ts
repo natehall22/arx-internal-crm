@@ -9,12 +9,15 @@ import { requireAuthApi } from '@/lib/auth'
 import { resolveTodayViewer } from '@/lib/needs-doing'
 import { loadJobFixState } from '@/lib/needs-fix-server'
 import { spotsOfHref } from '@/lib/needs-target'
+import { watchReads } from '@/lib/read-watch'
 import { loadTodayNeeds } from '@/lib/today-needs-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const unchecked = () => NextResponse.json({ error: 'Could not check' }, { status: 503 })
 
 export async function GET(req: NextRequest) {
   let ctx
@@ -31,25 +34,29 @@ export async function GET(req: NextRequest) {
     try {
       const admin = createServiceClient()
       const viewer = await resolveTodayViewer(admin, ctx.authUser.id, ctx.profile as never)
-      const { needs } = await loadTodayNeeds(admin, ctx.authUser.id, ctx.profile as never, viewer)
+      const { needs } = await loadTodayNeeds(admin, ctx.authUser.id, ctx.profile as never, viewer, {}, row)
       const listed = [...needs.rows, ...needs.upcoming].find((r) => r.key === row)
-      // A list that could not be read is never "fixed".
-      if (!listed && needs.partial) return NextResponse.json({ error: 'Could not check' }, { status: 500 })
-      const open = listed?.action ? spotsOfHref(listed.action.href) : []
-      return NextResponse.json({ open: asked.filter((t) => open.includes(t)), checked: asked })
+      const href = listed?.action?.href ?? listed?.href
+      const spots = href ? spotsOfHref(href) : []
+      const open = asked.filter((t) => spots.includes(t))
+      // Anything missing while a read failed is "couldn't check", never "fixed".
+      if (needs.partial && open.length < asked.length) return unchecked()
+      return NextResponse.json({ open, checked: asked })
     } catch (e) {
       console.error('GET /api/needs-you/fix row', e)
-      return NextResponse.json({ error: 'Could not check' }, { status: 500 })
+      return unchecked()
     }
   }
   const job = req.nextUrl.searchParams.get('job') ?? ''
   if (!UUID.test(job)) return NextResponse.json({ error: 'Which job?' }, { status: 400 })
   try {
-    const state = await loadJobFixState(createServiceClient(), ctx.authUser.id, ctx.profile as never, job)
+    const watch = watchReads(createServiceClient())
+    const state = await loadJobFixState(watch.client, ctx.authUser.id, ctx.profile as never, job)
+    if (watch.failed() && (!state || state.open.length < state.checked.length)) return unchecked()
     if (!state) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     return NextResponse.json(state)
   } catch (e) {
     console.error('GET /api/needs-you/fix', e)
-    return NextResponse.json({ error: 'Could not check' }, { status: 500 })
+    return unchecked()
   }
 }

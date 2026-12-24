@@ -73,11 +73,10 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
   const items: JobFixState['items'] = {}
   if (lateInvoices.length) items.invoice_overdue = lateInvoices
   if (notDone.length) items.crew_not_done = notDone
-  if (open.has('crew_past_due')) {
-    // The crew lines behind data health's rule: a day that has passed and not marked done.
-    const { data: crews } = await orgDb(admin, orgId).from('work_orders').select('id, scheduled_date, status, trade').eq('job_id', jobId).not('trade', 'is', null).not('status', 'in', '(completed,cancelled)').lt('scheduled_date', today)
-    const ids = ((crews ?? []) as unknown as Array<{ id: string }>).map((c) => c.id)
-    if (ids.length) items.crew_past_due = ids
+  // The exact crew lines behind data health's two crew rules.
+  for (const k of ['crew_past_due', 'trade_done_no_photos'] as const) {
+    const ids = (shaped?.jobs.find((j) => j.jobId === jobId)?.problems ?? []).flatMap((p) => (p.code === k && p.itemId ? [p.itemId] : []))
+    if (ids.length) items[k] = ids
   }
   return { open: checked.filter((k) => open.has(k)), checked, items }
 }
