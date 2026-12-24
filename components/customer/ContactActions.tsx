@@ -1,5 +1,7 @@
 'use client'
 
+import { buttonVariants } from '@/components/ui/button'
+import { Mail, MessageSquare, Phone, type LucideIcon } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 
@@ -20,6 +22,9 @@ import { ACTION_COLORS, type ActionColor } from '@/lib/action-colors'
 /** One size for every action button: 44px tall, the kit radius, the kit type. */
 const BTN = 'inline-flex min-h-tap min-w-tap items-center justify-center gap-1.5 rounded-ui px-3 text-ui-sm font-semibold'
 
+/** `quiet`: neutral icon buttons (the word stays for screen readers). */
+const QUIET = `${buttonVariants({ variant: 'secondary', size: 'icon' })} select-none`
+
 const LONG_PRESS_MS = 550
 /** Long enough for the phone/SMS app to take over first, so the question is waiting when they come back. */
 const ASK_AFTER_MS = 700
@@ -30,7 +35,7 @@ export type LoggedContact = { kind: ContactKind; outcome: ContactOutcome; activi
 const DIALOG_BLOCKS = new Set(['no_consent', 'opted_out', 'customer_off', 'bad_number'])
 
 /** A 44px button: tap runs the action, press-and-hold copies the value. */
-function ActionLink({ href, label, value, icon, color, onTap }: { href: string; label: string; value: string; icon: string; color: ActionColor; onTap: () => void }) {
+function ActionLink({ href, label, value, Icon, quiet, color, onTap }: { href: string; label: string; value: string; Icon: LucideIcon; quiet: boolean; color: ActionColor; onTap: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const [copied, setCopied] = useState(false)
@@ -64,10 +69,10 @@ function ActionLink({ href, label, value, icon, color, onTap }: { href: string; 
         if (held.current) e.preventDefault()
         else onTap()
       }}
-      className={`${BTN} select-none ${ACTION_COLORS[color]}`}
+      className={quiet ? `${QUIET} select-none` : `${BTN} select-none ${ACTION_COLORS[color]}`}
     >
-      <span aria-hidden>{icon}</span>
-      <span className="sr-only sm:not-sr-only">{copied ? 'Copied' : label}</span>
+      <Icon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+      <span className={quiet ? 'sr-only' : 'sr-only sm:not-sr-only'}>{copied ? 'Copied' : label}</span>
     </a>
   )
 }
@@ -80,6 +85,7 @@ type ContactActionsProps = {
   onLogged?: (c: LoggedContact) => void
   /** false = no "+ Log contact" button here; the caller opens the same sheet from its own menu through the ref (Customer File header). */
   showLog?: boolean
+  quiet?: boolean
 }
 
 /**
@@ -97,6 +103,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   surface = 'other',
   onLogged,
   showLog = true,
+  quiet = false,
 }, ref) {
   const router = useRouter()
   // Texting (switch `texting`): "Text" opens the in-app box that sends from the company number and logs itself. Off, or the
@@ -153,20 +160,20 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {tel && phone && <ActionLink href={tel} label="Call" value={phone} icon="📞" color="call" onTap={() => ask('call')} />}
+        {tel && phone && <ActionLink href={tel} label="Call" value={phone} Icon={Phone} quiet={quiet} color="call" onTap={() => ask('call')} />}
         {sms && phone && inAppText && dealId && (
           <button
             type="button"
             onClick={() => setTextOpen(true)}
             aria-label={`Text: ${phone}`}
-            className={`${BTN} select-none ${ACTION_COLORS.text}`}
+            className={quiet ? `${QUIET} select-none` : `${BTN} select-none ${ACTION_COLORS.text}`}
           >
-            <span aria-hidden>💬</span>
-            <span className="sr-only sm:not-sr-only">Text</span>
+            <MessageSquare aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+            <span className={quiet ? 'sr-only' : 'sr-only sm:not-sr-only'}>Text</span>
           </button>
         )}
-        {sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon="💬" color="text" onTap={() => ask('text')} />}
-        {email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon="✉️" color="email" onTap={() => ask('email')} />}
+        {sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} Icon={MessageSquare} quiet={quiet} color="text" onTap={() => ask('text')} />}
+        {email && <ActionLink href={`mailto:${email}`} label="Email" value={email} Icon={Mail} quiet={quiet} color="email" onTap={() => ask('email')} />}
         {showLog && dealId && (
           <button
             type="button"
