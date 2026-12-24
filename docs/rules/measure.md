@@ -38,6 +38,15 @@ Switch `areaMeasure` (`ORG_FEATURE_DEFS`, **default OFF**; lawn_landscape profil
 
 - **Not built:** adding / removing a point on a finished shape (drag only), per-lawn cut-out overlap, a Measure yard entry in the main menu (it opens from the customer or lead).
 
+## Measure gutters — runs, corners, downspouts (2026-12-24)
+- Screen `/tools/gutter-measure` behind the company switch `gutterMeasure` (off by default for everyone). It uses the Measure yard map engine (`components/area-measure/map-engine.ts`), table (`area_measurements`) and access rules (`resolveAreaMeasureTarget`). No roof measuring code, and it never starts from roof eaves.
+- A gutter row is one with `totals->gutter`; its yard columns stay 0. Every reader picks a kind inside the query (`loadAreaMeasurements(..., kind)`, default yard), so a gutter save never replaces the latest yard measurement or the other way round.
+- The server measures each run from its points (whole feet; total = sum of rounded runs; no waste). A typed run is marked typed. Corner = bend of 45 degrees or more; a corrected count is kept beside the counted one. Downspouts start at feet / spacing rounded up (company setting, default 35); a changed number stays.
+- Company settings `orgs.settings.gutterMeasure` (price book item, spacing), owners only. Corners and downspouts are included in the per-foot price: they are never charges.
+- Put on quote: only THIS deal's rows, or its lead's rows with no deal id. Always asks "Gutters only" or "With the roof". One line with the company's by-the-foot item (updated, never doubled), drafts only. No item chosen = say so, never a $0 line.
+- Crew view (`lib/gutter-crew.ts`): only when gutters were sold (the gutter item on the accepted quote, or a signed change order that says gutter). No money; warns when sold feet differ from measured feet.
+- This screen is the source of gutter feet for quotes (KR-141).
+
 ## In-house roof measure from USGS lidar (2026-09-26)
 
 Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover reports.** "Load roof"

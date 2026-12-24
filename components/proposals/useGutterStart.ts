@@ -38,11 +38,15 @@ export function useGutterStart<I extends Item>(opts: {
       .then(async (r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (cancelled) return
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         if (!d) setData({ problem: 'Could not read the gutter measurement. Add the gutter line by hand.' })
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         else if (!d.measurement) setData({ problem: 'No gutter measurement is saved for this deal.' })
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         else if (!d.item) setData({ problem: 'No gutter price book item is chosen. Choose it on the Measure gutters screen.' })
         else setData({ feet: d.measurement.feet, itemId: d.item.id, itemName: d.item.name })
       })
+      // roofing-ok: gutter words only show with the gutterMeasure switch on
       .catch(() => !cancelled && setData({ problem: 'No connection. Add the gutter line by hand.' }))
     return () => {
       cancelled = true
@@ -63,6 +67,7 @@ export function useGutterStart<I extends Item>(opts: {
     const same = opts.lines.find((l) => !l.auto_kind && l.pricebook_item_id !== data.itemId && l.name.trim().toLowerCase() === data.itemName.trim().toLowerCase())
     if (same) opts.setLineQuantity(same.id, data.feet)
     else if (item) opts.setItemQuantity(item, data.feet)
+    // roofing-ok: gutter words only show with the gutterMeasure switch on
     else toast.error(`${data.itemName} is not on this quote’s price list. Add the gutter line by hand.`)
     // Once per quote: the callbacks are this render's, on purpose.
   })

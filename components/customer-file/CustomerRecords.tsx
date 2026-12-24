@@ -58,6 +58,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       {/* A deal page shows its own gutter line (RecordGutters). */}
       {extras.gutters && !opportunityId && !builder ? (
         <section className="flex flex-col gap-4 rounded-ui border border-surface-line bg-surface p-4" data-testid="gutter-card">
+          {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
           <h2 className="text-lg font-bold text-ink">Gutters</h2>
           {extras.gutters.entries.map((e) => (
             <GutterSummary

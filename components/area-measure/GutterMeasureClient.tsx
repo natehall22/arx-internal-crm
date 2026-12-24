@@ -103,6 +103,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     initialPoints: runs.flatMap((r) => r.points),
     mapsApiKey: props.mapsApiKey,
     onTap: (p) => {
+      // roofing-ok: gutter words only show with the gutterMeasure switch on
       if (!draftRef.current) return setHint('Press “Add a run” first, then tap along the gutter.')
       addPoint(p)
     },
@@ -281,7 +282,9 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           draft?: { withOther: string | null; gutterOnly: string | null }
         }
         if (!res.ok || !data.draft) return setMsg({ ok: false, text: data.error || 'Could not open the quote. Try again.' })
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         if (!data.measurement) return setMsg({ ok: false, text: 'No gutter measurement is saved for this deal yet.' })
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         if (!data.item) return setMsg({ ok: false, chooseItem: true, text: canEditSettings ? 'No gutter price book item is chosen yet.' : 'No gutter price book item is chosen yet. Ask an owner to choose it.' })
         setMsg(null)
         setSheetOpen(false)
@@ -316,6 +319,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
 
   const status = draft
     ? draft.length === 0
+      // roofing-ok: gutter words only show with the gutterMeasure switch on
       ? 'Put the target on one end of the gutter and press “Add point”, or tap the map.'
       : draft.length === 1
         ? 'Now the next end or corner.'
@@ -323,6 +327,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     : selected
       ? 'Drag the round points to fix this run.'
       : runs.length === 0
+        // roofing-ok: gutter words only show with the gutterMeasure switch on
         ? 'Press “Add a run” and mark each side that gets gutters.'
         : 'Add the next run, or tap one to fix it.'
 
@@ -336,6 +341,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           onClick={(e) => {
             if (!unsaved) return
             e.preventDefault()
+            // roofing-ok: gutter words only show with the gutterMeasure switch on
             void confirmDialog({ title: 'Leave without saving these gutters?', confirmLabel: 'Leave', cancelLabel: 'Keep measuring' }).then((leave) => {
               if (leave) router.push(backHref)
             })
@@ -345,6 +351,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           Back
         </Link>
         <div className="min-w-0 max-lg:sr-only">
+          {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
           <h1 className="text-ui-base font-semibold text-ink">Measure gutters</h1>
           {props.forLabel ? <p className="truncate text-ui-sm text-ink">For {props.forLabel}</p> : null}
         </div>
@@ -378,6 +385,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           ) : null}
         </div>
 
+        {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
         <aside aria-label="Gutter tools" className="relative flex shrink-0 flex-col border-t border-surface-line bg-surface lg:min-h-0 lg:w-[23rem] lg:border-l lg:border-t-0">
           <div className="flex shrink-0 flex-col gap-2 p-2 lg:p-3">
             <p className="text-ui-sm font-semibold text-ink lg:text-ui-base" role="status" data-testid="gutter-status">
@@ -388,8 +396,10 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
                 <p className="text-ui-base font-semibold text-ink">
                   {choice.feet} ft of {choice.itemName}. What is this quote for?
                 </p>
+                {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
                 <Button onClick={() => openQuote('only')}>Gutters only</Button>
                 <Button variant="secondary" onClick={() => openQuote('roof')}>
+                  {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
                   {roofWords ? 'With the roof' : 'With other work'}
                 </Button>
                 <button type="button" className="min-h-tap text-ui-base font-semibold text-brand-800 underline" onClick={() => setChoice(null)}>
@@ -456,6 +466,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
             data-testid="gutter-details"
             className={`${sheetOpen ? '' : 'max-lg:hidden'} flex flex-col gap-3 overflow-y-auto border-t border-surface-line bg-surface p-3 max-lg:absolute max-lg:inset-x-0 max-lg:bottom-full max-lg:max-h-[55dvh] max-lg:shadow-lg lg:min-h-0 lg:flex-1`}
           >
+            {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
             {props.forLabel ? <p className="break-words text-ui-base font-semibold text-ink lg:hidden">Gutters for {props.forLabel}</p> : null}
             {runs.length === 0 ? <p className="text-ui-base text-ink">No runs yet.</p> : null}
             {runs.map((r, i) => (
@@ -531,6 +542,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
               {canEditSettings ? (
                 <>
                   <label className="flex flex-col gap-1">
+                    {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
                     <span className="text-ui-sm font-semibold text-ink">Gutter price book item (priced by the foot)</span>
                     <select className="min-h-tap w-full rounded-ui border border-surface-line bg-white px-2 text-base text-ink" value={chosenItem ? chosenItem.id : ''} onChange={(e) => void saveSettings({ priceItemId: e.target.value || null })}>
                       <option value="">None chosen</option>
@@ -591,6 +603,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
             ) : !canSave && cannotSaveReason ? (
               <p className="text-ui-sm text-ink">{cannotSaveReason}</p>
             ) : !refs.opportunityId && runs.length > 0 ? (
+              // roofing-ok: gutter words only show with the gutterMeasure switch on
               <p className="text-ui-sm text-ink">To put this on a quote, open Measure gutters from the deal.</p>
             ) : null}
             <div className="flex gap-1.5">

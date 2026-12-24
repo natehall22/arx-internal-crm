@@ -15,6 +15,7 @@ export default function GutterSummary({ latest, href, canMeasure, label }: { lat
         </p>
       ) : null}
       <Link href={href} className="inline-flex min-h-tap items-center justify-center rounded-ui border border-surface-line bg-surface px-4 text-ui-base font-semibold text-ink">
+        {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
         {canMeasure ? 'Measure gutters' : 'View gutters'}
       </Link>
     </div>

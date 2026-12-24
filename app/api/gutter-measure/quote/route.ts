@@ -36,6 +36,7 @@ export async function GET(request: Request) {
   const list = (drafts.data ?? []) as Array<{ id: string; measured_squares: unknown; sold_squares: unknown }>
   const squareLines = new Set<string>()
   if (list.length > 0) {
+    // org-scope-ok: only the ids of this company's drafts, loaded company-scoped just above
     const { data, error } = await ctx.admin.from('proposal_line_items').select('proposal_id, unit').in('proposal_id', list.map((p) => p.id))
     if (error) return NextResponse.json({ error: 'Could not read the quotes. Try again.' }, { status: 500 })
     for (const l of (data ?? []) as Array<{ proposal_id: string; unit: string | null }>) if (isPerSquareUnit(l.unit ?? '')) squareLines.add(l.proposal_id)

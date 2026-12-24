@@ -1091,7 +1091,7 @@ function ProposalBuilder() {
     mode: searchParams.get('gutters'), opportunityId: effectiveOpportunityId, loading, status: initialProposalStatus,
     items: itemsById, lines: lineItems, setItemQuantity, setLineQuantity: (id, qty) => updateLineItem(id, 'quantity', qty),
     onStart: (mode) => {
-      if (mode === 'only' && !editingProposalId) setForm((prev) => ({ ...prev, title: 'Gutters' }))
+      if (mode === 'only' && !editingProposalId) setForm((prev) => ({ ...prev, title: 'Gutters' })) // roofing-ok: gutter words only show with the gutterMeasure switch on
       // Straight to the items; a new quote with a customer detail missing, or one with the roof, starts at the top as usual.
       if (editingProposalId || (mode === 'only' && form.customer_name?.trim() && form.customer_phone?.trim() && form.customer_address?.trim() && (!squaresOn || form.customer_email?.trim()))) setStep(5)
     },

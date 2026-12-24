@@ -87,7 +87,7 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('insuranceClaims' in set || remove.includes('insuranceClaims'))) return { error: 'insuranceClaims is saved at path [insuranceClaims]' } // roofing-ok: insurance-gated
   // Measure yard materials settings (mulch depth, pine straw coverage) are only ever written at path ['areaMeasure'] (owners, /api/area-measure/settings).
   if (path.length === 0 && ('areaMeasure' in set || remove.includes('areaMeasure'))) return { error: 'areaMeasure is saved at path [areaMeasure]' }
-  // The gutter price book item and downspout spacing are only ever written at path ['gutterMeasure'] (owners, /api/gutter-measure/settings).
+  // The gutter price book item and downspout spacing are only ever written at path ['gutterMeasure'] (owners, /api/gutter-measure/settings). roofing-ok: a setting name, not screen text
   if (path.length === 0 && ('gutterMeasure' in set || remove.includes('gutterMeasure'))) return { error: 'gutterMeasure is saved at path [gutterMeasure]' }
   // Job checklist templates (one key per trade) are only ever written at path ['jobChecklists'] (owners and admins, /api/admin/job-checklists).
   if (path.length === 0 && ('jobChecklists' in set || remove.includes('jobChecklists'))) return { error: 'jobChecklists is saved per trade at path [jobChecklists]' }

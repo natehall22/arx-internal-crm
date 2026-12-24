@@ -25,6 +25,7 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
   const box = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad * 2, Math.max(...ys) - Math.min(...ys) + pad * 2]
   const u = size / 100
   return (
+    // roofing-ok: gutter words only show with the gutterMeasure switch on
     <svg viewBox={box.join(' ')} className="max-h-72 w-full rounded-ui border border-surface-line bg-white" role="img" aria-label="Drawing of the gutter runs, north up" data-testid="crew-gutter-drawing">
       {lines.map((l) => {
         // The number sits halfway along the run's longest side.
@@ -86,6 +87,7 @@ export default function CrewGutterBlock({ gutters, mapsApiKey }: { gutters: Crew
   const differs = soldFeet !== null && Math.abs(soldFeet - totals.feet) >= 1
   const hasDrawn = runs.some((r) => !r.typed)
   return (
+    // roofing-ok: gutter words only show with the gutterMeasure switch on
     <section aria-label="Gutters" className="crew-panel flex flex-col gap-2 rounded-ui border border-surface-line bg-white p-3 text-[#2c2c2a]" data-testid="crew-gutters">
       <h3 className="text-lg font-bold">Gutters: {gutterSummary(totals)}</h3>
       {differs ? (
