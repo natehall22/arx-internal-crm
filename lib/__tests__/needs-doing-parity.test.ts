@@ -65,14 +65,14 @@ describe('Today queues per kind (roofing / ARX)', () => {
     const r = await run('ops')
     expect(r.queues.map((x) => x.id)).toEqual(['unpaid-invoices', 'leads-waiting', 'ops-a'])
   })
-  it('service-plan company: ops and owner get the visit lists (empty ones dropped); only ops get the texts, without the owner-only link', async () => {
+  it('service-plan company: ops and owner get the visit lists (empty ones dropped); nobody but the owner’s super admin is handed the texts (their page is owner-only)', async () => {
     const withPlans = { features: { ...features, servicePlans: true }, today: {}, terms: {} } as never
     const go = (kind: 'owner' | 'ops' | 'closer') => loadTodayQueues({} as never, profile, { kind, perms: { fullAccess: false, permissionNames: new Set<string>() } as never, orgProfile: withPlans })
     ;(global as { __texts?: number }).__texts = 1
     const ops = await go('ops')
-    expect(ops.queues.map((x) => x.id)).toEqual(expect.arrayContaining(['todays-visits', 'carried-over-visits', 'texts-waiting', 'leads-waiting']))
+    expect(ops.queues.map((x) => x.id)).toEqual(expect.arrayContaining(['todays-visits', 'carried-over-visits', 'leads-waiting']))
     expect(ops.queues.map((x) => x.id)).not.toContain('unassigned-visits')
-    expect(ops.queues.find((x) => x.id === 'texts-waiting')?.items[0].href).toBe('')
+    expect(ops.queues.map((x) => x.id)).not.toContain('texts-waiting')
     const owner = await go('owner')
     expect(owner.queues.map((x) => x.id)).toEqual(expect.arrayContaining(['carried-over-visits']))
     expect(owner.queues.map((x) => x.id)).not.toContain('texts-waiting') // owners get texts inside the owner list

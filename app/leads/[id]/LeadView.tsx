@@ -890,7 +890,7 @@ export default async function LeadView({
           <CategoryField url={`/api/leads/${params.id}/category`} value={(lead as { category?: string | null }).category ?? null} />
         </div>
 
-        <div className="bg-white shadow rounded-lg p-6 mb-6">
+        <div className="bg-white shadow rounded-lg p-6 mb-6" data-fix={`lead:${lead.id}`}>
           <h2 className="text-xl font-bold text-gray-900 mb-4">Lead Workflow</h2>
           <form
             action={updateLead}

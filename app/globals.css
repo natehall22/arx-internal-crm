@@ -428,6 +428,7 @@ select.bg-slate-950:-webkit-autofill {
   :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-track { background: var(--theme-track-from); }
   :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-target { background: var(--theme-heading); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] aside[aria-label="Main"] .border-gray-700 { border-color: var(--theme-edge); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] header.look-topbar .look-nav-brand { color: var(--theme-top-text); }
@@ -500,22 +501,19 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 
 .home-card-link:hover { filter: brightness(0.97); }
 .home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
-[data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
+[data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0; margin: 0; }
 /* A plain page title (no banner) where a screen asks for it, e.g. the prize store: the content leads, not the header. */
 [data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
-/* A logo saved on a white box sits flat on the pale band; dark mode gives it a white plate so dark ink still reads. */
-.home-logo { mix-blend-mode: multiply; }
 /* The soft look's home cards are the same card as everywhere else in it. */
 :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body .home-card:not(.home-band) { border-radius: 19px; background: var(--soft-sheen), var(--theme-card); box-shadow: var(--soft-shadow); }
-html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff; border-radius: 8px; padding: 4px; }
-/* Phone: a shorter Today band, Quick create beside the summary line. */
+/* Today on a phone, once the day clock has drawn: the date line sits under the clock, not above it. */
+.today-date-after { display: none; }
+.quiet-waiting { display: none; }
+.today-top:has([data-day-not-started]) .quiet-done { display: none; }
+.today-top:has([data-day-not-started]) .quiet-waiting { display: inline; }
 @media (max-width: 639px) {
-  .home-band .home-band-header, [data-look="themed"] .home-band .look-header.home-band-header { padding-bottom: 0.75rem; }
-  .home-band .home-band-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; row-gap: 0; align-items: center; }
-  .home-band-compact > div:first-child { display: contents; }
-  .home-band-compact > div:first-child > * { grid-column: 1 / -1; }
-  .home-band-compact > div:first-child > h1 + p { grid-column: 1; grid-row: 3; }
-  .home-band-compact > div:last-child { grid-column: 2; grid-row: 3; }
+  .today-top:has(> .today-clock:not(:empty)) .today-date { display: none; }
+  .today-top:has(> .today-clock:not(:empty)) > .today-date-after { display: block; }
 }
 .home-label { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--theme-heading, #1a1a18); }
 .home-value { font-size: clamp(1.375rem, 6.4vw, 1.75rem); line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
@@ -619,3 +617,45 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .cc-warn::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.125em; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
 /* In a kit pill the mark takes the dot's place (components/ui/badge.tsx): square it off. */
 .cc-warn.cc-warn::before { width: 0.95em; height: 0.95em; margin-right: 0; border-radius: 0; }
+
+/* "Fix it" highlight (components/needs-you/FixSpotlight.tsx). The company look's accent (gold when none); dark text on a pale label reads in light and dark mode. */
+[data-fix-on] {
+  scroll-margin-top: 96px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--theme-accent, #b8860b), 0 0 0 9px color-mix(in srgb, var(--theme-accent, #d4a017) 35%, transparent);
+  transition: box-shadow 0.6s ease;
+}
+[data-fix-on]::before {
+  content: attr(data-fix-label);
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ffe08a;
+  color: #2c2c2a;
+  font-size: 14px;
+  font-weight: 700;
+}
+[data-fix-on='fixed'] {
+  box-shadow: 0 0 0 3px #15803d, 0 0 0 9px rgba(21, 128, 61, 0.2);
+}
+[data-fix-on='fixed']::before {
+  background: #dcfce7;
+  color: #14532d;
+}
+.fix-note {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 60;
+  max-width: calc(100vw - 32px);
+  padding: 10px 18px;
+  border: 2px solid var(--theme-accent, #b8860b);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #2c2c2a;
+  font-weight: 700;
+}

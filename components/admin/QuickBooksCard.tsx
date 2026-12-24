@@ -81,7 +81,7 @@ export default function QuickBooksCard({ initial = null, title = 'QuickBooks' }:
   const needsReconnect = view?.status === 'needs_reconnect'
 
   return (
-    <Card id="quickbooks" className="scroll-mt-4">
+    <Card id="quickbooks" data-fix="quickbooks" className="scroll-mt-4">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         {view?.environment === 'sandbox' && view.configured ? <Badge tone="warning">Test company</Badge> : null}

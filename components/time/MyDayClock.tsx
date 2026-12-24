@@ -12,5 +12,5 @@ export default function MyDayClock({ viewerUserId = null, onPaidHours }: { viewe
   const clock = useClock('/api/time/clock')
   const [present, setPresent] = usePresence(clock)
   if (clock.loadError === 'off' || !clock.state || clock.state.people.length === 0) return null
-  return <DayClockCard clock={clock} selected={present} setSelected={setPresent} title={clock.state.people.length > 1 && !viewerUserId ? 'Crew day' : 'My day'} viewerUserId={viewerUserId} onPaidHours={onPaidHours} />
+  return <DayClockCard compactNotices clock={clock} selected={present} setSelected={setPresent} title={clock.state.people.length > 1 && !viewerUserId ? 'Crew day' : 'My day'} viewerUserId={viewerUserId} onPaidHours={onPaidHours} />
 }

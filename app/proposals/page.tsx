@@ -173,6 +173,7 @@ function ProposalsPageInner() {
         <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
         {showFinancials && !loading && !error ? <p className="text-ui-base text-ink-muted">{`Accepted value, all time: ${formatMoney(acceptedValue)}`}</p> : null}
         <DataTable
+          rowFix={(p) => `quote:${p.id}`}
           key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}
           columns={columns}
           data={proposals}

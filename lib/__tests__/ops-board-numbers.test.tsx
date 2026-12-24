@@ -18,11 +18,12 @@ import { outstandingCents } from '@/lib/job-collection'
 import { loadBoardPayments } from '@/lib/ops-board-money'
 import { whenBucket, whenLabels, workClock } from '@/lib/ops-groups'
 import { boardJobCollection } from '@/lib/job-status'
+import { ymdInZone } from '@/lib/timezone'
 
 beforeAll(() => { global.fetch = jest.fn(async () => ({ ok: false, json: async () => null })) as never })
 
 const TZ = 'America/New_York'
-const today = new Date().toISOString().slice(0, 10)
+const today = ymdInZone(new Date(), TZ)
 const BASE = HARNESS_OPS_JOBS[0] as unknown as Record<string, unknown>
 const mk = (id: string, over: Record<string, unknown>) => ({
   ...BASE, id, job_number: `26-${id}`, customer: { id: `c-${id}`, name: `Customer ${id}` }, development: null, catch_up: null,

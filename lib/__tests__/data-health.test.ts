@@ -195,6 +195,12 @@ describe('evaluateJobHealth', () => {
         const lateTwoDay = input({ paidCents: 0, job: j('in_progress'), trades: [{ status: 'scheduled', trade: 'roofing', scheduled_date: '2026-10-19', install_days: 2 }] })
         expect(codes(lateTwoDay)).toContain('crew_past_due')
       })
+      it('crew problems carry the crew, so the job page can ring that exact line', () => {
+        const trades = [{ id: 'w1', status: 'scheduled', trade: 'roofing', scheduled_date: '2026-10-01', install_days: 1 }, { id: 'w2', status: 'completed', trade: 'gutters', photoTags: [] }]
+        const found = evaluateJobHealth(input({ paidCents: 0, job: j('scheduled'), trades }))
+        expect(found.find((p) => p.code === 'crew_past_due')?.itemId).toBe('w1')
+        expect(found.find((p) => p.code === 'trade_done_no_photos')?.itemId).toBe('w2')
+      })
       it('done, cancelled, unscheduled crews and held / finished jobs are not flagged', () => {
         const old = { scheduled_date: '2026-10-01', install_days: 1, trade: 'roofing' }
         expect(codes(input({ paidCents: 0, job: j('scheduled'), trades: [{ status: 'completed', ...old, photoTags: ['final_front', 'final_back', 'final_left', 'final_right'] }] }))).not.toContain('crew_past_due')

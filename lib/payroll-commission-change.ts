@@ -25,6 +25,7 @@
  *   or the new pay week is not switched on yet ('pay_week_off' — the legacy payroll never reads these lines; owners see
  *   "N commission changes waiting for the new payroll" on Today and in the morning email; docs/payroll-cutover.md).
  */
+import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { Queue as TodayQueue } from '@/lib/today'
@@ -356,7 +357,7 @@ export async function loadCommissionChangesWaitingQueue(admin: SupabaseClient, o
     title,
     count: n,
     empty: 'No commission changes waiting.',
-    items: rows.slice(0, 10).map((r) => {
+    items: rows.slice(0, listCap(10)).map((r) => {
       const ref = r.job_number ? `Job ${r.job_number}` : 'Job'
       const note =
         r.commission_change_wait === 'pay_week_off'

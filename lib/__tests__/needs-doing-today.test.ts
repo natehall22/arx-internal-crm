@@ -1,4 +1,4 @@
-import { NEEDS_GROUP_AFTER, queuesToNeeds } from '@/lib/needs-doing-pure'
+import { queuesToNeeds } from '@/lib/needs-doing-pure'
 import type { Queue } from '@/lib/today'
 
 const item = (id: string, over: Partial<Queue['items'][number]> = {}) => ({ id, title: `T-${id}`, detail: `D-${id}`, href: `/x/${id}`, ref: 'R', note: '', ...over })
@@ -35,10 +35,6 @@ describe('Today as one ranked list', () => {
     expect(n.upcoming.map((i) => i.queueItem?.id)).toEqual(['u'])
     expect(n.upcoming[0].severity).toBe('soon')
   })
-
-  it('group headings are for long lists only', () => {
-    expect(NEEDS_GROUP_AFTER).toBe(8)
-  })
 })
 
 describe('dashboard cards that moved to Today reach the same people', () => {
@@ -51,13 +47,12 @@ describe('dashboard cards that moved to Today reach the same people', () => {
     expect(src).toMatch(/loadUnassignedVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, recordScopeOf\(profile\)\)/)
     expect(src).toContain("loadFailedQueue('carried-over-visits'")
     expect(src).toContain("loadFailedQueue('unassigned-visits'")
-    expect(src).toContain("loadFailedQueue('texts-waiting'")
     expect(src).toContain('...officeVisitQueues')
   })
 
-  it('unanswered texts reach office staff (ops) company-wide without the owner-only link; owners keep them in the owner list', () => {
-    expect(src).toMatch(/kind === 'ops' \? \(\) => loadSmsInboxQueue\(admin, profile\.org_id\)/)
-    expect(src).toMatch(/href: ''/)
+  it('unanswered texts are listed only for someone who can open the page that answers them (the owner)', () => {
+    expect(src).toContain("isSuperAdmin(profile) ? queuesAll : queuesAll.filter((q) => q.id !== 'texts-waiting')")
+    expect(src).not.toContain('loadSmsInboxQueue')
   })
 
   it('waiting leads: ops see the company-wide list, closers only their own', () => {

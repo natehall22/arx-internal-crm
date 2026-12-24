@@ -6,7 +6,6 @@ jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ..
 
 import { FinancialPerformance } from '@/components/today/FinancialPerformance'
 import { OperationsPulse, PULSE_RANGE_KEY, pulseArcs } from '@/components/today/OperationsPulse'
-import { TodayTop } from '@/components/today/TodayTop'
 import type { PulseData } from '@/lib/dashboard-cards'
 import { buildPerfView, type PerformanceData, type PerfView } from '@/lib/financial-performance'
 
@@ -111,13 +110,14 @@ describe('Operations pulse', () => {
     expect(pulseArcs({ on_site: 0, scheduled: 0, needs_crew: 0, done: 0 })).toEqual([])
   })
 
-  it('Week / Month / Quarter / Year load on tap, show one row per crew, and the choice is remembered on this device', async () => {
+  it('Today keeps two views; Week loads on tap, show one row per crew, and the choice is remembered on this device', async () => {
     const week = { range: 'week', rangeLabel: 'Dec 20 – Dec 26', dayHours: 8, total: 3, counts: { on_site: 0, scheduled: 2, needs_crew: 0, done: 1 },
       crews: [{ id: 's1', crew: 'Site Crew A', jobs: 3, planned: 44, noHours: 0, capacity: 40, done: 1, pct: 100 }] }
     const fetchMock = jest.fn(async () => ({ ok: true, json: async () => week }))
     ;(global as unknown as { fetch: unknown }).fetch = fetchMock
     window.localStorage.removeItem(PULSE_RANGE_KEY)
     const { unmount } = render(<OperationsPulse data={pulse()} />)
+    expect(screen.queryByRole('button', { name: 'Month' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Week' }))
     expect(fetchMock).toHaveBeenCalledWith('/api/today/pulse?range=week', { cache: 'no-store' })
     await waitFor(() => expect(screen.getByText('Site Crew A')).toBeTruthy())
@@ -136,21 +136,10 @@ describe('Operations pulse', () => {
     const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     render(<OperationsPulse data={pulse()} />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Year' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Week' })) })
     await waitFor(() => expect(screen.getByText('Couldn’t load this range. Try again.')).toBeTruthy())
     getItem.mockRestore()
     setItem.mockRestore()
   })
 
-  it('on Today the pulse takes the place of Today’s crews (one list, never two)', () => {
-    const crews = { rows: pulse().rows, total: 2 }
-    const { unmount } = render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" strip={[]} team={null} crews={crews} pulse={pulse()} performance={perf()} />)
-    expect(screen.queryByRole('region', { name: "Today's crews" })).toBeNull()
-    expect(screen.getByRole('region', { name: 'Operations pulse' })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Financial performance' })).toBeTruthy()
-    unmount()
-    render(<TodayTop eyebrow="Tue" greeting="Hi" tiles={[]} tilesLabel="x" strip={[]} team={null} crews={crews} />)
-    expect(screen.getByRole('region', { name: "Today's crews" })).toBeTruthy()
-    expect(screen.queryByRole('region', { name: 'Financial performance' })).toBeNull()
-  })
 })

@@ -30,7 +30,7 @@ export default function DoorCollections({ rows }: { rows: PendingCollection[] })
   return (
     <ul className="flex flex-col gap-3">
       {rows.map((r) => (
-        <li key={r.id} className="rounded-ui border border-surface-line bg-surface p-4">
+        <li key={r.id} data-fix={`door:${r.id}`} className="rounded-ui border border-surface-line bg-surface p-4">
           <p className="text-ui-lg font-semibold text-ink">
             {formatCurrency(r.amountCents)} · {r.method === 'check' ? `Check${r.checkNumber ? ` #${r.checkNumber}` : ''}` : 'Cash'}
           </p>

@@ -187,7 +187,7 @@ export default function ReviewClient({ id, appName, personName, ttlMinutes, titl
         </Card>
       )}
 
-      <ChangeDetails title={title} summary={summary ?? null} lines={lines} warnings={warnings} links={links} />
+      <div data-fix={`ai:${id}`}><ChangeDetails title={title} summary={summary ?? null} lines={lines} warnings={warnings} links={links} /></div>
 
       {waiting && others ? <p>{others}</p> : null}
 
