@@ -1,3 +1,4 @@
+<<<<<<<< HEAD:components/dashboard/DashboardShortcuts.tsx
 import Link from 'next/link'
 
 import { HomeIcon } from '@/components/home/HomeIcon'
@@ -27,3 +28,6 @@ export function DashboardShortcuts({ items, className }: { items: HomeShortcut[]
     </nav>
   )
 }
+========
+export { DashboardShortcuts as HomeShortcuts } from '@/components/dashboard/DashboardShortcuts'
+>>>>>>>> origin/main:components/home/HomeShortcuts.tsx

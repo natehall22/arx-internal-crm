@@ -51,7 +51,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
   const [unpaidRead, ready, billed, canNew, tz] = await Promise.all([
     loadUnpaidInvoices(admin, profile.org_id).then(async (u) => (u && own ? { ...u, rows: await filterJobOrCustomerRows(admin, profile.org_id, mine, u.rows, (i) => ({ jobId: i.jobId, customerId: i.customerId })) } : u)).catch((e) => { console.error('billing: unpaid invoices failed', e); return undefined }),
     servicePlans ? loadReadyToBill(admin, profile.org_id, { scope: mine }).catch(() => null) : Promise.resolve(undefined),
-    hasFinancials(perms) ? loadBilledLast7Days(admin, profile) : Promise.resolve(undefined),
+    hasFinancials(perms) && !own ? loadBilledLast7Days(admin, profile) : Promise.resolve(undefined),
     canBillService(admin, profile).then((c) => c.bill).catch(() => false),
     loadOrgTimeZone(admin, profile.org_id),
   ])

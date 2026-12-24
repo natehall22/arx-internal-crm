@@ -1,4 +1,4 @@
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -48,8 +48,8 @@ function dealPipeline(rows: ForecastRows, bucket: ForecastBucket, avgDealValue: 
 export async function GET(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
-    // Company-wide totals cannot be cut by work category: not for a person limited to some categories.
-    if (categoryScopeOf(profile).limited) {
+    // Company-wide totals: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
+    if (!seesEveryRecord(recordScopeOf(profile))) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
     const supabase = createServiceClient()
