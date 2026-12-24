@@ -29,6 +29,7 @@ import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
+import { appointmentOutcomeHref, outcomeSpot } from '@/lib/appointment-outcome'
 import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
@@ -71,6 +72,8 @@ export type HealthProblemCode =
   | 'appointment_no_outcome'
 
 export type HealthProblem = {
+  /** The one record behind it, when there is one (a crew line). */
+  itemId?: string
   code: HealthProblemCode
   area: HealthArea
   /** Plain English, one line, no jargon. */
@@ -422,6 +425,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       if (t.status !== 'completed' && last && last < input.todayYmd) {
         problems.push({
           code: 'crew_past_due',
+          itemId: t.id,
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew was due ${last} and isn't marked done.`,
           fixLabel: 'Open crews',
@@ -440,6 +444,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       if (missing.length > 0) {
         problems.push({
           code: 'trade_done_no_photos',
+          itemId: t.id,
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew is marked done with ${4 - Math.min(4, missing.length)} of 4 required photos.`,
           fixLabel: 'Add photos',
@@ -467,6 +472,8 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
   return problems
 }
 
+export { appointmentOutcomeHref, outcomeSpot }
+
 export type HealthAppointmentRow = {
   id: string
   status: string
@@ -487,17 +494,26 @@ export function appointmentNeedsOutcome(appt: HealthAppointmentRow, now: Date): 
   return start + durationMs + APPOINTMENT_OUTCOME_GRACE_HOURS * 3_600_000 < now.getTime()
 }
 
-/** Where the outcome for this appointment is logged today (one tap from the list). */
-export function appointmentOutcomeHref(appt: HealthAppointmentRow): string {
-  const type = appt.appointment_type || 'inspection'
-  if (type === 'inspection') {
-    const params = new URLSearchParams({ id: appt.id })
-    if (appt.lead_id) params.set('lead_id', appt.lead_id)
-    return `/appointments/feedback?${params.toString()}`
+/**
+ * A close appointment's outcome is written to `close_appointments` (app/api/close-appointments/submit), which leaves the calendar
+ * row `scheduled`. These are the appointments whose outcome is already in: nothing may ask for it again. A failed read throws.
+ */
+export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: string, appts: ReadonlyArray<{ id: string; scheduled_for: string }>): Promise<Set<string>> {
+  const out = new Set<string>()
+  const setFor = new Map(appts.map((a) => [a.id, Date.parse(a.scheduled_for)]))
+  const ids = appts.map((a) => a.id)
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin.from('close_appointments').select('scheduled_appointment_id, scheduled_for, outcome_submitted_at').eq('org_id', orgId).in('scheduled_appointment_id', ids.slice(i, i + 200)).not('outcome_submitted_at', 'is', null)
+    if (error) throw error
+    for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string; scheduled_for: string; outcome_submitted_at: string }>) {
+      const now = setFor.get(r.scheduled_appointment_id)
+      if (now === undefined) continue
+      // The outcome is for the time the calendar shows now: logged for that same time (however early the rep arrived), or after it.
+      // Logged for an earlier time and the appointment then moved (not home, rescheduled): ask again.
+      if (Date.parse(r.scheduled_for) === now || Date.parse(r.outcome_submitted_at) >= now) out.add(r.scheduled_appointment_id)
+    }
   }
-  if (appt.opportunity_id) return `/opportunities/${appt.opportunity_id}`
-  if (appt.lead_id) return `/leads/${appt.lead_id}`
-  return `/appointments/feedback?id=${encodeURIComponent(appt.id)}`
+  return out
 }
 
 const APPOINTMENT_TYPE_LABELS: Record<string, string> = {
@@ -783,7 +799,9 @@ export async function loadDataHealthWithRows(
         .order('scheduled_for', { ascending: false })
         .range(from, to)
     )
+    const logged = await loggedCloseAppointmentIds(admin, orgId, appts)
     appointmentHealth = appts
+      .filter((a) => !logged.has(a.id))
       .map((a) => ({
         kind: 'appointment' as const,
         appointmentId: a.id,

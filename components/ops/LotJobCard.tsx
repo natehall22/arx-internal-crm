@@ -28,7 +28,7 @@ const field = 'min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px
  * it can be invoiced only when the builder requires one), and the priced work added as it goes. Prices come from the builder's price list on the server; only people with
  * money access see or change dollars.
  */
-export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; info: LotJobInfo; canEdit: boolean }) {
+export default function LotJobCard({ jobId, info, canEdit, collapsed = false }: { jobId: string; info: LotJobInfo; canEdit: boolean; /** Job page: one line ("PO-7781 · No work added") until opened. */ collapsed?: boolean }) {
   const covered = coveredLabel(info.agreement)
   const [data, setData] = React.useState<Loaded | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -122,8 +122,15 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
   const needPo = info.poRequired && !savedPo.trim()
   // Items a crew added in the field that are not billed yet: the office checks them before billing (shown by "Bill this work").
   const crewToCheck = (data?.lines ?? []).filter((l) => l.crewLabel && !l.invoiceId).length
+  const Fold: React.ElementType = collapsed ? 'details' : React.Fragment
   return (
     <section className="mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4" data-testid="lot-job-card" aria-label="Lot job">
+      <Fold {...(collapsed ? { open: !covered || needPo || undefined } : {})}>
+      {collapsed ? (
+        <summary className="flex min-h-[44px] cursor-pointer items-center text-base font-semibold text-gray-900">
+          {[savedPo || 'No PO #', !data ? null : data.lines.length === 0 ? 'No work added' : `${data.lines.length} on this lot`].filter(Boolean).join(' · ')}
+        </summary>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2" data-testid="lot-agreement">
         {covered ? (
           <p className="rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-sm font-semibold text-gray-900" data-testid="lot-covered">{covered}</p>
@@ -227,7 +234,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
       <div className="mt-4 border-t border-gray-200 pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-bold text-gray-900">Work on this lot</h2>
-          {data?.workToBillCents != null ? <p className="text-base font-bold text-gray-900" data-testid="work-to-bill">Work to bill: {money(data.workToBillCents)}</p> : null}
+          {data?.workToBillCents != null && !(collapsed && data.workToBillCents === 0) ? <p className="text-base font-bold text-gray-900" data-testid="work-to-bill">Work to bill: {money(data.workToBillCents)}</p> : null}
         </div>
         {error ? <p className="mt-2 text-sm text-gray-900" role="alert">{error}</p> : null}
         {data && data.lines.length === 0 ? <p className="mt-2 text-sm text-gray-900">No work added yet.</p> : null}
@@ -407,6 +414,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
         ) : null}
         {msg ? <p className="mt-2 text-sm font-semibold text-gray-900" role="status">{msg}</p> : null}
       </div>
+      </Fold>
     </section>
   )
 }

@@ -1,7 +1,6 @@
 /**
- * The top of the home screens (Today and Dashboard): the Quick create items, the shortcut tiles and what an empty number says.
- * Pure and client-safe. Shortcuts are cut from the menu this person already sees (`menuGroups(visibleNav())`), so no permission
- * rule lives here; counts are handed in by the page from lists it already loaded.
+ * The top of the home screens (Today and Dashboard): the Quick create items and what an empty number says.
+ * Pure and client-safe.
  */
 export type QuickCreateData = {
   leadHref: string | null
@@ -20,8 +19,6 @@ export function quickCreateFor(i: { pages: readonly string[]; fullAccess: boolea
     task: i.tasks,
   }
 }
-
-export { MAX_SHORTCUTS, shortcutsFor, type HomeKind, type HomeShortcut, type ShortcutCount } from '@/lib/home-shortcuts'
 
 /* ------------------------------------------------------------------------ *
  * Empty numbers: a short line and the one action that starts them, instead of "$0".

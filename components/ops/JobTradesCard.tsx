@@ -58,6 +58,8 @@ interface Props {
   recordCrew?: string | null
   /** Shown at the bottom of the card (the job page's run sheet row). */
   footer?: React.ReactNode
+  /** The "Fix it" keys this card answers: ringed around the crew rows and "Add a trade", not the footer. */
+  'data-fix'?: string
 }
 
 function formatTradeDate(iso: string): string {
@@ -76,7 +78,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -259,13 +261,14 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     <div id="job-trades" className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 scroll-mt-20">
       <div className="flex items-start justify-end gap-3 empty:hidden">
         <h2 className="sr-only">Crews</h2>
-        {trades.length > 1 && (
+        {(trades.length > 1 || (trades.length > 0 && doneCount === trades.length)) && (
           <span className="mb-2 shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-sm font-medium text-[#2c2c2a]">
             {doneCount}/{trades.length} done
           </span>
         )}
       </div>
 
+      <div data-fix={dataFix}>
       {loading ? (
         <p className="text-sm text-[#57574f]">Loading…</p>
       ) : loadError ? (
@@ -278,7 +281,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             const busy = busyId === t.id
             const requiredDone = 4 - t.missing_photo_tags.length
             return (
-              <li key={t.id} className="py-4 first:pt-0 last:pb-0">
+              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:items-start lg:justify-between lg:gap-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -303,18 +306,12 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.before_you.map(beforeYouText).join(' · ')}
                       </p>
                     )}
-                    {t.scheduled_date && (
+                    {(t.scheduled_date || t.sub) && (
                       <p className="mt-1 text-sm text-[#2c2c2a]">
-                        {formatTradeDate(t.scheduled_date)} · {formatInstallDays(t.install_days)}
-                        {t.install_days === 0.5 && t.scheduled_time_start
-                          ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}`
-                          : ''}
-                      </p>
-                    )}
-                    {t.sub && (
-                      <p className="mt-0.5 text-sm text-[#2c2c2a]">
-                        {t.sub.company_name}
-                        {t.sub.phone && (
+                        {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
+                        {t.scheduled_date && t.sub ? ' · ' : ''}
+                        {t.sub ? <span>{t.sub.company_name}</span> : null}
+                        {t.sub?.phone && (
                           <>
                             {' · '}
                             <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />
@@ -341,17 +338,13 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                 </div>
 
                 {editable && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2 lg:mt-0 lg:max-w-[55%] lg:shrink-0 lg:justify-end">
                     {!done && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void openSchedule(t)}
-                        className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 ${
-                          t.scheduled_date
-                            ? 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
-                            : 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
-                        }`}
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                       >
                         {t.scheduled_date ? 'Change' : 'Schedule'}
                       </button>
@@ -464,6 +457,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
           </button>
         </div>
       )}
+      </div>
 
       {notice && (
         <p

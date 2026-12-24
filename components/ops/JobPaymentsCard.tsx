@@ -97,7 +97,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payments</h2>
         <button
           onClick={() => setShowModal(true)}
@@ -108,8 +108,12 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
         </button>
       </div>
 
+      {!loading && summary && summary.payments.length === 0 ? (
+        <p className="text-sm text-gray-900">Nothing recorded yet. {formatCurrency(remainingCents)} of {formatCurrency(saleAmountCents)} remaining.</p>
+      ) : (
+      <>
       {/* Summary stats on one line (two on a phone), then the progress bar */}
-      <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+      <dl className="mt-3 mb-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
         {[
           ['Sale Amount', formatCurrency(saleAmountCents)],
           ['Collected', formatCurrency(collectedCents)],
@@ -126,6 +130,9 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
       <div className="mb-3 h-2 bg-gray-200 rounded-full overflow-hidden">
         <div className="h-full bg-green-500 transition-all duration-300 rounded-full" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
       </div>
+
+      </>
+      )}
 
       {/* Payments List - Mobile card layout, desktop table */}
       {loading ? (
@@ -233,10 +240,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
             </table>
           </div>
         </>
-      ) : (
-        <div className="text-center py-6 text-gray-600 text-sm">
-          No payments recorded
-        </div>
+      ) : summary ? null : (
+        <p className="text-sm text-gray-900">No payments recorded</p>
       )}
 
       {undoing && (

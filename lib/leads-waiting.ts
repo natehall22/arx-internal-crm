@@ -12,6 +12,7 @@
  * from the last 30 days count; older ones are owner clean-up.
  * Off until the company turns the reminder on, so a company that never does sees nothing change.
  */
+import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -175,7 +176,7 @@ export async function loadLeadsWaitingQueue(admin: SupabaseClient, orgId: string
   const settings = readLeadIntakeSettings((data as { settings?: unknown } | null)?.settings)
   if (!settings.reminderEnabled) return empty
   const { leads, capped } = await listUntouchedLeads(admin, orgId, settings.reminderHours, now, { ownerUserId: opts.ownerUserId })
-  const cap = opts.cap ?? 8
+  const cap = opts.cap ?? listCap(8)
   return {
     ...empty,
     title: capped ? 'Leads waiting (oldest 500 checked)' : 'Leads waiting',

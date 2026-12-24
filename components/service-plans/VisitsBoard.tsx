@@ -97,6 +97,11 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   const [sheet, setSheet] = React.useState<Sheet | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [open, setOpen] = React.useState<Set<string>>(new Set())
+  // A Needs you row named its visit (?at=visit:<id>): it starts open.
+  React.useEffect(() => {
+    const named = (new URLSearchParams(window.location.search).get('at') ?? '').split(' ').filter((s) => s.startsWith('visit:')).map((s) => s.slice('visit:'.length))
+    if (named.length) setOpen((o) => new Set([...Array.from(o), ...named]))
+  }, [])
   // "+ Task" on a visit: one task sheet, mounted for the customer whose button was tapped.
   const tasksOn = useOrgFeatures().reminders
   const [taskFor, setTaskFor] = React.useState<string | null>(null)
@@ -367,6 +372,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                 {shown.map((v) => (
                   <li
                     key={v.id}
+                    data-fix={`visit:${v.id} crew-visits:${v.subId ?? (v.userId ? `u:${v.userId}` : 'none')}`}
                     draggable={canArrange && v.status === 'scheduled' ? true : undefined}
                     onDragStart={() => { dragId.current = v.id }}
                     onDragOver={(e) => { if (canArrange && dragId.current) e.preventDefault() }}

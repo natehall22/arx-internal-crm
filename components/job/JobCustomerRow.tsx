@@ -31,7 +31,7 @@ export default function JobCustomerRow({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="job-customer-row">
       {customer.phone && <p className="text-ui-base tabular-nums text-ink">{formatPhone(customer.phone)}</p>}
       <div className={barCallsOnPhone ? 'max-md:[&_[aria-label^=Call]]:hidden max-md:[&_[aria-label^=Text]]:hidden' : undefined}>
-        <ContactActions quiet dealId={dealId} phone={customer.phone} email={customer.email} surface="job" />
+        <ContactActions iconOnly dealId={dealId} phone={customer.phone} email={customer.email} surface="job" />
       </div>
       <Link href={`/customers/${customer.id}`} className="inline-flex min-h-tap items-center px-1 text-ui-sm font-medium text-ink underline underline-offset-2">
         View customer

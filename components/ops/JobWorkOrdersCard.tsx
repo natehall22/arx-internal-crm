@@ -115,6 +115,12 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
       <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Work Orders</h2>
         {!loading && !loadError && workOrders.length === 0 ? <p className="text-sm text-gray-700">No work orders for this job</p> : null}
+        {!loading && loadError ? (
+          <p className="flex items-center gap-2 text-sm text-gray-900" role="alert">
+            Could not load.
+            <button type="button" onClick={() => { setLoading(true); void loadWorkOrders() }} className="min-h-[44px] rounded-ui border px-3 text-sm font-medium text-gray-900">Try again</button>
+          </p>
+        ) : null}
         <Link
           href={`/work-orders/new?job_id=${jobId}${projectId ? `&project_id=${projectId}` : ''}`}
           className="ml-auto min-h-[44px] flex items-center text-sm text-brand-700 hover:text-brand-900 font-medium"
@@ -125,14 +131,8 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
 
       {loading ? (
         <p className="text-sm text-gray-700">Loading...</p>
-      ) : loadError ? (
-        <div className="flex flex-wrap items-center gap-3" role="alert">
-          <p className="text-sm text-gray-900">Could not load work orders.</p>
-          <button type="button" onClick={() => { setLoading(true); void loadWorkOrders() }} className="min-h-[44px] rounded-ui border px-3 text-sm font-medium text-gray-900">
-            Try again
-          </button>
-        </div>
-      ) : workOrders.length === 0 ? null : (
+      ) : loadError ? null
+      : workOrders.length === 0 ? null : (
         <div className="space-y-3">
           {openWorkOrders.map(wo => (
             <Link

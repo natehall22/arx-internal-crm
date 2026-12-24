@@ -7,7 +7,7 @@ jest.mock('@/lib/nav-context', () => {
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { loadHomeActions } from '@/lib/home-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
-import { emptyFor, quickCreateFor, shortcutsFor, startFor, weeklySeries, withStarts } from '@/lib/home-actions'
+import { emptyFor, quickCreateFor, startFor, weeklySeries, withStarts } from '@/lib/home-actions'
 import { todayTile } from '@/lib/today-cards'
 
 const base = { pages: ['/leads', '/proposals'], quoteWord: 'Quote', visitWord: 'Visit', visitEdit: false, tasks: false }
@@ -21,12 +21,6 @@ describe('home screens top', () => {
     expect(lead.quote).toBeNull()
     // Full access still needs the page in their menu (quotes switched off = no quote item).
     expect(quickCreateFor({ ...base, pages: [], fullAccess: true, permissionNames: new Set() }).quote).toBeNull()
-  })
-
-  it('draws shortcuts only for menu rows, and a count only above zero', () => {
-    const items = [{ key: 'schedule', href: '/ops/schedule', label: 'Schedule' }, { key: 'customers', href: '/customers', label: 'Customers' }]
-    const out = shortcutsFor('owner', items, { schedule: { count: 0, text: 'today' }, invoices: { count: 4, text: 'unpaid' } })
-    expect(out.map((s) => [s.key, s.count])).toEqual([['schedule', null], ['customers', null]])
   })
 
   it('says words instead of $0, never over a failed read or a fall from a real number', () => {

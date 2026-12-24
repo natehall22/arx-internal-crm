@@ -124,6 +124,7 @@ export default function AllInvoices() {
   return (
     <>
       <DataTable
+        rowFix={(r) => (invoiceStanding(r) === 'overdue' ? 'count:overdue-invoices' : undefined)}
         columns={columns}
         data={rows}
         loading={!data}

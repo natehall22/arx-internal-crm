@@ -122,7 +122,7 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
           {!data.canRunStore && <p className="mt-1 text-sm text-ink">The owner approves and delivers requests.</p>}
           <ul className="mt-2 divide-y divide-surface-line">
             {g.rows.map((r) => (
-              <li key={r.id} className="space-y-3 py-3">
+              <li key={r.id} data-fix="sisu:sisu-requests" className="space-y-3 py-3">
                 <p className="break-words text-base font-bold text-ink">{r.who}</p>
                 <div className="flex items-center gap-3">
                   <PrizeImage url={r.image_url} name={r.item_name} className="h-14 w-14 shrink-0 rounded-ui" />

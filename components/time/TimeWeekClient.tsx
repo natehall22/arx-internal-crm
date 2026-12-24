@@ -50,7 +50,9 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
     setWeek((await res.json()) as TimeWeek)
   }, [])
   useEffect(() => {
-    if (!initial) void load(null)
+    // Today's queue opens the week holding the shift (?day=).
+    const asked = new URLSearchParams(window.location.search).get('day')
+    if (!initial) void load(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : null)
   }, [initial, load])
 
   if (!week) return <p className="text-ui-base text-ink">{error ?? 'Loading…'}</p>
@@ -143,7 +145,7 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
             ) : null}
             <ul className="flex flex-col gap-2">
               {p.entries.map((e) => (
-                <li key={e.id}>
+                <li key={e.id} data-fix={`shift:${e.id}`}>
                   <button
                     type="button"
                     className={`flex min-h-[48px] w-full flex-col items-start gap-0.5 rounded-lg border-2 px-3 py-2 text-left text-base ${e.needsReview ? 'border-red-700' : 'border-[#e5e3dc]'}`}

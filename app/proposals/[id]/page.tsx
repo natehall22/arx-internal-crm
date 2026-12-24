@@ -1125,8 +1125,10 @@ export default function ProposalDetailPage() {
               )}
             </div>
 
+            <div data-fix={`quote:${proposal.id}`}>
             {proposal.status !== 'declined' ? <PriceApprovalCard proposalId={proposal.id} /> : null}
             {orgFeatures.quoteApproval && proposal.status !== 'declined' ? <QuoteLinkCard proposalId={proposal.id} /> : null}
+            </div>
 
             <ProposalSnapshotHistory proposalId={proposal.id} refreshKey={historyKey} />
 

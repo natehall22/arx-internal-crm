@@ -157,6 +157,7 @@ export default function JobMaterialsCard({
       </div>
 
       {/* Total — the same ledger the Financials card and every report read. */}
+      {(loading || !summary || summary.lineCount > 0) && (
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
         <div className="text-sm text-gray-700">Total job costs</div>
         <div className="text-base font-semibold text-gray-900">
@@ -169,6 +170,7 @@ export default function JobMaterialsCard({
           </div>
         )}
       </div>
+      )}
 
       {/* "Materials ordered" is recorded on the Job documents banner (where the order is sent),
           not with a delivery picker here — see lib/job-status-events.ts. */}

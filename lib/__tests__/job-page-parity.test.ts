@@ -10,7 +10,7 @@ const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.
 const CARDS = [
   'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
-  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSectionHeader', 'JobProgressNext', 'JobQuickLinks',
+  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSection', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',
 ]
 
@@ -36,6 +36,7 @@ describe('job page parity', () => {
 
   it('money and profit blocks keep their permission gates', () => {
     expect(src).toContain('canViewProfitability && canViewReportFinancials')
-    expect(src).toMatch(/\{canViewFinancialTab && \(/)
+    expect(src).toContain('canViewJobBilling && paymentSummary')
+    expect(src).toMatch(/\{canViewJobBilling && \(/)
   })
 })
