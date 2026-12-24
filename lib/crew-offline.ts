@@ -202,12 +202,14 @@ export const STALE_PAGE_MS = 2 * 60_000
 
 /**
  * "Offline — showing the day as of 6:42 AM" (the time the server read the day, company time zone) while the phone has no
- * signal, or when the page was already old when it opened (`openedAt`: the phone's saved copy was shown). Null otherwise.
+ * signal; "This page is from 6:42 AM" when there is signal but the page was already old when it opened (`openedAt`: the phone's
+ * saved copy was shown). Null otherwise.
  */
 export function offlineNote(renderedAt: string, timeZone: string, opts: { openedAt: number; online: boolean }): string | null {
   const t = Date.parse(renderedAt)
   if (!Number.isFinite(t)) return null
   if (opts.online && opts.openedAt - t < STALE_PAGE_MS) return null
   const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(t))
-  return `Offline — showing the day as of ${time}`
+  // With signal back it is only an old page, not "Offline".
+  return opts.online ? `This page is from ${time}` : `Offline — showing the day as of ${time}`
 }

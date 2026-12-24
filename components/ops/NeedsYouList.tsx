@@ -80,9 +80,12 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
         </h2>
         <span className="text-ui-base font-semibold tabular-nums">{report.count === 0 ? 'All clear' : `${report.count} to fix`}</span>
       </div>
-      <p className="mb-3 mt-1 text-ui-base">
-        {audience === 'owner' ? 'Payroll won’t pay a job marked “Holds pay” until it’s fixed.' : 'Jobs and appointments with missing info.'}
-      </p>
+      {/* The pay sentence only when a job is actually marked; otherwise it warns about nothing. */}
+      {audience !== 'owner' || report.jobs.some((j) => j.problems.some((p) => p.blocksPay)) ? (
+        <p className="mb-3 mt-1 text-ui-base">
+          {audience === 'owner' ? 'Payroll won’t pay a job marked “Holds pay” until it’s fixed.' : 'Jobs and appointments with missing info.'}
+        </p>
+      ) : <div className="mb-3" />}
 
       {report.count === 0 ? (
         <p className={cn(CARD, 'border-surface-line text-ui-base')}>Nothing needs you right now.</p>

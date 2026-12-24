@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 
+import { crewCard } from '@/components/crew/ui'
 import { queueCrewPhotos } from '@/lib/crew-photo-queue'
 
 import { beforeYouRoll } from '@/lib/equipment'
@@ -10,7 +11,7 @@ import { newTapId, useTimeClockQueue } from '@/lib/time-clock-queue'
 import { formatTimeInTimezone } from '@/lib/timezone'
 
 const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const input = 'min-h-[48px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
+const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
 
 const timeIn = (iso: string, timeZone: string) => formatTimeInTimezone(iso, timeZone)
 
@@ -42,7 +43,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
   }} />
 
   const wrongLink = (
-    <button type="button" className="min-h-[44px] shrink-0 whitespace-nowrap px-0 text-base font-semibold text-[#2c2c2a] underline" onClick={() => setWrong(true)} data-testid="fleet-wrong">
+    <button type="button" className="min-h-[52px] shrink-0 whitespace-nowrap px-0 text-base font-semibold text-[#2c2c2a] underline" onClick={() => setWrong(true)} data-testid="fleet-wrong">
       Something’s wrong
     </button>
   )
@@ -50,7 +51,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
   if (readyAt || (roll.rig.length === 0 && canCheck)) {
     // Ready (or no rig to check): one line; problems still show, one line each.
     return (
-      <section aria-label="Before you roll" className="flex flex-col gap-1 rounded-xl border-2 border-[#2c2c2a] bg-white px-3 py-2 text-[#2c2c2a]" data-testid="fleet-card">
+      <section aria-label="Before you roll" className={`${crewCard} flex flex-col gap-1 !py-2`} data-testid="fleet-card">
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           <p className="text-base font-bold" data-testid="fleet-ready">{readyAt ? `✓ Ready · ${timeIn(readyAt, timeZone)}` : roll.summary || 'Your gear'}</p>
           {roll.reportable.length > 0 ? wrongLink : null}
@@ -81,7 +82,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
         ? asks.map((g) => (
             <label key={g.id} className="flex items-center gap-2 text-base font-semibold">
               <span className="min-w-0 flex-1">{`${g.name} ${g.meter === 'miles' ? 'miles' : 'hours'} (optional)`}</span>
-              <input className="min-h-[44px] w-28 shrink-0 rounded-lg border-2 border-[#2c2c2a] bg-white px-2 text-lg text-[#2c2c2a]" inputMode="decimal" autoComplete="off" value={readings[g.id] ?? ''} onChange={(e) => setReadings({ ...readings, [g.id]: e.target.value.replace(/[^0-9.]/g, '') })} aria-label={`${g.name} ${g.meter === 'miles' ? 'odometer' : 'hour meter'} (optional)`} />
+              <input className="min-h-[52px] w-28 shrink-0 rounded-lg border-2 border-[#2c2c2a] bg-white px-2 text-lg text-[#2c2c2a]" inputMode="decimal" autoComplete="off" value={readings[g.id] ?? ''} onChange={(e) => setReadings({ ...readings, [g.id]: e.target.value.replace(/[^0-9.]/g, '') })} aria-label={`${g.name} ${g.meter === 'miles' ? 'odometer' : 'hour meter'} (optional)`} />
             </label>
           ))
         : null}
@@ -102,7 +103,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
       <div className="flex items-center justify-between gap-2">
         {wrongLink}
         {roll.dueSoon.length > 0 ? (
-          <button type="button" className="min-h-[44px] px-2 text-base font-semibold text-[#2c2c2a] underline" aria-expanded={showDue} onClick={() => setShowDue(!showDue)}>
+          <button type="button" className="min-h-[52px] px-2 text-base font-semibold text-[#2c2c2a] underline" aria-expanded={showDue} onClick={() => setShowDue(!showDue)}>
             {`Coming due (${roll.dueSoon.length})`}
           </button>
         ) : null}

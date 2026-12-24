@@ -4,8 +4,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import Nav from '@/components/Nav'
+import CrewPicker from '@/components/crew/CrewPicker'
 import { EmptyState } from '@/components/ui/empty-state'
-import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { MY_DAY_TOKEN_PREFIX } from '@/lib/service-plans'
@@ -64,19 +64,11 @@ export default async function MyDayPage({ searchParams }: { searchParams?: { cre
     const names = new Map(((data ?? []) as Array<{ id: string; company_name: string | null }>).map((s) => [s.id, s.company_name ?? 'Crew']))
     return (
       <Shell>
-        <PageHeader title="My day" subtitle="Which crew?" />
-        <ul className="mt-4 flex flex-col gap-3">
-          {led
+        <CrewPicker
+          crews={led
             .map((id) => ({ id, name: names.get(id) ?? 'Crew' }))
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((c) => (
-              <li key={c.id}>
-                <Link href={`/my-day?crew=${encodeURIComponent(c.id)}`} className="flex min-h-[52px] items-center rounded-ui border border-surface-line bg-white px-4 text-lg font-semibold text-ink">
-                  {c.name}
-                </Link>
-              </li>
-            ))}
-        </ul>
+            .sort((a, b) => a.name.localeCompare(b.name))}
+        />
       </Shell>
     )
   }

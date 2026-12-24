@@ -2,11 +2,12 @@
 
 import { useRef, useState } from 'react'
 
+import { crewBtn, crewInput } from '@/components/crew/ui'
 import { CANT_FINISH_LABELS, CANT_FINISH_REASONS, MAX_PROBLEM_NOTE } from '@/lib/crew-flow'
 import { ROLL_REASONS, ROLL_REASON_LABELS } from '@/lib/work-order-rolls'
 
-const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
+const btn = crewBtn
+const input = crewInput
 
 export type ProblemInput = { reason: string; palletsSoFar: string; note: string; photo: File | null }
 
@@ -16,7 +17,7 @@ export type ProblemInput = { reason: string; palletsSoFar: string; note: string;
  */
 export default function StopProblemSheet({ mode, askPallets, busy, onSend, onCancel }: { mode: 'cant' | 'problem'; askPallets: boolean; busy: boolean; onSend: (p: ProblemInput) => Promise<boolean>; onCancel: () => void }) {
   const reasons: Array<{ key: string; label: string }> =
-    mode === 'cant' ? CANT_FINISH_REASONS.map((r) => ({ key: r, label: CANT_FINISH_LABELS[r] })) : ROLL_REASONS.map((r) => ({ key: r, label: ROLL_REASON_LABELS[r] }))
+    mode === 'cant' ? CANT_FINISH_REASONS.map((r) => ({ key: r, label: r === 'material_short' ? 'Not enough material' : CANT_FINISH_LABELS[r] })) : ROLL_REASONS.map((r) => ({ key: r, label: ROLL_REASON_LABELS[r] }))
   const [reason, setReason] = useState('')
   const [pallets, setPallets] = useState('')
   const [note, setNote] = useState('')
@@ -24,7 +25,7 @@ export default function StopProblemSheet({ mode, askPallets, busy, onSend, onCan
   const fileRef = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
   return (
-    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-xl border-2 border-red-800 bg-white p-3 text-[#2c2c2a]" role="group" aria-label={mode === 'cant' ? 'Can’t finish' : 'Skip / Problem'} data-testid="problem-sheet">
+    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-card border border-red-800 bg-white p-3 text-[#2c2c2a]" role="group" aria-label={mode === 'cant' ? 'Can’t finish' : 'Skip / Problem'} data-testid="problem-sheet">
       <p className="text-lg font-bold">{mode === 'cant' ? 'Can’t finish — why?' : 'Skip / Problem — why?'}</p>
       <div className="grid grid-cols-2 gap-2">
         {reasons.map((r) => (

@@ -652,7 +652,7 @@ const SCREENS: Screen[] = [
       expiresAt: '2026-11-20T12:00:00Z', reminderCount: 1, remindersOn: true, customerEmail: 'pat@example.test', extendDays: 7,
     }))) },
     states: [{ name: 'void-open', run: async (p) => { await p.getByRole('button', { name: 'Void' }).click(); await p.waitForSelector('text=Why are you voiding this?') } }] },
-  { name: 'crew-photo-capture', path: '/dev-harness/crew-capture', ready: 'text=Front of house' },
+  { name: 'crew-photo-capture', path: '/dev-harness/crew-capture', ready: 'text=Front of house', states: [{ name: 'count', run: async (p) => { await p.getByTestId('photo-count').waitFor() } }] },
   { name: 'payroll-attribution', path: '/dev-harness/payroll-attribution', ready: 'text=Payroll attribution' },
   { name: 'ops-dashboard', path: '/dev-harness/ops-dashboard', ready: 'text=Operations Dashboard',
     states: [{ name: 'pipeline-tiles', run: async (p) => {
@@ -1290,6 +1290,34 @@ const SCREENS: Screen[] = [
       { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("10 days late")') } },
       { name: 'open-invoice', run: async (p) => { await p.locator('a[data-row-link]:visible').first().click(); await p.locator('div.fixed.inset-0').getByRole('button', { name: 'Close', exact: true }).first().waitFor() } },
     ] },
+  // Visit feedback: one question per screen with "1 of 2"; a double tap on Next must not send; opened with nothing it goes to the list.
+  { name: 'visit-feedback', path: '/dev-harness/visit-feedback?id=a1', ready: 'text=What happened?',
+    mock: async (p) => {
+      await p.route('**/api/appointments/a1', (route) => route.fulfill(json({ appointment: { id: 'a1', scheduled_for: '2026-11-10T15:00:00Z', duration_minutes: 60, address_text: '412 Oak Ridge Road, Concord NC 28025', status: 'scheduled', leads: { homeowner_name: 'Dana Whitfield', phone: '7045550123' } } })))
+    },
+    states: [
+      { name: 'two-steps', run: async (p) => {
+        let sent = 0
+        await p.route('**/api/inspections/status', (route) => { sent++; return route.fulfill(json({ ok: true })) })
+        await p.getByRole('button', { name: /^Said No/ }).click()
+        await p.getByRole('button', { name: 'Next' }).dblclick()
+        await p.waitForSelector('[data-testid=feedback-step] >> text=2 of 2')
+        if (sent !== 0) throw new Error('a double tap on Next must not send the feedback')
+        await p.waitForTimeout(700)
+        await p.getByRole('button', { name: 'Submit feedback' }).click()
+        await p.waitForSelector('text=Feedback Submitted!')
+        if ((sent as number) !== 1) throw new Error(`sent once, got ${sent}`)
+      } },
+      { name: 'no-id', run: async (p) => {
+        await p.route((u) => u.pathname === '/appointments', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><p>list</p>' }))
+        await p.goto('/dev-harness/visit-feedback')
+        await p.waitForURL((u) => u.pathname === '/appointments')
+      } },
+    ] },
+  { name: 'close-feedback', path: '/dev-harness/close-feedback?opportunity_id=o1&scheduled_appointment_id=a1', ready: 'text=What happened?',
+    mock: async (p) => {
+      await p.route('**/api/close-appointments/context*', (route) => route.fulfill(json({ mode: 'legacy_scheduled', opportunity: { customer_name: 'Dana Whitfield', address_text: '412 Oak Ridge Road, Concord NC 28025' }, closer_name: 'Sam Closer', scheduled_appointment: { scheduled_for: '2026-11-10T15:00:00Z' } })))
+    } },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
@@ -1439,7 +1467,7 @@ const SCREENS: Screen[] = [
       await p.route('**/api/crew/day/*/visits/*', (route) => route.fulfill(json({ ok: true })))
     },
     states: [
-      { name: 'cant-finish', run: async (p) => { await p.getByRole('button', { name: 'Can’t finish' }).click(); await p.getByRole('button', { name: 'Material short' }).waitFor() } },
+      { name: 'cant-finish', run: async (p) => { await p.getByRole('button', { name: 'Can’t finish' }).click(); await p.getByRole('button', { name: 'Not enough material' }).waitFor() } },
       { name: 'pause', run: async (p) => { await p.getByRole('button', { name: 'Pause', exact: true }).click(); await p.waitForSelector('text=Back from pause') } },
     ] },
   { name: 'crew-day-shift', path: '/dev-harness/crew-day-shift', ready: 'text=End day',
@@ -1468,14 +1496,14 @@ const SCREENS: Screen[] = [
       })
     },
     states: [
-      { name: 'change-crew', run: async (p) => { await p.getByRole('button', { name: 'Change' }).click(); await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=Crew: Marcus Lead, Dee Crew') } },
-      { name: 'started', run: async (p) => { await p.getByRole('button', { name: 'Start day', exact: true }).click(); await p.waitForSelector('text=Day started') } },
+      { name: 'change-crew', run: async (p) => { await p.getByRole('button', { name: 'Change' }).click(); await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=Marcus Lead, Dee Crew'); await p.getByText('Who’s working today?').waitFor() } },
+      { name: 'started', run: async (p) => { await p.getByRole('button', { name: 'Start day', exact: true }).click(); await p.getByTestId('start-job').waitFor(); if (await p.getByRole('button', { name: 'Start day', exact: true }).count()) throw new Error('the day is started') } },
     ] },
   { name: 'my-day-clock', path: '/dev-harness/my-day-clock', ready: 'text=End day',
     mock: async (p) => {
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_DAY_LATE) : json({ ok: true, done: 2 })))
     },
-    states: [{ name: 'late-reminder', run: async (p) => { await p.waitForSelector('text=Done for the day?') } }] },
+    states: [{ name: 'late-reminder', run: async (p) => { await p.waitForSelector('text=Clock still on since') } }] },
   { name: 'my-day-member-readonly', path: '/dev-harness/my-day-clock', ready: 'text=Your crew lead clocks the crew in and out.',
     mock: async (p) => {
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_MEMBER) : json({ ok: false, error: 'Your crew lead clocks the crew in.' }, 403)))
@@ -1509,8 +1537,13 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'big-buttons', run: async (p) => {
+        // Extra items are one row until tapped; with Finish open they are out of the way.
+        await p.getByTestId('lot-extras').click()
+        const add = await p.getByTestId('lot-add-item').boundingBox()
+        if (!add || add.height < 48) throw new Error(`+ Add item is ${add?.height}px tall`)
         await p.getByTestId('finish-job').click()
-        for (const name of ['Same as scope', '+ Add item', 'Take Left photo', 'Take Right photo', 'Done']) {
+        if (await p.getByTestId('lot-add-items').isVisible()) throw new Error('extras hide while Finish is open')
+        for (const name of ['Used all', 'Take Left photo', 'Take Right photo', 'Done']) {
           const b = await p.getByRole('button', { name: new RegExp(`^${name.replace('+', '\\+')}`) }).first().boundingBox()
           if (!b || b.height < 48) throw new Error(`${name} is ${b?.height}px tall (crew buttons need 48px+)`)
         }
@@ -1521,15 +1554,15 @@ const SCREENS: Screen[] = [
         await p.getByTestId('finish-job').click()
         const inp = p.getByLabel('Pallets used', { exact: true })
         if ((await inp.getAttribute('inputmode')) !== 'decimal') throw new Error('pallets input needs the number keypad')
-        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
-        if ((await inp.inputValue()) !== '10') throw new Error('Same as scope should fill the scope count')
+        await p.getByRole('button', { name: 'Used all 10' }).click()
+        if ((await inp.inputValue()) !== '10') throw new Error('Used all should fill the scope count')
       } },
       { name: 'add-item-search', run: async (p) => {
-        await p.getByRole('button', { name: '+ Add item' }).click()
+        await p.getByTestId('lot-extras').click(); await p.getByRole('button', { name: '+ Add item' }).click()
         await p.getByLabel('Find an item').fill('pine'); await p.getByRole('button', { name: /Pine straw bale/ }).waitFor()
       } },
       { name: 'add-item-steppers', run: async (p) => {
-        await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
+        await p.getByTestId('lot-extras').click(); await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
         const q = p.getByLabel('Quantity')
         if ((await q.getAttribute('inputmode')) !== 'numeric') throw new Error('whole-number item needs the numeric keypad')
         await p.getByRole('button', { name: 'More', exact: true }).click()
@@ -1597,7 +1630,7 @@ const SCREENS: Screen[] = [
         const sent: Array<{ url: string; body: Record<string, unknown> }> = []
         p.on('request', (r) => { if (r.method() === 'POST') sent.push({ url: r.url(), body: JSON.parse(r.postData() || '{}') }) })
         await p.getByTestId('finish-job').first().click()
-        await p.getByRole('button', { name: 'Same as scope (10)' }).click()
+        await p.getByRole('button', { name: 'Used all 10' }).click()
         await p.getByTestId('finish-done').click()
         await p.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
         await p.waitForTimeout(800)
@@ -1651,9 +1684,9 @@ const SCREENS: Screen[] = [
         const body = await p.getByTestId('crew-run-sheet').first().innerText()
         if (!/Septic line is 1 ft under grade/.test(body)) throw new Error('heads-up note missing')
         if (/\$|price|total/i.test(body)) throw new Error('a crew run sheet must never show money')
-        const t = p.getByRole('button', { name: /^Scope/ }); const tb = await t.boundingBox()
-        if (!tb || tb.height < 48) throw new Error(`Scope toggle is ${tb?.height}px tall`)
-        // Running (no clock on this page): the scope is open; the notes sit above Finish job.
+        const t = p.getByRole('button', { name: /^Work to do/ }); const tb = await t.boundingBox()
+        if (!tb || tb.height < 48) throw new Error(`Work to do toggle is ${tb?.height}px tall`)
+        // Running (no clock on this page): the work list is open; the notes sit above Finish job.
         await p.getByText('24 bales').first().waitFor()
         const a = await p.getByTestId('crew-heads-up').boundingBox(); const b = await p.getByTestId('finish-job').boundingBox()
         if (!a || !b || a.y > b.y) throw new Error('Read before you start must sit above the stop actions')
@@ -1677,13 +1710,13 @@ const SCREENS: Screen[] = [
         await p.emulateMedia({ media: 'screen' })
       } },
     ] },
-  // A sub's per-job crew link shows the same "Read before you start" + Scope (counts only), above the photo steps.
+  // A sub's per-job crew link shows the same "Read before you start" + Work to do (counts only), above the photo steps.
   { name: 'crew-capture-themed', path: '/dev-harness/crew-capture-themed', ready: 'text=Front of house',
     states: [{ name: 'run-sheet', run: async (p) => {
       await p.getByRole('heading', { name: 'Read before you start' }).waitFor()
       const t = await p.getByTestId('crew-run-sheet').innerText()
       if (/\$/.test(t)) throw new Error('no money on a crew run sheet')
-      await p.getByRole('button', { name: /^Scope/ }).click(); await p.getByText('24 bales').waitFor()
+      await p.getByRole('button', { name: /^Work to do/ }).click(); await p.getByText('24 bales').waitFor()
     } }] },
   { name: 'job-clock', path: '/dev-harness/job-clock', ready: 'text=My time',
     // Stateful like the server: after the tap, the re-read shows the person clocked in on this job.
@@ -2775,7 +2808,7 @@ test('crew day offline / taps queue with no signal, then send once each', async 
   await context.setOffline(true)
   offline = true
   await page.getByTestId('finish-job').first().click()
-  await page.getByRole('button', { name: 'Same as scope (10)' }).click()
+  await page.getByRole('button', { name: 'Used all 10' }).click()
   await page.getByTestId('finish-done').click()
   await page.waitForSelector('[data-testid=done-stop] >> text=Sod — Done')
   const waiting = page.getByTestId('crew-outbox-waiting')
