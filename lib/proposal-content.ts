@@ -49,6 +49,8 @@ export type ProposalPdfContent = {
   linePrices?: false
   /** The company's own name for its agreement (Settings → Quotes & signing), set only when it differs from the default, so roofing snapshots stay unchanged. Absent = "Installation Agreement". */
   agreementWord?: string
+  /** The company's word for this document in the "not a contract" note, set only when it is not "proposal", so roofing snapshots stay unchanged and one saved before this rebuilds as it was sent. */
+  noteWord?: string
   /** Set with `linePrices: false`: the investment page prints no Subtotal either. A separate key so a snapshot saved before it rebuilds as it was sent. */
   hideSubtotal?: true
 }
@@ -125,6 +127,7 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     ...(profile.id !== 'roofing' ? { listAllLines: true as const } : {}),
     ...(showsLinePrices(org?.settings) ? {} : { linePrices: false as const, hideSubtotal: true as const }),
     ...(profile.terms.agreement && profile.terms.agreement !== BASE_TERMS.agreement ? { agreementWord: profile.terms.agreement } : {}),
+    ...(profile.terms.proposal !== BASE_TERMS.proposal ? { noteWord: profile.terms.proposal.toLowerCase() } : {}),
   }
 }
 

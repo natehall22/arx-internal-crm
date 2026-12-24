@@ -99,3 +99,16 @@ describe('new price-book add-on default', () => {
     expect(defaultShowToCustomer(resolveOrgProfile({ profile: { id: 'exterior_cleaning', version: 1 } }))).toBe(true)
   })
 })
+
+describe('proposal PDF note', () => {
+  const note = (settings: unknown) => html(data(settings)).match(/This is a [^<]*/)?.[0]
+  it('roofing says exactly what it always said; another company uses its own words', () => {
+    expect(note({})).toBe('This is a proposal, not a contract. Work is authorized on the Installation Agreement.')
+    expect(note({ profile: { id: 'lawn_landscape' }, terms: { agreement: 'Contractor Agreement' } })).toBe('This is a quote, not a contract. Work is authorized on the Contractor Agreement.')
+  })
+  it('a copy saved before the word was stored rebuilds as it was sent', () => {
+    const d = data({ profile: { id: 'lawn_landscape' } })
+    const { noteWord: _dropped, ...content } = d.content!
+    expect(html({ ...d, content })).toContain('This is a proposal, not a contract.')
+  })
+})

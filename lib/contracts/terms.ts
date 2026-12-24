@@ -155,24 +155,26 @@ export const INSTALLATION_TERMS: readonly TermsSection[] = [
  */
 export const DEFAULT_AGREEMENT_NAME: string = BASE_TERMS.agreement
 
+/**
+ * What the contract row an online quote approval makes (`quote_approval_id`) is called. Approving a quote is not signing the
+ * company's agreement (Nathan, 2026-12-23), so nothing calls that row an agreement or "signed".
+ */
+export const APPROVED_QUOTE_NAME = 'Approved Quote'
+
+/** Why a quote with a finished sale agreement can no longer be edited. */
+export function lockedQuoteError(row: { quote_approval_id?: string | null }): string {
+  return row.quote_approval_id ? 'This quote is approved, so it can no longer be edited' : 'Cannot edit a proposal after a signed Installation or Repair Agreement exists'
+}
+
 /** The ONE title of a built-in agreement by type. `installName` = the company's word for its installation agreement. */
 export function agreementTitle(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
   return type === 'contingency' ? 'Insurance Contingency Agreement' : type === 'repair' ? 'Repair Agreement' : installName
 }
 
-/**
- * The title of an online quote approval's signed record (certificate, filed copy, attachment name): "Signed agreement P-00012",
- * or, when the company named its agreement, "<that name> P-00012".
- */
-export function signedAgreementTitle(installName: string | null | undefined, number: string | null | undefined): string {
-  const base = installName && installName !== DEFAULT_AGREEMENT_NAME ? installName : 'Signed agreement'
-  return `${base}${number ? ` ${number}` : ''}`
-}
-
-/** Settings → Agreement name: where the name really shows, by how this company's customers sign (built-in agreement, quote approval, or its own forms). */
+/** Settings → Agreement name: where the name really shows, by how this company's customers sign. An approved quote is not the agreement: a company with no built-in contracts sends its agreement as a form. */
 export function agreementNameWhere(c: { builtIn: boolean; quoteApproval: boolean }): string {
   if (c.builtIn) return 'It shows on the signing page, the signed PDF, emails, change orders and your job screens.'
-  if (c.quoteApproval) return 'It heads the PDF made when a customer approves a quote, and shows on proposal PDFs, change orders and your job screens. Forms you upload keep their own titles.'
+  if (c.quoteApproval) return 'Your quote PDF says work is authorized on it. Approving a quote does not sign it: the copy the customer gets says Approved Quote. Send the agreement itself from Settings → Forms, where it carries the title you give the form, so use the same name there.'
   return 'It shows on proposal PDFs. Forms you upload keep their own titles.'
 }
 

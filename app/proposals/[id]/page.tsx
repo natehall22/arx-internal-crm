@@ -974,7 +974,7 @@ export default function ProposalDetailPage() {
                     </svg>
                     <span>
                       {hasCompletedInstallationContract
-                        ? 'Locked after signed sale agreement'
+                        ? (builtInContracts ? 'Locked after signed sale agreement' : 'Locked: this quote is approved')
                         : 'Toggle visibility for customer proposal'}
                     </span>
                   </div>

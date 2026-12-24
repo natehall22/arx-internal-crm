@@ -11,7 +11,7 @@ import {
   type RunSheetFieldKey,
 } from '@/lib/job-run-sheet'
 import type { JobSignedContract } from '@/lib/job-contract'
-import { agreementTitleInLabel } from '@/lib/contracts/terms'
+import { agreementTitleInLabel, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { filesDocHref } from '@/lib/files/files-object'
 import type { JobSoldScope } from '@/lib/job-sold-scope'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
@@ -451,7 +451,7 @@ function SignedContractPanel({ contracts }: { contracts: JobSignedContract[] }) 
   return (
     <details open className="mb-4 rounded-lg border border-[#d6d4ce] bg-white p-4">
       <summary className="cursor-pointer text-base font-semibold text-[#2c2c2a]">
-        From the signed contract
+        {contracts.every((c) => c.agreementName === APPROVED_QUOTE_NAME) ? 'From the approved quote' : 'From the signed contract'}
       </summary>
       <p className="mt-1 text-sm text-[#2c2c2a]">
         For reference — this does not print. Copy anything the crew or supplier needs into a box
@@ -463,7 +463,7 @@ function SignedContractPanel({ contracts }: { contracts: JobSignedContract[] }) 
             <span className="font-semibold">
               {agreementTitleInLabel(c.agreementType, c.agreementName)}
               {c.signedAt
-                ? ` · signed ${new Date(c.signedAt).toLocaleDateString('en-US', {
+                ? ` · ${c.agreementName === APPROVED_QUOTE_NAME ? 'approved' : 'signed'} ${new Date(c.signedAt).toLocaleDateString('en-US', {
                     month: 'short',
                     day: 'numeric',
                     year: 'numeric',

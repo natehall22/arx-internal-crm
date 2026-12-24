@@ -88,12 +88,6 @@ function companyTerms(s: Record<string, unknown>): Partial<Terms> {
   return name ? { agreement: name } : {}
 }
 
-/** Pure: the name a company gave its agreement (whole `orgs.settings`), or null when it uses the default. */
-export function ownAgreementName(settings: unknown): string | null {
-  const name = companyTerms(asObject(settings)).agreement
-  return name && name !== BASE_TERMS.agreement ? name : null
-}
-
 /** Pure: profile defaults + the company's own settings (`orgs.settings`, whole object) + the plan (`orgs.plan_entitlements`, see lib/org-features.ts). */
 export function resolveOrgProfile(settings: unknown, entitlements?: unknown): ResolvedOrgProfile {
   const s = asObject(settings)

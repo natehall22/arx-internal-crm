@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { agreementNamesFor } from '@/lib/contracts/agreement-names'
-import { agreementTitle, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { agreementTitle, APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
 import { loadOrgProfile } from '@/lib/org-profile'
 
 /** What a change order says it modifies. The roofing profile keeps its own word (the PDF is unchanged for it). */
@@ -16,6 +16,7 @@ export const OTHER_CHANGE_ORDER_DOCUMENT = 'approved quote or agreement'
 export async function changeOrderDocumentName(client: SupabaseClient, orgId: string | null | undefined, originalContractId?: string | null): Promise<string> {
   if (orgId && originalContractId) {
     const signedAs = (await agreementNamesFor(client, orgId, [originalContractId])).get(originalContractId)
+    if (signedAs === APPROVED_QUOTE_NAME) return OTHER_CHANGE_ORDER_DOCUMENT
     // Repair / contingency titles are not a company's own name: those keep today's wording.
     if (signedAs && !['installation', 'repair', 'contingency'].some((type) => agreementTitle(type) === signedAs)) return signedAs
   }

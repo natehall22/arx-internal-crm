@@ -53,21 +53,27 @@ export async function agreementsForAi(
     const d = new Date(iso)
     return Number.isNaN(d.getTime()) ? null : ymdInZone(d, tz)
   }
+  const done = agreements.filter((a) => a.status === 'completed')
+  const shape = (a: SignedAgreementRow) => ({
+    id: a.id,
+    deal_id: a.opportunity_id ?? null,
+    agreement_type: agreementType(a.agreement_type),
+    status: 'completed',
+    customer_signed_date: day(a.customer_signed_at),
+    signer_printed_name: wrapUntrusted(a.customer_print_name, 200),
+    signer_email: wrapUntrusted(a.customer_email, 254),
+    rep_name: wrapUntrusted(a.rep_name, 200),
+    pdf_link: staffPdfLink(ctx, a.pdf_storage_path, a.pdf_url),
+    ...(opts.withMoney ? { project_cost: a.project_cost == null || a.project_cost === '' ? null : Number(a.project_cost) } : {}),
+  })
+  // A quote the customer approved online is a sale, but not a signed agreement: it is listed apart and never says "signed".
+  const quotes = done.filter((a) => a.quote_approval_id).map((a) => {
+    const { agreement_type: _type, status: _status, customer_signed_date, signer_printed_name, signer_email, ...rest } = shape(a)
+    return { ...rest, approved_date: customer_signed_date, approved_by_name: signer_printed_name, approved_by_email: signer_email }
+  })
   return {
-    signed_agreements: agreements
-      .filter((a) => a.status === 'completed')
-      .map((a) => ({
-        id: a.id,
-        deal_id: a.opportunity_id ?? null,
-        agreement_type: agreementType(a.agreement_type),
-        status: 'completed',
-        customer_signed_date: day(a.customer_signed_at),
-        signer_printed_name: wrapUntrusted(a.customer_print_name, 200),
-        signer_email: wrapUntrusted(a.customer_email, 254),
-        rep_name: wrapUntrusted(a.rep_name, 200),
-        pdf_link: staffPdfLink(ctx, a.pdf_storage_path, a.pdf_url),
-        ...(opts.withMoney ? { project_cost: a.project_cost == null || a.project_cost === '' ? null : Number(a.project_cost) } : {}),
-      })),
+    signed_agreements: done.filter((a) => !a.quote_approval_id).map(shape),
+    ...(quotes.length > 0 ? { approved_quotes: quotes } : {}),
     uploaded_agreements: uploads.map((u) => ({
       id: u.id,
       deal_id: u.opportunity_id ?? null,

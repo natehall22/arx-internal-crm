@@ -1258,7 +1258,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
 
           <View style={styles.disclaimer}>
             <Text style={styles.disclaimerText}>
-              {`This is a proposal, not a contract. Work is authorized on the ${content.agreementWord ?? DEFAULT_AGREEMENT_NAME}.`}
+              {`This is a ${content.noteWord ?? 'proposal'}, not a contract. Work is authorized on the ${content.agreementWord ?? DEFAULT_AGREEMENT_NAME}.`}
             </Text>
           </View>
         </View>
