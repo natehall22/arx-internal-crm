@@ -26,7 +26,7 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
   const u = size / 100
   return (
     // roofing-ok: gutter words only show with the gutterMeasure switch on
-    <svg viewBox={box.join(' ')} className="max-h-72 w-full rounded-ui border border-surface-line bg-white" role="img" aria-label="Drawing of the gutter runs, north up" data-testid="crew-gutter-drawing">
+    <svg viewBox={box.join(' ')} className="max-h-72 w-full rounded-ui border border-surface-line bg-white text-ink" role="img" aria-label="Drawing of the gutter runs, north up" data-testid="crew-gutter-drawing">
       {lines.map((l) => {
         // The number sits halfway along the run's longest side.
         let best = 0
@@ -40,8 +40,8 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
         }
         return (
           <g key={l.n}>
-            <polyline points={l.xy.map((p) => p.join(',')).join(' ')} fill="none" stroke="#111827" strokeWidth={u * 1.8} strokeLinejoin="round" strokeLinecap="round" />
-            <circle cx={at[0]} cy={at[1]} r={u * 6} fill="#ffffff" stroke="#111827" strokeWidth={u} />
+            <polyline points={l.xy.map((p) => p.join(',')).join(' ')} fill="none" stroke="currentColor" strokeWidth={u * 1.8} strokeLinejoin="round" strokeLinecap="round" />
+            <circle cx={at[0]} cy={at[1]} r={u * 6} fill="#ffffff" stroke="currentColor" strokeWidth={u} />
             <text x={at[0]} y={at[1]} textAnchor="middle" dominantBaseline="central" fontSize={u * 8} fontWeight="700" fill="#111827">
               {l.n}
             </text>
