@@ -140,6 +140,8 @@ export function DayClockCard({
   const earliest = onShift.reduce<string | null>((a, p) => (!a || p.shift!.startedAt < a ? p.shift!.startedAt : a), null)
   const startIds = selected.filter((id) => idle.some((p) => p.userId === id))
   const late = onShift.some((p) => p.shiftLate)
+  // A clock left running over a day: no "1083:09" and no start time of day, the yellow box says the date.
+  const overDay = !!earliest && now - Date.parse(earliest) > MAX_SHOWN_MS
   const namesUnderStart = compactNotices && multi && !started && idle.length > 0
 
   const endDay = async (ids?: string[]) => {
@@ -186,7 +188,7 @@ export function DayClockCard({
             ) : null}
             {idle.length > 0 ? (
               <button type="button" className={outline} aria-expanded={changing} onClick={() => setChanging(!changing)}>
-                {changing ? 'Close' : `Start ${idle.length === 1 ? idle[0].name : `${idle.length} more`} later in the day`}
+                {changing ? 'Close' : `Start ${idle.length === 1 ? idle[0].name : `${idle.length} more`} now`}
               </button>
             ) : null}
             {changing && idle.length > 0 ? (
@@ -235,19 +237,19 @@ export function DayClockCard({
         {started
           ? `${everyBreak ? 'On break' : 'Day started'} — ${onShift.length === people.length && multi ? 'whole crew' : onShift.map((p) => p.name).join(', ')}`
           : 'Day not started.'}
-        {started && earliest ? ` · since ${clockTime(earliest, tz)}` : ''}
+        {started && earliest && !overDay ? ` · since ${clockTime(earliest, tz)}` : ''}
       </p>
 
       <div className="flex justify-center">
         {started ? (
           <button
             type="button"
-            aria-label={`End day, running ${runningTime(earliest!, now)}`}
+            aria-label={overDay ? 'End day' : `End day, running ${runningTime(earliest!, now)}`}
             className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-full bg-red-700 text-white shadow-lg active:bg-red-800"
             onClick={() => setConfirmEnd(true)}
           >
             <span className="text-2xl font-extrabold">End day</span>
-            <span className="text-xl font-semibold tabular-nums">{runningTime(earliest!, now)}</span>
+            {overDay ? null : <span className="text-xl font-semibold tabular-nums">{runningTime(earliest!, now)}</span>}
           </button>
         ) : (
           <button
