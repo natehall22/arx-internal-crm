@@ -310,6 +310,8 @@ export function recurringPlanTrend(
 /** Recurring plans in force at the start and at the end of the range (end capped at the company's today), from the one plan loader. */
 async function recurringTrend(ctx: ToolContext, rctx: ReportContext, from: string, to: string, tz: string): Promise<Record<string, unknown>> {
   if (rctx.features && !rctx.features.servicePlans) return { unavailable: 'Service plans are not used by this company.' }
+  // Plans have no seller to filter by: a person who only sees their own records (a closer, whatever extra grants) does not get the company-wide count.
+  if (rctx.ownRecordsOnly) return { unavailable: 'Not shown: this account only sees its own records.' }
   // Plans are not split by work category here: a person limited to some categories does not get the company-wide count.
   if (rctx.categoryScope?.limited) return { unavailable: 'Not shown while this account is limited to some work categories.' }
   const [load, trades] = await Promise.all([loadServicePlans(ctx.admin, ctx.orgId), loadOrgTrades(ctx.admin, ctx.orgId)])
