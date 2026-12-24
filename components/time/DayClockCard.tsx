@@ -97,7 +97,7 @@ export function DayClockCard({
    * one-line status with Break. End day lives at the bottom of that page (EndDayCard), so this card has no End day in that mode.
    */
   variant?: 'full' | 'flow'
-  /** Today: the finish-time question in two lines (ClockNotices `compact`). */
+  /** Today: the finish-time question in two lines, under the Start day button. */
   compactNotices?: boolean
 }) {
   const { state, tap, latestOnClock } = clock
@@ -222,7 +222,7 @@ export function DayClockCard({
   return (
     <section aria-label={title} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
       <h2 className="text-lg font-bold">{title}</h2>
-      <ClockNotices clock={clock} compact={compactNotices} />
+      <ClockNotices clock={clock} compact={compactNotices} only={compactNotices ? 'alerts' : undefined} />
 
       {late ? (
         <p role="status" className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold">
@@ -263,6 +263,9 @@ export function DayClockCard({
           </button>
         )}
       </div>
+
+      {/* Today: nothing but the card's title above Start day, so it is on a phone's first screen. */}
+      {compactNotices ? <ClockNotices clock={clock} compact only="questions" /> : null}
 
       {confirmEnd ? (
         <div className="flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3">

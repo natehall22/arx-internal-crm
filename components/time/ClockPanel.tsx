@@ -209,7 +209,7 @@ export function ClockPanel({
  * crew phone, and “what time did you finish?” for a clock left running. One component for the stop clock and the day clock.
  */
 /** `showQueue` off: the page shows waiting / failed saves in its own banner (the crew day page's one outbox banner). */
-export function ClockNotices({ clock, showQueue = true, compact = false }: { clock: Clock; showQueue?: boolean; /** Today: the finish-time question takes two lines, so Start day stays on a small phone's first screen. */ compact?: boolean }) {
+export function ClockNotices({ clock, showQueue = true, compact = false, only }: { clock: Clock; showQueue?: boolean; /** Today draws the alerts above the Start day button and the finish-time questions below it. */ only?: 'alerts' | 'questions'; /** Today: the finish-time question takes two lines, so Start day stays on a small phone's first screen. */ compact?: boolean }) {
   const { state, pending, failed, dismissFailed, tap, setTapper, tappedBy, leads } = clock
   const [answers, setAnswers] = useState<Record<string, string>>({})
   if (!state || state.people.length === 0 || !state.ready) return null
@@ -217,6 +217,8 @@ export function ClockNotices({ clock, showQueue = true, compact = false }: { clo
   const needTapper = leads.length > 1 && !tappedBy
   return (
     <>
+      {only === 'questions' ? null : (
+        <>
       {(showQueue ? failed : []).map((f) => (
         <div key={f.id} role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 bg-white p-3 text-base">
           <p className="font-semibold text-red-800">A tap didn’t go through: {f.error}</p>
@@ -239,8 +241,10 @@ export function ClockNotices({ clock, showQueue = true, compact = false }: { clo
           </div>
         </div>
       ) : null}
+        </>
+      )}
 
-      {state.finishQuestions.map((q) => {
+      {(only === 'alerts' ? [] : state.finishQuestions).map((q) => {
         const day = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: compact ? 'short' : 'long', month: 'short', day: 'numeric' }).format(new Date(q.startedAt))
         const input = <input type="time" required aria-label={compact ? `Finish time for ${q.name}` : undefined} className="min-h-[48px] min-w-0 flex-1 rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-base" value={answers[q.entryId] ?? ''} onChange={(e) => setAnswers({ ...answers, [q.entryId]: e.target.value })} />
         return (

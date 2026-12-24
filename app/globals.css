@@ -499,6 +499,12 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 [data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
 /* The soft look's home cards are the same card as everywhere else in it. */
 :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body .home-card:not(.home-band) { border-radius: 19px; background: var(--soft-sheen), var(--theme-card); box-shadow: var(--soft-shadow); }
+/* Today on a phone, once the day clock has drawn: the date line sits under the clock, not above it. */
+.today-date-after { display: none; }
+@media (max-width: 639px) {
+  .today-top:has(> .today-clock:not(:empty)) .today-date { display: none; }
+  .today-top:has(> .today-clock:not(:empty)) > .today-date-after { display: block; }
+}
 .home-label { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--theme-heading, #1a1a18); }
 .home-value { font-size: clamp(1.375rem, 6.4vw, 1.75rem); line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
 @media (min-width: 640px) { .home-value { font-size: 2rem; } }
