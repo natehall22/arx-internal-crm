@@ -246,9 +246,13 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     getFilteredRowModel: getFilteredRowModel(),
     // The words as typed; a phone number also by its digits, however either side is punctuated.
     globalFilterFn: (row, columnId, value) => {
-      const text = String(row.getValue(columnId) ?? '')
+      const cell = row.getValue(columnId)
+      if (typeof cell !== 'string' && typeof cell !== 'number') return false
+      const text = String(cell)
       return text.toLowerCase().includes(String(value).toLowerCase()) || holdsPhone(text, phoneQuery(String(value)))
     },
+    // The library asks only the FIRST row whether a column is text, so a first row with no address made every address unfindable.
+    getColumnCanGlobalFilter: () => true,
     manualFiltering: !!server,
   })
   const searchedRows = searchTable.getFilteredRowModel().rows

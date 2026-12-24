@@ -93,3 +93,14 @@ test('a tile tap swaps the tile choice and keeps the other filters and the searc
   fireEvent.click(screen.getByRole('button', { name: 'New 1' }))
   expect(bodyRows()).toBe(2)
 })
+
+test('a column whose first row is empty is still searched; a yes/no column never matches words', () => {
+  phone(false)
+  const list = [{ id: 'a', name: 'Newest', address: null, paid: true }, { id: 'b', name: 'Older', address: '12 Elm Street', paid: true }]
+  render(<DataTable columns={[...columns, { accessorKey: 'address', header: 'Address' }, { accessorKey: 'paid', header: 'Paid', cell: () => null }] as never} data={list as never} />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Elm' } })
+  expect(bodyRows()).toBe(1)
+  expect(screen.getByText('Older')).toBeInTheDocument()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'true' } })
+  expect(screen.queryByText('Older')).toBeNull()
+})
