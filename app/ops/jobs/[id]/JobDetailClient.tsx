@@ -1571,7 +1571,7 @@ export default function JobDetailClient({
   // Beside a gold "Start Job", say when the crew is due instead of "Nothing is waiting on you".
   const shownNext = lead === 'startJob' && nextStep.tab === null && job.scheduled_date
     ? { ...nextStep, text: job.scheduled_date === todayYmd ? 'Crew starts today' : `Crew ${job.scheduled_date > todayYmd ? 'starts' : 'was due'} ${new Date(`${job.scheduled_date.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` }
-    : lead === 'schedule' && !job.scheduled_date && nextStep.tab !== 'crews' ? { text: 'No crew date is set. Schedule the crew.', tab: 'crews' as const, done: false }
+    : lead === 'schedule' && !job.scheduled_date && (nextStep.tab !== 'crews' || job.status === 'in_progress') ? { text: 'No crew date is set. Schedule the crew.', tab: 'crews' as const, done: false }
     : nextStep
   const measureLink = orgFeatures.roofMeasure ? (
     <Link href={`/ops/jobs/${job.id}/measure`} className={buttonVariants({ variant: 'secondary' })}>
