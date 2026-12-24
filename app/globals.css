@@ -674,3 +674,4 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 /* A "Fix it" ring inside a section card sits inside its own row: the card clips anything drawn outside, and the row rules above strip shadows. */
 .job-rows [data-fix-on] { box-shadow: inset 0 0 0 3px var(--theme-accent, #b8860b) !important; border-radius: 12px !important; padding: 8px 12px !important; }
 .job-rows [data-fix-on='fixed'] { box-shadow: inset 0 0 0 3px #15803d !important; }
+.job-rows .uppercase { text-transform: none; letter-spacing: normal; }

@@ -1714,7 +1714,7 @@ export default function JobDetailClient({
         )}
 
         {/* THE header: who and where, how the job stands, the one next step, the facts. */}
-        <Card className="flex flex-col gap-4 p-3 sm:p-5" data-testid="job-header">
+        <Card className="flex flex-col gap-4 p-3 max-md:gap-2 sm:p-5" data-testid="job-header">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -1858,7 +1858,7 @@ export default function JobDetailClient({
           </div>
 
           {/* Facts. Each opens the section that holds it. A read that has not come back shows a dash. */}
-          <div className="grid grid-cols-2 gap-3 max-md:order-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2 max-md:[&>*]:min-h-16 max-md:[&>*:nth-child(n+5)]:hidden [&_.panel-tile>div]:!text-ink">
+          <div className="grid grid-cols-2 gap-3 max-md:order-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2 max-md:[&>*]:min-h-16 max-md:[&>*]:py-2 max-md:[&>*:nth-child(n+5)]:hidden [&_.panel-tile>div]:!text-ink">
             {isCancelled ? null : <PanelFact label="Crews" onSelect={goToCrews}>
               {jobTrades.length === 0
                 ? job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')

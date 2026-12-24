@@ -338,7 +338,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                 </div>
 
                 {editable && (
-                  <div className="mt-3 flex flex-wrap gap-2 lg:mt-0 lg:max-w-[55%] lg:shrink-0 lg:justify-end">
+                  <div className="mt-3 flex flex-wrap gap-2 lg:mt-0 lg:max-w-[45%] lg:shrink-0 lg:justify-end">
                     {!done && (
                       <button
                         type="button"
