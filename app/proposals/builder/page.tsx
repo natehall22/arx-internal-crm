@@ -2777,9 +2777,9 @@ function ProposalBuilder() {
 
         {/* Step 6: Review */}
         {step === 6 && (
-          <div className="grid gap-4 lg:grid-cols-5 lg:items-start lg:gap-6">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5 lg:items-start lg:gap-6">
             {/* Preview Card */}
-            <div className="bg-white rounded-2xl shadow-lg overflow-hidden lg:col-span-3 lg:row-span-2">
+            <div className="bg-white rounded-2xl shadow-lg overflow-hidden min-w-0 lg:col-span-3 lg:row-span-2">
               {/* Header */}
               <div 
                 className="p-5 sm:p-8 text-white"

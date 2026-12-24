@@ -1,9 +1,14 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import BackLink from '@/components/BackLink'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { LoadFailed } from '@/components/ui/empty-state'
+import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatusPill } from '@/components/ui/badge'
 import Link from 'next/link'
 import { renderProposalPdfBlob } from '@/components/proposal-pdf-render'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
@@ -132,7 +137,6 @@ export default function ProposalDetailPage() {
   const [hasCompletedInstallationContract, setHasCompletedInstallationContract] = useState(false)
   
   // PDF options
-  const [showPdfOptions, setShowPdfOptions] = useState(false)
   const [pdfTheme, setPdfTheme] = useState<'dark' | 'print'>('print')
   
   // Inspection notes
@@ -232,8 +236,8 @@ export default function ProposalDetailPage() {
         if (snapshot) await saveSnapshot('sent', snapshot)
       }
 
-      // In a real app, this would send an email with the proposal link
-      toast.error(`Proposal would be sent to ${proposal.customer_email || 'customer'}`)
+      // Nothing is emailed from here (the quote link card does that): say so.
+      toast.success('Marked as sent. Nothing was emailed.')
       
       await loadProposal()
     } catch (err) {
@@ -249,7 +253,7 @@ export default function ProposalDetailPage() {
   }
 
   // Exactly what the customer is shown: the data + theme fed to the renderer. Images stay as paths / URLs (never bytes).
-  const buildSnapshot = (): ProposalPdfSnapshot | null => {
+  const buildSnapshot = (theme: 'dark' | 'print' = pdfTheme): ProposalPdfSnapshot | null => {
     if (!proposal) return null
     {
       // Use custom cover image if set, otherwise fall back to satellite image
@@ -267,7 +271,7 @@ export default function ProposalDetailPage() {
       // logo_dark_url is kept only where it changes the render (dark theme, an actual dark logo), so print snapshots and
       // orgs without a dark logo hash exactly as before (lib/proposal-snapshots.ts dedupes on the content hash).
       const companyForPdf = company ? { ...company } : undefined
-      if (companyForPdf && (pdfTheme !== 'dark' || !companyForPdf.logo_dark_url || companyForPdf.logo_dark_url === companyForPdf.logo_url)) delete companyForPdf.logo_dark_url
+      if (companyForPdf && (theme !== 'dark' || !companyForPdf.logo_dark_url || companyForPdf.logo_dark_url === companyForPdf.logo_url)) delete companyForPdf.logo_dark_url
 
       const pricing = getProposalCustomerPricing(proposal)
 
@@ -312,16 +316,16 @@ export default function ProposalDetailPage() {
         inspectionNotes: inspectionNotes.length > 0 ? inspectionNotes : undefined,
         ...(pricing.financing ? { financing: pricing.financing } : {}),
       }
-      return { v: 1, theme: pdfTheme, data: pdfDataV2 as unknown as Record<string, unknown> }
+      return { v: 1, theme, data: pdfDataV2 as unknown as Record<string, unknown> }
     }
   }
 
-  const generatePDF = async () => {
+  const generatePDF = async (theme: 'dark' | 'print') => {
     if (!proposal) return
     setGenerating(true)
 
     try {
-      const snapshot = buildSnapshot()
+      const snapshot = buildSnapshot(theme)
       if (!snapshot) return
       const blob = await renderProposalPdfBlob(snapshot)
 
@@ -519,15 +523,13 @@ export default function ProposalDetailPage() {
     setSavingVisibility(null)
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'draft': return 'bg-gray-100 text-gray-700'
-      case 'sent': return 'bg-blue-100 text-blue-700'
-      case 'viewed': return 'bg-amber-100 text-amber-700'
-      case 'accepted': return 'bg-green-100 text-green-700'
-      case 'declined': return 'bg-red-100 text-red-700'
-      default: return 'bg-gray-100 text-gray-700'
-    }
+  if (error && !proposal) {
+    return (
+      <div className="min-h-screen bg-gray-100">
+        <Nav />
+        <div className="mx-auto max-w-3xl px-4 py-8"><LoadFailed what={t(orgProfile, 'proposal').toLowerCase()} onRetry={() => void loadProposal()} /></div>
+      </div>
+    )
   }
 
   if (loading || !proposal) {
@@ -562,198 +564,167 @@ export default function ProposalDetailPage() {
     proposal.opportunity_id ? `&opportunity_id=${encodeURIComponent(proposal.opportunity_id)}` : ''
   }`
 
+  const word = t(orgProfile, 'proposal')
+  const declined = proposal.status === 'declined'
+  const accepted = proposal.status === 'accepted'
+  // Company with online quote approval: the link card sends the quote and holds the one gold button.
+  const linkCard = orgFeatures.quoteApproval && !declined
+
+  const declineProposal = async () => {
+    const reason = prompt('Reason for declining (optional):')
+    if (reason === null) return
+    try {
+      const response = await fetch(`/api/proposals/${proposalId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'declined',
+          declined_at: new Date().toISOString(),
+          declined_reason: reason || null,
+        }),
+      })
+      if (response.ok) {
+        await loadProposal()
+      } else {
+        toast.error('Failed to decline proposal')
+      }
+    } catch (err) {
+      console.error('Error declining proposal:', err)
+      toast.error('Failed to decline proposal')
+    }
+  }
+
+  const createProject = async () => {
+    if (!(await confirmDialog({ title: 'Create a project from this accepted proposal?' }))) return
+    try {
+      const response = await fetch(`/api/proposals/${proposalId}/create-project`, {
+        method: 'POST',
+      })
+      if (response.ok) {
+                toast.success('Project created')
+        await loadProposal()
+      } else {
+        const error = await response.json()
+        toast.error(error.error || 'Failed to create project')
+      }
+    } catch (err) {
+      console.error('Error creating project:', err)
+      toast.error('Failed to create project')
+    }
+  }
+
+  // Less-used actions, plain rows. Mark as sent sits in the Next step card when there is no quote link card.
+  const moreItems: MoreMenuItem[] = [
+    { key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: () => { setPdfTheme('print'); void generatePDF('print') } },
+    { key: 'pdf-dark', label: 'Download PDF, dark (iPad)', disabled: generating, onSelect: () => { setPdfTheme('dark'); void generatePDF('dark') } },
+    ...(proposal.pdf_url ? [{ key: 'view', label: 'View saved PDF', onSelect: () => { window.open(proposal.pdf_url as string, '_blank', 'noopener,noreferrer') } }] : []),
+    ...(proposal.status === 'draft' && linkCard ? [{ key: 'sent', label: 'Mark as sent', disabled: sending, onSelect: () => void sendProposal() }] : []),
+    ...(!declined ? [{ key: 'decline', label: `Decline ${word.toLowerCase()}`, onSelect: () => void declineProposal() }] : []),
+    ...(canDeleteProposal ? [{ key: 'delete', label: `Delete ${word.toLowerCase()}`, disabled: deletingProposal, onSelect: () => void handleDeleteProposal() }] : []),
+  ]
+
+  const contractGold = !linkCard || accepted
+  const contractClass = buttonVariants({ variant: contractGold ? 'primary' : 'secondary', className: 'min-h-[48px] w-full' })
+  const contractAction = declined ? null : !builtInContracts && orgFeatures.quoteApproval && accepted ? null /* the approval card has the one Send button */ : !builtInContracts ? (
+    <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className={contractClass}>
+      Send an agreement
+    </Link>
+  ) : proposal.opportunity_id ? (
+    <CreateContractButton
+      className={contractClass}
+      opportunityId={proposal.opportunity_id}
+      proposalId={proposal.id}
+      customerName={proposal.customer_name}
+      customerEmail={proposal.customer_email}
+      customerPhone={proposal.customer_phone}
+      projectAddress={proposal.customer_address}
+      projectCost={
+        proposal.financed_contract_total != null && proposal.financed_contract_total > 0
+          ? proposal.financed_contract_total
+          : proposal.total
+      }
+      defaultFinanceCompany={proposal.financing_lender_name}
+      totalSquares={resolveContractTotalSquares(proposal, lineItems) ?? undefined}
+      scopeOfWork={proposal.scope_of_work}
+    />
+  ) : (
+    <Link href="/opportunities" className={contractClass}>Create Contract</Link>
+  )
+  const markSent = proposal.status === 'draft' && !linkCard
+
   return (
     <div className="min-h-screen bg-gray-100">
       <Nav />
-      
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <div>
-            <BackLink href={proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/proposals'} label={proposal.opportunity_id ? 'Opportunity' : 'Proposals'} />
-            <h1 className="text-2xl font-bold text-gray-900">{proposal.proposal_number}</h1>
-            <p className="text-gray-700">Created {new Date(proposal.created_at).toLocaleDateString()}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(proposal.status)}`}>
-              {proposal.status.charAt(0).toUpperCase() + proposal.status.slice(1)}
+
+      <div className="max-w-6xl mx-auto px-4 py-4 sm:py-8">
+        <PageHeader
+          back={{ href: proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/proposals', label: proposal.opportunity_id ? 'Opportunity' : 'Proposals' }}
+          title={proposal.customer_name}
+          meta={
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <StatusPill domain="proposal" value={proposal.status} />
+              <span>{proposal.proposal_number} · Created {new Date(proposal.created_at).toLocaleDateString()}</span>
+              {generating ? <span role="status">Making PDF…</span> : null}
             </span>
-            {proposal.pdf_url && (
-              <a
-                href={proposal.pdf_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 border border-green-300 text-green-700 rounded-lg font-medium hover:bg-green-50 flex items-center gap-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                View PDF
-              </a>
+          }
+          actions={canEditProposal ? <Link href={proposalBuilderHref} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>Edit {word.toLowerCase()}</Link> : null}
+          more={<MoreMenu items={moreItems} />}
+          // A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it.
+          primary={linkCard && !accepted ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[44px] lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+        />
+
+        {accepted && (
+          <div className="mb-4 flex flex-col gap-3 rounded-box border border-green-300 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-lg font-bold text-green-900">{word} Accepted</p>
+              <p className="text-ink">Accepted on {proposal.accepted_at ? new Date(proposal.accepted_at).toLocaleString() : 'N/A'}</p>
+            </div>
+            {proposal.project_id ? (
+              <Link href={`/projects/${proposal.project_id}`} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>View Project</Link>
+            ) : (
+              <Button variant="secondary" className="min-h-[44px]" onClick={createProject}>Create Project</Button>
             )}
-            {canEditProposal && (
-              <Link
-                href={proposalBuilderHref}
-                className="px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 flex items-center gap-2 text-gray-800"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                Edit proposal
-              </Link>
-            )}
-            {canDeleteProposal && (
-              <button
-                type="button"
-                onClick={handleDeleteProposal}
-                disabled={deletingProposal}
-                className="px-4 py-2 border border-red-200 text-red-700 rounded-lg font-medium hover:bg-red-50 flex items-center gap-2 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-              >
-                {deletingProposal ? (
-                  <span className="inline-block w-4 h-4 border-2 border-red-200 border-t-red-600 rounded-full animate-spin" />
-                ) : (
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                )}
-                Delete
-              </button>
-            )}
-            <div className="relative">
-              <button
-                onClick={() => setShowPdfOptions(!showPdfOptions)}
-                className="px-4 py-2 border border-gray-300 bg-white text-gray-800 rounded-lg font-medium hover:bg-gray-50 flex items-center gap-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                PDF Options
-                <svg className={`w-4 h-4 transition-transform ${showPdfOptions ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-              
-              {/* PDF Options Dropdown */}
-              {showPdfOptions && (
-                <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-xl shadow-xl border border-gray-200 z-50 p-4">
-                  <h4 className="font-semibold text-gray-900 mb-3">PDF Generation Options</h4>
-                  
-                  {/* Theme Toggle */}
-                  <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Theme</label>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setPdfTheme('print')}
-                        className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition ${
-                          pdfTheme === 'print' 
-                            ? 'bg-gray-900 text-white' 
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        Print (Light)
-                      </button>
-                      <button
-                        onClick={() => setPdfTheme('dark')}
-                        className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition ${
-                          pdfTheme === 'dark' 
-                            ? 'bg-gray-900 text-white' 
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        Dark (iPad)
-                      </button>
-                    </div>
-                    <p className="text-xs text-gray-700 mt-1">
-                      {pdfTheme === 'print' ? 'Ink-friendly for printing' : 'Luxury dark theme for presentations'}
-                    </p>
-                  </div>
-                  
-                  <button
-                    onClick={() => {
-                      setShowPdfOptions(false)
-                      generatePDF()
-                    }}
-                    disabled={generating}
-                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:text-ink disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                  >
-                    {generating ? (
-                      <>
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
-                        Generating...
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                        </svg>
-                        Generate PDF
-                      </>
-                    )}
-                  </button>
+          </div>
+        )}
+        {declined && (
+          <div className="mb-4 rounded-box border border-red-300 bg-red-50 p-4">
+            <p className="text-lg font-bold text-red-900">{word} Declined</p>
+            <p className="text-ink">Declined on {proposal.declined_at ? new Date(proposal.declined_at).toLocaleString() : 'N/A'}</p>
+            {proposal.declined_reason && <p className="mt-1 text-ink">Reason: {proposal.declined_reason}</p>}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start lg:gap-6">
+          {/* What the customer is shown */}
+          <div className="min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm lg:col-span-2 lg:col-start-1 lg:row-start-1" data-testid="quote-preview">
+            <div className="p-4 text-white sm:p-6" style={{ backgroundColor: proposal.accent_color || '#4f46e5' }}>
+              <h2 className="text-xl font-bold sm:text-2xl">{proposal.title}</h2>
+              <p className="text-white/80">Prepared for {proposal.customer_name}</p>
+            </div>
+            <div className="p-4 sm:p-6">
+              <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="min-w-0 break-words">
+                  <h3 className="mb-1 text-sm font-medium text-gray-700 uppercase tracking-wider">Customer</h3>
+                  <p className="font-medium text-gray-900">{proposal.customer_name}</p>
+                  <p className="text-gray-900">{proposal.customer_address}</p>
+                  {proposal.customer_phone && <p className="text-gray-900"><PhoneLink value={proposal.customer_phone} /></p>}
+                  {proposal.customer_email && <p className="text-gray-900"><EmailLink value={proposal.customer_email} /></p>}
                 </div>
-              )}
-            </div>
-            {proposal.status === 'draft' && (
-              <button
-                onClick={sendProposal}
-                disabled={sending}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-              >
-                {sending ? 'Sending...' : 'Send to Customer'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Proposal Preview */}
-        <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-          {/* Header */}
-          <div 
-            className="p-8 text-white"
-            style={{ backgroundColor: proposal.accent_color || '#4f46e5' }}
-          >
-            <h1 className="text-3xl font-bold mb-2">{proposal.title}</h1>
-            <p className="text-white/80">Prepared for {proposal.customer_name}</p>
-          </div>
-
-          {/* Content */}
-          <div className="p-8">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-              <div>
-                <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Customer</h3>
-                <p className="font-medium text-gray-900">{proposal.customer_name}</p>
-                <p className="text-gray-900">{proposal.customer_address}</p>
-                {proposal.customer_phone && <p className="text-gray-900"><PhoneLink value={proposal.customer_phone} /></p>}
-                {proposal.customer_email && <p className="text-gray-900"><EmailLink value={proposal.customer_email} /></p>}
-              </div>
-              <div className="text-right">
-                <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Project Total</h3>
-                <p className="text-4xl font-bold" style={{ color: proposal.accent_color || 'rgb(var(--p-hex-text-4f46e5, 79 70 229))' }}>
-                  ${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                </p>
-                {pricing.financing && (
-                  <p className="text-gray-900 mt-1">
-                    or ${pricing.financing.monthly_payment.toFixed(2)}/mo for {pricing.financing.term_months} months
+                <div className="sm:text-right">
+                  <h3 className="mb-1 text-sm font-medium text-gray-700 uppercase tracking-wider">Project Total</h3>
+                  <p className="text-3xl font-bold tabular-nums sm:text-4xl" style={{ color: proposal.accent_color || 'rgb(var(--p-hex-text-4f46e5, 79 70 229))' }}>
+                    ${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                   </p>
-                )}
+                  {pricing.financing && (
+                    <p className="mt-1 text-gray-900">
+                      or ${pricing.financing.monthly_payment.toFixed(2)}/mo for {pricing.financing.term_months} months
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-
             {/* Property Image */}
             <div className="mb-8">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider">Property Image</h3>
-                <button
-                  onClick={() => setShowImageModal(true)}
-                  className="text-sm text-brand-700 hover:text-brand-900 font-medium flex items-center gap-1"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                  </svg>
-                  {proposal.cover_image_url ? 'Change Image' : 'Add Image'}
-                </button>
-              </div>
+              <h3 className="mb-3 text-sm font-medium text-gray-700 uppercase tracking-wider">Property Image</h3>
               <div className="rounded-xl overflow-hidden border border-gray-200 shadow-sm relative group">
                 {proposal.cover_image_url ? (
                   <>
@@ -761,7 +732,7 @@ export default function ProposalDetailPage() {
                       key={proposal.cover_image_url}
                       src={filesObjectHrefOrExternal(proposal.cover_image_url) ?? undefined}
                       alt={`Property at ${proposal.customer_address}`}
-                      className="w-full h-64 object-cover"
+                      className="w-full h-48 sm:h-64 object-cover"
                       onError={(e) => {
                         // Fall back to satellite view if custom image fails
                         const target = e.target as HTMLImageElement
@@ -771,21 +742,6 @@ export default function ProposalDetailPage() {
                         }
                       }}
                     />
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                      <button
-                        onClick={() => setShowImageModal(true)}
-                        className="px-4 py-2 bg-white text-gray-900 rounded-lg font-medium hover:bg-gray-100"
-                      >
-                        Change
-                      </button>
-                      <button
-                        onClick={handleRemoveImage}
-                        disabled={uploadingImage}
-                        className="px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                      >
-                        Remove
-                      </button>
-                    </div>
                     <div className="absolute top-2 right-2 px-2 py-1 bg-green-600 text-white text-xs font-medium rounded">
                       Custom Image
                     </div>
@@ -795,99 +751,32 @@ export default function ProposalDetailPage() {
                     <img
                       src={`https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(proposal.customer_address)}&zoom=19&size=800x400&maptype=satellite&key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}`}
                       alt={`Satellite view of ${proposal.customer_address}`}
-                      className="w-full h-64 object-cover"
+                      className="w-full h-48 sm:h-64 object-cover"
                       onError={(e) => {
                         (e.target as HTMLImageElement).parentElement!.style.display = 'none'
                       }}
                     />
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <button
-                        onClick={() => setShowImageModal(true)}
-                        className="px-4 py-2 bg-white text-gray-900 rounded-lg font-medium hover:bg-gray-100"
-                      >
-                        Upload Custom Image
-                      </button>
-                    </div>
                     <div className="absolute top-2 right-2 px-2 py-1 bg-gray-600 text-white text-xs font-medium rounded">
                       Auto (Satellite)
                     </div>
                   </>
                 ) : (
-                  <div className="w-full h-64 bg-gray-100 flex flex-col items-center justify-center">
+                  <div className="w-full h-32 bg-gray-100 flex flex-col items-center justify-center">
                     <svg className="w-12 h-12 text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                     </svg>
                     <p className="text-gray-700 text-sm mb-2">No property image</p>
-                    <button
-                      onClick={() => setShowImageModal(true)}
-                      className="text-brand-700 hover:text-brand-900 text-sm font-medium"
-                    >
-                      Add Image
-                    </button>
                   </div>
                 )}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button variant="secondary" className="min-h-[44px]" onClick={() => setShowImageModal(true)}>{proposal.cover_image_url ? 'Change image' : 'Add image'}</Button>
+                {proposal.cover_image_url ? <Button variant="secondary" className="min-h-[44px]" onClick={handleRemoveImage} disabled={uploadingImage}>Remove image</Button> : null}
               </div>
               <p className="text-xs text-gray-700 mt-2">
                 This image will appear on the PDF proposal. Upload a photo of the property for a professional touch.
               </p>
             </div>
-
-            {/* Measurement Summary */}
-            {measurement && (
-              <div className="mb-8 p-6 bg-gradient-to-r from-slate-800 to-slate-700 rounded-xl text-white">
-                <h3 className="text-sm font-medium text-white uppercase tracking-wider mb-4">Roof Measurements</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="text-center">
-                    <div className="text-3xl font-bold text-blue-300">{measurement.total_squares?.toFixed(1) || '-'}</div>
-                    <div className="text-xs text-white uppercase">Squares</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="text-3xl font-bold text-blue-300">{measurement.total_area_sqft?.toLocaleString() || '-'}</div>
-                    <div className="text-xs text-white uppercase">Sq Ft</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="text-3xl font-bold text-blue-300">{measurement.predominant_pitch || '-'}</div>
-                    <div className="text-xs text-white uppercase">Pitch</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="text-3xl font-bold text-blue-300">{measurement.facet_count || '-'}</div>
-                    <div className="text-xs text-white uppercase">Sections</div>
-                  </div>
-                </div>
-                {(measurement.ridges_lf ||
-                  measurement.hips_lf ||
-                  measurement.eaves_lf ||
-                  measurement.valleys_lf) && (
-                  <div className="mt-4 pt-4 border-t border-slate-500 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-                    {measurement.ridges_lf > 0 && (
-                      <div>
-                        <div className="text-lg font-semibold text-white">{measurement.ridges_lf} LF</div>
-                        <div className="text-xs text-white">Ridges</div>
-                      </div>
-                    )}
-                    {measurement.hips_lf > 0 && (
-                      <div>
-                        <div className="text-lg font-semibold text-white">{measurement.hips_lf} LF</div>
-                        <div className="text-xs text-white">Hips</div>
-                      </div>
-                    )}
-                    {measurement.eaves_lf > 0 && (
-                      <div>
-                        <div className="text-lg font-semibold text-white">{measurement.eaves_lf} LF</div>
-                        <div className="text-xs text-white">Eaves</div>
-                      </div>
-                    )}
-                    {measurement.valleys_lf > 0 && (
-                      <div>
-                        <div className="text-lg font-semibold text-white">{measurement.valleys_lf} LF</div>
-                        <div className="text-xs text-white">Valleys</div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Scope of Work */}
             {proposal.scope_of_work && (
               <div className="mb-8">
@@ -895,14 +784,95 @@ export default function ProposalDetailPage() {
                 <p className="text-gray-900 whitespace-pre-wrap">{proposal.scope_of_work}</p>
               </div>
             )}
+            {/* Pricing Summary */}
+            <div className="bg-gray-50 rounded-xl p-4 sm:p-6">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Investment Summary</h3>
+              <div className="space-y-2">
+                <div className="flex justify-between text-gray-900">
+                  <span>Subtotal</span>
+                  <span>${displayPricing.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                </div>
+                {displayPricing.discountAmount > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>Discount</span>
+                    <span>-${displayPricing.discountAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  </div>
+                )}
+                {/* A $0 row on a quote with no tax rate (a company that charges none) says nothing; an exempt customer still reads it. */}
+                {pricing.taxLines.filter((row) => row.amount !== 0 || Number(proposal.tax_rate) > 0 || proposal.tax_exempt === true).map((row, i) => (
+                  <div key={`${i}-${row.label}`} className="flex justify-between text-gray-900">
+                    <span>{row.label}</span>
+                    <span>${row.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t">
+                  <span>Total Investment</span>
+                  <span>${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                </div>
+              </div>
+            </div>
 
+            {/* Financing */}
+            {pricing.financing && (
+              <div className="mt-4 p-4 sm:p-6 bg-brand-50 rounded-xl border border-brand-100">
+                <h3 className="text-lg font-semibold text-brand-900 mb-2">Financing Available</h3>
+                <p className="text-brand-900">
+                  Estimated <span className="font-bold text-2xl">${pricing.financing.monthly_payment.toFixed(2)}</span>/month
+                </p>
+                <p className="text-sm text-brand-900 mt-1">
+                  {formatSelectedFinancingTerms(pricing.financing)}
+                </p>
+              </div>
+            )}
+            </div>
+          </div>
+
+          {/* What to do now */}
+          <div id="next-step" className="flex min-w-0 scroll-mt-4 flex-col gap-4 lg:col-start-3 lg:row-span-2 lg:row-start-1" data-testid="quote-next">
+            <div data-fix={`quote:${proposal.id}`} className="flex flex-col gap-4 [&>*]:!mt-0">
+              {!declined ? <PriceApprovalCard proposalId={proposal.id} /> : null}
+              {linkCard ? <QuoteLinkCard proposalId={proposal.id} /> : null}
+            </div>
+            {!declined && (contractAction || markSent) ? (
+              <Card className="flex flex-col gap-2 p-4">
+                <h3 className="text-base font-semibold text-ink">Next step</h3>
+                {contractAction}
+                {markSent ? <Button variant="secondary" className="min-h-[48px] w-full" loading={sending} onClick={() => void sendProposal()}>Mark as sent</Button> : null}
+              </Card>
+            ) : null}
+          </div>
+
+          {/* The working details */}
+          <div className="min-w-0 rounded-2xl bg-white p-4 shadow-sm empty:hidden sm:p-6 lg:col-span-2 lg:col-start-1 lg:row-start-2">
+            {measurement && (
+              <div className="mb-6" data-testid="roof-measurements">
+                <h3 className="mb-2 text-sm font-medium text-gray-700 uppercase tracking-wider">Roof Measurements</h3>
+                <div className="grid grid-cols-4 gap-2">
+                  {[
+                    { v: measurement.total_squares?.toFixed(1) || '-', l: 'Squares' },
+                    { v: measurement.total_area_sqft?.toLocaleString() || '-', l: 'Sq Ft' },
+                    { v: measurement.predominant_pitch || '-', l: 'Pitch' },
+                    { v: measurement.facet_count || '-', l: 'Sections' },
+                    ...(measurement.ridges_lf > 0 ? [{ v: `${measurement.ridges_lf} LF`, l: 'Ridges' }] : []),
+                    ...(measurement.hips_lf > 0 ? [{ v: `${measurement.hips_lf} LF`, l: 'Hips' }] : []),
+                    ...(measurement.eaves_lf > 0 ? [{ v: `${measurement.eaves_lf} LF`, l: 'Eaves' }] : []),
+                    ...(measurement.valleys_lf > 0 ? [{ v: `${measurement.valleys_lf} LF`, l: 'Valleys' }] : []),
+                  ].map((f) => (
+                    <div key={f.l} className="min-w-0 rounded-ui border border-gray-200 p-2">
+                      <div className="text-lg font-bold tabular-nums text-ink">{f.v}</div>
+                      <div className="text-xs text-gray-700">{f.l}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {/* Inspection Notes */}
             <div className="mb-8">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-lg font-semibold text-gray-900">{roofingOr(orgProfile, 'Inspection Notes', `${visitWord} notes`)}</h3>
                 <span className="text-sm text-gray-700">{inspectionNotes.length} note{inspectionNotes.length !== 1 ? 's' : ''}</span>
               </div>
-              <div className="border rounded-xl p-4 bg-gray-50">
+              <div className="border rounded-xl p-3 sm:p-4 bg-gray-50">
                 {inspectionNotes.length > 0 && (
                   <ul className="space-y-2 mb-4">
                     {inspectionNotes.map((note, index) => (
@@ -915,7 +885,8 @@ export default function ProposalDetailPage() {
                             setInspectionNotes(next)
                             saveInspectionNotes(next)
                           }}
-                          className="text-gray-600 hover:text-red-500"
+                          aria-label={`Remove note: ${note}`}
+                          className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center text-gray-700 hover:text-red-600"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -939,7 +910,8 @@ export default function ProposalDetailPage() {
                       }
                     }}
                     placeholder={roofingOr(orgProfile, "Add inspection finding (e.g., 'Missing shingles on north slope')", 'Add a note (e.g., \'Bare spots along the back fence\')')}
-                    className="flex-1 px-3 py-2 border rounded-lg text-sm"
+                    aria-label="New note"
+                    className="min-h-[44px] min-w-0 flex-1 px-3 border rounded-lg text-base"
                   />
                   <button
                     onClick={() => {
@@ -951,7 +923,7 @@ export default function ProposalDetailPage() {
                       }
                     }}
                     disabled={!newInspectionNote.trim()}
-                    className="px-4 py-2 bg-amber-500 text-white rounded-lg font-medium hover:bg-amber-600 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
+                    className="min-h-[44px] rounded-ui border border-gray-400 bg-white px-4 font-medium text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                   >
                     Add
                   </button>
@@ -961,11 +933,10 @@ export default function ProposalDetailPage() {
                 </p>
               </div>
             </div>
-
             {/* Line Items (Admin Only) */}
             {userRole === 'admin' && lineItems.length > 0 && (
               <div className="mb-8">
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h3 className="text-lg font-semibold text-gray-900">Line Items (Admin View)</h3>
                   <div className="flex items-center gap-2 text-sm text-gray-700">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -983,36 +954,41 @@ export default function ProposalDetailPage() {
                   <table className="w-full">
                     <thead className="bg-gray-50">
                       <tr>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Item</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Qty</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Unit Price</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Total</th>
-                        {showVisibilityToggle ? <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase">Show to Customer</th> : null}
+                        <th className="px-2 py-3 sm:px-4 text-left text-xs font-medium text-gray-700 uppercase">Item</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase sm:table-cell">Qty</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase sm:table-cell">Unit Price</th>
+                        <th className="px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase">Total</th>
+                        {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-xs font-medium text-gray-700 uppercase"><span className="sm:hidden">Show</span><span className="max-sm:hidden">Show to Customer</span></th> : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y">
                       {lineItems.map((item) => (
                         <tr key={item.id} className={item.is_adder ? 'bg-green-50' : ''}>
-                          <td className="px-4 py-3">
+                          <td className="px-2 py-3 sm:px-4">
                             <p className="font-medium text-gray-900">{item.name}</p>
                             <p className="text-sm text-gray-700">{item.category}</p>
+                            <p className="text-sm text-gray-700 sm:hidden">{item.quantity} {item.unit} × ${item.unit_price.toFixed(2)}</p>
                           </td>
-                          <td className="px-4 py-3 text-right text-gray-900">{item.quantity} {item.unit}</td>
-                          <td className="px-4 py-3 text-right text-gray-900">${item.unit_price.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-medium text-gray-900">${item.line_total.toFixed(2)}</td>
-                          {showVisibilityToggle ? <td className="px-4 py-3 text-center">
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{item.quantity} {item.unit}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">${item.unit_price.toFixed(2)}</td>
+                          <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900">${item.line_total.toFixed(2)}</td>
+                          {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center">
                             <button
+                              type="button"
+                              role="switch"
+                              aria-checked={!!item.show_to_customer}
+                              aria-label={`Show ${item.name} to customer`}
                               onClick={() => toggleItemVisibility(item.id, !item.show_to_customer)}
                               disabled={savingVisibility === item.id || hasCompletedInstallationContract}
-                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                                item.show_to_customer ? 'bg-brand-700' : 'bg-gray-300'
-                              } ${savingVisibility === item.id || hasCompletedInstallationContract ? 'opacity-50' : ''}`}
+                              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${savingVisibility === item.id || hasCompletedInstallationContract ? 'opacity-50' : ''}`}
                             >
+                              <span aria-hidden="true" className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${item.show_to_customer ? 'bg-brand-700' : 'bg-gray-300'}`}>
                               <span
                                 className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
                                   item.show_to_customer ? 'translate-x-6' : 'translate-x-1'
                                 }`}
                               />
+                              </span>
                             </button>
                           </td> : null}
                         </tr>
@@ -1028,49 +1004,8 @@ export default function ProposalDetailPage() {
                 </p> : null}
               </div>
             )}
-
-            {/* Pricing Summary */}
-            <div className="bg-gray-50 rounded-xl p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Investment Summary</h3>
-              <div className="space-y-2">
-                <div className="flex justify-between text-gray-900">
-                  <span>Subtotal</span>
-                  <span>${displayPricing.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                </div>
-                {displayPricing.discountAmount > 0 && (
-                  <div className="flex justify-between text-green-700">
-                    <span>Discount</span>
-                    <span>-${displayPricing.discountAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-                {pricing.taxLines.map((row, i) => (
-                  <div key={`${i}-${row.label}`} className="flex justify-between text-gray-900">
-                    <span>{row.label}</span>
-                    <span>${row.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t">
-                  <span>Total Investment</span>
-                  <span>${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Financing */}
-            {pricing.financing && (
-              <div className="mt-6 p-6 bg-brand-50 rounded-xl border border-brand-100">
-                <h3 className="text-lg font-semibold text-brand-900 mb-2">Financing Available</h3>
-                <p className="text-brand-900">
-                  Estimated <span className="font-bold text-2xl">${pricing.financing.monthly_payment.toFixed(2)}</span>/month
-                </p>
-                <p className="text-sm text-brand-900 mt-1">
-                  {formatSelectedFinancingTerms(pricing.financing)}
-                </p>
-              </div>
-            )}
-
             {/* Status Timeline */}
-            <div className="mt-8 pt-8 border-t">
+            <div className="mb-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Timeline</h3>
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
@@ -1103,9 +1038,8 @@ export default function ProposalDetailPage() {
                 )}
               </div>
             </div>
-
             {/* Proposals do not collect rep/customer signatures here — binding signature is on the order form / contract. */}
-            <div className="mt-8 pt-8 border-t">
+            <div className="border-t pt-4">
               <p className="text-sm text-gray-600">
                 Binding customer signature is captured on the <strong className="font-medium text-gray-800">order form / contract</strong>, not on this proposal screen.
               </p>
@@ -1125,153 +1059,9 @@ export default function ProposalDetailPage() {
               )}
             </div>
 
-            <div data-fix={`quote:${proposal.id}`}>
-            {proposal.status !== 'declined' ? <PriceApprovalCard proposalId={proposal.id} /> : null}
-            {orgFeatures.quoteApproval && proposal.status !== 'declined' ? <QuoteLinkCard proposalId={proposal.id} /> : null}
+            <div className="[&>div]:mt-6 [&>div]:pt-6">
+              <ProposalSnapshotHistory proposalId={proposal.id} refreshKey={historyKey} />
             </div>
-
-            <ProposalSnapshotHistory proposalId={proposal.id} refreshKey={historyKey} />
-
-            {/* Create Contract / Decline */}
-            {proposal.status !== 'declined' && (
-              <div className="mt-8 pt-8 border-t">
-                <h3 className="text-lg font-semibold text-gray-900 mb-4">Next Step</h3>
-                <div className="flex gap-4 items-center">
-                  {!builtInContracts && orgFeatures.quoteApproval && proposal.status === 'accepted' ? null /* the approval card above has the one Send button */ : !builtInContracts ? (
-                    <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
-                      Send an agreement
-                    </Link>
-                  ) : proposal.opportunity_id ? (
-                    <CreateContractButton
-                      opportunityId={proposal.opportunity_id}
-                      proposalId={proposal.id}
-                      customerName={proposal.customer_name}
-                      customerEmail={proposal.customer_email}
-                      customerPhone={proposal.customer_phone}
-                      projectAddress={proposal.customer_address}
-                      projectCost={
-                        proposal.financed_contract_total != null && proposal.financed_contract_total > 0
-                          ? proposal.financed_contract_total
-                          : proposal.total
-                      }
-                      defaultFinanceCompany={proposal.financing_lender_name}
-                      totalSquares={resolveContractTotalSquares(proposal, lineItems) ?? undefined}
-                      scopeOfWork={proposal.scope_of_work}
-                    />
-                  ) : (
-                    <Link
-                      href={`/opportunities`}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700"
-                    >
-                      Create Contract
-                    </Link>
-                  )}
-                  <button
-                    onClick={async () => {
-                      const reason = prompt('Reason for declining (optional):')
-                      if (reason === null) return
-                      try {
-                        const response = await fetch(`/api/proposals/${proposalId}`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            status: 'declined',
-                            declined_at: new Date().toISOString(),
-                            declined_reason: reason || null,
-                          }),
-                        })
-                        if (response.ok) {
-                          await loadProposal()
-                        } else {
-                          toast.error('Failed to decline proposal')
-                        }
-                      } catch (err) {
-                        console.error('Error declining proposal:', err)
-                        toast.error('Failed to decline proposal')
-                      }
-                    }}
-                    className="px-4 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50"
-                  >
-                    Decline Proposal
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Accepted/Declined Status */}
-            {proposal.status === 'accepted' && (
-              <div className="mt-8 p-6 bg-green-100 border border-green-200 rounded-xl">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <div>
-                      <p className="text-xl font-bold text-green-800">Proposal Accepted</p>
-                      <p className="text-green-700">Accepted on {proposal.accepted_at ? new Date(proposal.accepted_at).toLocaleString() : 'N/A'}</p>
-                    </div>
-                  </div>
-                  
-                  {/* Project link or create button */}
-                  {proposal.project_id ? (
-                    <Link
-                      href={`/projects/${proposal.project_id}`}
-                      className="px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                      </svg>
-                      View Project
-                    </Link>
-                  ) : (
-                    <button
-                      onClick={async () => {
-                        if (!(await confirmDialog({ title: 'Create a project from this accepted proposal?' }))) return
-                        try {
-                          const response = await fetch(`/api/proposals/${proposalId}/create-project`, {
-                            method: 'POST',
-                          })
-                          if (response.ok) {
-                            const data = await response.json()
-                            toast.error('Project created successfully!')
-                            await loadProposal()
-                          } else {
-                            const error = await response.json()
-                            toast.error(error.error || 'Failed to create project')
-                          }
-                        } catch (err) {
-                          console.error('Error creating project:', err)
-                          toast.error('Failed to create project')
-                        }
-                      }}
-                      className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 flex items-center gap-2"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                      </svg>
-                      Create Project
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {proposal.status === 'declined' && (
-              <div className="mt-8 p-6 bg-red-100 border border-red-200 rounded-xl">
-                <div className="flex items-center gap-3">
-                  <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <div>
-                    <p className="text-xl font-bold text-red-800">Proposal Declined</p>
-                    <p className="text-red-700">Declined on {proposal.declined_at ? new Date(proposal.declined_at).toLocaleString() : 'N/A'}</p>
-                    {proposal.declined_reason && (
-                      <p className="text-red-600 mt-1">Reason: {proposal.declined_reason}</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
