@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { MoreHorizontal, Phone } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
+import { formatInTimeZone } from 'date-fns-tz'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,11 +17,10 @@ import { LoadFailed } from '@/components/ui/empty-state'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { ACTION_COLORS } from '@/lib/action-colors'
-import { APPT_LIST_CAP, NO_FEEDBACK_TYPES, appointmentTiles, computeApptStats, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
+import { APPT_LIST_CAP, NO_FEEDBACK_TYPES, appointmentTiles, computeApptStats, dayHeading, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
 import { CALENDAR_BUSINESS_TZ } from '@/lib/calendar-business-tz'
-import { formatDateTime, formatDateWeekday, formatTime, telHref } from '@/lib/format'
+import { telHref } from '@/lib/format'
 import { stripCountry } from '@/lib/places-address'
-import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
 interface Appointment {
@@ -51,14 +51,8 @@ function stageOf(a: Appointment, now = Date.now()): 'upcoming' | 'needs_feedback
   return 'past'
 }
 
-/** "Today · Thu, Dec 24", on the company's calendar. */
-function dayOf(a: Appointment): string {
-  const day = ymdInZone(new Date(a.scheduled_for), CALENDAR_BUSINESS_TZ)
-  const today = ymdInZone(new Date(), CALENDAR_BUSINESS_TZ)
-  const near = day === today ? 'Today · ' : day === addDaysYmd(today, 1) ? 'Tomorrow · ' : day === addDaysYmd(today, -1) ? 'Yesterday · ' : ''
-  return `${near}${day.slice(0, 4) === today.slice(0, 4) ? formatDateWeekday(a.scheduled_for) : formatDateWeekday(a.scheduled_for) + `, ${day.slice(0, 4)}`}`
-}
-const GROUP = { column: 'when', of: dayOf }
+/** 'no_show' → 'No show'. */
+const sentence = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
 const NO_STAGE = { stage: '', span: '', sofar: '', outcome: '' }
 const TILE_FILTER: Record<string, Partial<typeof NO_STAGE>> = { feedback: { stage: 'needs_feedback' }, week: { span: 'week' }, done: { sofar: 'yes', outcome: 'done' }, lost: { sofar: 'yes', outcome: 'lost' } }
 
@@ -67,7 +61,7 @@ const LATEST_FIRST = [{ id: 'when', desc: true }]
 // The built-in views (the one picker) carry the time rule; the hidden filters below are what they set. No second "Upcoming" dropdown.
 const BASE_FILTERS: TableFilter<Appointment>[] = [
   { key: 'stage', label: 'When', hidden: true, options: [{ value: 'upcoming', label: 'Upcoming' }, { value: 'needs_feedback', label: 'Needs feedback' }, { value: 'past', label: 'Past' }], accessor: (a) => stageOf(a) },
-  { key: 'status', label: 'Status', more: true, options: ['scheduled', 'completed', 'cancelled', 'no_show'].map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (a) => a.status },
+  { key: 'status', label: 'Status', more: true, options: ['scheduled', 'completed', 'cancelled', 'no_show'].map((v) => ({ value: v, label: sentence(v) })), accessor: (a) => a.status },
 ]
 const BASE_VIEWS: TableView[] = [
   { id: 'sys:upcoming', name: 'Upcoming', state: { sorting: SOON_FIRST, search: '', filters: { stage: 'upcoming' } } },
@@ -108,6 +102,9 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const [windows, setWindows] = useState<TickerWindows | null>(null)
   const [statsDone, setStatsDone] = useState(false)
   const [cut, setCut] = useState(false)
+  // Days and times read on the company's own clock.
+  const [zone, setZone] = useState<string>(CALENDAR_BUSINESS_TZ)
+  const group = useMemo(() => ({ column: 'when', of: (a: Appointment) => dayHeading(a.scheduled_for, new Date(), zone) }), [zone])
 
   const load = useCallback(async () => {
     try {
@@ -128,6 +125,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
       setCut((parts[1].appointments || []).length >= APPT_LIST_CAP)
       setUsers(parts[0].users || [])
       setCanReassign(!!parts[0].canReassign)
+      if (parts[0].time_zone) setZone(parts[0].time_zone)
     } catch (err) {
       console.error('appointments: load failed', err)
       setFailed(true)
@@ -199,8 +197,8 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         return <span className="block text-ui-sm font-normal text-ink">{OUTCOME_LABEL[a.feedback.outcome] ?? a.feedback.outcome}{words ? ` — ${words}` : ''}</span>
       }
       const state = (a: Appointment) => {
-        const value = stageOf(a) === 'needs_feedback' ? 'Needs feedback' : a.status.replace(/_/g, ' ')
-        return <Badge tone={value === 'Needs feedback' ? 'warning' : value === 'completed' ? 'success' : value === 'no show' ? 'danger' : 'info'} className="whitespace-nowrap capitalize">{value}</Badge>
+        const owed = stageOf(a) === 'needs_feedback'
+        return <Badge tone={owed ? 'warning' : a.status === 'completed' ? 'success' : a.status === 'no_show' ? 'danger' : 'info'} className="whitespace-nowrap">{owed ? 'Needs feedback' : sentence(a.status)}</Badge>
       }
       return [
         {
@@ -220,14 +218,16 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
           meta: { mobile: 'title', mobileCell: (a: Appointment) => a.leads?.homeowner_name || 'Unknown customer' },
         },
         { id: 'address', header: 'Address', enableSorting: false, accessorFn: () => '', cell: () => null, meta: { mobile: 'line', desktop: 'hidden', mobileCell: (a: Appointment) => <span className="block whitespace-normal">{stripCountry(a.address_text ?? '')}{said(a)}</span> } },
-        { id: 'when', header: 'When', accessorFn: (a) => a.scheduled_for, cell: (c) => <span className="whitespace-nowrap">{formatDateTime(c.getValue())}</span>, meta: { mobile: 'pill', mobileCell: (a: Appointment) => <span className="whitespace-nowrap font-semibold">{formatTime(a.scheduled_for)}</span> } },
-        { id: 'state', header: 'Status', accessorFn: (a) => (stageOf(a) === 'needs_feedback' ? 'Needs feedback' : a.status.replace(/_/g, ' ')), cell: (c) => state(c.row.original), meta: { mobile: 'pill' } },
+        { id: 'when', header: 'When', accessorFn: (a) => a.scheduled_for, cell: (c) => <span className="whitespace-nowrap">{formatInTimeZone(c.getValue() as string, zone, 'MMM d, h:mm a')}</span>, meta: { mobile: 'pill', mobileCell: (a: Appointment) => <span className="whitespace-nowrap font-semibold">{formatInTimeZone(a.scheduled_for, zone, 'MMM d, h:mm a')}</span>, groupedCell: (a: Appointment) => <span className="whitespace-nowrap font-semibold">{formatInTimeZone(a.scheduled_for, zone, 'h:mm a')}</span> } },
+        { id: 'state', header: 'Status', accessorFn: (a) => (stageOf(a) === 'needs_feedback' ? 'Needs feedback' : sentence(a.status)), cell: (c) => state(c.row.original), meta: { mobile: 'pill' } },
         { id: 'closer', header: 'Closer', accessorFn: (a) => a.closer?.full_name ?? 'Unassigned', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'pill', mobileCell: (a: Appointment) => <span className="whitespace-nowrap">{a.closer?.full_name?.split(' ')[0] ?? 'Unassigned'}</span> } },
         { id: 'setter', header: 'Set by', accessorFn: (a) => a.setter?.full_name ?? '—', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
         { id: 'duration', header: 'Length', accessorFn: (a) => a.duration_minutes, cell: (c) => <span className="whitespace-nowrap">{`${c.getValue()} min`}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
+        // Phone: an owed outcome is the one thing to do, so its button gets the whole width under the row.
+        { id: 'log', header: 'Outcome owed', enableSorting: false, accessorFn: () => '', cell: (c) => (stageOf(c.row.original) === 'needs_feedback' ? <Button asChild variant="secondary" className="w-full"><Link href={`/appointments/feedback?id=${c.row.original.id}`}>Log outcome</Link></Button> : null), meta: { mobile: 'below', desktop: 'hidden' } },
       ]
     },
-    []
+    [zone]
   )
 
   const hrefFor = (a: Appointment) => (a.opportunity_id ? `/opportunities/${a.opportunity_id}` : a.lead_id ? `/leads/${a.lead_id}` : undefined)
@@ -246,7 +246,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
     return (
       <div className="flex items-center justify-end gap-1">
         {owed ? (
-          <Button asChild variant="secondary" className="max-sm:px-3"><Link href={`/appointments/feedback?id=${a.id}`}>Log outcome</Link></Button>
+          <Button asChild variant="secondary" className="max-sm:hidden"><Link href={`/appointments/feedback?id=${a.id}`}>Log outcome</Link></Button>
         ) : tel ? (
           <Button asChild variant="secondary" className={`max-sm:min-w-tap max-sm:px-0 ${ACTION_COLORS.call}`}>
             <a href={tel} aria-label={`Call ${who}`}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /><span className="max-sm:hidden">Call</span></a>
@@ -270,7 +270,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         loading={loading || (waitForWeek && !statsDone)}
         tableKey="appointments"
         above={(api) => (api.blank ? null : <section aria-label={`${visitWord}s at a glance`}><StatTiles tiles={tiles(api)} /></section>)}
-        group={GROUP}
+        group={group}
         noun={[visitWord.toLowerCase(), `${visitWord.toLowerCase()}s`]}
         getRowId={(a) => a.id}
         getRowHref={(a) => hrefFor(a) ?? '#'}
@@ -280,7 +280,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:upcoming'}
         initialSorting={SOON_FIRST}
         rowActions={actions}
-        empty={{ title: `No ${visitWord.toLowerCase()}s here`, body: 'Try another view or clear the search.' }}
+        empty={appointments.length === 0 ? { title: `No ${visitWord.toLowerCase()}s yet` } : { title: `No ${visitWord.toLowerCase()}s here`, body: 'Try another view or clear the search.' }}
       />
       )}
 

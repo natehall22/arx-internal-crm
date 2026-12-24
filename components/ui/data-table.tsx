@@ -31,10 +31,13 @@ export type DataTableColumnMeta = {
   /**
    * The phone row. 'title' is the name, 'hide' leaves the column out. Giving any column 'line' (one line under the name), 'pill' (the
    * status row) or 'end' (the amount, on the right) draws the row without "Label: value" pairs; columns with no slot are then left out.
+   * 'below' is a full-width line under the row, outside its link: for a button the row can't hold (a link inside a link).
    */
-  mobile?: 'title' | 'line' | 'pill' | 'end' | 'hide'
+  mobile?: 'title' | 'line' | 'pill' | 'end' | 'below' | 'hide'
   /** What the phone row draws in this column's slot, when it is not the computer cell. */
   mobileCell?: (row: any) => React.ReactNode
+  /** Replaces the cell (both sizes) while `group` headings are showing: what the heading already says is left out. */
+  groupedCell?: (row: any) => React.ReactNode
   /** 'wide' = a column only a wide screen has room for (hidden under 1400px). 'hidden' = a phone-only column. */
   desktop?: 'wide' | 'hidden'
   /** Label shown beside the value on the card (defaults to the column header). */
@@ -424,8 +427,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const narrow = useNarrow()
   const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
   const left = allRows.length - rows.length
+  const grouped = !!group && sorting[0]?.id === group.column
   const headingAt = (i: number) => {
-    if (!group || sorting[0]?.id !== group.column) return null
+    if (!group || !grouped) return null
     const now = group.of(rows[i].original)
     return i === 0 || group.of(rows[i - 1].original) !== now ? now : null
   }
@@ -459,6 +463,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const cellIn = (row: (typeof rows)[number], id: string) => {
     const cell = row.getVisibleCells().find((c) => c.column.id === id)!
     const m = meta(cell.column)
+    if (grouped && m.groupedCell) return m.groupedCell(row.original)
     return m.mobileCell ? m.mobileCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
   }
   const wide = 'max-[1399px]:hidden'
@@ -556,7 +561,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                   <tr data-fix={rowFix?.(row.original)} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
-                      const content = flexRender(cell.column.columnDef.cell, cell.getContext())
+                      const content = grouped && m.groupedCell ? m.groupedCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
                         <td key={cell.id} className={cn('px-3 py-2.5 align-middle first:pl-4', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', getRowHref && ROW_LINK_TD)}>
                           {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
@@ -603,11 +608,12 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               return (
                 <React.Fragment key={row.id}>
                 {headingAt(at) ? <li className="bg-inset px-3 py-2 text-ui-sm font-semibold text-ink">{headingAt(at)}</li> : null}
-                <li data-fix={rowFix?.(row.original)} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
+                <li data-fix={rowFix?.(row.original)} className={cn('flex', compact ? 'items-center' : 'flex-col', slot('below').length > 0 && 'flex-wrap')}>
                   {getRowHref ? (
                     <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap min-w-0 flex-1 px-3 py-3 text-ink focus-visible:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">{body}</Link>
                   ) : <div className="min-w-0 flex-1 px-3 py-3">{body}</div>}
                   {rowActions ? <div className={cn('flex shrink-0 justify-end empty:hidden', compact ? 'pr-2' : 'px-3 pb-2')}>{rowActions(row.original)}</div> : null}
+                  {slot('below').map((h) => <div key={h.id} className="basis-full px-3 pb-3 empty:hidden">{cellIn(row, h.column.id)}</div>)}
                 </li>
                 </React.Fragment>
               )

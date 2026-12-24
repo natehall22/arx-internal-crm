@@ -8,7 +8,6 @@ import { Settings } from 'lucide-react'
 import AppointmentsList from '@/components/appointments/AppointmentsList'
 import CalendarView from '@/components/appointments/CalendarView'
 import ScheduleView from '@/components/appointments/ScheduleView'
-import Nav from '@/components/Nav'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
@@ -31,9 +30,7 @@ function Hub() {
   const reschedule = params.get('reschedule')
   const view = params.get('view') === 'calendar' ? 'calendar' : 'list'
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <PageShell width="list">
+    <PageShell width="list">
         {reschedule ? (
           <ScheduleView />
         ) : (
@@ -51,8 +48,7 @@ function Hub() {
             {view === 'calendar' ? <CalendarView /> : <AppointmentsList view={apptViewFromParam(params.get('view'))} visitWord={visitWord} />}
           </>
         )}
-      </PageShell>
-    </div>
+    </PageShell>
   )
 }
 

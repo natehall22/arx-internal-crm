@@ -1,5 +1,8 @@
+import { formatInTimeZone } from 'date-fns-tz'
+
 import type { StatTile } from '@/components/ui/stat-tiles'
 import { ADJUSTER_MEETING_APPOINTMENT_TYPE } from '@/lib/adjuster-meeting'
+import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
 
 /**
@@ -16,6 +19,15 @@ export type ApptRow = { status: string; scheduled_for: string; appointment_type?
 export const APPT_LIST_CAP = 100
 
 export const NO_FEEDBACK_TYPES = new Set(['insurance_call', ADJUSTER_MEETING_APPOINTMENT_TYPE])
+
+/** The list's day heading, on the company's own calendar: "Today · Thu, Dec 24" (with the year when it isn't this one). */
+export function dayHeading(iso: string, now: Date, zone: string): string {
+  const at = new Date(iso)
+  const day = ymdInZone(at, zone)
+  const today = ymdInZone(now, zone)
+  const near = day === today ? 'Today · ' : day === addDaysYmd(today, 1) ? 'Tomorrow · ' : day === addDaysYmd(today, -1) ? 'Yesterday · ' : ''
+  return `${near}${formatInTimeZone(at, zone, day.slice(0, 4) === today.slice(0, 4) ? 'EEE, MMM d' : 'EEE, MMM d, yyyy')}`
+}
 
 export type ApptOutcome = 'done' | 'lost' | ''
 export const outcomeOf = (status: string): ApptOutcome => (status === 'completed' ? 'done' : status === 'no_show' || status === 'cancelled' ? 'lost' : '')

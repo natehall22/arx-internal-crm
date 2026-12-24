@@ -2,6 +2,7 @@ import { limitCol } from '@/lib/category-scope'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { APPT_LIST_CAP } from '@/lib/appointment-tiles'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
 import { NextRequest, NextResponse } from 'next/server'
@@ -165,6 +166,7 @@ export async function GET(request: NextRequest) {
       users: allUsers,
       profile: { role: profile.role },
       canReassign,
+      time_zone: await loadOrgTimeZone(adminClient, profile.org_id),
     })
   } catch (error) {
     console.error('Appointments API error:', error)
