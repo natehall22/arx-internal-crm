@@ -401,3 +401,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: a success toast tested `emailed === false` but the route returns `{ ok }`, so a failed email said "Quote sent". Check: run the failure answer of every send button through the screen.
 - 2026-12-24: a status button on an open page can overwrite what the customer just did. Check: change the row between the route's read and its write; the write itself must name the status it expects.
 - 2026-12-24: a computed stage can have a SQL twin (tickers) beside the TS rule. Check: grep the migrations for the status list before changing the rule, and run the same cases through both.
+- 2026-12-24: `Number(null)` is 0, so a screen that checks `Number.isFinite(Number(lat))` opens an empty pin at 0,0. Check: leave the key out of the answer, and run the reader's own test on "no pin".

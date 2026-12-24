@@ -5,6 +5,7 @@ import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
+import { dealOwnPin, findDealPin, isAnotherHouse } from '@/lib/deal-own-pin'
 import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -109,12 +110,22 @@ export async function POST(
 
     const { data: existingOpp } = await adminClient
       .from('opportunities')
-      .select('id')
+      .select('id, address_text, lat, lng')
       .eq('org_id', profile.org_id)
       .eq('lead_id', leadId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+
+    if (existingOpp?.id && isAnotherHouse(existingOpp, lead)) {
+      // The deal is at its own address: it keeps its own pin. One that has none, or holds the lead's, gets its address looked up.
+      if (!dealOwnPin(existingOpp, lead)) {
+        const pin = await findDealPin(existingOpp.address_text, lead)
+        const { error: pinError } = await adminClient.from('opportunities').update({ lat: pin?.lat ?? null, lng: pin?.lng ?? null }).eq('id', existingOpp.id).eq('org_id', profile.org_id)
+        if (pinError) console.error('Could not set the deal\'s own map pin:', pinError.message)
+      }
+      return NextResponse.json({ opportunity_id: existingOpp.id, already_exists: true }, { status: 200 })
+    }
 
     if (existingOpp?.id) {
       try {

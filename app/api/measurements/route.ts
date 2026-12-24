@@ -6,6 +6,7 @@ import { firstForeignRef } from '@/lib/supabase/org-db'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { dealOwnPin } from '@/lib/deal-own-pin'
 import { saveRoofMeasurement } from '@/lib/roof-measurement-save'
 
 export const dynamic = 'force-dynamic'
@@ -38,12 +39,21 @@ export async function GET(request: NextRequest) {
       if (await dealHiddenFrom(adminClient, profile, opportunityId)) return NextResponse.json({ opportunity: null })
       const { data: opportunity } = await adminClient
         .from('opportunities')
-        .select('address_text, lat, lng')
+        .select('address_text, lat, lng, lead_id')
         .eq('id', opportunityId)
         .eq('org_id', profile.org_id)
         .single()
+      if (!opportunity) return NextResponse.json({ opportunity: null })
 
-      return NextResponse.json({ opportunity })
+      // The deal's own house only: a pin copied from a lead at another address is not sent, and the page looks the address up.
+      // No pin = no lat / lng keys at all: the page reads a null as 0, which is a stored location in the ocean.
+      const { lead_id: leadId, address_text } = opportunity
+      const { data: lead, error: leadError } = leadId
+        ? await adminClient.from('leads').select('address_text, lat, lng').eq('id', leadId).eq('org_id', profile.org_id).maybeSingle()
+        : { data: null, error: null }
+      if (leadError) console.error('Measurements: the deal\'s lead could not be read, sending the address only', leadError.message)
+      const pin = leadError && address_text ? null : dealOwnPin(opportunity, lead)
+      return NextResponse.json({ opportunity: { address_text, ...(pin ?? {}) } })
     }
 
     // List all measurements
