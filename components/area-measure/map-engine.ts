@@ -24,33 +24,65 @@ export function isExactAddress(result: any): boolean {
   return (result.types ?? []).some((t: string) => t === 'street_address' || t === 'premise' || t === 'subpremise')
 }
 
-/** A second tap this close to the last one, this soon after it, is a double tap on one spot: one point. */
-const DOUBLE_TAP_PX = 8
+/** A finger or mouse that travels further than this was panning. Also how near a second tap is to be the same spot. */
+const TAP_SLOP_PX = 8
 const DOUBLE_TAP_MS = 500
-
-/** How far apart two places are on screen at a zoom (Web Mercator). */
-function screenPxApart(a: LatLngPoint, b: LatLngPoint, zoom: number): number {
-  const world = 256 * 2 ** zoom
-  const y = (lat: number) => Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)
-  return Math.hypot((b.lng - a.lng) / 360, y(b.lat) - y(a.lat)) * world
-}
+/** Under the pointer: Google's buttons and links, and clickable lines and shapes (SVG paths). */
+const NOT_THE_MAP = 'a, button, [role="button"], path, .gmnoprint, .gm-style-cc'
 
 /**
- * Every tap on the map counts once. Google reports two quick taps as a double click even when they are far apart (and does
- * not always report the second as a click), so both events are taps; the same spot twice in a moment is one. A pan is neither.
+ * Every tap on the map counts once. The tap is the DOM click, placed by the map's own projection: Google's map "click" drops
+ * a tap that follows another within about 300 ms, wherever it lands. A pan, a pinch and a press on a handle, label, line or
+ * control are not taps; the same spot twice in a moment is one.
  */
-function listenForTaps(map: any, onTap: (p: LatLngPoint) => void) {
-  let last: { p: LatLngPoint; at: number } | null = null
-  const take = (e: any) => {
-    if (!e?.latLng) return
-    const p = { lat: e.latLng.lat(), lng: e.latLng.lng() }
-    const at = Date.now()
-    if (last && at - last.at < DOUBLE_TAP_MS && screenPxApart(last.p, p, map.getZoom?.() ?? PROPERTY_ZOOM) <= DOUBLE_TAP_PX) return
-    last = { p, at }
-    onTap(p)
+function listenForTaps(g: any, map: any, el: HTMLElement, onTap: (p: LatLngPoint) => void): () => void {
+  // Only here for its projection and its panes.
+  const view = new g.OverlayView()
+  view.onAdd = view.draw = view.onRemove = () => {}
+  view.setMap(map)
+  /** Markers and clickable shapes take their events in these panes. */
+  const onOverlay = (t: EventTarget | null) => {
+    if (!(t instanceof Element)) return false
+    const panes = view.getPanes?.()
+    return !!t.closest(NOT_THE_MAP) || !!panes?.overlayMouseTarget?.contains(t) || !!panes?.floatPane?.contains(t)
   }
-  map.addListener('click', take)
-  map.addListener('dblclick', take)
+  let down: { x: number; y: number; tap: boolean } | null = null
+  let last: { x: number; y: number; at: number } | null = null
+  const near = (a: { x: number; y: number }, e: MouseEvent) => Math.hypot(e.clientX - a.x, e.clientY - a.y) <= TAP_SLOP_PX
+  // What is under the pointer is judged as it goes down: a handle's own click may have redrawn it by the time it comes up.
+  const pointerdown = (e: PointerEvent) => {
+    if (e.isPrimary === false) {
+      if (down) down.tap = false
+      return
+    }
+    down = { x: e.clientX, y: e.clientY, tap: !onOverlay(e.target) }
+  }
+  const pointermove = (e: PointerEvent) => {
+    if (down && e.isPrimary !== false && !near(down, e)) down.tap = false
+  }
+  const click = (e: MouseEvent) => {
+    const from = down
+    down = null
+    if (!from?.tap || !near(from, e)) return
+    const projection = view.getProjection()
+    if (!projection) return
+    const at = Date.now()
+    if (last && at - last.at < DOUBLE_TAP_MS && near(last, e)) return
+    last = { x: e.clientX, y: e.clientY, at }
+    const box = el.getBoundingClientRect()
+    const p = projection.fromContainerPixelToLatLng(new g.Point(e.clientX - box.left, e.clientY - box.top))
+    if (p) onTap({ lat: p.lat(), lng: p.lng() })
+  }
+  // Capture: Google's own handlers must not be able to keep an event from us.
+  el.addEventListener('pointerdown', pointerdown, true)
+  el.addEventListener('pointermove', pointermove, true)
+  el.addEventListener('click', click, true)
+  return () => {
+    el.removeEventListener('pointerdown', pointerdown, true)
+    el.removeEventListener('pointermove', pointermove, true)
+    el.removeEventListener('click', click, true)
+    view.setMap(null)
+  }
 }
 
 /** Centre on a point at the closest zoom the satellite photo really has there (MaxZoomService), never past PROPERTY_ZOOM. */
@@ -183,6 +215,7 @@ export function useMeasureMap(opts: {
   React.useEffect(() => {
     let cancelled = false
     let stopKeeping = () => {}
+    let stopTaps = () => {}
     const { lat, lng, address, initialPoints, mapsApiKey, keepGround } = optsRef.current
     loadGoogleMaps({ apiKey: mapsApiKey })
       .then(() => {
@@ -203,7 +236,7 @@ export function useMeasureMap(opts: {
           disableDoubleClickZoom: true,
         })
         mapRef.current = map
-        listenForTaps(map, (p) => optsRef.current.onTap(p))
+        stopTaps = listenForTaps(g, map, mapDivRef.current, (p) => optsRef.current.onTap(p))
         if (initialPoints.length > 0) {
           // Re-opened measurement: fit the drawn shapes (with a margin), but never closer than the photo goes.
           const b = new g.LatLngBounds()
@@ -227,6 +260,7 @@ export function useMeasureMap(opts: {
     return () => {
       cancelled = true
       stopKeeping()
+      stopTaps()
     }
     // The map is created once; props only seed it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
