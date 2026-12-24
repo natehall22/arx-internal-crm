@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { GOPHER_PREFIX, unreadWithSuggestions, withVisibleSuggestions } from '@/lib/gopher/suggestions'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -85,14 +86,15 @@ export async function GET(request: NextRequest) {
             .select('id', { count: 'exact', head: true })
             .eq('recipient_user_id', profile.id)
             .is('read_at', null)
+            .not('type', 'like', `${GOPHER_PREFIX}%`)
 
           // Re-checked on every tick: a role or deal change takes effect without a reconnect.
-          const rows = notifications || []
           const admin = createServiceClient()
+          const rows = await withVisibleSuggestions(admin, profile, notifications || [])
           const safe = rows.some((n: { activity_id?: string | null }) => n.activity_id) ? await redactThreadNotifications(admin, await resolveThreadViewer(admin, profile), rows) : rows
           sendEvent('notifications', {
             notifications: safe,
-            unread_count: unreadCount || 0,
+            unread_count: unreadWithSuggestions(unreadCount || 0, rows),
           })
 
           // Re-read per tick so a role change lands without a reconnect. `profile.role`

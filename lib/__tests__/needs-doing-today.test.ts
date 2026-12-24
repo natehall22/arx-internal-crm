@@ -43,8 +43,8 @@ describe('dashboard cards that moved to Today reach the same people', () => {
   it('visits left from earlier days + visits with no crew: ops and owner, service-plan companies, same category scope', () => {
     expect(src).toMatch(/const visitCardsOn = kind === 'ops' \|\| kind === 'owner'/)
     expect(src).toContain('visitsOn && visitCardsOn ? () => Promise.all([')
-    expect(src).toMatch(/loadCarriedOverVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
-    expect(src).toMatch(/loadUnassignedVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
+    expect(src).toMatch(/loadCarriedOverVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, recordScopeOf\(profile\)\)/)
+    expect(src).toMatch(/loadUnassignedVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, recordScopeOf\(profile\)\)/)
     expect(src).toContain("loadFailedQueue('carried-over-visits'")
     expect(src).toContain("loadFailedQueue('unassigned-visits'")
     expect(src).toContain("loadFailedQueue('texts-waiting'")

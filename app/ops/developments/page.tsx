@@ -10,6 +10,7 @@ import { requireAuth } from '@/lib/auth'
 import { canRecordMoney, canSeeFinancials } from '@/lib/financials-access'
 import { maySendForms } from '@/lib/signing/access'
 import { canSetDevelopmentPriceList } from '@/lib/price-list-access'
+import { ownScopeOfProfile } from '@/lib/closer-scope'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { lotMoneyAccess } from '@/lib/lot-work-access'
@@ -31,7 +32,7 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   const customerParam = searchParams.customer || undefined
   const lotMoney = lotMoneyAccess(await resolveEffectivePermissionNames(admin, authUser.id, profile), canViewJobFinancials).withMoney
   const badBuilder = !!customerParam && !UUID_RE.test(customerParam)
-  const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
+  const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined, own: ownScopeOfProfile(profile) }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
     canEditPo: canEditJobs,
     // Make jobs AND schedule / assign a crew from the board = the lot-job gate (owners, admins, operations; owner decision 2026-12-16).

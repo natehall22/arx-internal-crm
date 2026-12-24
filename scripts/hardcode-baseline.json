@@ -1,7 +1,4 @@
 {
-  "app/admin/comp-plans/CompPlansClient.tsx": {
-    "timezone": 1
-  },
   "app/admin/door-drop/DoorDropClient.tsx": {
     "address": 1,
     "brand": 12
@@ -97,9 +94,6 @@
     "brand": 1,
     "timezone": 1
   },
-  "app/api/user/comp-plan/route.ts": {
-    "timezone": 1
-  },
   "app/api/webhooks/leads/route.ts": {
     "brand": 3
   },
@@ -164,7 +158,7 @@
     "timezone": 1
   },
   "components/ops/JobMaterialsCard.tsx": {
-    "timezone": 2
+    "timezone": 1
   },
   "components/ops/JobPaymentsCard.tsx": {
     "timezone": 2

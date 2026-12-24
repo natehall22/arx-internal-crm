@@ -26,11 +26,12 @@ import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadMySuggestion } from '@/lib/gopher/suggestions'
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams?: { q?: string; view?: string; won?: string }
+  searchParams?: { q?: string; view?: string; won?: string; area?: string }
 }) {
   const { profile, authUser } = await requireAuth()
   const supabase = createClient()
@@ -65,6 +66,8 @@ export default async function CustomersPage({
 
   let customers: any[] = []
   let wonWindow: 'won_week' | 'won_prev' | null = null
+  let areaName: string | null = null
+  let areaRows: Array<{ id: string; created_at?: string | null } & Record<string, unknown>> | null = null
   if (rep) {
     // Reps / closers see only their own customers: a deal or job of theirs (lib/closer-scope.ts, the one rule).
     const own = await closerCustomerIds(adminForCategories, { ...ownScopeOfProfile(profile), scoped: true })
@@ -114,7 +117,16 @@ export default async function CustomersPage({
         }
       }
     }
-    const { data } = await customerQuery.order('created_at', { ascending: false }).limit(3000)
+    // A Gopher suggestion's "See customers": the homes it counted, from the person's own suggestion. Not theirs / hidden = the usual list.
+    const area = searchParams?.area ? await loadMySuggestion(createServiceClient(), profile, searchParams.area) : null
+    if (area?.name && area.customerIds?.length) {
+      areaName = area.name
+      // The ids are read in chunks (one long `.in()` URL fails), under the same category rule, newest first like the list.
+      areaRows = (await Promise.all(idChunks(area.customerIds).map(async (part) =>
+        (await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id).in('id', part), categoryScopeOf(profile))).data ?? []
+      ))).flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+    }
+    const data = areaRows ?? (await customerQuery.order('created_at', { ascending: false }).limit(3000)).data
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
     const buyers = new Set<string>()
@@ -196,6 +208,7 @@ export default async function CustomersPage({
         tiles={tiles}
         view={customerViewFromParam(searchParams?.view)}
         wonWindow={wonWindow}
+        areaName={areaName}
         headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
       />
     </PageShell>

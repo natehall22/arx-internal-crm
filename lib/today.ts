@@ -802,7 +802,8 @@ export async function loadAiChangesQueue(admin: SupabaseClient, orgId: string, u
     title: 'AI changes waiting for your approval',
     count: count ?? rows.length,
     empty: '',
-    items: rows.map((r) => ({ id: r.id, title: r.preview?.title ?? 'A change', detail: `Prepared ${formatTime(r.created_at)}. Open it to approve or decline.`, href: `/ai-changes/${r.id}`, ref: 'AI change', note: 'Waiting for your approval' })),
+    // Several waiting: the first row opens the list where they can be approved together (/ai-changes).
+    items: rows.map((r, i) => ({ id: r.id, title: r.preview?.title ?? 'A change', detail: `Prepared ${formatTime(r.created_at)}. Open it to approve or decline.`, href: i === 0 && rows.length > 1 ? '/ai-changes' : `/ai-changes/${r.id}`, ref: 'AI change', note: 'Waiting for your approval' })),
   }
 }
 

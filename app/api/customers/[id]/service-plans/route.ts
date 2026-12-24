@@ -1,4 +1,4 @@
-import { UNLIMITED_SCOPE, categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { customerInScope, filterVisitsToScope, recordScopeOf } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
@@ -23,13 +23,16 @@ async function customerInOrg(admin: Parameters<typeof orgDb>[0], orgId: string, 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   const ctx = await servicePlanRouteAuth('view')
   if (ctx instanceof Response) return ctx
-  if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+  if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
   if (!(await customerInOrg(ctx.admin, ctx.orgId, params.id))) return notFound()
-  const [plans, options, emergencyOn] = await Promise.all([
+  const [loaded, options, emergencyOn] = await Promise.all([
     loadServicePlans(ctx.admin, ctx.orgId, { customerId: params.id }),
     loadPlanEditorOptions(ctx.admin, ctx.orgId, ctx.access, params.id),
     emergencyReady(ctx.admin, ctx.orgId),
   ])
+  // A closer's own customer can carry a plan another rep sold: that plan is not theirs (everyone else: the same list, no query).
+  const mine = new Set((await filterVisitsToScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), loaded.plans.map((p) => ({ id: p.id, customer_id: params.id, service_plan_id: p.id })))).map((p) => p.id))
+  const plans = { ...loaded, plans: loaded.plans.filter((p) => mine.has(p.id)) }
   // Each plan's default machines (read apart from the plan columns so a company without the database update still loads its plans).
   const machinesByPlan = await loadPlanEquipment(ctx.admin, ctx.orgId, plans.plans.map((p) => p.id))
   // Upcoming one-off visits (a one-off is a plan that makes one visit): listed apart from the recurring plans, each with its visit
@@ -60,7 +63,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const ctx = await servicePlanRouteAuth('edit')
   if (ctx instanceof Response) return ctx
-  if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+  if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
   if (!(await customerInOrg(ctx.admin, ctx.orgId, params.id))) return notFound()
   const body = await request.json().catch(() => null)
   const result = await createServicePlan(ctx.admin, ctx.orgId, ctx.userId, params.id, body)

@@ -11,6 +11,16 @@ import AuthShell, {
   type AuthShellCompany,
 } from '@/components/AuthShell'
 
+/** Signs the person out on their other devices and disconnects every AI app (the server checks the token). Three tries; null = it could not be done. */
+async function endOldAccess(accessToken: string): Promise<{ signedInHere: boolean } | null> {
+  for (let i = 0; i < 3; i++) {
+    const res = await fetch('/api/auth/password-changed', { method: 'POST', headers: { authorization: `Bearer ${accessToken}` }, keepalive: true }).catch(() => null)
+    if (res?.ok) return { signedInHere: ((await res.json().catch(() => null)) as { signedInHere?: boolean } | null)?.signedInHere === true }
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  return null
+}
+
 export default function ResetPasswordForm({ company }: { company: AuthShellCompany | null }) {
   const router = useRouter()
   const [password, setPassword] = useState('')
@@ -21,6 +31,7 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
   const [tokenError, setTokenError] = useState(false)
+  const [accessLeft, setAccessLeft] = useState(false)
 
   useEffect(() => {
     // Supabase puts the recovery tokens in the URL hash after verifying the link
@@ -73,8 +84,11 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
       const { error: updateError } = await supabase.auth.updateUser({ password })
       if (updateError) throw updateError
 
+      // Whoever had the account may still be signed in, or have connected their own AI app: both end with the old password.
+      const ended = await endOldAccess(accessToken)
+      setAccessLeft(!ended)
       setDone(true)
-      setTimeout(() => router.push('/login'), 2500)
+      setTimeout(() => router.push(ended?.signedInHere ? '/today' : '/login'), ended ? 2500 : 9000)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
@@ -89,7 +103,9 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
           This reset link is invalid or has expired. Ask your administrator to send a new one.
         </div>
       ) : done ? (
-        <div className={authNoticeClass.success}>Password updated! Redirecting to sign in…</div>
+        <div className={authNoticeClass.success}>
+          {accessLeft ? 'Password updated. We could not confirm that your other devices and AI apps were signed out. Sign in and check Settings, Connect your AI.' : 'Password updated! You are signed out on your other devices. One moment…'}
+        </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">
           {error && (

@@ -82,6 +82,8 @@ interface DispositionConfig {
 interface Props {
   pins: AnyPin[]
   currentPosition: { lat: number; lng: number } | null
+  /** Open the map here (a link to an area) instead of on the person; their dot still shows and the locate button still works. */
+  focus?: { lat: number; lng: number } | null
   onMapClick: (lat: number, lng: number) => void
   onStormPeek?: (lat: number, lng: number) => void
   onPinClick: (pin: AnyPin) => void
@@ -228,6 +230,7 @@ const clusterStyles = [
 export default function CanvassMap({ 
   pins, 
   currentPosition, 
+  focus = null,
   onMapClick, 
   onStormPeek,
   onPinClick, 
@@ -1223,14 +1226,14 @@ export default function CanvassMap({
   useEffect(() => {
     if (!mapLoaded || !mapRef.current || mapInstanceRef.current) return
 
-    const defaultCenter = currentPosition || { lat: 39.8283, lng: -98.5795 }
+    const defaultCenter = focus || currentPosition || { lat: 39.8283, lng: -98.5795 }
     
     // Map ID enables vector maps with two-finger rotation/tilt gestures
     const googleMapId = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID || 'f9f9a6138b2fd7e46c477374'
 
     mapInstanceRef.current = new google.maps.Map(mapRef.current, {
       center: defaultCenter,
-      zoom: currentPosition ? 18 : 4,
+      zoom: focus ? 15 : currentPosition ? 18 : 4,
       mapTypeId: 'hybrid', // Satellite with labels
       disableDefaultUI: true,
       zoomControl: false,
@@ -1412,10 +1415,12 @@ export default function CanvassMap({
         zIndex: 1000,
       })
 
-      mapInstanceRef.current.setCenter(currentPosition)
-      mapInstanceRef.current.setZoom(17)
+      if (!focus) {
+        mapInstanceRef.current.setCenter(currentPosition)
+        mapInstanceRef.current.setZoom(17)
+      }
     }
-  }, [currentPosition])
+  }, [currentPosition, focus])
 
   // Update map type when changed
   useEffect(() => {

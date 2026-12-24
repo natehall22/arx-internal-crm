@@ -2,6 +2,8 @@ export const dynamic = 'force-dynamic'
 
 import { notFound } from 'next/navigation'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { closerCustomerIds, ownScopeOfProfile, ownerOfLinks } from '@/lib/closer-scope'
+import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import NewWorkOrderClient from './NewWorkOrderClient'
@@ -49,6 +51,17 @@ export default async function NewWorkOrderPage({ searchParams }: PageProps) {
       .order('company_name'),
   ])
 
+  // A closer picks only from their own customers and projects (the save checks the same rule). Everyone else: the lists as they are.
+  let customers = customersRes.data || []
+  let projects = projectsRes.data || []
+  const own = ownScopeOfProfile(profile)
+  if (own.scoped) {
+    const admin = createServiceClient()
+    const [mine, owners] = await Promise.all([closerCustomerIds(admin, own), ownerOfLinks(admin, own, projects.map((p) => ({ kind: 'project' as const, id: p.id }))).catch(() => new Map<string, string>())])
+    customers = customers.filter((c) => mine?.has(c.id))
+    projects = projects.filter((p) => owners.get(`project:${p.id}`) === 'own')
+  }
+
   const initialCustomerId = searchParams?.customer || searchParams?.customer_id || undefined
   const initialProjectId = searchParams?.project || searchParams?.project_id || undefined
   const initialJobId = searchParams?.job_id || undefined
@@ -56,8 +69,8 @@ export default async function NewWorkOrderPage({ searchParams }: PageProps) {
 
   return (
     <NewWorkOrderClient
-      customers={customersRes.data || []}
-      projects={projectsRes.data || []}
+      customers={customers}
+      projects={projects}
       users={usersRes.data || []}
       subs={subsRes.data || []}
       initialCustomerId={initialCustomerId}

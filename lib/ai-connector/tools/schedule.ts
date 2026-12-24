@@ -16,7 +16,7 @@ import { writeTool } from '@/lib/ai-connector/changes'
 import { wrapUntrusted } from '@/lib/ai-connector/untrusted'
 import { cleanText } from '@/lib/ai-connector/tools/writes'
 import { ID, ToolError, type ChangePreview, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
-import { categoryScopeOf, customerHiddenFrom, recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
+import { recordScopeOf, customerHiddenFrom, recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { visitMessageOutlook, type VisitMessageOutlook } from '@/lib/customer-messages-db'
 import { assignInstallTradeAsStaff, staffAssignRefusal } from '@/lib/install-schedule-assign'
@@ -358,7 +358,7 @@ async function visitCrewGate(ctx: ToolContext, a: VisitCrewArgs) {
   await refuseFieldRole(ctx)
   const access = await resolveServicePlanAccess(ctx.admin, ctx.userId, ctx.profile)
   if (!access.feature || !access.edit) throw new ToolError('denied', REFUSED, 'no_permission')
-  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [a.visit_id], accessNotes: false, limit: 1, scope: categoryScopeOf(ctx.profile) })
+  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [a.visit_id], accessNotes: false, limit: 1, scope: recordScopeOf(ctx.profile) })
   const visit = page.visits[0]
   if (!visit) throw new ToolError('not_found')
   if (visit.status !== 'scheduled') throw new ToolError('bad_input', 'Only a scheduled visit can change crew.', 'not_scheduled')
@@ -423,7 +423,7 @@ async function visitTimeGate(ctx: ToolContext, a: VisitTimeArgs) {
   await refuseFieldRole(ctx)
   const access = await resolveServicePlanAccess(ctx.admin, ctx.userId, ctx.profile)
   if (!access.feature || !access.edit) throw new ToolError('denied', REFUSED, 'no_permission')
-  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [a.visit_id], accessNotes: false, limit: 1, scope: categoryScopeOf(ctx.profile) })
+  const page = await loadVisitsPage(ctx.admin, ctx.orgId, { from: '2000-01-01', to: '2100-01-01', ids: [a.visit_id], accessNotes: false, limit: 1, scope: recordScopeOf(ctx.profile) })
   const visit = page.visits[0]
   if (!visit) throw new ToolError('not_found')
   if (visit.status !== 'scheduled') throw new ToolError('bad_input', 'Only a scheduled visit can change its arrival time.', 'not_scheduled')

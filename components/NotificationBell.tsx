@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
+import GopherSuggestion from '@/components/gopher/GopherSuggestion'
 import type { Notification } from '@/lib/types/database'
 import { useNotifications } from '@/hooks/useRealtimeUpdates'
 
@@ -157,7 +158,7 @@ export default function NotificationBell() {
                         <p className={`text-sm ${!notification.read_at ? 'font-semibold' : 'font-medium'} text-gray-900`}>
                           {notification.title}
                         </p>
-                        {notification.body && (
+                        {notification.type.startsWith('gopher_') ? <GopherSuggestion n={notification} /> : notification.body && (
                           <div className="text-sm text-gray-600 mt-1">
                             {hasNotes ? (
                               // Show full notes for inspection outcomes

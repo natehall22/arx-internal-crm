@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 
-import { categoryScopeOf, inScopeJobIds } from '@/lib/category-scope'
 import { requireAuthApi } from '@/lib/auth'
 import { issueCheckupBookingLink } from '@/lib/checkup-self-booking'
+import { checkupHiddenFrom } from '@/lib/checkups'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { SupportSendBlockedError } from '@/lib/support/send-guard'
@@ -29,12 +29,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-  const scope = categoryScopeOf(profile)
-  if (scope.limited) {
-    const { data: row } = await admin.from('job_checkups').select('production_job_id, customer_id').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
-    const r = row as { production_job_id: string; customer_id: string | null } | null
-    if (!r || !(await inScopeJobIds(admin, profile.org_id, scope, [{ id: r.production_job_id, customer_id: r.customer_id }])).has(r.production_job_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
+  // Outside their work categories, or (a closer) not theirs: "not found".
+  if (await checkupHiddenFrom(admin, profile, params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
   const body = (await request.json().catch(() => ({}))) as { rotate?: unknown }
   try {
