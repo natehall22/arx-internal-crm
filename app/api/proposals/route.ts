@@ -9,6 +9,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { tickerWindows } from '@/lib/ticker-windows'
+import { closedDealIds } from '@/lib/today'
 
 export const dynamic = 'force-dynamic'
 
@@ -126,6 +127,10 @@ export async function GET(request: NextRequest) {
       console.error('Proposals fetch error:', proposalsError)
       return NextResponse.json({ error: 'Failed to fetch proposals' }, { status: 500 })
     }
+
+    // A quote whose deal is already won or lost waits on nobody (the Dashboard's rule). Unreadable = this throws: never a wrong count.
+    const closed = await closedDealIds(adminClient, profile.org_id, proposals.map((p) => p.opportunity_id))
+    for (const p of proposals) p.deal_closed = Boolean(p.opportunity_id && closed.has(p.opportunity_id))
 
     // The ticker: the company's week (never the phone's clock), and whether a dollar figure may sit on a tile. A person who only
     // sees their OWN proposals may see those totals; everyone else needs reports:financials. Unreadable = no dollars.

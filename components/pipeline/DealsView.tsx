@@ -1,5 +1,7 @@
 'use client'
 
+import { ACTION_COLORS } from '@/lib/action-colors'
+import { cn } from '@/lib/cn'
 import { Badge } from '@/components/ui/badge'
 import { LoadFailed } from '@/components/ui/empty-state'
 import { telHref } from '@/lib/format'
@@ -679,7 +681,7 @@ export default function DealsView() {
 
                       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
                         {telHref(item.customerPhone) ? (
-                          <Button asChild variant="secondary" className="shrink-0">
+                          <Button asChild variant="secondary" className={cn('shrink-0', ACTION_COLORS.call)}>
                             <a href={telHref(item.customerPhone)!}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Call</a>
                           </Button>
                         ) : null}
