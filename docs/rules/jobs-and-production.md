@@ -214,3 +214,9 @@ Migration `202612220020_job_checklist.sql` (additive, NOT applied): `production_
 **Final photo tags follow the crew's trade (2026-12-22):** `finalPhotoTagsFor` in `lib/final-photo-tags.ts`. Roof tags need a roofing crew AND a company priced by the roof; other / unknown trades get the four angles, Cleanup and Other; a job with no crew rows gets the roof list when it has roof work (`loadJobRoofWork`, the one rule). A saved photo keeps its tag and is labelled from every trade's list.
 
 - **Crew links close when the work is done (2026-12-22, Nathan).** A finished or cancelled trade, visit or job closes its no-login links and the sub portal (company grace, default 2 hours): full rule and door list in `access-and-permissions.md` → "Crew and sub links close when the work is done".
+
+## Jobs page /ops (2026-12-23, Nathan: computer first, Evan's look)
+- One page, two views and a link: **Board** (a column per stage, `components/ui/board.tsx`), **List** (a table from 1280px, divided rows below), **Calendar** = the existing `/ops/schedule?view=month` (never a second calendar). Board / List is remembered in the cookie `ops_view_<user id>`.
+- The tiles ARE the stage filter (the old stage tabs are deleted): To schedule, Scheduled (with the week bars), In progress, Stuck, To collect. A tile with nothing to count is left out. The week bars and the "Any date" menu set one filter (`whenBucket`, `lib/ops-groups.ts`).
+- One card / row component (`WorkRow`), one status per job. Column totals, the To collect dollars and "$x left" need `reports:financials`; job prices follow the rule the board already had.
+- Stages are automatic: nothing is dragged between columns.

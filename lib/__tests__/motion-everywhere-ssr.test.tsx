@@ -17,7 +17,6 @@ import DashboardClient from '@/app/dashboard/DashboardClient'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import GoalBar from '@/components/dashboard/GoalBar'
-import { StageStrip } from '@/components/ops/StageStrip'
 import TeamScoreboardView from '@/components/dashboard/TeamScoreboardView'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { HARNESS_DASHBOARD, HARNESS_INCENTIVES, HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
@@ -43,15 +42,13 @@ describe('StatTiles kit: every screen that uses it', () => {
   })
 })
 
-describe('work board stage strip', () => {
-  it('every stage count and the stuck count carry their real value and count', () => {
-    const html = renderToStaticMarkup(<StageStrip onJump={() => undefined} tiles={[{ key: 'to_schedule', count: 8, stuck: 3 }, { key: 'scheduled', count: 5, stuck: null }, { key: 'done', count: 0, stuck: 0 }]} />)
+describe('filter tiles (Jobs)', () => {
+  it('counts carry their real value, money is drawn as written, the picked tile is pressed', () => {
+    const html = renderToStaticMarkup(<StatTiles tiles={[{ key: 'a', label: 'To schedule', value: 8, onClick: () => undefined }, { key: 'b', label: 'To collect', money: true, value: '$12,400', onClick: () => undefined, selected: true }]} />)
     expect(html).toContain('>8<')
-    expect(html).toContain('>3<')
-    expect(html).toContain(' stuck')
-    expect(html).toContain('>5<')
-    expect(html.match(/count-pre/g)?.length).toBe(4) // 8, 3, 5, 0
-    expect(html).toContain('tabular-nums')
+    expect(html).toContain('$12,400')
+    expect(html.match(/count-pre/g)?.length).toBe(1)
+    expect(html).toContain('aria-pressed="true"')
   })
 })
 

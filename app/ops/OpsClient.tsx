@@ -4,13 +4,14 @@ import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
+import { Eye, X } from 'lucide-react'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { manageSubsLabel } from '@/lib/industry-profiles'
 import Link from 'next/link'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
-import { CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
+import { CANCELLED_JOB_STATUS, boardJobCollection, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
 import { toast } from '@/components/ui/toast'
 import { PageShell } from '@/components/ui/page-shell'
@@ -18,12 +19,15 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { Chip, FilterBar } from '@/components/ui/filter-bar'
+import { Segmented } from '@/components/ui/segmented'
+import { MiniBars } from '@/components/ui/mini-bars'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
-import { StageStrip } from '@/components/ops/StageStrip'
-import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
+import { STAGE_STATUS, WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
-import { WORK_BOARD_TARGET_DEFAULTS, groupWorkJobs, isRecentDone, isStuck, jobGroup, workClock, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
+import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
+import { statusClass } from '@/lib/color-code'
 import { orderedCategories, type Category } from '@/lib/categories'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
 
@@ -61,6 +65,10 @@ interface OpsClientProps {
   timeZone?: string
   /** Job checklists are on (service plans on and the database update in): the job panel gets a Checklist tab. */
   checklists?: boolean
+  /** The company's trades in color order (lib/job-trades-db.ts), for the trade dots. */
+  tradeList?: Array<{ slug: string; label: string }>
+  /** Board or List, as this person left it. */
+  initialView?: 'board' | 'list'
 }
 
 function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
@@ -91,6 +99,8 @@ export default function OpsClient({
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
   checklists = false,
+  tradeList,
+  initialView = 'board',
 }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
@@ -115,6 +125,10 @@ export default function OpsClient({
   const [stuckOnly, setStuckOnly] = useState(startFilter === 'stuck')
   const [holdOnly, setHoldOnly] = useState(startFilter === 'hold')
   const [doneOpen, setDoneOpen] = useState(false)
+  // When the work is booked: the menu and the week bars set the same filter.
+  const [when, setWhen] = useState<WhenKey | 'all'>('all')
+  // Focus: no menu, only the jobs (a wall screen or a meeting), as on the Dashboard.
+  const [focus, setFocus] = useState(searchParams?.get('focus') === '1')
   // A Reports -> Forecast row (/ops?forecast=retail_signed&period=quarter) opens the board on exactly the jobs that row counted: the
   // ids come from the same rows the forecast numbers use (lib/forecast-rows.ts).
   const forecastParam = searchParams?.get('forecast') ?? null
@@ -145,6 +159,12 @@ export default function OpsClient({
   // Collected jobs live in the Done fold: a forecast list shows them all.
   useEffect(() => { if (forecastIdSet) setDoneOpen(true) }, [forecastIdSet])
   const [people, setPeople] = useState(jobOwners.people)
+  const [view, setView] = useState<'board' | 'list'>(initialView)
+  // Remembered per person on this device; a cookie so the server draws the right one first (no flash).
+  const changeView = (next: 'board' | 'list') => {
+    setView(next)
+    document.cookie = `ops_view_${viewerId ?? ''}=${next}; path=/; max-age=31536000; samesite=lax`
+  }
   const clock = useMemo(() => workClock(new Date(), timeZone), [timeZone])
 
   const loadData = useCallback(async () => {
@@ -232,10 +252,11 @@ export default function OpsClient({
       searched.filter((job) => {
         if (mineOnly && (!viewerId || effectiveOwnerId(job, jobOwners.defaultOwnerId) !== viewerId)) return false
         if (holdOnly && job.status !== 'on_hold') return false
+        if (when !== 'all' && whenBucket(job.scheduled_date, clock) !== when) return false
         if (stuckOnly && !isStuck(job as never, jobGroup(job as never, materialsOn), clock, workBoardTargets)) return false
         return true
       }),
-    [searched, mineOnly, holdOnly, stuckOnly, viewerId, jobOwners.defaultOwnerId, materialsOn, clock, workBoardTargets]
+    [searched, mineOnly, holdOnly, stuckOnly, when, viewerId, jobOwners.defaultOwnerId, materialsOn, clock, workBoardTargets]
   )
 
   // Done shows the last 30 days; a search reaches every closed job.
@@ -245,16 +266,6 @@ export default function OpsClient({
     return all.map((g) => (g.key === 'done' && !searching ? { ...g, jobs: g.jobs.filter((j) => isRecentDone(j, clock)) } : g))
   }, [chipped, materialsOn, clock, workBoardTargets, searching])
   const doneOlder = useMemo(() => (searching ? 0 : groupWorkJobs(chipped, materialsOn).find((g) => g.key === 'done')!.jobs.filter((j) => !isRecentDone(j, clock)).length), [chipped, materialsOn, clock, searching])
-
-  const strip = useMemo(
-    () =>
-      groups.map((g) => ({
-        key: g.key,
-        count: g.jobs.length,
-        stuck: g.key === 'done' ? null : g.jobs.filter((j) => isStuck(j as never, g.key, clock, workBoardTargets)).length,
-      })),
-    [groups, clock, workBoardTargets]
-  )
 
   const openSales = useMemo(
     () => (canViewCompanyTotals ? searched.filter((j) => j.status !== 'collected').reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0),
@@ -330,26 +341,70 @@ export default function OpsClient({
   const panelJob = panel.id ? (jobs.find((j) => j.id === panel.id) ?? null) : null
   const panelOwnerId = panelJob ? effectiveOwnerId(panelJob, jobOwners.defaultOwnerId) : null
 
-  const scheduleHref = orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule'
   const listCtx: WorkListContext = {
-    filtering: searching || mineOnly || holdOnly || stuckOnly,
+    filtering: searching || mineOnly || holdOnly || stuckOnly || when !== 'all',
     clock,
     targets: workBoardTargets,
     owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
     onSchedule: openJobCrews,
     onResume: (job) => void updateJobStatus(job.id, resumeStatusForJob(job)),
-    scheduleHref,
+    tradeList: tradeList ?? jobTypeOptions.map((t) => ({ slug: t.value, label: t.label })),
+    showTotals: canViewCompanyTotals,
     onOpen: panel.open,
   }
 
-  // The stage tab that is picked; null = All.
+  // The one stage being looked at (a tile, or a link like /ops?stage=to_collect); null = every stage.
   const [stage, setStage] = useState<WorkGroupKey | null>(null)
   const jump = useCallback((key: WorkGroupKey | null) => {
     setStage(key)
     setDoneOpen(key === 'done')
   }, [])
-  const stageGroups = stage ? groups.filter((g) => g.key === stage) : groups
-  const filterCount = [mineOnly, stuckOnly, holdOnly, filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
+  const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
+
+  // The tiles count what the search and menus leave, not what another tile narrowed, so tapping one never zeroes the rest.
+  const tileJobs = searched.filter(
+    (job) => (!mineOnly || (!!viewerId && effectiveOwnerId(job, jobOwners.defaultOwnerId) === viewerId)) && (!holdOnly || job.status === 'on_hold')
+  )
+  const tileGroups = groupWorkJobs(tileJobs, materialsOn)
+  const inStage = (key: WorkGroupKey) => tileGroups.find((g) => g.key === key)!.jobs
+  const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); setWhen('all'); jump(stage === key ? null : key) }
+  const stuckCount = tileGroups.reduce((n, g) => n + g.jobs.filter((j) => isStuck(j as never, g.key, clock, workBoardTargets)).length, 0)
+  const dueCents = canViewCompanyTotals ? inStage('to_collect').reduce((sum, j) => sum + (j.sale_amount ? Math.max(0, boardJobCollection(j).remainingCents) : 0), 0) : 0
+  const stageTile = (key: WorkGroupKey, label: string, hint: string, icon: string): StatTile => ({ key, label, hint, icon, value: inStage(key).length, onClick: pickStage(key), selected: stage === key })
+  const collectCount = inStage('to_collect').length
+  const labels = whenLabels(clock)
+  const booked = inStage('scheduled').map((j) => whenBucket(j.scheduled_date, clock))
+  const weekBars = (
+    <MiniBars
+      label="Scheduled jobs by week"
+      className="w-full"
+      bars={WHEN_KEYS.filter((k) => (k !== 'none' && k !== 'past') || booked.includes(k)).map((k) => {
+        const count = booked.filter((b) => b === k).length
+        return { key: k, label: labels[k].short, count, title: `${labels[k].long}: ${count} scheduled`, color: k === 'past' ? statusClass('attention').solid : statusClass('scheduled').solid, selected: when === k }
+      })}
+      onPick={(k) => {
+        const off = when === k && stage === 'scheduled'
+        setStuckOnly(false)
+        setWhen(off ? 'all' : (k as WhenKey))
+        jump(off ? null : 'scheduled')
+      }}
+    />
+  )
+  // A tile with nothing to say is left out (never a 0 or a $0), unless it is the filter that is on.
+  const tiles: StatTile[] = [
+    inStage('to_schedule').length || stage === 'to_schedule' ? { ...stageTile('to_schedule', 'To schedule', 'Sold, no date', 'schedule'), tone: 'warn' as const } : null,
+    booked.length || stage === 'scheduled' ? { ...stageTile('scheduled', 'Scheduled', 'Booked jobs', 'appointments'), extra: weekBars } : null,
+    inStage('in_progress').length || stage === 'in_progress' ? stageTile('in_progress', 'In progress', 'Under way', 'jobs') : null,
+    stuckCount || stuckOnly ? { key: 'stuck', label: 'Stuck', hint: 'Needs you', icon: 'stuck', value: stuckCount, tone: 'bad' as const, onClick: () => { jump(null); setStuckOnly((v) => !v) }, selected: stuckOnly } : null,
+    collectCount || stage === 'to_collect'
+      ? dueCents > 0
+        ? { key: 'to_collect', label: 'To collect', hint: `${collectCount} finished`, icon: 'money', money: true as const, value: `$${Math.round(dueCents / 100).toLocaleString('en-US')}`, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
+        : stageTile('to_collect', 'To collect', 'Finished, not paid', 'money')
+      : null,
+  ].filter((t): t is NonNullable<typeof t> => t !== null) as StatTile[]
+  // A stage no tile stands for (Scheduled, Done: from a link) gets its own way out.
+  const linkedStage = stage && !tiles.some((t) => t.key === stage) ? WORK_GROUPS.find((g) => g.key === stage)! : null
+  const openCount = searched.filter((j) => j.status !== 'collected').length
   // The filter row has no box of its own; it takes the page's color only once it is stuck over the list.
   const filtersRef = useRef<HTMLDivElement>(null)
   const [stuckTop, setStuckTop] = useState(false)
@@ -360,8 +415,8 @@ export default function OpsClient({
     watch.observe(el)
     return () => watch.disconnect()
   }, [jobs.length])
-  const clearFilters = () => { setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
-  const shownCount = stageGroups.reduce((n, g) => n + (g.key === 'done' && !stage ? 0 : g.jobs.length), 0)
+  const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage ? 0 : g.jobs.length), 0)
+  const clearFilters = () => { setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
   useEffect(() => {
@@ -370,7 +425,7 @@ export default function OpsClient({
   }, [])
 
   return (
-    <PageShell width="list" className="sm:gap-5">
+    <PageShell width="list" nav={!focus}>
       <JobPanel
         canEditJobs={canEditJobs}
         canEditCustomer={canEditCustomer}
@@ -389,23 +444,38 @@ export default function OpsClient({
         <PageHeader
           title={terms.jobs}
           className="pb-0"
-          meta={catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
-          // Schedule, its Visits and Calendar views are one tap away in the menu; crews & subs is not in the menu.
-          // Points at subs, not crews. The in-house crew path is retired and installs go to subcontractors.
+          meta={
+            <>
+              {openCount > 0 || money.length > 0 ? (
+                <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-base text-ink">
+                  <span>{openCount} open {openCount === 1 ? 'job' : 'jobs'}</span>
+                  {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
+                </p>
+              ) : null}
+              {catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
+            </>
+          }
+          actions={
+            <>
+            {/* Computer only: the phone has no room to give back. */}
+            <Button variant="secondary" className="hidden lg:inline-flex" onClick={() => setFocus((v) => !v)}>
+              {focus ? <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /> : <Eye aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+              {focus ? 'Exit focus' : 'Focus mode'}
+            </Button>
+            {/* Calendar is the EXISTING schedule month view, one tap; Board and List are remembered. */}
+            <Segmented
+              label="View"
+              value={view}
+              onChange={(v) => { if (v !== 'calendar') changeView(v) }}
+              items={[{ value: 'board' as const, label: 'Board' }, { value: 'list' as const, label: 'List' }, { value: 'calendar' as const, label: 'Calendar', href: '/ops/schedule?view=month' }]}
+            />
+            </>
+          }
+          // Crews & subs is not in the menu. Points at subs, not crews: the in-house crew path is retired.
           more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
-        {/* Stage tabs with the money as one quiet line: at the right end of the row on a wide screen, under it on a phone. */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1 sm:border-b sm:border-surface-line">
-          <div className="min-w-0 max-w-full">
-            <StageStrip tiles={strip} onJump={jump} selected={stage} />
-          </div>
-          {money.length > 0 ? (
-            <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-sm text-ink sm:ml-auto sm:py-2">
-              {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
-            </p>
-          ) : null}
-        </div>
+        {tiles.length > 0 ? <StatTiles tiles={tiles} /> : null}
 
         {forecastKey ? (
           <p className="flex flex-wrap items-center gap-2 text-sm text-ink" data-testid="forecast-chip">
@@ -427,12 +497,15 @@ export default function OpsClient({
             searchClassName="sm:max-w-sm"
             collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters }}
           >
-            <div className="grid grid-cols-3 gap-2 sm:flex">
+            <div className="grid grid-cols-2 gap-2 sm:flex">
               <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>
-              <Chip on={stuckOnly} onClick={() => setStuckOnly((v) => !v)}>Stuck</Chip>
               <Chip on={holdOnly} onClick={() => setHoldOnly((v) => !v)}>On hold</Chip>
             </div>
-            <div className="flex gap-2 sm:ml-auto">
+            <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row">
+              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-44">
+                <option value="all">Any date</option>
+                {WHEN_KEYS.map((k) => <option key={k} value={k}>{labels[k].long}</option>)}
+              </Select>
               <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-44">
                 <option value="all">All types</option>
                 {jobTypeOptions.map((t) => (
@@ -452,12 +525,23 @@ export default function OpsClient({
                   <option value="none">Not set</option>
                 </Select>
               )}
+              {filterCount > 0 || stuckOnly || stage || searchQuery ? (
+                <Button variant="secondary" className="hidden sm:inline-flex" onClick={() => { clearFilters(); setSearchQuery('') }}>
+                  <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Reset filters
+                </Button>
+              ) : null}
             </div>
           </FilterBar>
         </div>
         ) : null}
 
-        <WorkList groups={stageGroups} onClearFilters={filterCount > 0 || searching ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
+        {linkedStage ? (
+          <p className="flex flex-wrap items-center gap-2 text-ui-base text-ink">
+            <span className={`inline-flex min-h-7 items-center rounded-full border px-3 font-medium ${statusClass(STAGE_STATUS[linkedStage.key]).pill}`}>Only {linkedStage.label}</span>
+            <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
+          </p>
+        ) : null}
+        <WorkList view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} />
 
         {cancelledJobs.length > 0 && (
           <details>

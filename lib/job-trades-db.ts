@@ -23,6 +23,8 @@ import {
   loadOrgTrades,
   primaryTradeForJobType,
   tradeLabel,
+  activeTrades,
+  sortTradeSlugs,
   type OrgTrade,
   type Trade,
 } from '@/lib/org-trades'
@@ -149,10 +151,13 @@ export async function loadJobTradeFacts(
   return new Map(ids.map((id) => [id, { crews: crews.get(id) ?? [], signed: signed.get(id) ?? [] }]))
 }
 
-/** Sets `trades` (company labels) on each board job, for the trade filter. A failed read logs and leaves the jobs as they were. */
-export async function enrichJobsWithTrades(admin: SupabaseClient, orgId: string, jobs: unknown[]): Promise<void> {
+/**
+ * Sets `trades` (company labels) on each board job, for the trade filter and dots. Returns the company's trade list in the order the
+ * color coding counts (the same list /projects and the job page pass to TradeChip). A failed read logs and leaves the jobs as they were.
+ */
+export async function enrichJobsWithTrades(admin: SupabaseClient, orgId: string, jobs: unknown[]): Promise<Array<{ slug: string; label: string }>> {
   const list = jobs as Array<{ id: string; job_type?: string | null; trades?: { slug: string; label: string }[]; project?: { scope_of_work?: string | null } | { scope_of_work?: string | null }[] | null }>
-  if (list.length === 0) return
+  if (list.length === 0) return []
   try {
     const orgTrades = await loadOrgTrades(admin, orgId)
     const facts = await loadJobTradeFacts(admin, orgId, list.map((j) => j.id), orgTrades)
@@ -161,8 +166,11 @@ export async function enrichJobsWithTrades(admin: SupabaseClient, orgId: string,
       job.trades = tradesOnJob({ ...facts.get(job.id), jobType: job.job_type, scopeText: project?.scope_of_work }, orgTrades)
         .map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
     }
+    const slugs = [...activeTrades(orgTrades).map((t) => t.slug), ...list.flatMap((j) => (j.trades ?? []).map((t) => t.slug))]
+    return sortTradeSlugs(slugs, orgTrades).map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
   } catch (e) {
     console.error('[job-trades] board trades failed', e)
+    return []
   }
 }
 

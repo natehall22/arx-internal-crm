@@ -6,6 +6,7 @@ import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } fr
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
+import { cookies } from 'next/headers'
 import OpsClient from './OpsClient'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -73,7 +74,7 @@ export default async function OpsPage() {
   // Each enricher writes its own fields on the jobs and reads only fields the jobs query loaded (ids, project, proposal links,
   // status, property, materials status), so they run side by side. The one exception, the measured-squares fallback, reads the
   // sold squares the first enricher writes, so those two stay in order inside one chain.
-  const [catchUp, invoiceTaxByJob, moneyGates] = await Promise.all([
+  const [catchUp, invoiceTaxByJob, moneyGates, , , , tradeList] = await Promise.all([
     // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
     attachBoardCatchUps(admin, profile.org_id, profile, rawJobs),
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
@@ -186,6 +187,9 @@ export default async function OpsPage() {
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}
       checklists={await checklistsPromise}
+      tradeList={tradeList}
+      // Board or List, as this person left it on this device (OpsClient writes the cookie).
+      initialView={cookies().get(`ops_view_${profile.id}`)?.value === 'list' ? 'list' : 'board'}
     />
   )
 }
