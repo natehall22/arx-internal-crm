@@ -269,7 +269,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     mapReady,
     editKey,
     points: editPoints,
-    color: editType ? COLORS[editType] : null,
+    stroke: editType ? COLORS[editType] : null,
     onMove: (key, i, np) => {
       if (key === 'draft') setDraft((d) => (d ? { ...d, points: d.points.map((q, j) => (j === i ? np : q)) } : d))
       else setShapes((list) => list.map((s) => (s.id === key ? withMeasure({ ...s, points: s.points.map((q, j) => (j === i ? np : q)) }) : s)))

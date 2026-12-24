@@ -179,7 +179,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     editKey: draft ? 'draft' : selected ? selected.id : null,
     // A closed loop's last point is its first: one handle moves both.
     points: draft ?? (selected ? (loop ? selected.points.slice(0, -1) : selected.points) : []),
-    color: draft || selected ? '#111827' : null,
+    stroke: draft || selected ? '#111827' : null,
     onMove: (key, i, to) => {
       if (key === 'draft') return setDraft((d) => (d ? d.map((q, j) => (j === i ? to : q)) : d))
       setRuns((list) =>

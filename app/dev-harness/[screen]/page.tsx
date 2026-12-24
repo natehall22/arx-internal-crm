@@ -1819,7 +1819,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'crew-gutters':
       return (
-        <div className="mx-auto max-w-xl bg-[#f5f4f0] p-3">
+        <div className="mx-auto max-w-xl bg-surface-subtle p-3">
           <CrewGutterBlock
             mapsApiKey="harness-key"
             gutters={{

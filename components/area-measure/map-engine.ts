@@ -155,16 +155,17 @@ export function useDragHandles(opts: {
   mapReady: boolean
   editKey: string | null
   points: LatLngPoint[]
-  color: string | null
+  /** The outline colour of the round handles (on the satellite photo, not screen text). null = no handles. */
+  stroke: string | null
   onMove: (key: string, index: number, to: LatLngPoint) => void
   onTapPoint?: (key: string, index: number) => void
 }) {
-  const { mapRef, mapReady, editKey, points, color } = opts
+  const { mapRef, mapReady, editKey, points, stroke } = opts
   const optsRef = React.useRef(opts)
   optsRef.current = opts
   React.useEffect(() => {
     const map = mapRef.current
-    if (!mapReady || !map || !editKey || !color) return
+    if (!mapReady || !map || !editKey || !stroke) return
     const g = (window as any).google.maps
     let raf = 0
     let pending: LatLngPoint | null = null
@@ -177,7 +178,7 @@ export function useDragHandles(opts: {
         optimized: false,
         zIndex: 10,
         title: `Point ${i + 1}`,
-        icon: { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: color, strokeWeight: 4 },
+        icon: { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: stroke, strokeWeight: 4 },
       })
       const apply = (np: LatLngPoint) => optsRef.current.onMove(editKey, i, np)
       // While dragging, the clipping + totals are redone at most once per frame; the drop applies at once.
@@ -206,5 +207,5 @@ export function useDragHandles(opts: {
       if (raf) cancelAnimationFrame(raf)
       markers.forEach((m: any) => m.setMap(null))
     }
-  }, [mapRef, editKey, color, points.length, mapReady])
+  }, [mapRef, editKey, stroke, points.length, mapReady])
 }
