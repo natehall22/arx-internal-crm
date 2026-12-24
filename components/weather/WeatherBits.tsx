@@ -20,7 +20,8 @@ export function Sky({ icon, className }: { icon: SkyIcon | null | undefined; cla
 /** "54° / 38°"; a missing side is left blank. */
 export function temps(f: Pick<DayForecast, 'high' | 'low'> | null | undefined): string {
   if (!f || (f.high === null && f.low === null)) return ''
-  return `${f.high === null ? '' : `${f.high}°`} / ${f.low === null ? '' : `${f.low}°`}`.trim()
+  if (f.low === null) return `${f.high}°`
+  return f.high === null ? `/ ${f.low}°` : `${f.high}° / ${f.low}°`
 }
 
 export const WARN_TONE = (strong: boolean) => (strong ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900')
@@ -33,8 +34,10 @@ export function WarningLine({ top, className }: { top: { warning: Warning; more:
   return (
     <a href={scheduleDayHref(warning.day, { refs, short: warning.short })} data-testid="weather-warning" className={cn('flex min-h-tap items-center gap-2 rounded-ui px-3 py-2 text-ui-base font-semibold', WARN_TONE(warning.strong), className)}>
       <TriangleAlert aria-hidden="true" className="h-5 w-5 shrink-0" />
-      <span className="min-w-0 flex-1 break-words">{warning.line}</span>
-      {more > 0 ? <span className="shrink-0 whitespace-nowrap text-ui-sm">+{more} more</span> : null}
+      <span className="min-w-0 flex-1 break-words">
+        {warning.line}
+        {more > 0 ? <> <span className="whitespace-nowrap text-ui-sm">+{more} more</span></> : null}
+      </span>
     </a>
   )
 }

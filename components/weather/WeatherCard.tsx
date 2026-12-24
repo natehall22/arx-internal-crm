@@ -79,13 +79,13 @@ function DayRow({ row, today }: { row: DayOutlook; today: string }) {
   const strong = row.warnings.some((w) => w.strong)
   return (
     <li className="border-t border-surface-line">
-      <a href={scheduleDayHref(row.day, warning ? { refs, short: warning.short } : null)} data-testid="weather-day" className="grid min-h-tap grid-cols-[3.25rem_1.25rem_4.5rem_minmax(0,1fr)] items-center gap-x-2 px-1 py-1.5 hover:bg-surface-subtle">
-        <span className="text-ui-sm font-bold text-ink">{row.day === today ? 'Today' : `${WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)} ${Number(row.day.slice(8))}`}</span>
+      <a href={scheduleDayHref(row.day, warning ? { refs, short: warning.short } : null)} data-testid="weather-day" className="grid min-h-tap grid-cols-[3.5rem_1.25rem_4.5rem_minmax(0,1fr)] items-center gap-x-1.5 sm:gap-x-2 px-1 py-1.5 hover:bg-surface-subtle">
+        <span className="whitespace-nowrap text-ui-sm font-bold text-ink">{row.day === today ? 'Today' : `${WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)} ${Number(row.day.slice(8))}`}</span>
         <Sky icon={row.forecast?.icon} />
         <span className={cn('whitespace-nowrap text-ui-sm font-semibold tabular-nums text-ink', !row.forecast?.icon && 'col-start-3')}>{temps(row.forecast)}</span>
         <span className="col-start-4 flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-ui-sm text-ink">
           {row.jobs ? <span className="whitespace-nowrap">{row.jobs} {row.jobs === 1 ? 'job' : 'jobs'}</span> : null}
-          {warning ? <span className={cn('rounded-[8px] px-2 py-0.5 font-semibold', WARN_TONE(strong))}>{row.warnings.map((w) => w.short).join(', ')}</span> : null}
+          {warning ? <span className={cn('rounded-[8px] px-1.5 py-0.5 font-semibold sm:px-2', WARN_TONE(strong))}>{row.warnings.map((w) => w.short).join(', ')}</span> : null}
           {row.status === 'good' ? <span className="font-semibold">Good</span> : null}
           {row.status === 'open' ? <span className="font-semibold">Open day</span> : null}
         </span>
