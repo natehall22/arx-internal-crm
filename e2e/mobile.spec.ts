@@ -1282,7 +1282,7 @@ const SCREENS: Screen[] = [
     await p.route('**/api/invoices/*', (route) => route.fulfill(json({ success: true, invoice: { ...HARNESS_CUSTOMER_INVOICES.invoices[0], items: [], payments: [] } })))
   },
     states: [
-      { name: 'overdue-only', run: async (p) => { await p.getByLabel('Status').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
+      { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
       { name: 'open-invoice', run: async (p) => { await p.getByRole('button', { name: 'Open' }).first().click(); await p.waitForSelector('[role=dialog], .fixed') } },
     ] },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
