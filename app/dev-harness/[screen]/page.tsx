@@ -599,6 +599,17 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
 /** The menu marks the page you are on: tell it this harness screen is /ops. */
 const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.Provider value="/ops">{children}</PathnameContext.Provider>
 
+/** A house with a cornered run, a run across the back and a typed side. */
+const HARNESS_GUTTERS = {
+  soldFeet: 110,
+  totals: { feet: 123, corners: 1, downspouts: 5 },
+  runs: [
+    { points: [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], typed: false, feet: 82, downspouts: 3, note: 'Back left corner, downspout into the drain' },
+    { points: [{ lat: 30.17599, lng: -84.3751 }, { lat: 30.17599, lng: -84.37505 }], typed: false, feet: 17, downspouts: 1, note: null },
+    { points: [], typed: true, feet: 24, downspouts: 1, note: 'Back porch' },
+  ],
+}
+
 export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
@@ -1595,6 +1606,11 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const fleet = params.screen === 'crew-day-typical' ? null : { ...HARNESS_CREW_FLEET, checkedAt: params.screen === 'crew-day-typical-ready' ? '2026-11-10T12:02:00Z' : null }
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-f" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} fleet={fleet as CrewFleetView | null} />
     }
+    case 'crew-day-gutters': {
+      // The real crew page, with a gutter job among the day's stops.
+      const sheets = Object.fromEntries(Object.entries(HARNESS_CREW_FLOW.runSheets).map(([id, sheet]) => [id, { ...sheet, gutters: HARNESS_GUTTERS }]))
+      return <CrewDayList runSheets={sheets} token="harness-token-harness-token-harness-g" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} />
+    }
     case 'crew-day':
       return <CrewDayList token="harness-token-harness-token-harness-1" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} />
     case 'crew-day-note':
@@ -1819,17 +1835,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'crew-gutters':
       return (
-        <div className="mx-auto max-w-xl bg-surface-subtle p-3">
+        <div className="crew-skin mx-auto max-w-xl bg-surface-subtle p-3">
           <CrewGutterBlock
             mapsApiKey="harness-key"
-            gutters={{
-              soldFeet: 110,
-              totals: { feet: 95, corners: 1, downspouts: 4 },
-              runs: [
-                { points: [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], typed: false, feet: 71, downspouts: 3, note: 'Back left corner, downspout into the drain' },
-                { points: [], typed: true, feet: 24, downspouts: 1, note: null },
-              ],
-            }}
+            gutters={HARNESS_GUTTERS}
           />
         </div>
       )

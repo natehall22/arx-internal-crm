@@ -175,11 +175,12 @@ const YARD_MAPS_STUB = `(function () {
   class Marker extends Base { constructor(o) { super(o); this.map = o.map; window.__yardMarkers = window.__yardMarkers || []; window.__yardMarkers.push(this) } setMap(m) { this.map = m; if (!m) window.__yardMarkers = (window.__yardMarkers || []).filter((x) => x !== this) } }
   class Poly extends Base { constructor(o) { super(o); this.map = o.map; window.__yardPolys = window.__yardPolys || []; window.__yardPolys.push(this) } setMap(m) { this.map = m; if (!m) window.__yardPolys = (window.__yardPolys || []).filter((x) => x !== this) } }
   class Bounds { extend() {} }
+  class Point { constructor(x, y) { this.x = x; this.y = y } }
   class MaxZoomService { getMaxZoomAtLatLng(c, cb) { (window.__yardMaxReplies = window.__yardMaxReplies || []).push(cb) } }
   class Geocoder { geocode(req, cb) { cb([{ geometry: { location: new LatLng(30.2, -84.3) } }], 'OK') } }
   const M = 111320
   const xy = (p) => { const q = ll(p); return [q.lng() * M * Math.cos((q.lat() * Math.PI) / 180), q.lat() * M] }
-  window.google = { maps: { Map, Marker, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
+  window.google = { maps: { Map, Marker, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, Point, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
     geometry: { spherical: {
       computeArea(path) { const pts = path.map(xy); let a = 0; for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; a += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1] } return Math.abs(a) / 2 },
       computeLength(path) { const pts = path.map(xy); let d = 0; for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return d },
@@ -226,8 +227,9 @@ async function captureYardSave(page: Page) {
 
 async function gutterScreenMock(page: Page) {
   await mockYardMaps(page)
+  // No runs in the answer: the screen keeps the ones it drew.
   await page.route('**/api/gutter-measure', (route) => route.fulfill(json({ measurement: { id: 'g1' } }, 201)))
-  await page.route('**/api/gutter-measure/quote**', (route) => route.fulfill(json({ measurement: { id: 'g1', feet: 52 }, item: { id: 'gut', name: '6 inch seamless gutter' }, draft: { withOther: null, gutterOnly: null } })))
+  await page.route('**/api/gutter-measure/quote**', (route) => route.fulfill(json({ measurement: { id: 'g1', feet: 95 }, item: { id: 'gut', name: '6 inch seamless gutter' }, draft: { withOther: null, gutterOnly: null } })))
 }
 
 const SIDING_WALLS_REPORT = {
@@ -2606,24 +2608,42 @@ const SCREENS: Screen[] = [
   { name: 'gutter-measure', path: '/dev-harness/gutter-measure', ready: '[data-testid=yard-map]', mock: gutterScreenMock,
     states: [
       { name: 'draw-type-save-quote', run: async (p) => {
-        await p.getByRole('button', { name: 'Add a run', exact: true }).click()
+        // Opens ready to draw: a tap is a point, and after Done the next tap starts the next run.
         const box = (await p.getByTestId('yard-map').boundingBox())!
-        for (const dx of [40, 140]) await p.getByTestId('yard-map').click({ position: { x: dx, y: box.height / 2 } })
-        await p.getByRole('button', { name: 'Undo point', exact: true }).click()
-        await p.getByTestId('yard-map').click({ position: { x: 180, y: box.height / 2 } })
+        const tap = (dx: number, dy = box.height / 2) => p.getByTestId('yard-map').click({ position: { x: dx, y: dy } })
+        for (const dx of [40, 140]) await tap(dx)
+        // While drawing, the map keeps at least 70% of the screen.
+        const share = (await p.getByTestId('yard-map').boundingBox())!.height / p.viewportSize()!.height
+        if (share < 0.7) throw new Error(`map share while drawing: ${share}`)
+        if (await p.getByTestId('gutter-save-bar').isVisible()) throw new Error('the save bar shows while drawing')
+        await p.getByRole('button', { name: 'Undo', exact: true }).click()
+        await tap(180)
+        await p.getByRole('button', { name: 'Done', exact: true }).click()
+        for (const dx of [60, 160]) await tap(dx, box.height / 4)
         await p.getByRole('button', { name: 'Done', exact: true }).click()
         await p.getByRole('button', { name: 'Type a length', exact: true }).click()
         await p.getByLabel('Length in feet').fill('24')
+        await p.getByLabel('Where is it? (optional)').fill('back porch')
         await p.getByRole('button', { name: 'Add', exact: true }).click()
         const total = await p.getByTestId('gutter-total').innerText()
         if (!/^\d+ ft, 0 corners, \d+ downspouts$/.test(total)) throw new Error(`total: ${total}`)
         await p.getByRole('button', { name: 'Put on quote', exact: true }).click()
         await p.getByTestId('gutter-choice').waitFor()
-        await p.getByRole('button', { name: 'Gutters only', exact: true }).waitFor()
-        await p.getByRole('button', { name: 'With the roof', exact: true }).waitFor()
+        await p.getByRole('button', { name: 'Gutters only New quote' }).waitFor()
+        await p.getByRole('button', { name: 'With the roof New quote' }).waitFor()
       } },
     ] },
-  { name: 'gutter-measure-saved', path: '/dev-harness/gutter-measure-saved', ready: '[data-testid=gutter-total]', mock: gutterScreenMock },
+  { name: 'gutter-measure-saved', path: '/dev-harness/gutter-measure-saved', ready: '[data-testid=gutter-total]', mock: gutterScreenMock,
+    states: [
+      { name: 'runs-sheet', run: async (p) => {
+        await p.getByRole('button', { name: /^Runs \(/ }).click()
+        await p.getByRole('button', { name: 'Delete run 2' }).click()
+        await p.getByRole('button', { name: 'Undo', exact: true }).click()
+        await p.getByRole('button', { name: 'Company settings' }).click()
+        await p.getByTestId('gutter-settings').locator('select').waitFor()
+      } },
+    ] },
+  { name: 'crew-day-gutters', path: '/dev-harness/crew-day-gutters', ready: 'text=Green Team', mock: mockYardMaps },
   { name: 'crew-gutters', path: '/dev-harness/crew-gutters', ready: '[data-testid=crew-gutter-warning]', mock: mockYardMaps },
   { name: 'area-measure-readonly', path: '/dev-harness/area-measure-readonly', ready: 'text=Open this from a customer or lead to save it.', mock: yardScreenMock },
   { name: 'yard-card', path: '/dev-harness/yard-card', ready: '[data-testid=yard-card]',
