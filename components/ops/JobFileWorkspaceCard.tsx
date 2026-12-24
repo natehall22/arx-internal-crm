@@ -93,6 +93,8 @@ interface JobFileWorkspaceCardProps {
   compact?: boolean
   /** Drawings: after a new revision of a drawing, offer "Make a change order?" (opens the job's existing change-order form). Absent = no offer. */
   onMakeChangeOrder?: () => void
+  /** The page already has the cost list with its own "+ Add a cost": here only the receipts and review table, and nothing while there are no costs. */
+  ledgerElsewhere?: boolean
 }
 
 type StatusMessage = {
@@ -182,6 +184,7 @@ export default function JobFileWorkspaceCard({
   claimEvidence = false,
   compact = false,
   onMakeChangeOrder,
+  ledgerElsewhere = false,
 }: JobFileWorkspaceCardProps) {
   const rw = useRoofingWord()
   const show = (name: 'photos' | 'documents' | 'costs') => !sections || sections.includes(name)
@@ -1526,11 +1529,11 @@ export default function JobFileWorkspaceCard({
         )}
 
         {show('costs') && (
-        <section id="job-costs-section">
+        <section id="job-costs-section" className={ledgerElsewhere && costLines.length === 0 ? 'hidden' : undefined}>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-            <h3 className="text-sm sm:text-base font-semibold text-gray-900">Costs</h3>
+            <h3 className="text-sm sm:text-base font-semibold text-gray-900">{ledgerElsewhere ? 'Receipts and review' : 'Costs'}</h3>
             <div className="flex flex-wrap items-center gap-2">
-              {!showAddCostForm && (
+              {!ledgerElsewhere && !showAddCostForm && (
                 <button
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
@@ -1573,7 +1576,7 @@ export default function JobFileWorkspaceCard({
               />
             </div>
           </div>
-          <p className="text-xs text-gray-700 mb-3">
+          <p className={ledgerElsewhere ? 'hidden' : 'text-xs text-gray-700 mb-3'}>
             Log labor, material, permit, and subcontractor costs here. After a line is added, attach receipts to it
             or drag files onto the table.
           </p>
@@ -1700,7 +1703,7 @@ export default function JobFileWorkspaceCard({
                 </table>
               </div>
               )}
-              {!showAddCostForm && !hasAttachableCostLines && (
+              {!ledgerElsewhere && !showAddCostForm && !hasAttachableCostLines && (
               <div className="p-3 sm:p-4">
                 <button
                   type="button"

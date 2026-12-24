@@ -134,22 +134,22 @@ export default function JobMaterialsCard({
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">{title}</h2>
         <div className="flex items-center gap-2">
-          {onAttachReceiptInvoice && (
+          {onAttachReceiptInvoice && lines.length > 0 && (
             <button
               type="button"
               onClick={onAttachReceiptInvoice}
-              className="min-h-[44px] text-sm px-3 py-2 border border-brand-700 text-brand-800 rounded-lg hover:bg-brand-50"
+              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
             >
               Attach Receipt / Invoice
             </button>
           )}
           <button
             onClick={() => setSheet({ line: null })}
-            className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+            className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
           >
             + Add a cost
           </button>
@@ -157,13 +157,13 @@ export default function JobMaterialsCard({
       </div>
 
       {/* Total — the same ledger the Financials card and every report read. */}
-      <div className="p-3 bg-amber-50 rounded-lg mb-4">
-        <div className="text-sm text-gray-700 mb-1">Total job costs</div>
-        <div className="text-lg font-semibold text-gray-900">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
+        <div className="text-sm text-gray-700">Total job costs</div>
+        <div className="text-base font-semibold text-gray-900">
           {loading ? '...' : summary ? formatCurrency(summary.total) : '—'}
         </div>
         {!loading && summary && summary.lineCount > 0 && (
-          <div className="mt-1 text-sm text-gray-800">
+          <div className="w-full text-sm text-gray-800">
             Materials {formatCurrency(summary.materials)} · Labor {formatCurrency(summary.labor)}
             {summary.other !== 0 ? ` · Other ${formatCurrency(summary.other)}` : ''}
           </div>
@@ -204,7 +204,7 @@ export default function JobMaterialsCard({
       {loading ? (
         <div className="text-center py-4 text-gray-700">Loading...</div>
       ) : lines.length === 0 ? (
-        <div className="text-center py-4 text-gray-700 text-sm">No costs added yet</div>
+        <p className="text-gray-700 text-sm">No costs added yet</p>
       ) : (
         <div className="space-y-2">
           {lines.map((line) => {

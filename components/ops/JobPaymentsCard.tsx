@@ -96,57 +96,35 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
     : 0
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payments</h2>
         <button
           onClick={() => setShowModal(true)}
           disabled={!summary?.payment_options}
-          className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+          className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
         >
           + Add Payment
         </button>
       </div>
 
-      {/* Summary stats + progress bar directly under Collected / Remaining */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 mb-2">
-        <div className="p-3 bg-gray-50 rounded-lg">
-          <div className="text-sm text-gray-700 mb-1">Sale Amount</div>
-          <div className="text-base sm:text-lg font-semibold text-gray-900">
-            {formatCurrency(saleAmountCents)}
+      {/* Summary stats on one line (two on a phone), then the progress bar */}
+      <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+        {[
+          ['Sale Amount', formatCurrency(saleAmountCents)],
+          ['Collected', formatCurrency(collectedCents)],
+          ['Remaining', formatCurrency(remainingCents)],
+          ['% Collected', `${percentCollected}%`],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-sm text-gray-700">{label}</dt>
+            <dd className="text-base font-semibold tabular-nums text-gray-900">{value}</dd>
           </div>
-        </div>
-        <div className="p-3 bg-brand-50 rounded-lg">
-          <div className="text-sm text-gray-700 mb-1">% Collected</div>
-          <div className="text-base sm:text-lg font-semibold text-brand-800">
-            {percentCollected}%
-          </div>
-        </div>
-        <div className="p-3 bg-green-50 rounded-lg">
-          <div className="text-sm text-gray-700 mb-1">Collected</div>
-          <div className="text-base sm:text-lg font-semibold text-green-700">
-            {formatCurrency(collectedCents)}
-          </div>
-        </div>
-        <div className="p-3 bg-amber-50 rounded-lg">
-          <div className="text-sm text-gray-700 mb-1">Remaining</div>
-          <div className={`text-base sm:text-lg font-semibold ${remainingCents > 0 ? 'text-amber-700' : 'text-green-700'}`}>
-            {formatCurrency(remainingCents)}
-          </div>
-        </div>
-      </div>
+        ))}
+      </dl>
 
-      <div className="mb-4 sm:mb-6">
-        <div className="mb-1 flex items-center justify-between text-sm text-gray-700">
-          <span>Collected</span>
-          <span>Remaining</span>
-        </div>
-        <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-green-500 transition-all duration-300 rounded-full"
-            style={{ width: `${Math.min(percentCollected, 100)}%` }}
-          />
-        </div>
+      <div className="mb-3 h-2 bg-gray-200 rounded-full overflow-hidden">
+        <div className="h-full bg-green-500 transition-all duration-300 rounded-full" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
       </div>
 
       {/* Payments List - Mobile card layout, desktop table */}

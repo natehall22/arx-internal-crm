@@ -177,12 +177,12 @@ export default function JobInvoicesCard({
   const remainingContractCents = Math.max(0, saleAmountCents - totalInvoicedCents)
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-2">
         <h2 className="text-lg font-semibold text-gray-900">Invoices</h2>
         <button
           onClick={handleCreateInvoice}
-          className="text-sm px-3 py-1.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+          className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
         >
           + Create Invoice
         </button>
@@ -327,19 +327,7 @@ export default function JobInvoicesCard({
           )}
         </div>
       ) : (
-        <div className="text-center py-6 text-gray-900 text-sm">
-          No invoices yet
-          {saleAmount && saleAmount > 0 && (
-            <div className="mt-2">
-              <button
-                onClick={handleCreateInvoice}
-                className="text-brand-700 hover:text-brand-900 underline"
-              >
-                Create first invoice
-              </button>
-            </div>
-          )}
-        </div>
+        <p className="text-sm text-gray-900">No invoices yet</p>
       )}
 
       {showSendModal && (

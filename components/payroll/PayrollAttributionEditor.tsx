@@ -121,9 +121,17 @@ export default function PayrollAttributionEditor({
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Payroll attribution</h2>
-      <p className="text-xs text-gray-700 mb-4">
+    <details className="bg-white rounded-xl shadow-sm border px-4 py-1">
+      <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3">
+        <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payroll attribution</h2>
+        <span className="min-w-0 flex-1 text-sm text-gray-900">
+          {/* roofing-ok: the card's own two role names, as on its fields below */}
+          {`Setter ${display.setter_name || '—'} · Closer ${display.closer_name || '—'}`}
+        </span>
+        <span className="text-sm font-semibold text-gray-900 underline underline-offset-2">{canEdit ? 'Change' : 'Details'}</span>
+      </summary>
+      <div className="pb-3 pt-2">
+      <p className="text-sm text-gray-700 mb-4">
         Setter and closer were confirmed when the contract was signed and decide who is paid. Only an owner
         can change them now, and the reason is saved.
       </p>
@@ -175,7 +183,7 @@ export default function PayrollAttributionEditor({
             type="button"
             disabled={saving}
             onClick={save}
-            className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg hover:bg-brand-900 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+            className="min-h-[44px] w-full sm:w-auto px-4 py-2 border border-gray-300 text-gray-900 rounded-lg hover:bg-gray-50 text-sm font-medium disabled:bg-gray-200 disabled:text-ink"
           >
             {saving ? 'Saving…' : 'Save attribution'}
           </button>
@@ -192,6 +200,7 @@ export default function PayrollAttributionEditor({
           </div>
         </dl>
       )}
-    </div>
+      </div>
+    </details>
   )
 }
