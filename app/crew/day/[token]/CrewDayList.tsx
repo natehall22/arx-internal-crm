@@ -22,6 +22,7 @@ import { CANT_FINISH_ROLL_REASON, durationText, flowStopsOf, loadList, sideBySid
 import { newTapId as newOutboxTapId, setOutboxGate, setOutboxOwner, useTimeClockQueue } from '@/lib/time-clock-queue'
 import { UPLOADED_EVENT as CREW_PHOTO_UPLOADED, crewPhotosBusy, flushCrewPhotos, queueCrewPhotos, useCrewPhotoQueue } from '@/lib/crew-photo-queue'
 import { applyJobChecklistOverlay, applyVisitOverlay, crewDayOverlay, offlineNote, overlayItems } from '@/lib/crew-offline'
+import { calendarDateYmdInTimezone } from '@/lib/scheduling-prompt'
 import { CHECKLIST_PHOTO_TAG_PREFIX, checklistBlocker, checklistPhotoTag, type ChecklistRow } from '@/lib/job-checklist'
 import JobChecklistCard, { CheckRow, type CrewChecklistRow } from './JobChecklistCard'
 import { forgetCrewPage, registerCrewServiceWorker } from '@/lib/service-worker-scope'
@@ -316,6 +317,7 @@ export default function CrewDayList({
     return m
   }, [pallets, overlay, projects])
   const loaded = overlay.loaded !== undefined ? overlay.loaded : palletsLoaded.value
+  const [loadPin, setLoadPin] = useState<boolean | null>(null)
   const [dayEnded, setDayEnded] = useState(false)
   // 0 until mounted: the server and the phone never render different minutes (no hydration mismatch).
   const [now, setNow] = useState(0)
@@ -748,7 +750,7 @@ export default function CrewDayList({
             {v.officeNotes}
           </p>
         ) : null}
-        {sheet ? <CrewRunSheetBox sheet={sheet} part="read" /> : null}
+        {sheet ? <CrewRunSheetBox sheet={sheet} part="read" readTitle={started ? 'Be careful' : undefined} /> : null}
         {before.length > 0 ? (
           <div className="rounded-lg bg-[#f1efe8] px-3 py-2 text-base" data-testid="before-you">
             <p className="font-bold">Before you</p>
@@ -855,10 +857,16 @@ export default function CrewDayList({
         {on ? (
           <>
             {since && now > 0 ? (
-              <p className="mt-3 rounded-ui bg-[#e8f3ea] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
-                {/* A clock left running reads in words, never "1056h". */}
-                {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${now - Date.parse(since) < 24 * 3600_000 ? durationText(now - Date.parse(since)) : 'more than a day ago'}`}
-              </p>
+              // A clock left running over a day says the date, in yellow, never "1056h".
+              now - Date.parse(since) < 24 * 3600_000 ? (
+                <p className="mt-3 rounded-ui bg-[#e8f3ea] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
+                  {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${durationText(now - Date.parse(since))}`}
+                </p>
+              ) : (
+                <p className="mt-3 rounded-ui border border-amber-600 bg-[#fff4cc] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
+                  {`Clock still on since ${formatDateWeekday(calendarDateYmdInTimezone(clock.state?.timeZone ?? 'UTC', new Date(since)))}`}
+                </p>
+              )
             ) : null}
             {sheet ? <div className={m ? 'hidden' : undefined}><CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /></div> : null}
             {v ? <>{visitChecklist(v)}</> : null}
@@ -1092,9 +1100,11 @@ export default function CrewDayList({
   const rolledNote = overlay.lastRoll ? `${overlay.lastRoll.label ?? 'The stop'}${overlay.lastRoll.to ? ` to ${formatDateWeekday(overlay.lastRoll.to)}.` : ' to the next working day. It sends when you have signal.'}` : null
   const offline = mounted ? offlineNote(renderedAt, timeZone, { openedAt, online }) : null
 
+  // The card sits above the stops until pallets are saved, then below. It never moves while open, so "Saved" stays in view.
+  const loadOnTop = loadPin ?? loaded == null
   const loadCard = projects.length > 0 ? (
-    <div id="crew-load-list">
-      <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} />
+    <div id="crew-load-list" key="crew-load-list">
+      <LoadListCard token={token} items={loadItems} loaded={{ ready: palletsLoaded.ready, value: loaded }} showPallets={lotJobsToday.length > 0} onOpenChange={(open) => setLoadPin(open ? loaded == null : null)} />
     </div>
   ) : null
 
@@ -1149,7 +1159,7 @@ export default function CrewDayList({
             <p className="text-base font-semibold">{offline}</p>
             {online ? (
               <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`} onClick={() => window.location.reload()}>
-                Signal is back — refresh
+                Refresh
               </button>
             ) : null}
           </div>
@@ -1173,7 +1183,7 @@ export default function CrewDayList({
             onLoadTap={() => document.getElementById('crew-load-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           />
         ) : null}
-        {loaded == null ? loadCard : null}
+        {loadOnTop ? loadCard : null}
 
         {group.length > 1 ? (
           <section aria-label="Lots side by side" className="flex flex-col gap-3" data-testid="side-by-side">
@@ -1193,7 +1203,7 @@ export default function CrewDayList({
           <ul className="flex flex-col gap-3">{nextCard(group[0], false)}</ul>
         ) : null}
 
-        {loaded != null ? loadCard : null}
+        {loadOnTop ? null : loadCard}
 
         {upNext.length > 0 ? (
           // One line (the next stop + how many after it); the rest opens in place. No buttons: finish or skip the open stop first.

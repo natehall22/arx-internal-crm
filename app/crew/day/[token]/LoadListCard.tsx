@@ -12,7 +12,7 @@ const input = crewInput
  * "Load list for today": what the day's stops need on the truck (scope counts totalled by item + unit, lib/crew-flow.ts loadList), and
  * an optional "Pallets loaded on truck" number the End day summary compares with the pallets used. Counts only — never a price.
  */
-export default function LoadListCard({ token, items, loaded, showPallets }: { token: string; items: LoadItem[]; loaded: { ready: boolean; value: number | null }; showPallets: boolean }) {
+export default function LoadListCard({ token, items, loaded, showPallets, onOpenChange }: { token: string; items: LoadItem[]; loaded: { ready: boolean; value: number | null }; showPallets: boolean; onOpenChange?: (open: boolean) => void }) {
   // One line until tapped (owner 2026-12-22: no endless scroll); the items and the pallets field open in place.
   const [open, setOpen] = useState(false)
   const enqueue = useTimeClockQueue((s) => s.enqueue)
@@ -38,7 +38,7 @@ export default function LoadListCard({ token, items, loaded, showPallets }: { to
 
   return (
     <section aria-label="Load list for today" className={`${crewCard} crew-panel !py-1`} data-testid="load-list">
-      <button type="button" aria-expanded={open} className="flex min-h-[52px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => setOpen((o) => !o)}>
+      <button type="button" aria-expanded={open} className="flex min-h-[52px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => { setOpen(!open); onOpenChange?.(!open) }}>
         <span>{`Load: ${items.length} item${items.length === 1 ? '' : 's'}${showPallets && loaded.ready && shown != null ? ` · ${shown} pallets loaded` : ''}`}</span>
         <span aria-hidden>{open ? 'Hide' : '›'}</span>
       </button>

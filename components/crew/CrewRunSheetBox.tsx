@@ -8,14 +8,14 @@ import type { CrewRunSheet } from '@/lib/job-run-sheet'
  * The office's run sheet on a crew stop, above Start: "Read before you start" (always open: the notes that save the day, like a septic
  * line under grade) and a collapsible "Scope" list of names and counts. Never a price. Prints open, black on white.
  */
-export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = false, scopeLabel = 'Work to do' }: { sheet: CrewRunSheet; /** The list's heading (the sub portal keeps "Scope"). */ scopeLabel?: string; /** The crew day flow shows the notes before Start and the scope once running. */ part?: 'both' | 'read' | 'scope'; scopeOpen?: boolean }) {
+export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = false, scopeLabel = 'Work to do', readTitle = 'Read before you start' }: { sheet: CrewRunSheet; /** The list's heading (the sub portal keeps "Scope"). */ scopeLabel?: string; /** The notes' heading; "Be careful" once the job runs. */ readTitle?: string; /** The crew day flow shows the notes before Start and the scope once running. */ part?: 'both' | 'read' | 'scope'; scopeOpen?: boolean }) {
   const [open, setOpen] = useState(scopeOpen)
   const count = sheet.scope.length + (sheet.scopeText ? 1 : 0)
   return (
     <div className="crew-print mt-3 flex flex-col gap-2 text-[#2c2c2a]" data-testid="crew-run-sheet">
       {part !== 'scope' && sheet.headsUp.length > 0 ? (
-        <section aria-label="Read before you start" className="crew-panel rounded-ui border border-amber-600 bg-[#fff4cc] p-3" data-testid="crew-heads-up">
-          <h3 className="text-lg font-bold">Read before you start</h3>
+        <section aria-label={readTitle} className="crew-panel rounded-ui border border-amber-600 bg-[#fff4cc] p-3" data-testid="crew-heads-up">
+          <h3 className="text-lg font-bold">{readTitle}</h3>
           <ul className="mt-1 flex flex-col gap-2">
             {sheet.headsUp.map((h, i) => (
               <li key={i} className="whitespace-pre-wrap break-words text-base">

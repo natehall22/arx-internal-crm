@@ -204,7 +204,7 @@ describe('the page rebuilt from the outbox (a reload with no signal shows what w
     const at = '2026-12-20T11:42:00.000Z'
     expect(offlineNote(at, 'America/New_York', { openedAt: Date.parse(at) + 1000, online: true })).toBeNull()
     expect(offlineNote(at, 'America/New_York', { openedAt: Date.parse(at) + 1000, online: false })).toBe('Offline — showing the day as of 6:42 AM')
-    expect(offlineNote(at, 'America/New_York', { openedAt: Date.parse(at) + STALE_PAGE_MS + 1, online: true })).toBe('Offline — showing the day as of 6:42 AM')
+    expect(offlineNote(at, 'America/New_York', { openedAt: Date.parse(at) + STALE_PAGE_MS + 1, online: true })).toBe('This page is from 6:42 AM')
   })
   it('queued photos count as taken (their tags), and the ones that stopped retrying are counted apart', () => {
     const base = { workOrderId: null, filename: 'a.jpg', mime: 'image/jpeg', size: 1, createdAt: 1, lastError: null, blob: new Blob() }
