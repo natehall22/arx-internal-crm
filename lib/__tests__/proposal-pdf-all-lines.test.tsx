@@ -9,7 +9,7 @@ jest.mock('@react-pdf/renderer', () => ({ Document: 'document', Page: 'page', Te
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { ProposalPDFv2, type ProposalPDFData } from '@/components/ProposalPDFv2'
-import { resolveOrgProfile } from '@/lib/org-profile'
+import { approvalAuthorizesWork, resolveOrgProfile } from '@/lib/org-profile'
 import { resolveProposalContent } from '@/lib/proposal-content'
 
 const li = (name: string, show: boolean, adder: boolean) => ({ id: name, category: 'addons', name, unit: 'home', quantity: 1, unit_price: 400, line_total: 400, is_adder: adder, show_to_customer: show })
@@ -102,9 +102,24 @@ describe('new price-book add-on default', () => {
 
 describe('proposal PDF note', () => {
   const note = (settings: unknown) => html(data(settings)).match(/This is a [^<]*/)?.[0]
-  it('roofing says exactly what it always said; another company uses its own words', () => {
+  const LAWN = { profile: { id: 'lawn_landscape' }, terms: { agreement: 'Contractor Agreement' } }
+  it('roofing says exactly what it always said; a company without online approval uses its own words', () => {
     expect(note({})).toBe('This is a proposal, not a contract. Work is authorized on the Installation Agreement.')
-    expect(note({ profile: { id: 'lawn_landscape' }, terms: { agreement: 'Contractor Agreement' } })).toBe('This is a quote, not a contract. Work is authorized on the Contractor Agreement.')
+    expect(note(LAWN)).toBe('This is a quote, not a contract. Work is authorized on the Contractor Agreement.')
+  })
+  it('a company whose customers approve online: approving authorizes the work, in its own word', () => {
+    const content = resolveProposalContent({ settings: LAWN }, resolveOrgProfile(LAWN), { approvalAuthorizes: true })
+    const out = html({ ...data(LAWN), content })
+    expect(out).toContain('Work is authorized when you approve this quote.')
+    expect(out).not.toMatch(/not a contract|Contractor Agreement|Installation Agreement/)
+    expect('approvalAuthorizes' in resolveProposalContent({ settings: {} }, resolveOrgProfile({}))).toBe(false)
+  })
+  it('which companies: online approval and no built-in contracts, never the original company', () => {
+    const lawn = resolveOrgProfile(LAWN)
+    expect(approvalAuthorizesWork(lawn, true)).toBe(true)
+    expect(approvalAuthorizesWork(lawn, false)).toBe(false)
+    expect(approvalAuthorizesWork(resolveOrgProfile({}), true, true)).toBe(false)
+    expect(approvalAuthorizesWork(resolveOrgProfile({}), false, true)).toBe(false)
   })
   it('a copy saved before the word was stored rebuilds as it was sent', () => {
     const d = data({ profile: { id: 'lawn_landscape' } })

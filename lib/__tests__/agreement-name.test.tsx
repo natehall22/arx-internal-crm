@@ -217,7 +217,7 @@ describe('history: a document keeps the name it went out under', () => {
   it('Settings says where the name shows for this company', () => {
     expect(agreementNameWhere({ builtIn: true, quoteApproval: false })).toMatch(/signing page/)
     const quotes = agreementNameWhere({ builtIn: false, quoteApproval: true })
-    expect(quotes).toMatch(/Approving a quote does not sign it/)
+    expect(quotes).toMatch(/does not show on quotes: approving a quote is separate/)
     expect(quotes).toMatch(/Settings → Forms/)
     expect(quotes).not.toMatch(/signing page|email|change orders|job screens/)
   })

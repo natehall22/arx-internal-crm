@@ -174,7 +174,7 @@ export function agreementTitle(type: string | null | undefined, installName: str
 /** Settings → Agreement name: where the name really shows, by how this company's customers sign. An approved quote is not the agreement: a company with no built-in contracts sends its agreement as a form. */
 export function agreementNameWhere(c: { builtIn: boolean; quoteApproval: boolean }): string {
   if (c.builtIn) return 'It shows on the signing page, the signed PDF, emails, change orders and your job screens.'
-  if (c.quoteApproval) return 'Your quote PDF says work is authorized on it. Approving a quote does not sign it: the copy the customer gets says Approved Quote. Send the agreement itself from Settings → Forms, where it carries the title you give the form, so use the same name there.'
+  if (c.quoteApproval) return 'It does not show on quotes: approving a quote is separate, and the copy the customer gets says Approved Quote. Send the agreement itself from Settings → Forms, where it carries the title you give the form, so use the same name there.'
   return 'It shows on proposal PDFs. Forms you upload keep their own titles.'
 }
 

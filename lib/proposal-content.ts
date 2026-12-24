@@ -51,6 +51,8 @@ export type ProposalPdfContent = {
   agreementWord?: string
   /** The company's word for this document in the "not a contract" note, set only when it is not "proposal", so roofing snapshots stay unchanged and one saved before this rebuilds as it was sent. */
   noteWord?: string
+  /** Customers approve this quote online and the company has no built-in contracts: approving IS the authorization, so the note says so. Absent = "not a contract", as always. */
+  approvalAuthorizes?: true
   /** Set with `linePrices: false`: the investment page prints no Subtotal either. A separate key so a snapshot saved before it rebuilds as it was sent. */
   hideSubtotal?: true
 }
@@ -111,7 +113,7 @@ export function showsLinePrices(settings: unknown): boolean {
 }
 
 /** THE reader: profile defaults + the company's edits (`org.settings`) + the company's word for the document. */
-export function resolveProposalContent(org: { settings?: unknown } | null | undefined, profile: { id: IndustryProfileId; terms: { proposal: string; inspection?: string; agreement?: string } }): ProposalPdfContent {
+export function resolveProposalContent(org: { settings?: unknown } | null | undefined, profile: { id: IndustryProfileId; terms: { proposal: string; inspection?: string; agreement?: string } }, opts: { approvalAuthorizes?: boolean } = {}): ProposalPdfContent {
   const d = defaultProposalContent(profile.id)
   const e = readProposalContentEdits(org?.settings)
   return {
@@ -128,7 +130,15 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     ...(showsLinePrices(org?.settings) ? {} : { linePrices: false as const, hideSubtotal: true as const }),
     ...(profile.terms.agreement && profile.terms.agreement !== BASE_TERMS.agreement ? { agreementWord: profile.terms.agreement } : {}),
     ...(profile.terms.proposal !== BASE_TERMS.proposal ? { noteWord: profile.terms.proposal.toLowerCase() } : {}),
+    ...(opts.approvalAuthorizes ? { approvalAuthorizes: true as const } : {}),
   }
+}
+
+/** The line under the total: what authorizes the work. */
+export function proposalAuthorizationNote(c: Pick<ProposalPdfContent, 'noteWord' | 'agreementWord' | 'approvalAuthorizes'>): string {
+  const word = c.noteWord ?? 'proposal'
+  if (c.approvalAuthorizes) return `Work is authorized when you approve this ${word}.`
+  return `This is a ${word}, not a contract. Work is authorized on the ${c.agreementWord ?? BASE_TERMS.agreement}.`
 }
 
 /** `{company}` in a text → the company's short name (drawn in the PDF and the Settings preview). */
