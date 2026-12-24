@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 
@@ -120,8 +120,23 @@ export default function PayrollAttributionEditor({
     }
   }
 
+  // A "#payroll-attribution-section" link or a "Fix it" link to who gets paid opens the row (job and project page).
+  const rowRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const openIfAsked = () => {
+      const fix = new URLSearchParams(window.location.search).get('fix')
+      if (window.location.hash !== '#payroll-attribution-section' && !['no_closer', 'no_setter', 'self_gen_setter_conflict'].includes(fix ?? '')) return
+      if (!rowRef.current) return
+      rowRef.current.open = true
+      if (window.location.hash) rowRef.current.scrollIntoView({ block: 'center' })
+    }
+    openIfAsked()
+    window.addEventListener('hashchange', openIfAsked)
+    return () => window.removeEventListener('hashchange', openIfAsked)
+  }, [])
+
   return (
-    <details className="bg-white rounded-xl shadow-sm border px-4 py-1">
+    <details ref={rowRef} className="bg-white rounded-xl shadow-sm border px-4 py-1">
       <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payroll attribution</h2>
         <span className="min-w-0 flex-1 text-sm text-gray-900">
