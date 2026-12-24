@@ -394,13 +394,13 @@ export default function OpsClient({
   const stageTile = (key: WorkGroupKey, label: string, hint: string, icon: string): StatTile => ({ key, label, hint, icon, value: inStage(key).length, onClick: pickStage(key), selected: stage === key })
   const collectCount = inStage('to_collect').length
   const labels = whenLabels(clock)
-  const booked = inStage('scheduled').map((j) => whenBucket(j.scheduled_date, clock))
-  // The weeks drawn come from every date; the counts from the filtered jobs. Empty weeks at the end say nothing.
+  // The bars are how you pick a week, so they always count every date (the big number follows the menu): picking one week never makes
+  // the others read 0 or stop being buttons. Empty weeks at the end say nothing.
   const weeks = groupWorkJobs(undated, materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
   const bars = WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (weeks.includes(k) || when === k ? i + 1 : 0))))
     .filter((k) => (k !== 'none' && k !== 'past') || weeks.includes(k))
     .map((k) => {
-      const count = booked.filter((b) => b === k).length
+      const count = weeks.filter((b) => b === k).length
       return { key: k, label: labels[k].short, count, title: `${labels[k].long}: ${count} scheduled`, color: k === 'past' ? statusClass('attention').solid : statusClass('scheduled').solid, selected: when === k }
     })
   const weekBars = (
@@ -419,7 +419,7 @@ export default function OpsClient({
   // A tile with nothing to say is left out (never a 0 or a $0), unless it is the filter that is on.
   const tiles: StatTile[] = [
     inStage('to_schedule').length || stage === 'to_schedule' ? { ...stageTile('to_schedule', 'To schedule', 'Sold, no date', 'schedule'), tone: 'warn' as const } : null,
-    booked.length || stage === 'scheduled' ? { ...stageTile('scheduled', 'Scheduled', 'Booked jobs', 'appointments'), extra: bars.length > 1 ? weekBars : undefined } : null,
+    weeks.length || stage === 'scheduled' ? { ...stageTile('scheduled', 'Scheduled', 'Booked jobs', 'appointments'), extra: bars.length > 1 ? weekBars : undefined } : null,
     inStage('in_progress').length || stage === 'in_progress' ? stageTile('in_progress', 'In progress', 'Under way', 'jobs') : null,
     stuckCount || stuckOnly ? { key: 'stuck', label: 'Stuck', hint: 'Needs you', icon: 'stuck', value: stuckCount, tone: 'bad' as const, onClick: () => { jump(null); setStuckOnly((v) => !v) }, selected: stuckOnly } : null,
     collectCount || stage === 'to_collect'

@@ -172,6 +172,8 @@ function jobStatusMark(job: OpsBoardJob, group: WorkGroupKey, ctx: WorkListConte
   if (paid) return <Badge className={statusClass('paid').pill}>Paid — close out</Badge>
   const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`
   const n = aging.days ?? 0
+  // Payments could not be read: nobody knows if it is unpaid, so it only says it is finished.
+  if (ctx.paymentsFailed && group === 'to_collect') return <span data-aging="none" className="truncate text-ui-sm font-medium">{n ? `Finished ${days(n)} ago` : 'Finished'}</span>
   // The same words for the same stage whether it is slow or stuck; the color says which.
   const age = () =>
     group === 'to_schedule' ? `No date · ${days(n)}` : group === 'scheduled' ? `${days(n)} late` : group === 'to_collect' ? `Unpaid ${days(n)}` : `Started ${days(n)} ago`
@@ -222,7 +224,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <button type="button" onClick={() => ctx.onResume(job)} title={`Resume to ${JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}`} className={button}>Resume{layout === 'card' ? <ArrowRight aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /> : null}{layout === 'card' ? JOB_STATUS_CONFIG[resumeStatusForJob(job)].label : null}</button>
     ) : needsSchedule(job, group) ? (
       <button type="button" onClick={() => ctx.onSchedule(job)} className={button}>Schedule</button>
-    ) : group === 'to_collect' && !paid ? (
+    ) : group === 'to_collect' && !paid && !ctx.paymentsFailed ? (
       <Link href={`/ops/jobs/${job.id}#payments-section`} className={cn(lead ? MONEY_BUTTON : MONEY_QUIET, COMPACT, layout === 'row' && 'w-full px-1')}>Collect payment</Link>
     ) : paid ? (
       <Link href={`/ops/jobs/${job.id}`} className={button}>Close out</Link>

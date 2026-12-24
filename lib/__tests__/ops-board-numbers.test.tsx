@@ -61,6 +61,10 @@ describe('every row is read', () => {
     expect(text(tile(c, 'To collect')!)).not.toContain('$')
     expect(text(c.querySelector('[data-group="to_collect"] [data-testid="column-total"]') ?? c)).toContain('— due')
     expect(c.textContent).toContain('Payments couldn’t load'.replace('’', "'"))
+    // Paid or not is unknown, so no card claims it is unpaid or asks for money.
+    const card = text(c.querySelector('[data-job-id="a"]')!)
+    expect(card).toContain('Finished')
+    expect(card).not.toMatch(/Unpaid|Collect payment/)
   })
   it('jobs unread: says so, never the new-company start page', () => {
     const c = board([], { loadFailed: true })
@@ -118,16 +122,16 @@ describe('one classification for header, tiles, columns and list', () => {
 })
 
 describe('filters reach every number', () => {
-  const next = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)
+  const next = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10)
   const jobs = [mk('now', { status: 'scheduled', scheduled_date: today }), mk('later', { status: 'scheduled', scheduled_date: next }), mk('open', {})]
   const pick = (c: HTMLElement, value: string) => fireEvent.change(c.querySelector('#ops-job-when-filter')!, { target: { value } })
-  it('the date menu narrows header, tiles, chart and columns, and a tile keeps it', () => {
+  it('the date menu narrows header, tiles and columns, a tile keeps it, and the chart still counts every week', () => {
     const c = board(jobs)
     pick(c, 'w0')
     expect(header(c)).toContain('1 open job')
     expect(text(tile(c, 'Scheduled')!)).toContain('1')
     expect(tile(c, 'To schedule')).toBeUndefined()
-    expect(c.querySelector('[aria-label^="Next week: "]')?.getAttribute('aria-label') ?? c.querySelector('[title^="Next week: "]')?.getAttribute('title')).toBe('Next week: 0 scheduled')
+    expect(c.querySelector('[aria-label^="Next week: "]')?.getAttribute('aria-label') ?? c.querySelector('[title^="Next week: "]')?.getAttribute('title')).toBe('Next week: 1 scheduled')
     fireEvent.click(tile(c, 'Scheduled')!)
     expect((c.querySelector('#ops-job-when-filter') as HTMLSelectElement).value).toBe('w0')
     expect(c.querySelectorAll('[data-job-id]')).toHaveLength(1)
