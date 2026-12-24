@@ -87,8 +87,8 @@ export function dealTickerTiles(stats: PipelineStats | null, quote: string, opts
   const wonHref = (t: 'won_week' | 'won_prev') => (stats ? (opts.wonToCustomers ? customersWonPath(t) : href(t)) : undefined)
   const prev = (k: string) => (stats ? stats[k] ?? 0 : null)
   return [
-    { key: 'quotes', label: `${plural(quote)} sent this week`, value: n('quotes_week'), compare: { current: n('quotes_week'), previous: prev('quotes_prev'), vs: VS }, href: href('quotes_week') },
-    { key: 'waiting', label: 'Waiting on the customer', value: n('waiting'), hint: `${quote.toLowerCase()} sent, no answer`, href: href('waiting') },
+    { key: 'quotes', label: `${plural(quote)} sent this week`, shortLabel: 'Sent this week', value: n('quotes_week'), compare: { current: n('quotes_week'), previous: prev('quotes_prev'), vs: VS }, href: href('quotes_week') },
+    { key: 'waiting', label: 'Waiting on the customer', shortLabel: 'Waiting', value: n('waiting'), hint: `${quote.toLowerCase()} sent, no answer`, href: href('waiting') },
     { key: 'won', label: 'Won this week', value: n('won_week'), compare: { current: n('won_week'), previous: prev('won_prev'), vs: VS }, href: wonHref('won_week') },
     { key: 'lost', label: 'Lost this week', value: n('lost_week'), compare: { current: n('lost_week'), previous: prev('lost_prev'), vs: VS, lowerIsBetter: true }, href: href('lost_week') },
   ]

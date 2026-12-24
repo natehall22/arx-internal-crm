@@ -1,7 +1,6 @@
 'use client'
 
 import { LoadFailed } from '@/components/ui/empty-state'
-import { AddressLines } from '@/components/ui/address-lines'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -174,21 +173,22 @@ function ProposalsPageInner() {
             const p = c.row.original
             return (
               <span>
-                <span className="line-clamp-2 min-w-[11rem]"><span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}</span>
-                <span className="block text-ui-sm font-normal text-ink"><AddressLines value={p.customer_address} empty="" /></span>
+                <span className="line-clamp-2 min-w-[17rem]"><span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}</span>
+                <span className="block text-ui-sm font-normal text-ink">{p.customer_address}</span>
               </span>
             )
           },
-          meta: { mobile: 'title', mobileCell: (p: Proposal) => p.customer_name },
+          // A phone says the amount on the name's line, so the address has the whole width under it.
+          meta: { mobile: 'title', mobileCell: (p: Proposal) => <span className="flex items-start justify-between gap-3"><span className="line-clamp-2 min-w-0">{p.customer_name}</span><span className="shrink-0 tabular-nums">{formatMoney(Number(p.total) || 0)}</span></span> },
         },
-        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <><span className="block whitespace-normal">{p.customer_address}</span><span className="block">{p.proposal_number}</span></> } },
+        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <span className="block whitespace-normal">{p.customer_address}</span> } },
         {
           accessorKey: 'status',
           header: 'Status',
           cell: (c) => <span className="flex items-center gap-x-2 whitespace-nowrap"><StatusPill domain="proposal" value={c.getValue()} />{age(c.row.original)}</span>,
-          meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p, true) ?? <span>{formatDate(p.created_at)}</span>}</> },
+          meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p, true) ?? <span>{formatDate(p.created_at)}</span>}<span className="whitespace-nowrap">{p.proposal_number}</span></> },
         },
-        { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right', mobile: 'end' } },
+        { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right', mobile: 'hide' } },
         { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => <span className="whitespace-nowrap">{formatDate(c.getValue())}</span> },
         { id: 'by', header: 'By', accessorFn: (p) => p.users?.full_name ?? '', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
       ]
@@ -206,7 +206,9 @@ function ProposalsPageInner() {
     const stats = windows ? computeProposalStats(api.matching(NO_STAGE), windows) : null
     return proposalTiles(stats, word, showMoney).map((t) => {
       const patch = { ...NO_STAGE, ...TILE_FILTER[t.key!] }
-      return { ...t, keepHint: t.key === 'accepted' && showMoney, phoneOrder: t.key === 'waiting' ? -1 : undefined, selected: api.selected(patch), onClick: () => api.pick(patch) }
+      // Under a search a week-on-week change or a dollar total would be about a handful of rows: say what the number is instead.
+      const narrowed = api.search ? { compare: undefined, hint: 'with your filters' } : null
+      return { ...t, ...narrowed, keepHint: !narrowed && t.key === 'accepted' && showMoney, phoneOrder: t.key === 'waiting' ? -1 : undefined, selected: api.selected(patch), onClick: () => api.pick(patch) }
     })
   }
   const lower = word.toLowerCase()

@@ -2015,7 +2015,7 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'list-opportunities-ticker', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
     states: [{ name: 'four-tiles', run: async (p) => {
-      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      await p.waitForSelector('[data-testid="filter-tiles"] >> text=Waiting >> visible=true')
       const hrefs = await p.locator('a[href^="/opportunities?tile="]').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4) throw new Error(`deals ticker should have 4 tile links, found ${hrefs.length}`)
     } }, { name: 'tile-list', run: async (p) => {
