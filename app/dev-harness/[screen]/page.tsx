@@ -857,7 +857,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'referral-partners':
       return <ReferralPartnersClient types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} canManage />
     case 'ops-dashboard':
-      return <>{harnessLook(searchParams)}<OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} /></>
+      return <>{harnessLook(searchParams)}<OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} {...(searchParams?.needs ? needsEdge(searchParams.needs) : {})} /></>
     case 'ops-board':
       return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'ops-board-demo':
@@ -1860,6 +1860,17 @@ function harnessPeople(n: number) {
 }
 
 /** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
+/** ?needs= edge states of "Needs you" on the whole page: none | one | many | ops (the ops audience). */
+function needsEdge(kind: string) {
+  const full = HARNESS_NEEDS_YOU as unknown as React.ComponentProps<typeof NeedsYouList>['report']
+  const bare = { ...full, payPlans: [], endedPlans: [], appointments: [], jobs: [] }
+  const report = kind === 'none' ? { ...bare, count: 0 }
+    : kind === 'one' ? { ...bare, count: 1, jobs: full.jobs.slice(0, 1) }
+      : kind === 'many' ? { ...full, count: 30, jobs: Array.from({ length: 24 }, (_, i) => ({ ...full.jobs[i % full.jobs.length], jobId: `j${i}`, jobNumber: `26-${String(100 + i).padStart(4, '0')}`, addressText: i % 3 ? full.jobs[i % full.jobs.length].addressText : '12450 Northwest Brookshire Boulevard Extension Building C Suite 1400, Huntersville NC 28078' })), appointments: Array.from({ length: 14 }, (_, i) => ({ ...full.appointments[0], appointmentId: `a${i}` })) }
+        : full
+  return { needsYou: report, needsYouAudience: kind === 'ops' ? ('ops' as const) : ('owner' as const) }
+}
+
 function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
   useEffect(() => {
     const el = document.documentElement

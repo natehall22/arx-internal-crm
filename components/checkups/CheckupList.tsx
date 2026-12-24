@@ -10,6 +10,7 @@ import CheckupBooking, { type BookingPerson } from '@/components/checkups/Checku
 import ContactActions, { type LoggedContact } from '@/components/customer/ContactActions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import type { CheckupResult, CheckupView } from '@/lib/checkups'
@@ -126,12 +127,12 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
   return (
     <li data-fix={`checkup:${c.id}`} className="p-3 sm:p-4">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 lg:min-w-[17.5rem]">
           <p className="break-words text-ui-base font-semibold text-ink">{c.customerName || 'Customer'}</p>
           <p className="break-words text-ui-sm text-ink">{c.label}{c.jobNumber ? <> · <span className="whitespace-nowrap">Job {c.jobNumber}</span></> : null}</p>
-          {c.address ? <p className="break-words text-ui-sm text-ink">{stripCountry(c.address)}</p> : null}
+          {c.address ? <p className="break-words text-ui-sm text-ink">{stripCountry(c.address).replace(/ (\d{5}(-\d{4})?)$/, '\u00a0$1')}</p> : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2 lg:w-[21rem] lg:shrink-0">
+        <div className="flex flex-wrap items-center gap-2 lg:w-[21rem] lg:min-w-0 lg:[&>*]:whitespace-normal">
           <Badge tone={overdue ? 'danger' : c.status === 'booked' ? 'info' : 'neutral'}>{due}</Badge>
           {calendarProblem && <Badge tone="danger">Not on calendar</Badge>}
           {overlaps && <Badge tone="warning">Overlaps another booking</Badge>}
@@ -210,21 +211,24 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
   )
 }
 
-export default function CheckupList({ today, sections, people = [], tzLabel = '', failed = false }: { today: string; sections: Section[]; people?: BookingPerson[]; tzLabel?: string; /** Something did not load: an empty group says so, never "nothing due". */ failed?: boolean }) {
-  const shown = failed ? sections : sections.filter((s) => s.rows.length > 0)
-  if (shown.length === 0) return <p className="look-card rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink shadow-card">Nothing due right now.</p>
+export default function CheckupList({ today, sections, people = [], tzLabel = '', failed = false }: { today: string; sections: Section[]; people?: BookingPerson[]; tzLabel?: string; /** Something did not load: one card says so with Try again, never "nothing due". */ failed?: boolean }) {
+  const router = useRouter()
+  // What did load is still listed; a group that may be short is never shown as empty or "0".
+  const shown = sections.filter((s) => s.rows.length > 0)
+  if (shown.length === 0 && !failed) return <p className="look-card rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink shadow-card">Nothing due right now.</p>
   return (
     <div className="flex flex-col gap-6">
+      {failed && (
+        <div role="alert">
+          <EmptyState title="Couldn’t load checkups" action={<Button variant="secondary" onClick={() => router.refresh()}>Try again</Button>} />
+        </div>
+      )}
       {shown.map((s) => (
         <section key={s.id} aria-labelledby={`checkups-${s.id}`}>
           <h2 id={`checkups-${s.id}`} className="mb-2 text-ui-lg font-semibold text-ink">
-            {s.title} <span className="font-normal">({failed && s.rows.length === 0 ? '—' : s.rows.length})</span>
+            {s.title} <span className="font-normal">({s.rows.length})</span>
           </h2>
-          {s.rows.length === 0 ? (
-            <p className="text-ui-base text-ink">Couldn’t load.</p>
-          ) : (
-            <ul className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} people={people} tzLabel={tzLabel} />)}</ul>
-          )}
+          <ul className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} people={people} tzLabel={tzLabel} />)}</ul>
         </section>
       ))}
     </div>

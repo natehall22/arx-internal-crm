@@ -108,7 +108,7 @@ function keepOnly(chosen: Record<string, string>, keys: string[] | undefined): R
 export const ROW_WINDOW = 100
 
 /** Is the screen phone width? null until known (or where the browser can't say): the caller then draws both layouts. */
-function useNarrow(): boolean | null {
+export function useNarrow(): boolean | null {
   const [narrow, setNarrow] = React.useState<boolean | null>(null)
   React.useEffect(() => {
     const q = window.matchMedia?.('(max-width: 639px)')

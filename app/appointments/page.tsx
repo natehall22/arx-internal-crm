@@ -37,12 +37,13 @@ function Hub() {
           <>
             <PageHeader
               title={title}
-              className="pb-0"
+              // Phone: the switch and gear sit beside a short title; under a long one they take the next row, gear at the right edge.
+              className="pb-0 max-sm:flex-row max-sm:flex-wrap max-sm:items-center [&>div:first-child]:max-sm:flex-auto [&>div:last-child]:max-sm:grow"
               actions={
-                <>
+                <div className="flex grow items-center justify-between gap-2">
                   <Segmented label={`${title} views`} value={view} onChange={() => {}} items={[{ value: 'list', label: 'List', href: '/appointments' }, { value: 'calendar', label: 'Calendar', href: '/appointments?view=calendar' }]} />
                   <Button asChild variant="secondary" size="icon"><Link href="/admin/scheduling" aria-label="Scheduling settings" title="Scheduling settings"><Settings aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} /></Link></Button>
-                </>
+                </div>
               }
             />
             {view === 'calendar' ? <CalendarView /> : <AppointmentsList view={apptViewFromParam(params.get('view'))} visitWord={visitWord} />}

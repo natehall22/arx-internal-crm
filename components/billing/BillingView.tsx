@@ -29,7 +29,7 @@ export default function BillingView({ view, overdue, tiles, canNew, servicePlans
   if (hoursOn) tabs.push(['hours', 'Hours to bill'])
   return (
     <PageShell width="list">
-      <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} className="pb-0" />
+      <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} inline className="pb-0" />
       <section aria-label="Money at a glance"><StatTiles tiles={tiles} /></section>
       <Tabs value={view} activationMode="manual">
         <TabsList aria-label="Billing views">

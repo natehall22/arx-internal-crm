@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import CloseOutAppointments from '@/components/ops/CloseOutAppointments'
 import FixPayPlanButton from '@/components/ops/FixPayPlanButton'
@@ -14,13 +14,42 @@ import type { DataHealthReport } from '@/lib/data-health'
 import { stripCountry } from '@/lib/places-address'
 import { buildNeedsView, filterOfArea, TOP_N, type NeedsFilter } from '@/lib/needs-you-view'
 
-// Every problem card sits in one flow (two columns on a wide screen), so a short card never leaves a hole beside a tall one.
-const CARD = 'look-card mb-3 break-inside-avoid rounded-card border bg-surface p-4 shadow-card'
+// Every problem card sits in one flow; on a wide screen each goes into the shorter of two columns (useShorterColumn).
+const CARD = 'look-card mb-3 self-start rounded-card border bg-surface p-4 shadow-card'
 const AREA_WORD = { money: 'Money', ops: 'Ops' } as const
 
 /** One problem, one button. Full width under its words on a phone. */
 function Fix({ href, label }: { href: string; label: string }) {
   return <Button asChild variant="secondary" className="h-auto w-full shrink-0 whitespace-normal text-center hover:border-accent hover:bg-accent-soft sm:w-auto"><Link href={href}>{label}</Link></Button>
+}
+
+/**
+ * Two columns where each card (`data-flow`) goes into whichever is shorter. A dense grid of 1px rows does the placing: each card
+ * spans its own measured height, so the DOM stays one list in priority order. Narrow screens are a plain single column.
+ */
+function useShorterColumn() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = ref.current
+    const wide = window.matchMedia?.('(min-width: 1280px)')
+    if (!box || !wide) return
+    const cards = () => Array.from(box.querySelectorAll<HTMLElement>('[data-flow]'))
+    const place = () => {
+      // 12 = the card's mb-3, which the span has to include.
+      for (const c of cards()) c.style.gridRowEnd = wide.matches ? `span ${c.offsetHeight + 12}` : ''
+      box.style.gridAutoRows = wide.matches ? '1px' : ''
+      box.style.gridAutoFlow = wide.matches ? 'row dense' : ''
+    }
+    place()
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    for (const c of cards()) seen?.observe(c)
+    wide.addEventListener?.('change', place)
+    return () => {
+      seen?.disconnect()
+      wide.removeEventListener?.('change', place)
+    }
+  })
+  return ref
 }
 
 /**
@@ -33,6 +62,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
   const [showAllJobs, setShowAllJobs] = useState(false)
   const [showAllAppts, setShowAllAppts] = useState(false)
   const view = buildNeedsView(report, filter)
+  const flow = useShorterColumn()
   const jobs = showAllJobs ? view.jobs : view.jobs.slice(0, TOP_N)
   const appts = showAllAppts ? view.appointments : view.appointments.slice(0, TOP_N)
   const pick = (f: NeedsFilter) => {
@@ -70,10 +100,10 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
 
           {nothing ? <p className="text-ui-base">Nothing of that type.</p> : null}
 
-          <div className="gap-3 xl:columns-2">
+          <div ref={flow} className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-3">
               {view.ended.length > 0 && (
-                <div className={cn(CARD, 'border-surface-line')} data-card="ended-plans">
-                  <p className="flex flex-wrap items-start justify-between gap-2 text-ui-base font-semibold">
+                <div className={cn(CARD, 'border-surface-line')} data-card="ended-plans" data-flow>
+                  <p className="flex flex-col items-start gap-1 text-ui-base font-semibold">
                     <span>{view.ended.length} {view.ended.length === 1 ? 'person has' : 'people have'} no pay plan because theirs was ended</span>
                     <Badge tone="danger">Paid nothing</Badge>
                   </p>
@@ -83,8 +113,8 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
               )}
 
               {view.plans.length > 0 && (
-                <div className={cn(CARD, 'border-surface-line')} data-card="pay-plans">
-                  <p className="flex flex-wrap items-start justify-between gap-2 text-ui-base font-semibold">
+                <div className={cn(CARD, 'border-surface-line')} data-card="pay-plans" data-flow>
+                  <p className="flex flex-col items-start gap-1 text-ui-base font-semibold">
                     <span>Pay plans</span>
                     <Badge tone="danger">Paid nothing</Badge>
                   </p>
@@ -111,7 +141,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
           {view.jobs.length > 0 && (
             <ul className="contents" data-card="jobs">
               {jobs.map(({ job, openHolds }) => (
-                <li key={job.jobId} className={cn(CARD, 'min-w-0', openHolds ? 'border-red-300' : 'border-surface-line')} data-job={job.jobNumber}>
+                <li key={job.jobId} className={cn(CARD, 'min-w-0', openHolds ? 'border-red-300' : 'border-surface-line')} data-job={job.jobNumber} data-flow>
                   <Link href={`/ops/jobs/${job.jobId}`} className="flex min-h-tap flex-wrap content-center items-baseline gap-x-2">
                     <span className="text-ui-lg font-semibold underline underline-offset-2">Job {job.jobNumber}</span>
                     {job.problems.some((p) => p.blocksPay) && <Badge tone="danger" className="self-center whitespace-nowrap">Holds pay</Badge>}
@@ -133,7 +163,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
             </ul>
           )}
           {view.appointments.length > 0 && (
-            <div className={cn(CARD, 'border-surface-line')} data-card="appointments">
+            <div className={cn(CARD, 'border-surface-line')} data-card="appointments" data-flow>
               <p className="text-ui-base font-semibold">
                 {view.appointments.length} past appointment{view.appointments.length === 1 ? '' : 's'} with no outcome logged
               </p>
@@ -141,8 +171,8 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
                 {appts.map((appt) => (
                   <li key={appt.appointmentId} className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                     <span className="min-w-0 text-ui-base">
-                      {appt.problems[0]?.message}
-                      {appt.addressText && <span className="ml-1">· {stripCountry(appt.addressText)}</span>}
+                      {/* The card's title already says why; the line says which one. */}
+                      {appt.addressText ? stripCountry(appt.addressText) : appt.problems[0]?.message}
                     </span>
                     {appt.problems[0] && <Fix href={appt.problems[0].fixHref} label={appt.problems[0].fixLabel} />}
                   </li>

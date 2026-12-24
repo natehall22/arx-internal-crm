@@ -20,7 +20,6 @@ export default function CheckupsView({ enabled, assigned, loadError, ...list }: 
           Nobody is assigned to checkups yet. <Link href="/admin/s/jobs#checkups" className="font-semibold underline">Pick a person in Settings</Link>.
         </p>
       )}
-      {loadError && <p className="rounded-ui border border-red-700 bg-red-50 p-4 text-ui-base text-ink">Checkups couldn’t fully load. Refresh to try again.</p>}
       <CheckupList {...list} failed={loadError} />
     </PageShell>
   )

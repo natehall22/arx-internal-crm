@@ -10,7 +10,7 @@ import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
 import { Badge, Button } from '@/components/ui'
 import { LoadFailed } from '@/components/ui/empty-state'
 import { MoreMenu } from '@/components/ui/more-menu'
-import { DataTable, type TableFilter, type TableView, type ViewState } from '@/components/ui/data-table'
+import { DataTable, useNarrow, type TableFilter, type TableView, type ViewState } from '@/components/ui/data-table'
 import { formatDate, formatDateShort } from '@/lib/format'
 import {
   INVOICE_PERIOD_FILTERS,
@@ -46,6 +46,7 @@ const SYSTEM_VIEWS: TableView[] = [
  */
 export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; 'overdue' = that tab opened on its overdue view. */ show?: 'unpaid' | 'overdue' }) {
   const [status, setStatus] = React.useState('')
+  const phone = useNarrow()
   const [data, setData] = React.useState<Load | null>(null)
   const [error, setError] = React.useState(false)
   const [openId, setOpenId] = React.useState<string | null>(null)
@@ -93,7 +94,8 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
     // The master invoice it is grouped under (companies that use them): a second line, not a column of dashes.
     const master = (r: InvoiceListRow) =>
       data?.masterInvoices && r.batchId && r.batchNumber ? (
-        <button type="button" className="min-h-tap text-left text-ui-sm font-semibold underline" onClick={() => setOpenBatch(r.batchId)}>Master {r.batchNumber}</button>
+        // A 20px line that is still a 44px tap: the negative margin gives the extra height back.
+        <button type="button" className="relative z-10 -my-3 inline-flex h-11 items-center self-start text-left text-ui-sm font-semibold underline" onClick={() => setOpenBatch(r.batchId)}>Master {r.batchNumber}</button>
       ) : null
     const pill = (r: InvoiceListRow) => <Badge tone={TONE[invoiceStanding(r)]} className="whitespace-nowrap">{invoiceStandingLabel(r)}</Badge>
     const money = (v: number) => <span className="whitespace-nowrap">{formatCurrency(v)}</span>
@@ -114,7 +116,7 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
           <span className="block min-w-[14rem]">
             {row.original.customerName}
             {where(row.original) ? <span className="block text-ui-sm">{where(row.original)}</span> : null}
-            {master(row.original) ? <span className="block">{master(row.original)}</span> : null}
+            {master(row.original) ? <span className="flex">{master(row.original)}</span> : null}
           </span>
         ),
         meta: { mobile: 'title', mobileCell: (r: InvoiceListRow) => <>{r.customerName}{where(r) ? <span className="block text-ui-sm font-normal">{where(r)}</span> : null}</> },
@@ -127,7 +129,7 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
         enableGlobalFilter: false,
         accessorFn: (r) => invoiceStanding(r),
         cell: ({ row }) => pill(row.original),
-        meta: { mobile: 'pill', mobileCell: (r: InvoiceListRow) => <><span className="whitespace-nowrap font-semibold">{r.invoiceNumber}</span>{invoiceStanding(r) === 'open' && r.dueAt ? <Badge tone="info" className="whitespace-nowrap">Due {formatDateShort(r.dueAt)}</Badge> : pill(r)}</> },
+        meta: { mobile: 'pill', mobileCell: (r: InvoiceListRow) => <><span className="whitespace-nowrap font-semibold">{r.invoiceNumber}</span>{invoiceStanding(r) === 'open' && r.dueAt ? <Badge tone="info" className="whitespace-nowrap">Due {formatDateShort(r.dueAt)}</Badge> : invoiceStanding(r) === 'overdue' ? <Badge tone="danger" className="whitespace-nowrap">{r.daysOverdue} day{r.daysOverdue === 1 ? '' : 's'} late</Badge> : pill(r)}</> },
       },
       {
         id: 'total',
@@ -140,7 +142,7 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
       },
       { id: 'owed', header: 'Owed', enableGlobalFilter: false, accessorFn: (r) => r.balanceCents, cell: ({ row }) => (row.original.balanceCents > 0 ? money(row.original.balanceCents) : '—'), meta: { align: 'right' } },
       // Phone only: the master invoice can't sit inside the row's own link, so it gets a line under it.
-      ...(data?.masterInvoices ? [{ id: 'master', header: 'Master', enableGlobalFilter: false, enableSorting: false, accessorFn: (r: InvoiceListRow) => r.batchNumber ?? '', cell: ({ row }: { row: { original: InvoiceListRow } }) => master(row.original), meta: { mobile: 'below' as const, desktop: 'hidden' as const } }] : []),
+      ...(data?.masterInvoices ? [{ id: 'master', header: 'Master', enableGlobalFilter: false, enableSorting: false, accessorFn: (r: InvoiceListRow) => r.batchNumber ?? '', cell: ({ row }: { row: { original: InvoiceListRow } }) => { const line = master(row.original); return line ? <span className="-mt-2 flex">{line}</span> : null }, meta: { mobile: 'below' as const, desktop: 'hidden' as const } }] : []),
     ]
   }, [data?.masterInvoices])
 
@@ -178,7 +180,7 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
         filters={filters}
         systemViews={show ? UNPAID_VIEWS : SYSTEM_VIEWS}
         initialSorting={[]}
-        searchPlaceholder="Number, customer or PO"
+        searchPlaceholder={phone ? 'Search' : 'Number, customer or PO'}
         empty={empty}
         onStateChange={(s) => {
           state.current = s

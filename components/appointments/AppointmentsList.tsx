@@ -18,6 +18,7 @@ import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { ACTION_COLORS } from '@/lib/action-colors'
 import { APPT_LIST_CAP, NO_FEEDBACK_TYPES, appointmentTiles, computeApptStats, dayHeading, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
+import { appointmentsWord } from '@/lib/industry-profiles'
 import { CALENDAR_BUSINESS_TZ } from '@/lib/calendar-business-tz'
 import { telHref } from '@/lib/format'
 import { stripCountry } from '@/lib/places-address'
@@ -260,7 +261,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   return (
     <div className="flex flex-col gap-3">
       {failed ? (
-        <LoadFailed what={`${visitWord.toLowerCase()}s`} onRetry={() => { setLoading(true); void load() }} />
+        <LoadFailed what={appointmentsWord(visitWord).toLowerCase()} onRetry={() => { setLoading(true); void load() }} />
       ) : (
       <DataTable
         // The list never waits for the tiles. Only a view that needs the company's week waits for it (that view does not exist before it).
@@ -280,7 +281,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:upcoming'}
         initialSorting={SOON_FIRST}
         rowActions={actions}
-        empty={appointments.length === 0 ? { title: `No ${visitWord.toLowerCase()}s yet` } : { title: `No ${visitWord.toLowerCase()}s here`, body: 'Try another view or clear the search.' }}
+        empty={appointments.length === 0 ? { title: `No ${appointmentsWord(visitWord).toLowerCase()} yet` } : { title: `No ${visitWord.toLowerCase()}s here`, body: 'Try another view or clear the search.' }}
       />
       )}
 
