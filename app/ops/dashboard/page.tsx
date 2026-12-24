@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
@@ -29,7 +29,8 @@ export default async function OpsDashboardPage() {
   const admin = createServiceClient()
   const opsPermissions = await resolveEffectivePermissionNames(admin, authUser.id, profile)
 
-  if (!canAccessOpsDashboardFromPermissionNames(opsPermissions)) {
+  // A closer sees only their own records, whatever they were granted; this page is the whole company's jobs.
+  if (!canAccessOpsDashboardFromPermissionNames(opsPermissions) || recordScopeOf(profile).own) {
     redirect('/dashboard')
   }
 

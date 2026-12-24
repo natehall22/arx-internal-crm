@@ -4,6 +4,7 @@
  * Moved unchanged from Nav.tsx. Pure.
  */
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
+import { isCloserScoped } from '@/lib/deal-scope'
 import { canViewInsideSalesFollowUp } from '@/lib/inside-sales-follow-up'
 import type { NavContext } from '@/lib/nav-config'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
@@ -48,7 +49,8 @@ export function navContextFor(i: NavContextInput): NavContext {
     profile: i.profile,
     flags: {
       isOpsOnly: i.role === 'operations' && !i.superAdmin,
-      canSeeOpsDashboard: canAccessOpsDashboardFromPermissionNames(perm),
+      // The page is company-wide: never offered to a closer, whatever they were granted.
+      canSeeOpsDashboard: canAccessOpsDashboardFromPermissionNames(perm) && !isCloserScoped({ role: i.role, is_super_admin: i.superAdmin }),
       canSeeJobBoard: canAccessJobBoardFromPermissionNames(perm),
       canSeeInsideSales: canViewInsideSalesFollowUp(roleInput),
       projectsBarred: isBarredFromProjectsUi(i.role),

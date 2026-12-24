@@ -1,4 +1,4 @@
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { JOB_COLLECTION_COLUMNS, evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
@@ -26,10 +26,6 @@ export async function GET() {
     // Field roles never see production or money (CLAUDE.md): explicit deny by role slug / custom-role NAME first, then the same
     // ops-dashboard permission the Operations dashboard is built on. Money (balance owed, material costs, "payment needed") only
     // with job financials — the same gate as the job page.
-    // Company-wide totals cannot be cut by work category: not for a person limited to some categories.
-    if (categoryScopeOf(profile).limited) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    }
     if (await resolveIsFieldRole(supabase, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
@@ -38,6 +34,10 @@ export async function GET() {
     const access = await resolveOpsAccess(supabase, profile.id, profile)
     if (!access.canOpsDashboard) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    // Company-wide totals and lists: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
+    if (!seesEveryRecord(recordScopeOf(profile))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
     const showMoney = access.canViewJobFinancials
 

@@ -1,13 +1,13 @@
 /** What reports this viewer is offered (GET /api/reports/run and the AI connector's run_report both ask here). */
 import { DATASETS } from '@/lib/reporting/catalog'
-import { datasetOffered, type ReportContext } from '@/lib/reporting/run'
+import { companyReportHidden, datasetOffered, type ReportContext } from '@/lib/reporting/run'
 import { REPORT_TEMPLATES, specTouchesFinancials } from '@/lib/reporting/templates'
 
 /** Dataset definitions the viewer may use (finance-only columns/datasets removed, switched-off features hidden). */
 export function offeredDatasets(ctx: ReportContext) {
   return Object.values(DATASETS)
     .filter((d) => datasetOffered(ctx, d.key))
-    .filter((d) => ctx.finance || (!d.financeOnly && (d.ownerColumn || ctx.scope === 'all')))
+    .filter((d) => (ctx.finance || !d.financeOnly) && !companyReportHidden(ctx, d))
 }
 
 /** Starter templates the viewer may run: no finance for people without it, only offered datasets, the profile's starter set. */

@@ -18,6 +18,7 @@ import NotificationBell from './NotificationBell'
 import NavGroups, { useMenuOpen } from './NavGroups'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
 import { clearMotionMemory } from '@/lib/count-motion'
 
@@ -338,6 +339,7 @@ export default function Nav() {
       </Dialog>
       <GlobalSearch pages={groups.flatMap((g) => g.items)} />
       <AnnouncementBanner />
+      <BackHome />
       <Heartbeat />
     </>
   )

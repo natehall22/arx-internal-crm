@@ -2,12 +2,13 @@
 
 import * as React from 'react'
 
+import { buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean }
 
 const PANEL_WIDTH = 224 // px, min-w-[14rem]
-const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200'
+const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-ink hover:bg-inset disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200'
 
 /** True on a phone-width screen. Server render and first paint say false (the dropdown); the effect corrects it. */
 function usePhone(): boolean {
@@ -76,7 +77,7 @@ export function MoreMenu({ items, label = 'More', primary = false }: { items: Mo
           if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
           setOpen((o) => !o)
         }}
-        className={primary ? 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800' : 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui border border-gray-300 bg-white px-3 text-ui-sm font-semibold text-[#2c2c2a] hover:bg-gray-50'}
+        className={buttonVariants({ variant: primary ? 'primary' : 'secondary' })}
       >
         {label}
       </button>
@@ -87,7 +88,7 @@ export function MoreMenu({ items, label = 'More', primary = false }: { items: Mo
           </DialogContent>
         </Dialog>
       ) : open ? (
-        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-ui border border-gray-300 bg-white py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
+        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-box border border-surface-line bg-surface py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
       ) : null}
     </div>
   )

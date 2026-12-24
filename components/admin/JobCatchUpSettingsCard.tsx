@@ -41,7 +41,7 @@ export default function JobCatchUpSettingsCard({ initial }: { initial: Settings 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-ui-lg font-semibold text-ink">{settings.enabled ? 'On for everyone with the job board' : 'Off'}</p>
-              <p className="text-ui-sm text-ink">One line per job on the Production Board and a “Where this stands” box on each job, built from what already happened. Field roles never see it. No dollar amounts are shown.</p>
+              <p className="text-ui-sm text-ink">One line per job on the Jobs page and a “Where this stands” box on each job, built from what already happened. Field roles never see it. No dollar amounts are shown.</p>
             </div>
             {settings.canEdit && (
               <Button

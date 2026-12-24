@@ -111,7 +111,7 @@ describe('allowed cards: a rep never sees money cards beyond their own, ops neve
     expect(allowed.has(SCOREBOARD_CARD_KEY)).toBe(true)
   })
   it('a saved layout naming a forbidden card is filtered out and never loaded', async () => {
-    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['profit-month', 'monthly-goal', 'collected-month'] } } })
+    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['profit-month', 'monthly-goal', 'collected-month'], movedIn: true } } })
     const out = await loadRoleDashboard(admin, p, ON, features, NOW)
     expect(out?.layout).toEqual(['monthly-goal'])
     expect(out?.custom).toBe(true)
@@ -124,7 +124,7 @@ describe('the ONE writer of a person’s layout', () => {
   it('saves only allowed cards, tagged with the role; refuses a forbidden one; reset stores null', async () => {
     const p = person('sales_rep', { team_id: 't1' })
     expect(await saveUserDashboardLayout(admin, p, ON, features, { cards: ['win-rate', SCOREBOARD_CARD_KEY] })).toEqual({ ok: true })
-    expect(setUserPref).toHaveBeenLastCalledWith(admin, { userId: 'u1', orgId: 'o1' }, 'dashboardLayout', { role: 'sales', cards: ['win-rate', SCOREBOARD_CARD_KEY] })
+    expect(setUserPref).toHaveBeenLastCalledWith(admin, { userId: 'u1', orgId: 'o1' }, 'dashboardLayout', { role: 'sales', cards: ['win-rate', SCOREBOARD_CARD_KEY], movedIn: true })
     expect(await saveUserDashboardLayout(admin, p, ON, features, { cards: ['profit-month'] })).toMatchObject({ ok: false, status: 400 })
     expect(setUserPref).toHaveBeenCalledTimes(1)
     expect(await saveUserDashboardLayout(admin, p, ON, features, null, { reset: true })).toEqual({ ok: true })
@@ -161,7 +161,7 @@ describe('the goal card', () => {
     ]
     // The mock answers every row (it does not apply .eq/.in): the code's own rep check is what is tested. 'gone' is inactive (not returned).
     tables.users = [{ id: 'r1', role: 'sales_rep' }, { id: 'mgr', role: 'sales_manager' }, { id: 'set', role: 'setter' }]
-    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'] } } })
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'], movedIn: true } } })
     const out = await loadRoleDashboard(admin, p, ON, features, NOW)
     const g = out!.cards[0]
     expect(g).toMatchObject({ kind: 'goal', whose: 'company', goalType: 'both', sales: { value: 3, goal: 12 }, dollars: { value: 3, goal: 190000 }, reps: { dollars: 31000, sales: 31, people: 1 }, setHref: '/admin/goals' })
@@ -177,7 +177,7 @@ describe('the goal card', () => {
       { user_id: 'set', weekly_sales_target: 70, weekly_revenue_target: null, effective_from: '2026-01-01', effective_to: null },
     ]
     tables.users = [{ id: 'mgr', role: 'sales_manager' }, { id: 'set', role: 'setter' }]
-    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'] } } })
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'], movedIn: true } } })
     const g = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
     expect(g).toMatchObject({ reps: { sales: null, people: 0 } })
     expect(calls.find((c) => c.table === 'users')?.ops).toContain('in:"role"')
@@ -188,7 +188,7 @@ describe('the goal card', () => {
       if (spec.metric.kind === 'sum') throw new ReportAccessError('no')
       return { summary: { value: 2 }, rows: [], scanned: 2 }
     })
-    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['monthly-goal'] } } })
+    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['monthly-goal'], movedIn: true } } })
     const g = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
     expect(g).toMatchObject({ kind: 'goal', whose: 'mine', goalType: 'sales', sales: { value: 2, goal: 31 }, dollars: null })
     expect(g).not.toHaveProperty('reps')
@@ -247,10 +247,10 @@ describe('review round 1 fixes', () => {
   })
   it('deals by stage: a sales manager sees their OWN deals (asked as a rep), an owner the company', async () => {
     const { loadViewerStageDeals } = jest.requireMock('@/lib/pipeline-stage-db') as { loadViewerStageDeals: jest.Mock }
-    await loadRoleDashboard(admin, person('sales_manager', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    await loadRoleDashboard(admin, person('sales_manager', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['deals-by-stage'], movedIn: true } } }), ON, features, NOW)
     expect(loadViewerStageDeals.mock.calls[0][1]).toMatchObject({ id: 'u1', role: 'sales_rep', is_super_admin: false })
     perms.fullAccess = true
-    await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'], movedIn: true } } }), ON, features, NOW)
     expect(loadViewerStageDeals.mock.calls[1][1]).toMatchObject({ role: 'admin' })
   })
   it('deals by stage counts moving-to-close (in_progress) deals as open; won and lost are not', async () => {
@@ -263,7 +263,7 @@ describe('review round 1 fixes', () => {
       { id: 'd5', lead_id: null, status: 'lost', quoteSent: true },
     ])
     perms.fullAccess = true
-    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'], movedIn: true } } }), ON, features, NOW)
     expect(out?.cards[0]).toMatchObject({ kind: 'leaderboard', rows: [{ id: 'lead', values: [2] }, { id: 'quote', values: [1] }] })
   })
   it('jobs on today’s schedule include the second day of a two-day crew', async () => {
@@ -273,7 +273,7 @@ describe('review round 1 fixes', () => {
       { id: 'b', scheduled_date: '2026-12-15', install_days: 2 }, // started yesterday, two days: on today
       { id: 'c', scheduled_date: '2026-12-15', install_days: 1 }, // finished yesterday
     ]
-    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['jobs-today'] } } }), ON, features, NOW)
+    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['jobs-today'], movedIn: true } } }), ON, features, NOW)
     expect(out?.cards[0]).toMatchObject({ kind: 'tile', value: 2 })
   })
   it('saving off-season keeps in-season cards from the previous layout', async () => {
@@ -281,7 +281,7 @@ describe('review round 1 fixes', () => {
     // off-season: plans sold, nothing on the calendar for 14 days → the visit cards are not on screen
     tables.service_plans = [{ id: 'p1' }]
     ops.canJobBoard = true
-    const prev = { dashboardLayout: { role: 'ops', cards: ['visits-done-week', 'needs-you'] } }
+    const prev = { dashboardLayout: { role: 'ops', cards: ['visits-done-week', 'needs-you'], movedIn: true } }
     const r = await saveUserDashboardLayout(admin, person('operations', { ui_prefs: prev }), ON, { ...lawn, servicePlans: true }, { cards: ['needs-you'] })
     expect(r).toEqual({ ok: true })
     const saved = setUserPref.mock.calls[0][3] as { cards: string[] }
@@ -295,10 +295,10 @@ describe('review round 1 fixes', () => {
 })
 
 describe('the menu flag for ops-only people (opsHasRoleDashboard)', () => {
-  it('true only with the switch on, for an operations person WITH the job board', async () => {
+  it('true for an operations person WITH the job board, switch on or off (their Today numbers live there, 2026-12-23)', async () => {
     ops.canJobBoard = true
     expect(await opsHasRoleDashboard(admin, person('operations'), ON)).toBe(true)
-    expect(await opsHasRoleDashboard(admin, person('operations'), {})).toBe(false) // switch off
+    expect(await opsHasRoleDashboard(admin, person('operations'), {})).toBe(true) // switch off
     ops.canJobBoard = false
     expect(await opsHasRoleDashboard(admin, person('operations'), ON)).toBe(false) // no job board = no preset
   })
@@ -319,7 +319,7 @@ describe('Open pipeline = quotes out, not signed (owner decision 2026-12-17): th
     perms.fullAccess = true
     const rows = [...Array.from({ length: 41 }, (_, i) => q(`p${i}`, 12000 + i * 100)), q('px', null)]
     listUnsignedProposals.mockResolvedValue(rows)
-    const [pipe, waiting] = await both(person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline', 'my-quotes-out'] } } }))
+    const [pipe, waiting] = await both(person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline', 'my-quotes-out'], movedIn: true } } }))
     const total = rows.reduce((t, r) => t + (r.total ?? 0), 0)
     expect(pipe).toMatchObject({ kind: 'tile', label: 'Quotes out (not signed)', value: total, sub: '42 quotes out, not signed · 1 with no price' })
     expect(waiting).toMatchObject({ kind: 'list', count: 42 })
@@ -331,14 +331,14 @@ describe('Open pipeline = quotes out, not signed (owner decision 2026-12-17): th
     listUnsignedProposals.mockResolvedValue([q('a', 400)])
     for (const role of ['sales_rep', 'sales_manager']) {
       listUnsignedProposals.mockClear()
-      const [pipe] = await both(person(role, { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['open-pipeline'] } } }))
+      const [pipe] = await both(person(role, { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['open-pipeline'], movedIn: true } } }))
       expect(pipe).toMatchObject({ value: 400, sub: '1 quote out, not signed' })
       expect(listUnsignedProposals.mock.calls[0][2]).toEqual({ createdBy: 'u1' })
     }
   })
   it('nothing out is a real $0; only unpriced quotes is a dash that says so', async () => {
     perms.fullAccess = true
-    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline'] } } })
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline'], movedIn: true } } })
     listUnsignedProposals.mockResolvedValue([])
     expect((await both(p))[0]).toMatchObject({ value: 0, sub: 'No quotes waiting on a customer.' })
     listUnsignedProposals.mockResolvedValue([q('a', null), q('b', null)])
@@ -356,7 +356,7 @@ describe('Today lists on the role dashboard speak the company’s words (Precisi
   it('needs you: a lawn company reads Today’s own titles and order; roofing is unchanged', async () => {
     const { loadOwnerExceptions } = jest.requireMock('@/lib/today') as { loadOwnerExceptions: jest.Mock }
     perms.fullAccess = true
-    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['needs-you'] } } })
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['needs-you'], movedIn: true } } })
     loadOwnerExceptions.mockResolvedValueOnce(ownerQueues())
     loadOrgProfile.mockResolvedValueOnce(lawnProfile)
     const lawnCard = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0] as { rows: Array<{ title: string; value?: number }>; count: number }
@@ -371,7 +371,7 @@ describe('Today lists on the role dashboard speak the company’s words (Precisi
     const { loadCloserQueues } = jest.requireMock('@/lib/today') as { loadCloserQueues: jest.Mock }
     loadCloserQueues.mockResolvedValueOnce([{ id: 'today-appointments', title: "Today's appointments", count: 0, empty: 'No more appointments today.', items: [] }])
     loadOrgProfile.mockResolvedValueOnce(lawnProfile)
-    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['my-appointments-today'] } } })
+    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['my-appointments-today'], movedIn: true } } })
     expect((await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]).toMatchObject({ kind: 'list', label: "Today's estimate visits", empty: 'No more estimate visits today.' })
   })
 })
@@ -379,7 +379,7 @@ describe('Today lists on the role dashboard speak the company’s words (Precisi
 describe('Win rate = won ÷ (won + lost) for deals closed this month (owner decision 2026-12-17)', () => {
   const REP = '11111111-2222-4333-8444-555555555555'
   const sale = (opportunity_id: string, closer: string, setter: string | null = null) => ({ opportunity_id, closer_user_id: closer, setter_user_id: setter, at: '2026-12-08T19:58:50Z' })
-  const owner = () => { perms.fullAccess = true; return person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate'] } } }) }
+  const owner = () => { perms.fullAccess = true; return person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate'], movedIn: true } } }) }
   const card = async (p: ReturnType<typeof person>) => (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
   // The mocked opportunities table answers both reads: the lost count (its length) and the first dated close (its first row).
   const datedBefore = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `l${k}`, closed_at: k === 0 ? '2026-09-20T15:00:00+00:00' : '2026-12-05T14:00:00+00:00' }))
@@ -426,8 +426,49 @@ describe('Win rate = won ÷ (won + lost) for deals closed this month (owner deci
   it('a rep: ONE rule on both sides — deals they closed OR set (won from sales, lost from owner_user_id / setter_user_id)', async () => {
     fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', REP), sale('o2', 'someone-else'), sale('o3', 'x', REP)], calendar: [] })
     tables.opportunities = datedBefore(1)
-    const p = person('sales_rep', { id: REP, ui_prefs: { dashboardLayout: { role: 'sales', cards: ['win-rate'] } } })
+    const p = person('sales_rep', { id: REP, ui_prefs: { dashboardLayout: { role: 'sales', cards: ['win-rate'], movedIn: true } } })
     expect(await card(p)).toMatchObject({ value: (2 / 3) * 100, sub: '2 of 3 closed this month' })
     expect(calls.find((c) => c.table === 'opportunities')!.ops).toContain(`or:"owner_user_id.eq.${REP},setter_user_id.eq.${REP}"`)
+  })
+})
+
+describe('what moved off Today reaches the Dashboard without touching what was saved (2026-12-23)', () => {
+  const run = (p: ReturnType<typeof person>, settings: unknown, opts = {}) => loadRoleDashboard(admin, p, settings, features, NOW, opts)
+  it('a layout saved before the move keeps its order and gets the missing cards after it; saved again = exactly as saved', async () => {
+    perms.fullAccess = true
+    const before = await run(person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate', 'monthly-goal'] } } }), ON)
+    expect(before!.layout.slice(0, 2)).toEqual(['win-rate', 'monthly-goal'])
+    expect(before!.layout).toEqual(expect.arrayContaining(['production-progress', 'work-distribution', 'financial-performance', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active']))
+    expect(setUserPref).not.toHaveBeenCalled()
+    const after = await run(person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate'], movedIn: true } } }), ON)
+    expect(after!.layout).toEqual(['win-rate'])
+  })
+  it('switch off, classic company, owner: the moved cards above every classic section; the field week is not said twice', async () => {
+    perms.fullAccess = true
+    const out = (await run(person('admin'), {}, { standing: true }))!
+    expect(out.layout).toEqual(expect.arrayContaining(['production-progress', 'work-distribution', 'financial-performance', 'revenue-month', 'profit-month', 'open-pipeline', 'projects-active', 'appointments-week']))
+    for (const k of ['sits-week', 'sales-week', 'inspections-set-week']) expect(out.layout).not.toContain(k)
+    expect(out.classicSections).toEqual(['quick-stats', 'pay', 'my-goals', 'team-scoreboard', 'progress', 'account-overview'])
+    expect(out.cards.filter((c) => c.kind === 'classic')).toHaveLength(1)
+  })
+  it('switch off, no financial access: none of the money cards, for an admin or a rep', async () => {
+    const MONEY = ['financial-performance', 'revenue-month', 'profit-month', 'billed-7d', 'unpaid-overdue', 'collected-month']
+    for (const role of ['admin', 'sales_rep']) {
+      const out = (await run(person(role), {}, { standing: true }))!
+      for (const k of MONEY) { expect(out.layout).not.toContain(k); expect(out.cards.map((c) => c.key)).not.toContain(k) }
+    }
+  })
+  it('a rep on a team: their own week, named as theirs (the classic numbers are the team’s)', async () => {
+    const out = (await run(person('sales_rep', { team_id: 't1' }), {}, { standing: true }))!
+    expect(out.cards.find((c) => c.key === 'sits-week')?.label).toBe('Your sits this week')
+    expect((await run(person('sales_rep'), {}, { standing: true }))!.layout).not.toContain('sits-week')
+  })
+  it('the Ops view: the moved cards, then the operations screen, no classic sections', async () => {
+    perms.fullAccess = true
+    const out = (await run(person('admin', { dashboard_view: 'ops' }), {}, { standing: true }))!
+    expect(out.standing).toEqual({ opsView: true })
+    expect(out.layout[out.layout.length - 1]).toBe('ops-overview')
+    expect(out.layout).toContain('sits-week')
+    expect(out.classicSections).toEqual([])
   })
 })

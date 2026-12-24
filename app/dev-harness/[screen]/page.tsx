@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
@@ -65,7 +66,7 @@ import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
-import type { CardData as TodayCardData } from '@/lib/dashboard-cards'
+import { dashboardCardByKey, type CardData as TodayCardData } from '@/lib/dashboard-cards'
 import WhatsNewView from '@/components/WhatsNewView'
 import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
@@ -136,7 +137,9 @@ import SupportAccessCard from '@/components/admin/SupportAccessCard'
 import SupportPlans from '@/app/support/SupportPlans'
 import { ORG_FEATURE_KEYS as PLAN_HARNESS_KEYS, resolveOrgEntitlements as planHarnessEntitlements } from '@/lib/org-features'
 import SupportBannerView from '@/components/support/SupportBannerView'
-import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES } from '@/e2e/fixtures'
+import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES, HARNESS_CHART_PROGRESS, HARNESS_CHART_DIVISIONS, HARNESS_DIVISIONS } from '@/e2e/fixtures'
+import { cardFilterSupport, filterNoteFor, periodFreeLabel, filterSpan, parseDashboardFilters } from '@/lib/dashboard-filters'
+import { buildPerfView } from '@/lib/financial-performance'
 import JobSheetsEditor from '@/app/ops/jobs/[id]/sheets/JobSheetsEditor'
 import DashboardClient from '@/app/dashboard/DashboardClient'
 import CardDashboard from '@/components/dashboard/CardDashboard'
@@ -504,12 +507,17 @@ function SoftWashHere() {
 
 /** Today (2026-12-22) as the server hands it over, per role: cards drawn by the real todayTile, the strip by buildNeedsYouStrip, team by teamStatusFor. */
 /** The home screens' top, cut by the real menu rules (an owner; `lawn` = a service company with visits and its own Quotes row). */
+const HARNESS_SHORTCUTS = [
+  { key: 'schedule', href: '#', label: 'Schedule', line: 'jobs today', count: 5 }, { key: 'jobs', href: '#', label: 'Projects', line: 'Every job by stage', count: null },
+  { key: 'quotes', href: '#', label: 'Quotes', line: 'Sent and waiting', count: null }, { key: 'invoices', href: '#', label: 'Invoices', line: 'unpaid', count: 4 },
+  { key: 'customers', href: '#', label: 'Customers', line: 'Look anyone up', count: null }, { key: 'reports', href: '#', label: 'Reports', line: 'Your numbers in detail', count: null },
+]
 const HARNESS_EMPTY_ROLE: TodayCardData[] = [
   { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: null, goal: null, unavailable: 'No deals closed yet this month' },
   { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 0, goal: null },
   { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 0, goal: null },
   { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 0, goal: null }, sales: { value: 0, goal: null }, setHref: '#' },
-  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Sold', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
+  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Price of finished jobs', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
 ]
 
 function harnessHome(empty: boolean, lawn: boolean) {
@@ -591,7 +599,10 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
-export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } }) {
+/** The menu marks the page you are on: tell it this harness screen is /ops. */
+const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.Provider value="/ops">{children}</PathnameContext.Provider>
+
+export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
   switch (params.screen) {
@@ -858,12 +869,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} />
+      return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
       return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} checklists />
     case 'ops-board-lots':
-      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
+      return <AtOps><OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'catch-up-board':
       return (
         <OpsClient
@@ -877,6 +888,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           timeZone={DEFAULT_TIMEZONE}
         />
       )
+    case 'ops-board-long':
+      // Very long names and addresses (phone check: wrap, never overflow).
+      return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => ({ ...j, address_text: '40219 Northwest Charlotte Harbor Boulevard Extension, Apartment 14B, Huntersville, North Carolina 28078', customer: { ...j.customer, name: i % 2 ? 'Bartholomew Maximilian Featherstonehaugh-Worthington III and Family Trust' : 'Wolfeschlegelsteinhausenbergerdorff Homeowners Association' }, sale_amount: 1234567.89 })) as never} orgId="org-1" canViewProfitability canViewCompanyTotals viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'catch-up-job':
     case 'catch-up-job-v2': {
       // Two names, one page since the job page v2 cutover: catch-up-job keeps the 26-0042 fixture.
@@ -1114,7 +1128,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'today-empty':
       return harnessToday('service-owner', true)
     case 'dashboard-home-empty':
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" cards={HARNESS_EMPTY_ROLE} layout={HARNESS_EMPTY_ROLE.map((c) => c.key)} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
       return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
     case 'team-page-field':
@@ -1128,8 +1142,25 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'dashboard-role-sales': {
       // The three standard presets (lib/dashboard-roles.ts) as the server hands them over; the scoreboard card loads /api/dashboard/team-stats.
       const role = params.screen === 'dashboard-role-owner' ? 'owner' : params.screen === 'dashboard-role-ops' ? 'ops' : 'sales'
-      const f = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }} /></div>
+      const base = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
+      // Financial performance, moved from Today (2026-12-23): after the charts for the owner.
+      const perf = { kind: 'performance' as const, key: 'financial-performance', label: 'Financial performance', setTargetHref: '/admin/goals', initial: buildPerfView({ period: 'month', metric: 'sold', today: '2026-12-23', span: { start: '2026-12-01', end: '2026-12-31' }, daily: new Map([['2026-12-02', 18400], ['2026-12-08', 26100], ['2026-12-15', 31900], ['2026-12-21', 36160]]), goals: new Map([['2026-12', 190000]]) }) }
+      const more = ([['revenue-month', 'Billed this month', 'money', 98250], ['projects-active', 'Jobs in progress', 'count', 4], ['appointments-week', 'Appointments', 'count', 11], ['sits-week', 'Sits this week', 'count', 0], ['inspections-set-week', 'Inspections set', 'count', 0]] as const).map(([key, label, display, value]) => ({ kind: 'tile' as const, key, label, display, value, goal: null }))
+      const f = role === 'owner' ? { ...base, cards: [...base.cards.slice(0, 6), perf, ...more, ...base.cards.slice(6)], layout: [...base.layout.slice(0, 6), 'financial-performance', ...base.layout.slice(6)] } : base
+      // The cockpit's filters come from the URL like the real page (?division=, ?dates=, ?focus=1); the numbers are the fixture's.
+      const hf = parseDashboardFilters(searchParams ?? {}, HARNESS_DIVISIONS.map((d) => d.slug))
+      // ?overview=1: the ops preset with the operations screen under it, as ops staff get it.
+      const overview = role === 'ops' && !!searchParams?.overview
+      // Notes and names under a filter, by the page's own rules (the numbers stay the fixture's).
+      const seen = (c: TodayCardData): TodayCardData => {
+        const def = dashboardCardByKey(c.key)
+        if (!def || (!hf.division && !hf.dates)) return c
+        const n = filterNoteFor(def, { division: !!hf.division, dates: !!hf.dates })
+        return { ...c, ...(hf.dates && cardFilterSupport(def).dates ? { label: periodFreeLabel(c.label) } : {}), ...(n ? { filterNote: n } : {}) } as TodayCardData
+      }
+      const shownCards: TodayCardData[] = [...f.cards, ...(overview ? [{ kind: 'widget' as const, key: 'ops-overview', label: 'Operations overview', widget: 'ops-dashboard' as const }] : [])].map(seen)
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={shownCards} ops={overview ? { profile: {} as never, canJobBoard: true } : undefined} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }}
+        filters={hf} divisions={HARNESS_DIVISIONS} spanLabel={filterSpan(hf, '2026-12-23')?.label ?? null} showFilters={role !== 'sales'} shortcuts={HARNESS_SHORTCUTS} /></div>
     }
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>

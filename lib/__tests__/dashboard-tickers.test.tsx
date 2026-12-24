@@ -86,10 +86,14 @@ describe('card dashboards', () => {
     expect(tickerTile(tile('x', null))).toMatchObject({ value: null })
     expect(tickerTile(tile('x', 2, { goal: 5, sub: 'of 30 scheduled' }))).toMatchObject({ hint: 'of 30 scheduled · Goal 5', tone: undefined })
   })
+  it('a phone name that says the period goes when the page dates replaced it', () => {
+    expect(tickerTile(tile('dollars-sold-month', 5, { label: 'Sold this month' })).shortLabel).toBe('Sold · mo')
+    expect(tickerTile(tile('dollars-sold-month', 5, { label: 'Sold' })).shortLabel).toBeUndefined()
+  })
   it('renders the row then the grid', () => {
     const html = renderToStaticMarkup(<CardDashboard firstName="Pat" canEdit={false} cards={[tile('Billed', 1200, { display: 'money' }), list('Quotes')]} />)
     expect(html.indexOf('$1,200')).toBeLessThan(html.indexOf('Quotes'))
-    expect(html).toContain('aria-label="This week"')
+    expect(html).toContain('aria-label="Your numbers"')
   })
 })
 

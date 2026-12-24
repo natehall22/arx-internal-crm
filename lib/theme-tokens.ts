@@ -47,7 +47,7 @@ function buildTokens(): Token[] {
   const add = (role: Role, family: string, shade: string, light: string, dark: string) => out.push({ role, family, shade, light, dark })
   // Text
   add('t', 'ink', 'DEFAULT', '#2c2c2a', DARK.ink)
-  add('t', 'ink', 'muted', '#55544f', DARK.muted)
+  add('t', 'ink', 'muted', '#454440', '#c3cfcd')
   add('t', 'black', 'DEFAULT', '#000000', DARK.ink)
   add('t', 'danger', 'DEFAULT', '#b42318', '#fca5a5')
   for (const f of NEUTRALS) {
@@ -181,6 +181,8 @@ export const DARK_LOOK: Readonly<Record<string, string>> = {
   '--theme-nav-bar': DARK.gold,
   '--theme-nav-active-bg': 'linear-gradient(95deg, rgba(214,171,90,0.17), rgba(214,171,90,0.024))',
   '--theme-nav-surface': 'dark',
+  '--theme-accent-ink': 'var(--theme-accent-ink-dark, #e5bb78)',
+  '--theme-accent-soft': 'var(--theme-accent-soft-dark, #31332c)',
 }
 
 export const LIGHT_ONLY_BOXES = ':is([data-light-only], .crew-skin)'
