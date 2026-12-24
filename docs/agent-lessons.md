@@ -364,3 +364,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
 - An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
 - One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · Background poll: hiding a tab cleared the timer and a quick return never set it again. Any path that clears a poll timer must set the next one (or name what will), and a timeout covers reading the body too.
