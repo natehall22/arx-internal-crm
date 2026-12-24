@@ -874,12 +874,13 @@ export default async function OpportunityView({
           )}
 
           <div className={queueEnabled ? 'min-w-0 flex-1' : ''}>
-            <div className="mb-4 sm:mb-6">
+            {/* Inside the Customer File the header above already says who and where, and there is nowhere to go back to. */}
+            {embedded ? null : <div className="mb-4 sm:mb-6">
               <BackLink
                 href={backHref}
                 label={insideSalesView ? 'Inside Sales' : queueEnabled ? 'Filtered Opportunities' : 'Opportunities'}
               />
-            </div>
+            </div>}
 
         {/* Header card — customer name as title */}
         <div className="bg-white shadow rounded-xl overflow-hidden mb-4 sm:mb-6">
@@ -888,8 +889,10 @@ export default async function OpportunityView({
           <div className="p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div className="min-w-0">
+                {embedded ? <h3 className="text-ui-lg font-semibold text-ink">Deal</h3> : <>
                 <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{customerName}</h1>
                 <p className="text-gray-700 mt-0.5 text-sm sm:text-base break-words">{opportunity.address_text || 'No address'}</p>
+                </>}
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   <span className={`px-2.5 py-0.5 text-xs font-semibold rounded-full capitalize ${
                     opportunityStatusColors[opportunity.status] || 'bg-gray-100 text-gray-800'

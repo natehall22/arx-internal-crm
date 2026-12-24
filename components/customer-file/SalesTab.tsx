@@ -9,6 +9,7 @@ import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
 import RemindButton from '@/components/reminders/RemindButton'
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
+import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
@@ -163,7 +164,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
             <p className="font-semibold text-ink">{step.title}</p>
             <p className="mt-1 text-ink-muted">{step.body}</p>
             {step.actions}
-            {step.href && <Link href={step.href} className="mt-3 inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{step.label} ▸</Link>}
+            {step.href && <Link href={step.href} className={buttonVariants({ variant: 'secondary', className: 'mt-3' })}>{step.label}</Link>}
           </CardContent>
         </Card>
       )}
@@ -171,7 +172,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       <Card>
         <CardHeader>
           <CardTitle>{`${propWord}s`}</CardTitle>
-          {builderUrl ? <Link href={builderUrl} className="inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{`Build the ${lower(propWord)}`}</Link> : null}
+          {builderUrl ? <Link href={builderUrl} className={buttonVariants({ variant: 'secondary' })}>{`Build the ${lower(propWord)}`}</Link> : null}
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (
