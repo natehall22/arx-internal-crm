@@ -1,12 +1,18 @@
 'use client'
 
+import { ChevronDown, ExternalLink } from 'lucide-react'
+import ContactActions from '@/components/customer/ContactActions'
+import { Badge, StatusPill } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { PanelFact } from '@/components/ui/side-panel'
+import { formatDate } from '@/lib/format'
 import { TradeChip } from '@/components/ui/trade-chip'
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import JobHistoryButton from '@/components/ops/JobHistoryButton'
 import BackLink from '@/components/BackLink'
 import {
   JOB_STATUS_CONFIG,
-  jobStatusConfig,
   resumeStatusForJob,
   JOB_CANCELLATION_REASONS,
   isJobCancellationReason,
@@ -25,7 +31,6 @@ import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
-import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import RemindButton from '@/components/reminders/RemindButton'
 import JobCategory from '@/components/categories/JobCategory'
 import { JobSectionHeader, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
@@ -255,17 +260,7 @@ function renderWorkflowButton(
     markCollectedTitle?: string
   }
 ) {
-  const outline =
-    'min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm text-gray-800 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
-  const primaryIndigo =
-    'min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
-  const primaryGreen =
-    'min-h-[44px] px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
-  const primaryGray =
-    'min-h-[44px] px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
-  const pc = isPrimary ? primaryIndigo : outline
-  const pcGreen = isPrimary ? primaryGreen : outline
-  const pcGray = isPrimary ? primaryGray : outline
+  const pc = buttonVariants({ variant: isPrimary ? 'primary' : 'secondary' })
   const { saving, goToCrews, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
 
   switch (id) {
@@ -302,7 +297,7 @@ function renderWorkflowButton(
           type="button"
           onClick={() => updateStatus('in_progress')}
           disabled={saving}
-          className={pcGreen}
+          className={pc}
         >
           Start Job
         </button>
@@ -314,7 +309,7 @@ function renderWorkflowButton(
           type="button"
           onClick={handleCompleteClick}
           disabled={saving}
-          className={pcGreen}
+          className={pc}
         >
           Mark Job Complete
         </button>
@@ -327,7 +322,7 @@ function renderWorkflowButton(
           onClick={handleCollectedClick}
           disabled={saving || markCollectedDisabled}
           title={markCollectedTitle}
-          className={pcGray}
+          className={pc}
         >
           Mark as Collected
         </button>
@@ -489,7 +484,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
           {/* Stage */}
           <div>
             {/* roofing-ok: insurance-gated */}
-            <label className="block text-xs font-medium text-gray-700 mb-1">Claim stage</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Claim stage</label>
             <select
               value={job.insurance_stage || ''}
               onChange={e => onUpdate({ insurance_stage: e.target.value || null })}
@@ -501,7 +496,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
               ))}
             </select>
             {job.insurance_stage && (
-              <p className="text-xs text-gray-600 mt-1">
+              <p className="text-sm text-gray-600 mt-1">
                 Forecast probability: {INSURANCE_STAGES.find(s => s.value === job.insurance_stage)?.probability ?? 0}%
               </p>
             )}
@@ -511,7 +506,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
           <div className="grid grid-cols-2 gap-3">
             <div>
               {/* roofing-ok: insurance-gated */}
-              <label className="block text-xs font-medium text-gray-700 mb-1">Claim number</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Claim number</label>
               <input
                 type="text"
                 defaultValue={job.claim_number || ''}
@@ -522,7 +517,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             </div>
             <div>
               {/* roofing-ok: insurance-gated */}
-              <label className="block text-xs font-medium text-gray-700 mb-1">Insurance company</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Insurance company</label>
               <input
                 type="text"
                 defaultValue={job.insurance_company || ''}
@@ -535,10 +530,10 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
 
           {/* Payment amounts */}
           <div>
-            <p className="text-xs font-medium text-gray-700 mb-2">Payment amounts</p>
+            <p className="text-sm font-medium text-gray-700 mb-2">Payment amounts</p>
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-xs text-gray-600 mb-1">ACV ($)</label>
+                <label className="block text-sm text-gray-600 mb-1">ACV ($)</label>
                 <input
                   type="number"
                   defaultValue={job.acv_amount ?? ''}
@@ -548,7 +543,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
                 />
               </div>
               <div>
-                <label className="block text-xs text-gray-600 mb-1">Depreciation ($)</label>
+                <label className="block text-sm text-gray-600 mb-1">Depreciation ($)</label>
                 <input
                   type="number"
                   defaultValue={job.depreciation_amount ?? ''}
@@ -558,7 +553,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
                 />
               </div>
               <div>
-                <label className="block text-xs text-gray-600 mb-1">Supplements ($)</label>
+                <label className="block text-sm text-gray-600 mb-1">Supplements ($)</label>
                 <input
                   type="number"
                   defaultValue={job.supplement_amount ?? ''}
@@ -569,7 +564,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
               </div>
             </div>
             {(job.acv_amount || job.depreciation_amount || job.supplement_amount) && (
-              <p className="text-xs text-gray-700 mt-2">
+              <p className="text-sm text-gray-700 mt-2">
                 Total expected: ${(
                   (job.acv_amount || 0) +
                   (job.depreciation_amount || 0) +
@@ -1436,7 +1431,6 @@ export default function JobDetailClient({
     }
   }
 
-  const status = jobStatusConfig(job.status)
   const taskTarget = { jobId: job.id, ...(job.customer?.id ? { customerId: job.customer.id } : {}) }
   // Every job cost comes from the one ledger (job_cost_lines) — Materials "+ Add a cost" and
   // Photos & files "+ Add a cost" write the same list. The old production_jobs.labor_cost /
@@ -1499,6 +1493,51 @@ export default function JobDetailClient({
       : null
   const financialSourceSaveDisabled =
     savingFinancialSource || (financialSourceDraft.paymentMethod === 'finance' && !financialSourceDraft.proposalId)
+
+  const mapHref = job.address_text ? `https://maps.google.com/?q=${encodeURIComponent(job.address_text)}` : null
+  const liveLotStage = lotJob && lotJob.stage != null && lotJob.stageIndex != null ? { stage: lotJob.stage, index: lotJob.stageIndex } : null
+  const lotStages = liveLotStage && !isCancelled ? { labels: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: liveLotStage.index } : null
+  // The deposit milestone (was a step on the old pipeline): only while the job is Sold, only where the company has that step.
+  const depositSteps = job.status === 'sold' && !lotJob ? pipelineFor(job, { roofing: isRoofingProfile }) : null
+  const deposit = !depositSteps?.stages.includes('Deposit') ? null : depositSteps.stages[depositSteps.index] === 'Sold' ? 'out' : (job.deposit ?? 0) > 0 ? 'in' : null
+
+  // ONE next step: the gold button does what the "Next" words say. Every other available action sits quietly beside it.
+  const workflow = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
+  const workflowIds = isCancelled ? [] : [workflow.primary, ...workflow.secondary]
+  const lead: WorkflowBtnId | { tab: JobTab; label: string } | null =
+    isCancelled || job.status === 'collected' ? null
+    : job.status === 'on_hold' ? 'resume'
+    : job.status === 'complete' ? ((unpaidForTabs ?? 0) > 0 ? { tab: 'money', label: 'Collect payment' } : 'collected')
+    : nextStep.tab === 'materials' ? (workflowIds.includes('materials') ? 'materials' : { tab: 'materials', label: 'Open materials' })
+    : tabAttention.includes('crews') ? { tab: 'crews', label: 'Open crews' }
+    : workflow.primary
+  const workflowOptions = {
+    saving,
+    goToCrews,
+    updateStatus,
+    markMaterialsOrdered: () => setMaterialsOrdered(true),
+    goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
+    handleCompleteClick,
+    handleCollectedClick,
+    markCollectedDisabled,
+    markCollectedTitle,
+  }
+  const openPayments = () => {
+    selectJobTab('money')
+    setTimeout(() => document.getElementById('payments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
+  }
+  const leadButton =
+    lead === null ? null
+    : typeof lead === 'string' ? renderWorkflowButton(job, lead, true, workflowOptions)
+    : <Button type="button" onClick={() => (lead.tab === 'money' ? openPayments() : lead.tab === 'crews' ? goToCrews() : goToMaterials())}>{lead.label}</Button>
+  const otherButtons = workflowIds.filter((id) => id !== lead).map((id) => renderWorkflowButton(job, id, false, workflowOptions))
+  const canPause = job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled
+  const overflowAllowed = canPause || cancellableStatus || canDeletePausedJob
+  const menuRow = 'w-full min-h-tap px-3 py-2.5 text-left text-ui-base hover:bg-inset disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink'
+  const toggleNotes = () => {
+    if (notesOpen) setNotesOpen(false)
+    else selectJobTab('notes')
+  }
 
   const handleAttachReceiptInvoiceShortcut = () => {
     // Cost attachments live on the Money tab.
@@ -1585,7 +1624,7 @@ export default function JobDetailClient({
                     {jobNotes.map((note) => (
                       <div key={note.id} className="border-b pb-3 last:border-b-0 last:pb-0">
                         <p className="text-sm sm:text-base text-gray-900 whitespace-pre-wrap break-words">{renderNoteWithMentions(note.note)}</p>
-                        <p className="text-xs text-gray-700 mt-1">
+                        <p className="text-sm text-gray-700 mt-1">
                           {note.user?.full_name || 'Unknown'} • {new Date(note.created_at).toLocaleString('en-US', {
                             month: 'short',
                             day: 'numeric',
@@ -1604,405 +1643,181 @@ export default function JobDetailClient({
   )
 
   return (
-    <div className="min-h-screen bg-gray-50 max-sm:[&_button]:min-h-[44px] max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base">
+    <div className="min-h-screen bg-surface-subtle max-sm:[&_button]:min-h-[44px] max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base">
       {!embedded && <Nav />}
 
-      {/* Full-bleed, outside the container, so the stripe really does run all the way across. */}
-      {/* Roofing keeps the stripe (incl. "not set"); other industries and lots show it only when a method is really known. */}
-      {(isRoofingProfile && !lotJob) || normalizeJobPaymentMethod(paymentMethod) ? <JobPaymentMethodBanner paymentMethod={paymentMethod} /> : null}
-
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+      <div className="mx-auto flex max-w-7xl flex-col gap-4 px-3 py-3 sm:px-6 sm:py-6 lg:px-8">
         {/* Catch-up on and nobody owns the job: red banner above everything, both bodies (owner picker inside). */}
         {catchUp && <JobOwnerBanner catchUp={catchUp} canSetOwner={canEditJobs} />}
         {!embedded && (
-          <div className="mb-4 sm:mb-6">
+          <div className="-mb-2">
             <BackLink href="/ops" label={orgTerms.productionBoard} />
           </div>
         )}
 
-        {/* IDENTITY BLOCK — job #, status, customer, address, badges, pipeline, primary action.
-            Above every banner: who/where and what state the job is in are needed on every visit;
-            the banners below are only needed occasionally. */}
-        <div className="mb-4 sm:mb-6 bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+        {/* THE header: who and where, how the job stands, the one next step, the facts. */}
+        <Card className="flex flex-col gap-4 p-3 sm:p-5" data-testid="job-header">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className="text-sm font-mono text-gray-900">{job.job_number}</span>
-                <span className={`px-3 py-1 text-sm font-medium rounded-full ${status.pillClass} ${status.color}`}>
-                  {status.label}
-                </span>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <span className="text-ui-sm tabular-nums text-ink">{job.job_number}</span>
+                <StatusPill domain="job" value={job.status} />
                 {job.priority !== 'normal' && (
-                  <span className={`px-2 py-1 text-xs font-medium rounded-full ${
-                    job.priority === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'
-                  }`}>
-                    {job.priority}
-                  </span>
+                  <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
                 )}
+                {deposit === 'out' ? <Badge tone="warning">Deposit not in</Badge> : deposit === 'in' ? <Badge tone="success">Deposit in</Badge> : null}
                 {canViewJobBilling && paymentSummary && (() => {
                   const saleCents = Math.round((job.sale_amount || 0) * 100)
                   if (saleCents <= 0) return null
                   const collected = paymentSummary.collected_cents
                   const full = collected >= saleCents
                   const partial = collected > 0 && !full
-                  const label = full ? 'Paid in full' : partial ? 'Partially paid' : 'Unpaid'
-                  const cls = full
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : partial
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-gray-50 text-gray-700 border-gray-200'
                   return (
-                    <span
-                      className={`px-2.5 py-1 text-xs font-medium rounded-full border ${cls}`}
+                    <Badge
+                      tone={full ? 'success' : partial ? 'warning' : 'neutral'}
                       title={
                         full
                           ? 'Recorded payments cover the contract amount'
                           : `Collected ${paymentSummary.collected_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of ${(job.sale_amount || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
                       }
                     >
-                      {label}
-                    </span>
+                      {full ? 'Paid in full' : partial ? 'Partially paid' : 'Unpaid'}
+                    </Badge>
                   )
                 })()}
+                {/* Roofing keeps the pill (incl. "not set"); other industries and lots show it only when a method is really known. */}
+                {(isRoofingProfile && !lotJob) || normalizeJobPaymentMethod(paymentMethod) ? <JobPaymentMethodBanner paymentMethod={paymentMethod} /> : null}
+                {jobTypeLabel === null
+                  ? null
+                  : String(jobTypeLabel ?? job.job_type ?? '').split(' · ').filter(Boolean).map((label) => (
+                      <TradeChip key={label} slug={tradeList.find((t) => t.label === label)?.slug ?? job.job_type} list={tradeList} data-testid="job-trade-chip" className="whitespace-nowrap">{label}</TradeChip>
+                    ))}
               </div>
-              {lotLabel ? <p className="text-base font-bold text-gray-900 break-words" data-testid="lot-label">{lotLabel}</p> : null}
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">
-                {job.customer?.name || 'Customer'}
-              </h1>
-              {job.address_text ? (
-                <a
-                  href={`https://maps.google.com/?q=${encodeURIComponent(job.address_text)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-1 text-sm sm:text-base text-brand-700 hover:text-brand-900 break-words inline-flex items-start gap-1.5 min-h-[44px] sm:min-h-0 items-center"
-                >
-                  <span className="break-words">{job.address_text}</span>
-                  <svg className="w-4 h-4 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                  </svg>
+              {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
+              <h1 className="look-h1 break-words text-ui-title text-ink">{job.customer?.name || 'Customer'}</h1>
+              {mapHref ? (
+                <a href={mapHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center gap-1.5 break-words text-ui-base text-ink underline underline-offset-2 sm:min-h-0">
+                  <span className="min-w-0 break-words">{job.address_text}</span>
+                  <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 </a>
               ) : (
-                <p className="text-gray-700 mt-1 text-sm">No address</p>
+                <p className="text-ui-base text-ink">No address</p>
               )}
-
-              {/* Phone: + Task sits up here, on the first screen. Desktop has it in the action row beside History. */}
-              {(orgFeatures.roofMeasure || orgFeatures.reminders) && (
-              <div className={orgFeatures.roofMeasure ? 'mt-3 flex flex-wrap gap-2' : 'mt-3 flex flex-wrap gap-2 lg:hidden'}>
-                {/* One of the two spots is mounted at a time, so the task list is read once. */}
-                {orgFeatures.reminders && <DesktopOnly below><RemindButton target={taskTarget} /></DesktopOnly>}
-                {orgFeatures.roofMeasure && (
-                <Link
-                  href={`/ops/jobs/${job.id}/measure`}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
-                >
+            </div>
+            <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+              {orgFeatures.reminders && <RemindButton target={taskTarget} />}
+              {orgFeatures.roofMeasure && (
+                <Link href={`/ops/jobs/${job.id}/measure`} className={buttonVariants({ variant: 'secondary' })}>
                   Exterior Measure
                 </Link>
-                )}
-              </div>
               )}
-
-              {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
-              {agreementForms.map((v) => <div key={v.quoteId} className="mt-3"><AgreementFormLine view={v} showQuote={agreementForms.length > 1} /></div>)}
-
-              {isCancelled && (
-                <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
-                  <p className="text-sm font-semibold text-rose-900">
-                    Cancelled{job.cancelled_at ? ` ${new Date(job.cancelled_at).toLocaleDateString()}` : ''}
-                  </p>
-                  <p className="text-sm text-[#2c2c2a] mt-0.5 break-words">
-                    {jobCancellationReasonLabel(job.cancellation_reason)}
-                    {job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''}
-                  </p>
-                  {canCancelJob && (
-                    <button
-                      type="button"
-                      onClick={() => void uncancelJob()}
-                      disabled={uncancelling}
-                      className="mt-2 min-h-[44px] px-3 py-2 text-sm font-medium border border-rose-300 rounded-lg text-rose-900 bg-white hover:bg-rose-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                    >
-                      {uncancelling ? 'Undoing…' : 'Undo cancellation'}
-                    </button>
-                  )}
-                </div>
+              <JobHistoryButton jobId={job.id} />
+              {overflowAllowed && (
+                <details className="relative">
+                  <summary className={`${buttonVariants({ variant: 'secondary' })} cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden`}>
+                    More
+                    <ChevronDown aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+                  </summary>
+                  <div className="absolute left-0 top-full z-20 mt-1 w-56 rounded-box border border-surface-line bg-surface py-1 shadow-lg lg:left-auto lg:right-0">
+                    {canPause && (
+                      <button type="button" onClick={() => updateStatus('on_hold')} disabled={saving} className={`${menuRow} text-ink`}>
+                        Pause Job
+                      </button>
+                    )}
+                    {cancellableStatus && (
+                      <button type="button" onClick={() => setCancelDialogOpen(true)} disabled={saving || !canCancelJob} className={`${menuRow} text-danger`}>
+                        Cancel Job
+                        {!canCancelJob && <span className="block text-ui-sm text-ink">{CANCEL_JOB_NOT_ALLOWED}</span>}
+                      </button>
+                    )}
+                    {canDeletePausedJob && (
+                      <button type="button" onClick={() => void deleteJob()} disabled={deleting} className={`${menuRow} text-danger`}>
+                        {deleting ? 'Deleting…' : 'Delete Job'}
+                      </button>
+                    )}
+                  </div>
+                </details>
               )}
-
-              {/** Pipeline — milestones; vertical on small screens, horizontal on lg+. Meaningless on a cancelled job. */}
-              {(() => {
-                if (isCancelled) return null
-                // A lot job: Not started → Scheduled → In progress → Done → Invoiced → Paid, THIS job's own stage (lib/lot-stage.ts; the lot-wide line goes under it; the development agreement covers the quote and signature; no deposit).
-                const pipe: { stages: readonly string[]; index: number; nowLabel?: string } | null = lotJob && lotJob.stage == null ? null : lotJob && lotJob.stageIndex != null && lotJob.stage ? { stages: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: lotJob.stageIndex, nowLabel: LOT_STAGE_LABELS[lotJob.stage] } : pipelineFor(job, { roofing: isRoofingProfile })
-                if (!pipe) return null // the stage could not be read: the lot card still shows
-                const stages: readonly string[] = pipe.stages
-                const pipelineCurrentIdx = pipe.index
-                const currentLabel = pipe.nowLabel ?? stages[pipelineCurrentIdx] ?? '—'
-                return (
-                  <>
-                    <div className="mt-3 pt-3 border-t border-gray-100 lg:hidden">
-                      <div className="flex items-baseline justify-between gap-2 mb-3">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
-                          Job progress
-                        </span>
-                        <span className="text-sm font-semibold text-brand-800 tabular-nums shrink-0">
-                          Now: {currentLabel}
-                        </span>
-                      </div>
-                      <ol className="space-y-0" aria-label="Job pipeline steps">
-                        {stages.map((label, i) => {
-                          const isDone = i < pipelineCurrentIdx
-                          const isCurrent = i === pipelineCurrentIdx
-                          const isLast = i === stages.length - 1
-                          return (
-                            <li key={label} className="flex gap-3">
-                              <div className="flex flex-col items-center w-7 flex-shrink-0 pt-0.5">
-                                <span
-                                  className={`rounded-full w-3 h-3 border-2 shrink-0 ${
-                                    isDone
-                                      ? 'bg-emerald-500 border-emerald-500'
-                                      : isCurrent
-                                        ? 'bg-brand-700 border-brand-700 shadow-[0_0_0_3px_rgba(79,70,229,0.25)]'
-                                        : 'bg-white border-gray-300'
-                                  }`}
-                                  aria-hidden
-                                />
-                                {!isLast && (
-                                  <span
-                                    className={`w-0.5 flex-1 min-h-[14px] my-0.5 rounded-full ${
-                                      pipelineCurrentIdx > i ? 'bg-emerald-400' : 'bg-gray-200'
-                                    }`}
-                                    aria-hidden
-                                  />
-                                )}
-                              </div>
-                              <div className={`pb-2.5 min-w-0 ${isLast ? 'pb-0' : ''}`}>
-                                <span
-                                  className={`text-sm leading-snug ${
-                                    isCurrent
-                                      ? 'font-semibold text-gray-900'
-                                      : isDone
-                                        ? 'text-gray-800'
-                                        : 'text-gray-600'
-                                  }`}
-                                >
-                                  {label}
-                                </span>
-                              </div>
-                            </li>
-                          )
-                        })}
-                      </ol>
-                    </div>
-
-                    <div className="mt-3 pt-3 border-t border-gray-100 overflow-x-auto pb-0.5 hidden lg:block">
-                      <div className="flex items-center min-w-[520px]">
-                        {stages.map((label, i) => (
-                          <div key={label} className="flex items-center flex-1 min-w-0">
-                            {i > 0 && (
-                              <div
-                                className={`h-1 flex-1 rounded-full mx-1 min-w-[8px] ${
-                                  pipelineCurrentIdx >= i ? 'bg-emerald-400' : 'bg-gray-200'
-                                }`}
-                              />
-                            )}
-                            <div className="flex flex-col items-center shrink-0 flex-1 min-w-[4.5rem]">
-                              <span
-                                className={`text-[10px] uppercase tracking-wide text-center leading-tight px-0.5 ${
-                                  i === pipelineCurrentIdx
-                                    ? 'text-brand-900 font-semibold'
-                                    : i < pipelineCurrentIdx
-                                      ? 'text-gray-600'
-                                      : 'text-gray-600'
-                                }`}
-                              >
-                                {label}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    {lotJob?.lotLine ? <p className="mt-2 text-sm font-semibold text-gray-900" data-testid="lot-stage-line">{lotJob.lotLine}</p> : null}
-                  </>
-                )
-              })()}
             </div>
-            {jobTypeLabel === null ? null : (
-              <div className="flex flex-wrap gap-1.5 self-start">
-                {String(jobTypeLabel ?? job.job_type ?? '').split(' · ').filter(Boolean).map((label) => (
-                  <TradeChip key={label} slug={tradeList.find((t) => t.label === label)?.slug ?? job.job_type} list={tradeList} data-testid="job-trade-chip" className="whitespace-nowrap">{label}</TradeChip>
-                ))}
-              </div>
-            )}
           </div>
 
-          {/* Desktop: one primary CTA + outlined secondaries + More (pause/delete) */}
-          <div className="hidden lg:flex flex-wrap items-center gap-2 pt-4 border-t">
-            {(() => {
-              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
-              const wfOpts = {
-                saving,
-                goToCrews,
-                updateStatus,
-                markMaterialsOrdered: () => setMaterialsOrdered(true),
-                goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
-                handleCompleteClick,
-                handleCollectedClick,
-                markCollectedDisabled,
-                markCollectedTitle,
-              }
-              const overflowAllowed =
-                (job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled) ||
-                cancellableStatus ||
-                canDeletePausedJob
-              return (
-                <>
-                  {!isCancelled && renderWorkflowButton(job, primaryId, true, wfOpts)}
-                  {!isCancelled && secondaryIds.map((id) => renderWorkflowButton(job, id, false, wfOpts))}
-                  <div className="flex-1 min-w-[8px]" aria-hidden />
-                  {orgFeatures.reminders && <DesktopOnly><RemindButton target={taskTarget} /></DesktopOnly>}
-                  <JobHistoryButton jobId={job.id} />
-                  {overflowAllowed && (
-                    <details className="relative">
-                      <summary className="list-none cursor-pointer min-h-[44px] px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1 select-none [&::-webkit-details-marker]:hidden">
-                        More
-                        <span className="text-gray-600">▾</span>
-                      </summary>
-                      <div className="absolute right-0 top-full mt-1 w-52 rounded-lg border border-gray-200 bg-white shadow-lg z-20 py-1">
-                        {job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled && (
-                          <button
-                            type="button"
-                            onClick={() => updateStatus('on_hold')}
-                            disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 hover:bg-orange-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
-                          >
-                            Pause Job
-                          </button>
-                        )}
-                        {cancellableStatus && (
-                          <button
-                            type="button"
-                            onClick={() => setCancelDialogOpen(true)}
-                            disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
-                          >
-                            Cancel Job
-                            {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
-                          </button>
-                        )}
-                        {canDeletePausedJob && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void deleteJob()
-                            }}
-                            disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
-                          >
-                            {deleting ? 'Deleting…' : 'Delete Job'}
-                          </button>
-                        )}
-                      </div>
-                    </details>
-                  )}
-                </>
-              )
-            })()}
-          </div>
-        </div>
+          <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
 
-        {/* Mobile Quick Actions — same workflow priority as desktop; kept above every banner too. */}
-        <div className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4">
-          <div className="flex flex-col gap-2">
-            {(() => {
-              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
-              const wfOpts = {
-                saving,
-                goToCrews,
-                updateStatus,
-                markMaterialsOrdered: () => setMaterialsOrdered(true),
-                goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
-                handleCompleteClick,
-                handleCollectedClick,
-                markCollectedDisabled,
-                markCollectedTitle,
-              }
-              const overflowAllowed =
-                (job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled) ||
-                cancellableStatus ||
-                canDeletePausedJob
-              return (
-                <>
-                  {!isCancelled && (
-                    <div className="w-full [&>button]:w-full">{renderWorkflowButton(job, primaryId, true, wfOpts)}</div>
-                  )}
-                  {!isCancelled && secondaryIds.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2 [&>button]:w-full">{secondaryIds.map((id) => renderWorkflowButton(job, id, false, wfOpts))}</div>
-                  )}
-                  <JobHistoryButton jobId={job.id} className="min-h-[44px] w-full" />
-                  {overflowAllowed && (
-                    <details className="relative">
-                      <summary className="list-none cursor-pointer min-h-[44px] w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 text-center select-none [&::-webkit-details-marker]:hidden">
-                        More actions ▾
-                      </summary>
-                      <div className="mt-1 rounded-lg border border-gray-200 bg-gray-50 py-1">
-                        {job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled && (
-                          <button
-                            type="button"
-                            onClick={() => updateStatus('on_hold')}
-                            disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
-                          >
-                            Pause Job
-                          </button>
-                        )}
-                        {cancellableStatus && (
-                          <button
-                            type="button"
-                            onClick={() => setCancelDialogOpen(true)}
-                            disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
-                          >
-                            Cancel Job
-                            {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
-                          </button>
-                        )}
-                        {canDeletePausedJob && (
-                          <button
-                            type="button"
-                            onClick={() => void deleteJob()}
-                            disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
-                          >
-                            {deleting ? 'Deleting…' : 'Delete Job'}
-                          </button>
-                        )}
-                      </div>
-                    </details>
-                  )}
-                </>
-              )
-            })()}
-          </div>
+          {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
+          {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
 
-          {/* Mobile Assignment & Materials Summary */}
-          <div className="mt-3 pt-3 border-t grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <span className="text-gray-700 text-xs block">Crews</span>
-              <span className="font-medium text-gray-900 truncate block">
-                {jobTrades.length === 0
-                  ? job.assigned_sub?.company_name || 'Not assigned'
-                  : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
-              </span>
+          {isCancelled && (
+            <div className="rounded-box border border-rose-300 bg-surface px-4 py-3">
+              <p className="text-ui-base font-semibold text-danger">
+                Cancelled{job.cancelled_at ? ` ${new Date(job.cancelled_at).toLocaleDateString()}` : ''}
+              </p>
+              <p className="mt-0.5 break-words text-ui-base text-ink">
+                {jobCancellationReasonLabel(job.cancellation_reason)}
+                {job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''}
+              </p>
+              {canCancelJob && (
+                <Button type="button" variant="secondary" className="mt-2" onClick={() => void uncancelJob()} disabled={uncancelling}>
+                  {uncancelling ? 'Undoing…' : 'Undo cancellation'}
+                </Button>
+              )}
             </div>
-            {materialsStep && (
-            <div>
-              <span className="text-gray-700 text-xs block">Materials</span>
-              <span className={`font-medium ${materialsState.color}`}>
+          )}
+
+          <div className="border-t border-surface-line pt-4">
+            <JobProgressNext
+              status={job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
+              materialsStep={materialsStep}
+              stages={lotStages}
+              next={nextStep}
+              action={
+                <>
+                  {/* Under md the bottom bar holds the gold button, so it is not on the screen twice. */}
+                  {leadButton ? <span className={embedded ? 'contents' : 'contents max-md:hidden'}>{leadButton}</span> : null}
+                  {otherButtons}
+                </>
+              }
+              onNotes={embedded ? undefined : toggleNotes}
+            />
+            {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
+              <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>
+            ) : null}
+            {lotJob?.lotLine && !isCancelled ? <p className="mt-2 text-ui-base font-semibold text-ink" data-testid="lot-stage-line">{lotJob.lotLine}</p> : null}
+          </div>
+
+          <JobReadyToPayBanner
+            status={job.status}
+            paymentSummary={paymentSummary}
+            saleAmount={job.sale_amount}
+            canViewBilling={canViewJobBilling}
+            onMarkJobComplete={handleCompleteClick}
+          />
+
+          {/* Facts. Each opens the section that holds it. A read that has not come back shows a dash. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
+            <PanelFact label="Crews" onSelect={goToCrews}>
+              {jobTrades.length === 0
+                ? job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')
+                : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
+            </PanelFact>
+            <PanelFact label="Scheduled" empty={!job.scheduled_date} onSelect={goToCrews}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>
+            {materialsStep ? (
+              <PanelFact label="Materials" onSelect={goToMaterials}>
                 {materialsState.label}
                 {materialsState.detail ? ` (${materialsState.detail})` : ''}
-              </span>
-            </div>
-            )}
+              </PanelFact>
+            ) : null}
+            {canViewJobBilling ? (
+              <PanelFact label="Balance owed" onSelect={openPayments}>
+                <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
+              </PanelFact>
+            ) : null}
+            {job.permit_required ? (
+              <PanelFact label="Permit" onSelect={goToCrews}>
+                {job.permit_status === 'approved' ? 'Approved' : job.permit_status === 'denied' ? 'Denied' : 'Waiting on approval'}
+              </PanelFact>
+            ) : null}
           </div>
-        </div>
+        </Card>
 
         {cancelDialogOpen && (
           <div
@@ -2090,36 +1905,22 @@ export default function JobDetailClient({
           </div>
         )}
 
-        {/* The catch-up box sits at the top, above the customer row. */}
+        {/* The catch-up box sits at the top, right under the header. */}
         {catchUp && <JobCatchUpBox catchUp={catchUp} canSetOwner={canEditJobs} />}
-
-        {/* The company's own job fields (absent for a company without any). */}
-        {detailsSlot ? <div className="mb-4 sm:mb-6">{detailsSlot}</div> : null}
-
-        {/* The job's category (defaults to its customer's). */}
-        <JobCategory jobId={job.id} />
-
-        <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} />
-
 
         {job.payroll_settled_externally_at ? (
           <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} canManagePayments={isSuperAdmin} onPaymentsChanged={() => setCommissionVersion((v) => v + 1)} />
         ) : null}
-        <JobReadyToPayBanner
-          status={job.status}
-          paymentSummary={paymentSummary}
-          saleAmount={job.sale_amount}
-          canViewBilling={canViewJobBilling}
-          onMarkCollected={handleCollectedClick}
-          onMarkJobComplete={handleCompleteClick}
-        />
 
-
-        <JobProgressNext status={job.status} materialsStep={materialsStep} next={nextStep} onNext={selectJobTab} onNotes={embedded ? undefined : () => { if (notesOpen) setNotesOpen(false); else selectJobTab('notes') }} />
-
-        {/* The tab body, with the Notes panel on the right on desktop. Blocks are ordered with `order` inside the flex column. */}
-        <div className="lg:flex lg:items-start lg:gap-6">
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
+        {/* From lg: the job's sections on the left; its category, fields, documents and notes on the right. */}
+        <div className={embedded ? 'flex flex-col gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:gap-x-6 lg:gap-y-0'}>
+          <div className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-start-2 lg:row-start-1 lg:pb-4">
+            {/* The company's own job fields (absent for a company without any). */}
+            {detailsSlot}
+            {/* The job's category (defaults to its customer's). */}
+            <JobCategory jobId={job.id} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
                     {(['crews', 'materials', 'money', 'files'] as const).filter((t) => jobTabs.includes(t)).map((t) => (
             <JobSectionHeader key={t} tab={t} open={isOpen(t)} summary={sectionSummary(t)} needsAttention={tabAttention.includes(t)} onToggle={toggleJobTab} />
           ))}
@@ -2130,7 +1931,7 @@ export default function JobDetailClient({
             <div data-job-tab="crews" style={ord(4, 'crews')} className={`${isOpen('crews') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
               <div className="min-w-0 flex-1 basis-48">
                 <p className="text-sm font-semibold text-[#2c2c2a]">Finish up</p>
-                <p className="text-xs text-[#2c2c2a]">Certificate of completion: make the PDF, email it to the customer.</p>
+                <p className="text-sm text-[#2c2c2a]">Certificate of completion: make the PDF, email it to the customer.</p>
               </div>
               <button
                 type="button"
@@ -2175,14 +1976,14 @@ export default function JobDetailClient({
             <div data-job-tab="materials" id="materials-section" className={onTab('materials')} style={ord(1, 'materials')}>
               {!materialsStep && orgFeatures.materialOrdering && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-not-needed">
-                  <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
+                  <p className="text-sm font-medium text-[#2c2c2a]">Materials</p>
                   <p className="text-base font-semibold text-[#2c2c2a]">Nothing sold on this job needs ordering</p>
                   <p className="mt-1 text-sm text-[#2c2c2a]">If you do order something for it, add a purchase order below and the job picks up its materials step.</p>
                 </div>
               )}
               {materialsStep && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
-                  <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
+                  <p className="text-sm font-medium text-[#2c2c2a]">Materials</p>
                   <p className={`text-xl font-bold ${materialsState.color}`}>
                     {materialsState.label}
                     {materialsState.detail ? ` (${materialsState.detail})` : ''}
@@ -2266,7 +2067,7 @@ export default function JobDetailClient({
             {canViewFinancialTab && (
               <div data-job-tab="money" className={`${isOpen('money') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`} style={ord(1, 'money')} data-testid="money-head">
                 <div className="min-w-0 flex-1 basis-40">
-                  <p className="text-xs font-medium uppercase tracking-wide text-[#2c2c2a]">Balance owed</p>
+                  <p className="text-sm font-medium text-[#2c2c2a]">Balance owed</p>
                   <p className="text-2xl font-bold tabular-nums text-[#2c2c2a]">
                     {canViewJobBilling && paymentSummary ? formatCents(unpaidContractCents) : '—'}
                   </p>
@@ -2285,7 +2086,7 @@ export default function JobDetailClient({
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Financials</h2>
-                    <p className="text-xs text-gray-700">
+                    <p className="text-sm text-gray-700">
                       Total contract minus the commission payroll pays on it, every job cost (Materials tab and Photos &amp; files are one list), and any lender dealer fee — admin &amp; owner only.
                     </p>
                   </div>
@@ -2313,7 +2114,7 @@ export default function JobDetailClient({
                   <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
-                        <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-gray-700">
+                        <span className="mb-1 block text-sm font-medium text-gray-700">
                           Payment method
                         </span>
                         <select
@@ -2332,7 +2133,7 @@ export default function JobDetailClient({
                         </select>
                       </label>
                       <label className="block">
-                        <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-gray-700">
+                        <span className="mb-1 block text-sm font-medium text-gray-700">
                           Proposal source
                         </span>
                         <select
@@ -2352,7 +2153,7 @@ export default function JobDetailClient({
                         </select>
                       </label>
                     </div>
-                    <div className="mt-3 space-y-1 text-xs text-gray-600">
+                    <div className="mt-3 space-y-1 text-sm text-gray-600">
                       {financialSourceDraft.paymentMethod === 'finance' ? (
                         <>
                           <p>
@@ -2461,7 +2262,7 @@ export default function JobDetailClient({
                     </div>
                   )}
                   {costSummary?.hasUnreviewed && (
-                    <p className="text-xs" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
+                    <p className="text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                       Includes a job cost an admin hasn&apos;t reviewed yet.
                     </p>
                   )}
@@ -2715,7 +2516,7 @@ export default function JobDetailClient({
 
           </div>
           </div>
-          <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-[340px] lg:shrink-0 ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
+          <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-2 lg:block lg:self-start ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
               {embedded ? notesSlot : (
                 <div className="space-y-3">
                   <JobQuickLinks job={{ ...job, roof_work: roofWork }} orgProfile={serverOrgProfile} />
@@ -2727,12 +2528,10 @@ export default function JobDetailClient({
         {!embedded && <div className="h-28 md:hidden" aria-hidden="true" />}
         {!embedded && (
           <JobPhoneBar
-            next={nextStep}
-            onNext={selectJobTab}
-            onNotes={() => {
-              if (notesOpen) setNotesOpen(false)
-              else selectJobTab('notes')
-            }}
+            contact={job.customer?.phone ? <ContactActions dealId={job.opportunity_id ?? null} phone={job.customer.phone} email={null} surface="job" showLog={false} /> : null}
+            mapHref={mapHref}
+            action={leadButton}
+            onNotes={toggleNotes}
           />
         )}
       </div>
