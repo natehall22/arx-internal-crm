@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronUp } from 'lucide-react'
 
-import { BottomBar } from '@/components/ui/bottom-bar'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { Card } from '@/components/ui/card'
 import { MarginDial, type DialTone } from '@/components/ui/goal-ring'
 import { useCountTo } from '@/components/ui/count-to'
@@ -78,6 +78,9 @@ export default function QuoteMarginPanel({
   footer?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  /** Phone only: the customer can see the screen, so cost, profit and margin start folded every time the builder opens. */
+  const [staff, setStaff] = useState(false)
+  const phoneHidden = staff ? '' : 'max-sm:hidden'
   const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
   useEffect(() => setOverheadRaw((overheadCents / 100).toFixed(2)), [overheadCents])
   const typed = Number(overheadRaw)
@@ -137,10 +140,10 @@ export default function QuoteMarginPanel({
   return (
     <>
     <div aria-hidden="true" style={{ height: barHeight }} data-testid="margin-bar-spacer" />
-    <BottomBar nav inlineAt="never" className={cn('flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]', themed && LOOK_CLASS.bottomBar)}>
+    <BottomBar nav inlineAt="never" className={cn('flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]', ON_TAB_BAR, themed && LOOK_CLASS.bottomBar)}>
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
         {open && (
-          <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
+          <Card className={cn('mb-2 max-h-[55dvh] overflow-y-auto p-3', phoneHidden)} data-testid="quote-margin-detail">
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {warningText ? <p className="mt-1 text-sm font-semibold text-[#8A1C12]" data-testid="margin-warnings-full">{warningText}</p> : null}
@@ -197,10 +200,14 @@ export default function QuoteMarginPanel({
           </Card>
         )}
         <div ref={barRef}>
+        <button type="button" aria-expanded={staff} onClick={() => setStaff((v) => !v)} className="flex min-h-[44px] w-full items-center justify-end gap-1 text-sm font-semibold sm:hidden" data-testid="margin-staff-toggle">
+          Staff only
+          <ChevronUp aria-hidden="true" className={cn('h-4 w-4 transition-transform', staff && 'rotate-180')} />
+        </button>
         {/* One row from sm up: figures | divider | dials (Margin first, then sections; scrolls inside) | chevron. Phones: the figures
             take the first row, the dial strip and the chevron the second. The strip is outside both toggles, so a swipe never opens
             or closes Details. */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
+        <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap', phoneHidden)} data-testid="margin-staff-figures">
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
@@ -258,7 +265,7 @@ export default function QuoteMarginPanel({
           </button>
         </div>
         {warningText ? (
-          <p className="mb-1 truncate text-sm font-semibold text-[#8A1C12]" title={warningText} data-testid="margin-warnings">{warningText}</p>
+          <p className={cn('mb-1 truncate text-sm font-semibold text-[#8A1C12]', phoneHidden)} title={warningText} data-testid="margin-warnings">{warningText}</p>
         ) : null}
         {footer ? <div className="border-t border-surface-line pt-2">{footer}</div> : null}
         </div>

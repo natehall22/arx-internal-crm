@@ -9,7 +9,7 @@ import { byPackagePrice, packageQuoteLine, withOnlyPackage, startDefaultFor, sta
 import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
 import { monthYearLabel } from '@/lib/service-packages'
 import Nav from '@/components/Nav'
-import { BottomBar } from '@/components/ui/bottom-bar'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { ridgeHipCapOrderSummary } from '@/lib/hip-ridge-cap-squares'
 import { BUNDLES_PER_SQUARE, CAP_LF_PER_BUNDLE } from '@/lib/roof-shingle-constants'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -27,6 +27,7 @@ import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
+import { hasRealPrice } from '@/lib/proposals/builder-total'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
 import { DEFAULT_NEW_QUOTE_WASTE_PERCENT, bannerSquaresDisplay, builderBaseSquares, savedProposalWaste, toHalfPercent, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
 import {
@@ -1407,6 +1408,11 @@ function ProposalBuilder() {
     return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', onLink, true) }
   }, [scratchUnsaved])
 
+  // The bar's Total: hidden until there is a real price, and never hidden again after that.
+  const priceReady = hasRealPrice({ lines: lineItems, simple, editing: !!editingProposalId, step })
+  const [priced, setPriced] = useState(false)
+  useEffect(() => { if (priceReady) setPriced(true) }, [priceReady])
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50">
@@ -1553,14 +1559,12 @@ function ProposalBuilder() {
       {stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}
-      <div className="flex items-center justify-end gap-2">
-        {/* No total until there is a line; the margin bar above already shows it. */}
-        {lineItems.length > 0 && !marginBarOn ? (
-          <div className={`mr-auto min-w-0 ${step === 6 ? 'max-sm:hidden' : ''}`} data-testid="builder-total">
+      {/* The review step has three buttons: on a phone the total takes its own row. */}
+      <div className={`flex items-center justify-end gap-2 ${step === 6 ? 'max-sm:flex-wrap' : ''}`}>
+        {priced || priceReady ? (
+          <div className={`mr-auto min-w-0 ${step === 6 ? 'max-sm:flex max-sm:basis-full max-sm:items-baseline max-sm:justify-between' : ''}`} data-testid="builder-total">
             <p className="text-sm text-ink">Total</p>
-            <p className="whitespace-nowrap text-lg font-bold tabular-nums text-ink sm:text-xl">
-              ${(primaryDisplayTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </p>
+            <p className="whitespace-nowrap text-lg font-bold tabular-nums text-ink sm:text-xl">{formatMoney(primaryDisplayTotal || 0)}</p>
           </div>
         ) : null}
         {stepButtons.buttons}
@@ -3464,7 +3468,7 @@ function ProposalBuilder() {
       {!marginBarOn && (
         <>
           <div aria-hidden="true" className="h-32" />
-          <BottomBar nav inlineAt="never">{stepBar}</BottomBar>
+          <BottomBar nav inlineAt="never" className={ON_TAB_BAR}>{stepBar}</BottomBar>
         </>
       )}
       {quoteMargin && step !== 6 && (

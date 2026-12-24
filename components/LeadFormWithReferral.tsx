@@ -1,6 +1,6 @@
 'use client'
 
-import { BottomBar } from '@/components/ui/bottom-bar'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect, useRef } from 'react'
 
@@ -700,7 +700,7 @@ export default function LeadFormWithReferral({
 
       {/* Submit: pinned above the tabs on a phone, in the page from sm up. */}
       <div aria-hidden="true" className="h-16 sm:hidden" />
-      <BottomBar nav>
+      <BottomBar nav className={ON_TAB_BAR}>
         <button
           type="submit"
           disabled={saving || !!savedLeadId}
