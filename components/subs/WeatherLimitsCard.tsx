@@ -10,8 +10,8 @@ const CHECK = 'h-5 w-5 shrink-0 accent-[var(--theme-accent-ink,#6a6119)]'
 const FIELD = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink'
 const hourWords = (h: number) => (h === 0 || h === 24 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`)
 
-type Draft = Record<'pct' | 'mph' | 'warnF' | 'strongF', string>
-const draftOf = (l: WeatherLimits): Draft => ({ pct: String(l.rain.pct), mph: String(l.wind.mph), warnF: String(l.cold.warnF), strongF: String(l.cold.strongF) })
+type Draft = Record<'pct' | 'mph' | 'strongF', string>
+const draftOf = (l: WeatherLimits): Draft => ({ pct: String(l.rain.pct), mph: String(l.wind.mph), strongF: String(l.cold.strongF) })
 /** An emptied box is refused by the server, never saved as 0. */
 const whole = (v: string) => (v.trim() === '' ? null : Number(v))
 
@@ -55,7 +55,7 @@ export default function WeatherLimitsCard() {
       const body = {
         rain: { ...limits.rain, pct: whole(draft.pct) },
         wind: { ...limits.wind, mph: whole(draft.mph) },
-        cold: { ...limits.cold, warnF: whole(draft.warnF), strongF: whole(draft.strongF) },
+        cold: { ...limits.cold, strongF: whole(draft.strongF) },
         hours: limits.hours,
       }
       const res = await fetch('/api/admin/weather-limits', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -125,13 +125,7 @@ export default function WeatherLimitsCard() {
           {number('mph', 'at least', 'mph')}
         </>
       ))}
-      {rule('cold', 'Cold', (
-        <>
-          {number('strongF', 'Warn when the high is under', '°F')}
-          {number('warnF', 'Say “Cool” when it is under', '°F')}
-          <p className="basis-full text-ui-sm text-ink">“Cool” is a note, not a warning.</p>
-        </>
-      ))}
+      {rule('cold', 'Cold', number('strongF', 'Warn when the high is under', '°F'))}
       <div className="mt-4 border-t border-surface-line pt-3">
         <p className="text-ui-base font-semibold text-ink">Working hours</p>
         <p className="text-ui-sm text-ink">Rain and wind outside these hours don’t warn.</p>

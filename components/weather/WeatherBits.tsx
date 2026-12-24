@@ -11,10 +11,10 @@ const ICONS: Record<SkyIcon, [LucideIcon, string]> = {
   snow: [CloudSnow, 'Snow or ice'], fog: [CloudFog, 'Fog'],
 }
 
-export function Sky({ icon, className }: { icon: SkyIcon | null | undefined; className?: string }) {
+export function Sky({ icon, className, strokeWidth = 1.75 }: { icon: SkyIcon | null | undefined; className?: string; strokeWidth?: number }) {
   if (!icon) return null
   const [Icon, label] = ICONS[icon]
-  return <Icon role="img" aria-label={label} className={cn('h-5 w-5 shrink-0 text-ink', className)} strokeWidth={1.75} />
+  return <Icon role="img" aria-label={label} className={cn('h-5 w-5 shrink-0 text-ink', className)} strokeWidth={strokeWidth} />
 }
 
 /** "54° / 38°"; a missing side is left blank. */
@@ -28,38 +28,43 @@ export function temps(f: Pick<DayForecast, 'high' | 'low'> | null | undefined): 
  * and the words or the spoken name always say what is wrong. */
 export const WARN_TONE = (strong: boolean) => statusClass(strong ? 'attention' : 'waiting').pill.replace(' cc-warn', '')
 
-/** The one line on top of the card: only when something is wrong, the whole line a tap (a plain link, so the ring also works). */
+/** The one line on top of the card: only when something is wrong, the whole line a tap (a plain link, so the ring also works).
+ * The tap is 44px; the tinted box drawn inside it is 36px, so the card stays short. */
 export function WarningLine({ top }: { top: ReturnType<typeof topWarning> }) {
   if (!top) return null
   const { warning, more, outlook } = top
   return (
-    <a href={dayHref(outlook)} data-testid="weather-warning" className={cn('flex min-h-tap items-center gap-1.5 rounded-[8px] border px-2 text-ui-sm font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', WARN_TONE(warning.strong))}>
-      <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words">
-        {warning.line}
-        {more > 0 ? <> <span className="whitespace-nowrap">+{more} more</span></> : null}
+    <a href={dayHref(outlook)} data-testid="weather-warning" className="group -my-1 flex min-h-tap items-center focus-visible:outline-none">
+      <span className={cn('flex min-h-[36px] w-full items-center gap-1 rounded-[8px] border px-1.5 text-ui-sm font-semibold leading-tight group-focus-visible:ring-2 group-focus-visible:ring-accent', WARN_TONE(warning.strong))}>
+        <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 flex-1 break-words">{warning.line}</span>
+        {more > 0 ? <span className="whitespace-nowrap">+{more}<span className="sr-only"> more</span></span> : null}
+        <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" />
       </span>
-      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" />
     </a>
   )
 }
 
-/** One day header's weather on the Week schedule: sky, high / low and one pill for the worst problem, which rings the day's jobs. */
+/** One day header's weather on the Week schedule: sky, high / low and one pill for the worst problem. With a problem the whole of it
+ * is one tap that rings the day's jobs, so the pill sits right under the temperatures. */
 export function DayWeather({ outlook, className }: { outlook: DayOutlook | undefined; className?: string }) {
   if (!outlook?.forecast) return null
   const { forecast } = outlook
   const worst = outlook.warnings[0]
-  return (
-    // Under 400px it always takes its own line under the date.
-    <span data-testid="day-weather" className={cn('flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')}>
+  // Under 400px it always takes its own line under the date.
+  const box = cn('flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')
+  const facts = (
+    <>
       <Sky icon={forecast.icon} className="h-4 w-4" />
       <span className="whitespace-nowrap tabular-nums">{temps(forecast)}</span>
-      {worst ? (
-        <a href={dayHref(outlook)} aria-label={`${worst.short}, show the jobs`} className="inline-flex min-h-tap min-w-tap max-w-full items-center justify-center rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-          <span className={cn('rounded-[8px] border px-1 text-center', WARN_TONE(worst.strong))}>{worst.pill}</span>
-        </a>
-      ) : null}
-    </span>
+    </>
+  )
+  if (!worst) return <span data-testid="day-weather" className={box}>{facts}</span>
+  return (
+    <a data-testid="day-weather" href={dayHref(outlook)} aria-label={`${[temps(forecast), worst.short].filter(Boolean).join(', ')}, show the jobs`} className={cn(box, 'min-h-tap content-center rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-lg:-my-3')}>
+      {facts}
+      <span className={cn('rounded-[8px] border px-1 text-center', WARN_TONE(worst.strong))}>{worst.pill}</span>
+    </a>
   )
 }
 

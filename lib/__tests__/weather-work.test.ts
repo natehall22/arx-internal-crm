@@ -24,7 +24,7 @@ describe('limits', () => {
   it('roofing starting numbers; indoor and "other" trades are not picked', () => {
     expect(roofLimits.rain).toEqual({ on: true, pct: 50, trades: ['roofing', 'gutters', 'siding', 'windows'] })
     expect(roofLimits.wind).toMatchObject({ mph: 25, measure: 'gust' })
-    expect(roofLimits.cold).toMatchObject({ on: true, warnF: 50, strongF: 40, trades: ['roofing'] })
+    expect(roofLimits.cold).toMatchObject({ on: true, strongF: 40, trades: ['roofing'] })
   })
 
   // Every trade label of every profile, by hand: true = warns by default. When unsure it is false.
@@ -71,10 +71,13 @@ describe('limits', () => {
       { ...good, rain: { ...good.rain, pct: null } },
       { ...good, rain: { ...good.rain, pct: 101 } },
       { ...good, wind: { ...good.wind, trades: ['ghost'] } },
-      { ...good, cold: { ...good.cold, warnF: 40, strongF: 50 } },
+      { ...good, cold: { ...good.cold, strongF: 101 } },
       { ...good, hours: { start: 9, end: 9 } },
       null,
     ]) expect(parseLimits(bad, ROOFING).ok).toBe(false)
+    // A value saved for the retired "Cool" note is ignored, whatever it was, and not saved again.
+    const old = parseLimits({ ...good, cold: { ...good.cold, warnF: 30 } }, ROOFING)
+    expect(old.ok && old.limits.cold).toEqual(good.cold)
   })
 })
 
@@ -142,16 +145,11 @@ describe('work against the forecast', () => {
     expect(run(wet, [trade('a', day, { status: 'completed' })]).warnings).toEqual([])
   })
 
-  it('cold reads the day’s one high: a warning under 40, a quiet note under 50, nothing without a high', () => {
+  it('cold reads the day’s one high: a warning under 40, nothing from 40 up or without a high', () => {
     const at = (high: number | null) => run({ ...dry, high }, [trade('a', day)])
-    expect(at(39)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, pill: 'Cold', short: 'Cold, high 39°', line: '1 roof Thursday, cold, high 39°' }] })
-    expect(at(40)).toMatchObject({ status: 'good', warnings: [], cool: 'Cool' })
-    expect(at(49)).toMatchObject({ warnings: [], cool: 'Cool' })
-    expect(at(50)).toMatchObject({ warnings: [], cool: null })
-    expect(at(null)).toMatchObject({ status: 'unknown', warnings: [], cool: null })
-    // Never the top line, and nothing for work the cold limit does not cover.
-    expect(topWarning([at(46)])).toBeNull()
-    expect(run({ ...dry, high: 46 }, [trade('a', day, { trade: 'other' })]).cool).toBeNull()
+    expect(at(39)).toMatchObject({ status: 'warn', warnings: [{ strong: true, pill: 'Cold', short: 'Cold, high 39°', line: '1 roof Thursday, cold, high 39°' }] })
+    expect(at(40)).toMatchObject({ status: 'good', warnings: [] })
+    expect(at(null)).toMatchObject({ status: 'unknown', warnings: [] })
   })
 
   it('a real Concord winter week (NWS GSP/128,74): only Sunday’s rain warns', () => {
@@ -180,7 +178,6 @@ describe('work against the forecast', () => {
     const work = workByDay(week.map((d) => d.day), booked, [])
     const out = week.map((d) => dayOutlook(d.day, '2026-12-25', d, work, roofLimits, label))
     expect(out.map((o) => o.status)).toEqual(['good', 'open', 'warn', 'good', 'open', 'good', 'open'])
-    expect(out.map((o) => o.cool)).toEqual(['Cool', null, null, null, null, null, null])
     expect(topWarning(out)?.warning.line).toBe('1 roof Sunday, 68% rain')
   })
 
@@ -193,7 +190,6 @@ describe('work against the forecast', () => {
     expect(out.high).toBe(46)
     const o = dayOutlook('2026-03-10', '2026-03-10', out, workByDay(['2026-03-10'], [trade('a', '2026-03-10')], []), roofLimits, label)
     expect(o.warnings).toEqual([])
-    expect(o.cool).toBe('Cool')
   })
 
   it('the line names the soonest day’s worst problem and counts the rest; the tap rings all of them', () => {

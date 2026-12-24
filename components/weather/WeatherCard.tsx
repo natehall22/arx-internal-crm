@@ -45,12 +45,12 @@ export default function WeatherCard({ className }: { className?: string }) {
   const problem = forecast.state === 'error' || company.state === 'error' ? 'failed' : forecast.state === 'ready' && forecast.data.status !== 'ok' ? forecast.data.status : null
   return (
     <section aria-label="Weather and work" className={cn('min-w-0', className)} data-testid="weather-card">
-      <Card className="px-2 pb-1 pt-1.5">
+      <Card className={cn('px-4 sm:px-5', !problem && 'pb-2.5 pt-2')}>
         {problem ? (
-          <ForecastProblem status={problem} canSetAddress={facts?.canSetAddress === true} className="px-1" />
+          <ForecastProblem status={problem} canSetAddress={facts?.canSetAddress === true} />
         ) : (
           <>
-            <p className="flex flex-wrap items-baseline justify-between gap-x-2 px-1 text-ui-sm leading-tight text-ink">
+            <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-ui-sm leading-4 text-ink">
               <span className="font-semibold">Weather{near ? ` · ${near}` : ''}</span>
               {!facts ? <span>Loading…</span> : null}
               {work.state === 'failed' || (work.state === 'ready' && work.partial) ? <span role="status" className="font-semibold">{work.state === 'failed' ? 'Schedule couldn’t load' : 'Some visits couldn’t load'}</span> : null}
@@ -71,32 +71,35 @@ function Week({ facts, forecast, work }: { facts: CompanyAnswer; forecast: Forec
     const day = addDaysYmd(facts.today, i)
     const o = dayOutlook(day, facts.today, days.find((d) => d.day === day) ?? null, work.state === 'ready' ? work.work : null, facts.limits, label)
     // Some visits missing: what is known still warns, nothing is called open or good and no count is claimed.
-    return work.state === 'ready' && work.partial && o.status !== 'warn' ? { ...o, jobs: null, status: 'unknown' as const, cool: null } : o
+    return work.state === 'ready' && work.partial && o.status !== 'warn' ? { ...o, jobs: null, status: 'unknown' as const } : o
   })
   const holiday = (day: string) => work.state === 'ready' && !!work.holidays[day]
   return (
     <>
-      <div className="mt-0.5 empty:hidden">
+      {/* 8px into the card’s padding: the line’s icon starts where the title does, and the seven columns get the width. */}
+      <div className="-mx-2 mt-2 empty:hidden">
         <WarningLine top={topWarning(rows)} />
       </div>
-      <ul className="mt-0.5 grid grid-cols-7 gap-0.5">
+      {/* The first column is at least as wide as the word "Today": on the smallest phones the other six give up a pixel. */}
+      <ul className="-mx-2 mt-2 grid grid-cols-[minmax(max-content,1fr)_repeat(6,minmax(0,1fr))] gap-px">
         {rows.map((r) => <DayColumn key={r.day} row={r} today={facts.today} off={holiday(r.day) || isWeekend(r.day)} holiday={holiday(r.day)} />)}
       </ul>
     </>
   )
 }
 
-/** "Thursday, high 57, low 46, 70% rain, gusts 31, 2 jobs": everything the column stands for. */
+/** "Thursday, high 57, low 46, 70% rain, 31 mph gusts, 2 jobs": everything the column stands for. What tints a day is named in the
+ * warning's own words (a steady-wind limit says "18 mph wind"); rain and gusts that warn nothing are read from the forecast. */
 function spoken(row: DayOutlook, today: string, off: boolean, holiday: boolean): string {
   const f = row.forecast
+  const warned = (key: string) => row.warnings.find((w) => w.key === key)?.short
   return [
     row.day === today ? 'Today' : WEEKDAYS[weekdayOfYmd(row.day)],
     f && f.high !== null ? `high ${f.high}` : null,
     f && f.low !== null ? `low ${f.low}` : null,
-    f && f.rain.v !== null ? `${f.rain.v}% rain` : null,
-    f && f.gust.v !== null ? `gusts ${f.gust.v}` : null,
-    ...row.warnings.map((w) => (w.key === 'cold' ? 'cold' : null)),
-    row.cool ? 'cool' : null,
+    warned('rain') ?? (f && f.rain.v !== null ? `${f.rain.v}% rain` : null),
+    warned('wind') ?? (f && f.gust.v !== null ? `gusts ${f.gust.v}` : null),
+    warned('cold') ? 'cold' : null, // the high is already said
     row.jobs ? `${row.jobs} ${row.jobs === 1 ? 'job' : 'jobs'}` : row.jobs === 0 ? (holiday ? 'holiday' : off ? 'weekend' : 'open') : null,
   ].filter(Boolean).join(', ')
 }
@@ -110,12 +113,12 @@ function DayColumn({ row, today, off, holiday }: { row: DayOutlook; today: strin
         data-testid="weather-day"
         aria-label={spoken(row, today, off, holiday)}
         aria-current={row.day === today ? 'date' : undefined}
-        className={cn('flex min-h-tap h-full flex-col items-center rounded-[8px] border py-px text-ui-sm leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', warning ? WARN_TONE(warning.strong) : 'border-transparent text-ink hover:bg-surface-subtle')}
+        className={cn('flex min-h-tap h-full flex-col items-center gap-[3px] rounded-[8px] py-px text-ui-sm leading-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', warning ? WARN_TONE(warning.strong) : 'text-ink hover:bg-surface-subtle')}
       >
-        <span className={cn('font-bold', row.day === today && 'underline underline-offset-2')}>{WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)}</span>
-        <span className="flex h-4 items-center">{row.forecast?.icon ? <Sky icon={row.forecast.icon} className={cn('h-4 w-4', warning && 'text-inherit')} /> : null}</span>
-        <span className="h-[1.25em] font-semibold tabular-nums">{row.forecast && row.forecast.high !== null ? `${row.forecast.high}°` : ''}</span>
-        <span className="flex h-[1.25em] items-center whitespace-nowrap">
+        <span className="font-bold">{row.day === today ? 'Today' : WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)}</span>
+        <span className="flex h-5 items-center">{row.forecast?.icon ? <Sky icon={row.forecast.icon} strokeWidth={2} className={cn(warning && 'text-inherit')} /> : null}</span>
+        <span className="h-[15px] font-semibold tabular-nums">{row.forecast && row.forecast.high !== null ? `${row.forecast.high}°` : ''}</span>
+        <span className="flex h-[15px] items-center whitespace-nowrap">
           {row.jobs ? (
             <>
               {/* A column is about 40px wide on the smallest phones: a tool and the number there. */}

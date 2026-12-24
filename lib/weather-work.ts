@@ -16,7 +16,7 @@ export type WeatherLimits = {
   rain: { on: boolean; pct: number; trades: string[] }
   /** `measure`: gusts, or steady wind (spraying). */
   wind: { on: boolean; mph: number; measure: 'gust' | 'wind'; trades: string[] }
-  cold: { on: boolean; warnF: number; strongF: number; trades: string[] }
+  cold: { on: boolean; strongF: number; trades: string[] }
   /** Working hours in the company's zone, [start, end): rain, wind and cold outside them are not warnings. */
   hours: { start: number; end: number }
 }
@@ -35,7 +35,7 @@ export const outdoorTrades = <T extends LimitTrade>(trades: readonly T[]): T[] =
 
 /**
  * The starting limits. Roofing: rain 50%, gusts 25 mph. Everyone else: rain 60%, wind 15 mph on spraying work only, no cold limit
- * unless they have a roofing trade. Cold: a warning when the day's high stays under 40°F, a quiet "Cool" note under 50°F (shingle makers' cold-weather
+ * unless they have a roofing trade. Cold: a warning when the day's high stays under 40°F (shingle makers' cold-weather
  * bulletins). The rain and wind numbers are starting guesses the owner can change.
  */
 export function defaultLimits(roofingCompany: boolean, trades: readonly LimitTrade[]): WeatherLimits {
@@ -46,7 +46,7 @@ export function defaultLimits(roofingCompany: boolean, trades: readonly LimitTra
   return {
     rain: { on: true, pct: roofingCompany ? 50 : 60, trades: all },
     wind: roofingCompany ? { on: true, mph: 25, measure: 'gust', trades: all } : { on: true, mph: 15, measure: 'wind', trades: spraying },
-    cold: { on: roofingCompany || roofs.length > 0, warnF: 50, strongF: 40, trades: roofs },
+    cold: { on: roofingCompany || roofs.length > 0, strongF: 40, trades: roofs },
     hours: { start: 7, end: 18 },
   }
 }
@@ -70,7 +70,7 @@ export function readLimits(stored: unknown, roofingCompany: boolean, trades: rea
   return {
     rain: { on: on(rain.on, d.rain.on), pct: int(rain.pct, 1, 100) ?? d.rain.pct, trades: list(rain.trades, d.rain.trades) },
     wind: { on: on(wind.on, d.wind.on), mph: int(wind.mph, 1, 150) ?? d.wind.mph, measure: wind.measure === 'gust' || wind.measure === 'wind' ? wind.measure : d.wind.measure, trades: list(wind.trades, d.wind.trades) },
-    cold: { on: on(cold.on, d.cold.on), warnF: int(cold.warnF, -20, 100) ?? d.cold.warnF, strongF: int(cold.strongF, -20, 100) ?? d.cold.strongF, trades: list(cold.trades, d.cold.trades) },
+    cold: { on: on(cold.on, d.cold.on), strongF: int(cold.strongF, -20, 100) ?? d.cold.strongF, trades: list(cold.trades, d.cold.trades) },
     hours: start !== null && end !== null && start < end ? { start, end } : d.hours,
   }
 }
@@ -93,10 +93,8 @@ export function parseLimits(body: unknown, trades: readonly LimitTrade[]): { ok:
   const mph = int(wind.mph, 1, 150)
   if (mph === null) return fail('Wind must be a whole number from 1 to 150 mph')
   if (wind.measure !== 'gust' && wind.measure !== 'wind') return fail('Pick gusts or steady wind')
-  const warnF = int(cold.warnF, -20, 100)
   const strongF = int(cold.strongF, -20, 100)
-  if (warnF === null || strongF === null) return fail('Temperatures must be whole numbers from -20 to 100')
-  if (strongF > warnF) return fail('The warning temperature can’t be warmer than the “Cool” one')
+  if (strongF === null) return fail('Temperatures must be whole numbers from -20 to 100')
   const start = int(hours.start, 0, 23)
   const end = int(hours.end, 1, 24)
   if (start === null || end === null || start >= end) return fail('Working hours must end after they start')
@@ -106,7 +104,7 @@ export function parseLimits(body: unknown, trades: readonly LimitTrade[]): { ok:
     limits: {
       rain: { on: rain.on as boolean, pct, trades: uniq(rain.trades) },
       wind: { on: wind.on as boolean, mph, measure: wind.measure, trades: uniq(wind.trades) },
-      cold: { on: cold.on as boolean, warnF, strongF, trades: uniq(cold.trades) },
+      cold: { on: cold.on as boolean, strongF, trades: uniq(cold.trades) },
       hours: { start, end },
     },
   }
@@ -243,7 +241,7 @@ export function workByDay(days: readonly string[], scheduled: readonly TradeRow[
 }
 
 export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain", "Cold, high 36°" */ short: string; /** In the day's row or header: "70% rain", "Cold" */ pill: string; count: number; /** "2 roofs Thursday, 70% rain" */ line: string; refs: string[] }
-export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** "Cool": a quiet note, never a warning. */ cool: string | null }
+export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -262,18 +260,12 @@ const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLim
   { key: 'cold', read: (f) => ({ v: f.high, full: f.high !== null }), hit: (v, l) => v < l.cold.strongF, short: (v) => `Cold, high ${v}°`, pill: 'Cold' },
 ]
 
-/** Cool but no warning: the day's high is under the milder limit. */
-function coolNote(f: DayForecast | null, mine: readonly DayWork[], l: WeatherLimits): string | null {
-  if (!f || !l.cold.on || !mine.some((w) => !w.done && l.cold.trades.includes(w.trade))) return null
-  return f.high !== null && f.high >= l.cold.strongF && f.high < l.cold.warnF ? 'Cool' : null
-}
-
 /** What one day says. `work` null = the schedule could not be read (no counts, no "Good", no "Open day"). */
 export function dayOutlook(day: string, today: string, forecast: DayForecast | null, work: readonly DayWork[] | null, limits: WeatherLimits, label: (slug: string) => string): DayOutlook {
-  if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [], cool: null }
+  if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [] }
   const mine = work.filter((w) => w.day === day)
   const jobs = new Set(mine.map((w) => w.job)).size
-  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [], cool: null }
+  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [] }
   const warnings: Warning[] = []
   let complete = true
   for (const rule of RULES) {
@@ -291,7 +283,7 @@ export function dayOutlook(day: string, today: string, forecast: DayForecast | n
   // The worst first (a strong one, else rain before wind): it is the one named on the line, the column and the header pill.
   warnings.sort((a, b) => Number(b.strong) - Number(a.strong))
   // A missing forecast day is blank even for work no rule covers.
-  return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings, cool: warnings.length ? null : coolNote(forecast, mine, limits) }
+  return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
 }
 
 /** The one line on top: the soonest warned day's worst problem, and how many more problems there are. */

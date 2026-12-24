@@ -37,8 +37,10 @@ it('one line when something is wrong, then seven day columns that say everything
   expect(thursday).toHaveTextContent('2 jobs')
   expect(thursday.getAttribute('href')).toBe(top.getAttribute('href'))
   expect(thursday.className).toContain('bg-cc-amber')
-  // No lows, no "Good", no "Cool" to read.
-  expect(screen.queryByText(/40°|Good|Cool/)).toBeNull()
+  // No lows, no "Good" to read.
+  expect(screen.queryByText(/40°|Good/)).toBeNull()
+  // The first column is today, by name.
+  expect(columns()[0]).toHaveTextContent('Today')
   // Wednesday is a free workday, Saturday an empty weekend.
   expect(columns()[1]).toHaveTextContent('Open')
   expect(columns()[1].getAttribute('href')).toBe('/ops/schedule?view=week&day=2026-03-11')
@@ -58,9 +60,20 @@ it('two problems on a day: the worst is named, the rest counted, and a strong on
   schedule()
   render(<WeatherCard />)
   const top = await screen.findByTestId('weather-warning')
-  expect(top).toHaveTextContent('2 roofs Thursday, cold, high 36° +2 more')
-  const thursday = screen.getByRole('link', { name: 'Thursday, high 36, low 40, 70% rain, gusts 31, cold, 2 jobs' })
+  expect(top).toHaveTextContent('2 roofs Thursday, cold, high 36°')
+  // "+2" to the eye, "+2 more" to a screen reader.
+  expect(top).toHaveAccessibleName('2 roofs Thursday, cold, high 36° +2 more')
+  const thursday = screen.getByRole('link', { name: 'Thursday, high 36, low 40, 70% rain, 31 mph gusts, cold, 2 jobs' })
   expect(thursday.className).toContain('bg-cc-red')
+})
+
+it('a lawn company’s steady-wind warning is named on the day it tints', async () => {
+  const lawn = [{ slug: 'spraying', label: 'Spraying' }]
+  serve(200, answer({ trades: lawn, limits: defaultLimits(false, lawn), days: Array.from({ length: 7 }, (_, i) => ({ ...day(i, 0), wind: { v: i === 2 ? 18 : 5, full: true } })) }))
+  schedule({ scheduled: [{ ...job('a', '2026-03-12'), trade: 'spraying' }], queue: [], trades: lawn })
+  render(<WeatherCard />)
+  const thursday = await screen.findByRole('link', { name: 'Thursday, high 60, low 40, 0% rain, 18 mph wind, 1 job' })
+  expect(thursday.className).toContain('bg-cc-amber')
 })
 
 it.each(['failed', 'no_address', 'bad_address'] as const)('%s: the title and why, never seven empty rows', async (status) => {
