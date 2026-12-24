@@ -65,6 +65,8 @@ export default async function CustomersPage({
   for (const p of [orgCategoriesPromise, orgProfilePromise, timeZonePromise] as Promise<unknown>[]) p.catch(() => undefined)
 
   let customers: any[] = []
+  // A read that failed is said on screen; it must never look like an empty company.
+  let listFailed = false
   let wonWindow: 'won_week' | 'won_prev' | null = null
   let areaName: string | null = null
   let areaRows: Array<{ id: string; created_at?: string | null } & Record<string, unknown>> | null = null
@@ -83,9 +85,10 @@ export default async function CustomersPage({
           db.from('opportunities').select('customer_id').eq('status', 'won').in('customer_id', part),
         ])
         const bought = new Set([...(proj.data ?? []), ...(won.data ?? [])].map((r: { customer_id: string | null }) => r.customer_id))
-        return ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) }))
+        return { failed: !!list.error, rows: ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) })) }
       }))
-      customers = parts.flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))).slice(0, 1000)
+      listFailed = parts.some((part) => part.failed)
+      customers = parts.flatMap((part) => part.rows).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))).slice(0, 1000)
     }
   } else {
     // Non-reps: the org's customers, newest first. The table filters (Customers / Prospects) and searches the loaded rows.
@@ -126,7 +129,18 @@ export default async function CustomersPage({
         (await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id).in('id', part), categoryScopeOf(profile))).data ?? []
       ))).flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
     }
-    const data = areaRows ?? (await customerQuery.order('created_at', { ascending: false }).limit(3000)).data
+    // Up to 3,000, read 1,000 at a time (one read stops at 1,000, and the tiles count these rows).
+    let data = areaRows
+    if (!data) {
+      const ordered = customerQuery.order('created_at', { ascending: false }).order('id')
+      data = []
+      for (let from = 0; from < 3000; from += 1000) {
+        const page = await ordered.range(from, from + 999)
+        if (page.error) { listFailed = true; break }
+        data.push(...((page.data ?? []) as NonNullable<typeof data>))
+        if ((page.data ?? []).length < 1000) break
+      }
+    }
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
     const buyers = new Set<string>()
@@ -193,10 +207,15 @@ export default async function CustomersPage({
     owing = unpaid ? new Set(unpaid.rows.filter((r) => onScreen.has(r.customerId)).map((r) => r.customerId)).size : null
   }
   const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, owingCapped, rowCap: query || rep ? null : CUSTOMER_ROW_CAP })
+  // What each tile filters on, per row. Balances only when `unpaid` was read at all, which is only for someone who may see them.
+  const owesBy = new Map<string, number>()
+  for (const r of unpaid?.rows ?? []) owesBy.set(r.customerId, (owesBy.get(r.customerId) ?? 0) + r.balanceCents)
+  customers = customers.map((c) => ({ ...c, is_new: !!c.created_at && Date.parse(c.created_at) >= Date.parse(monthStartIso), ...(owesBy.has(c.id) ? { owes_cents: owesBy.get(c.id) } : {}) }))
 
   return (
-    <PageShell width="detail">
+    <PageShell width="list">
       <CustomersPageClient
+        listFailed={listFailed}
         customers={customers}
         categories={categories}
         showRecurring={showRecurring}
@@ -209,7 +228,7 @@ export default async function CustomersPage({
         view={customerViewFromParam(searchParams?.view)}
         wonWindow={wonWindow}
         areaName={areaName}
-        headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
+        headerActions={!rep ? <NewCustomerPlan size="md" variant={linkTools ? 'secondary' : undefined} /> : null}
       />
     </PageShell>
   )
