@@ -1,0 +1,150 @@
+import { dayOutlook, defaultLimits, forecastDays, parseLimits, readLimits, scheduleDayHref, topWarning, weekWeather, workByDay, type GridProperties, type LimitTrade } from '@/lib/weather-work'
+import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
+import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
+
+const ZONE = 'America/New_York'
+const ROOFING: LimitTrade[] = DEFAULT_ORG_TRADES.map((t) => ({ slug: t.slug, label: t.label }))
+const label = (slug: string) => ROOFING.find((t) => t.slug === slug)?.label ?? slug
+const roofLimits = defaultLimits(true, ROOFING)
+
+const series = (uom: string, rows: Array<[string, unknown]>) => ({ uom, values: rows.map(([validTime, value]) => ({ validTime, value })) })
+/** One value across ten days, so every working hour has a reading. */
+const flat = (uom: string, value: unknown, from = '2026-03-01T00:00:00+00:00') => series(uom, [[`${from}/P40D`, value]])
+const grid = (over: Partial<GridProperties> = {}, from?: string): GridProperties => ({
+  temperature: flat('wmoUnit:degC', 21, from),
+  probabilityOfPrecipitation: flat('wmoUnit:percent', 10, from),
+  windSpeed: flat('wmoUnit:km_h-1', 8, from),
+  windGust: flat('wmoUnit:km_h-1', 16, from),
+  skyCover: flat('wmoUnit:percent', 10, from),
+  ...over,
+})
+const trade = (id: string, day: string, over: Partial<{ trade: string; job_id: string; status: string; install_days: number }> = {}) => ({ id, job_id: `job-${id}`, trade: 'roofing', status: 'scheduled', scheduled_date: day, install_days: 1, ...over })
+
+describe('limits', () => {
+  it('roofing starting numbers; indoor and "other" trades are not picked', () => {
+    expect(roofLimits.rain).toEqual({ on: true, pct: 50, trades: ['roofing', 'gutters', 'siding', 'windows'] })
+    expect(roofLimits.wind).toMatchObject({ mph: 25, measure: 'gust' })
+    expect(roofLimits.cold).toMatchObject({ on: true, warnF: 50, strongF: 40, trades: ['roofing'] })
+  })
+
+  it('every profile: indoor trades are never offered, and non-roofing wind is spraying only', () => {
+    for (const profile of Object.values(INDUSTRY_PROFILES)) {
+      const trades = (profile.trades ?? []).map((t) => ({ slug: t.label.toLowerCase().replace(/[^a-z]+/g, '_'), label: t.label }))
+      const limits = defaultLimits(false, trades)
+      const picked = [...limits.rain.trades, ...limits.wind.trades, ...limits.cold.trades]
+      expect(picked.filter((s) => /plumb|electric|hvac|finish/.test(s))).toEqual([])
+    }
+    const lawn = [{ slug: 'lawn_care', label: 'Lawn care' }, { slug: 'soft_wash', label: 'Soft wash / pressure washing' }]
+    expect(defaultLimits(false, lawn)).toMatchObject({ rain: { pct: 60, trades: ['lawn_care', 'soft_wash'] }, wind: { mph: 15, measure: 'wind', trades: ['soft_wash'] }, cold: { on: false, trades: [] } })
+    // "roof wash" is not a roofing trade.
+    expect(defaultLimits(false, [{ slug: 'soft_wash', label: 'Soft wash (roof wash)' }]).cold.on).toBe(false)
+  })
+
+  it('a stored value wins; nonsense and unknown trades fall away', () => {
+    const l = readLimits({ rain: { on: false, pct: 0, trades: ['roofing', 'ghost'] }, hours: { start: 18, end: 7 } }, true, ROOFING)
+    expect(l.rain).toEqual({ on: false, pct: 50, trades: ['roofing'] })
+    expect(l.hours).toEqual({ start: 7, end: 18 })
+  })
+
+  it('a save is checked, never silently replaced', () => {
+    const good = defaultLimits(true, ROOFING)
+    expect(parseLimits(good, ROOFING).ok).toBe(true)
+    for (const bad of [
+      { ...good, rain: { ...good.rain, pct: null } },
+      { ...good, rain: { ...good.rain, pct: 101 } },
+      { ...good, wind: { ...good.wind, trades: ['ghost'] } },
+      { ...good, cold: { ...good.cold, warnF: 40, strongF: 50 } },
+      { ...good, hours: { start: 9, end: 9 } },
+      null,
+    ]) expect(parseLimits(bad, ROOFING).ok).toBe(false)
+  })
+})
+
+describe('forecast days', () => {
+  it.each([
+    ['March clock change', '2026-03-07T17:00:00Z', ['2026-03-07', '2026-03-08', '2026-03-09', '2026-03-10', '2026-03-11', '2026-03-12', '2026-03-13'], '2026-03-01T00:00:00+00:00'],
+    ['November clock change', '2026-10-31T16:00:00Z', ['2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'], '2026-10-20T00:00:00+00:00'],
+  ])('%s: seven company days, none skipped or doubled', (_n, now, days, from) => {
+    const out = forecastDays(grid({}, from), new Date(now), ZONE, roofLimits.hours)
+    expect(out.map((d) => d.day)).toEqual(days)
+    expect(out.every((d) => d.rain.full && d.rain.v === 10)).toBe(true)
+  })
+
+  it('working hours follow the company clock on both sides of a clock change', () => {
+    // 7:00 company time is 12:00Z before 8 March 2026 and 11:00Z from it. Rain for one hour at 11:00Z each day.
+    const rain = series('wmoUnit:percent', [['2026-03-07T11:00:00+00:00/PT1H', 90], ['2026-03-07T12:00:00+00:00/PT12H', 0], ['2026-03-09T11:00:00+00:00/PT1H', 90], ['2026-03-09T12:00:00+00:00/PT12H', 0]])
+    const out = forecastDays(grid({ probabilityOfPrecipitation: rain }), new Date('2026-03-07T05:00:00Z'), ZONE, roofLimits.hours)
+    expect(out[0].rain.v).toBe(0)
+    expect(out[2].rain.v).toBe(90)
+  })
+
+  it('a night shower is not a reading; units convert; a null stays blank and not full', () => {
+    const rain = series('wmoUnit:percent', [['2026-03-10T07:00:00+00:00/PT2H', 100], ['2026-03-10T11:00:00+00:00/PT12H', null]])
+    const day = forecastDays(grid({ probabilityOfPrecipitation: rain, windGust: flat('wmoUnit:km_h-1', 48.28) }), new Date('2026-03-10T05:00:00Z'), ZONE, roofLimits.hours)[0]
+    expect(day.rain).toEqual({ v: null, full: false })
+    expect(day.gust.v).toBe(30)
+    expect(day.cold.v).toBe(70)
+    expect(forecastDays(grid({ windGust: flat('unknown', 50) }), new Date('2026-03-10T05:00:00Z'), ZONE, roofLimits.hours)[0].gust.v).toBeNull()
+  })
+
+  it('daytime high and that morning’s low; a missing one is blank', () => {
+    const g = grid({ maxTemperature: series('wmoUnit:degC', [['2026-03-10T11:00:00+00:00/PT13H', 12]]), minTemperature: series('wmoUnit:degC', [['2026-03-10T00:00:00+00:00/PT14H', 3]]) })
+    const out = forecastDays(g, new Date('2026-03-10T05:00:00Z'), ZONE, roofLimits.hours)
+    expect([out[0].high, out[0].low, out[1].high, out[1].low]).toEqual([54, 37, null, null])
+  })
+
+  it('after working hours today has no reading', () => {
+    const out = forecastDays(grid(), new Date('2026-03-10T23:30:00Z'), ZONE, roofLimits.hours)
+    expect(out[0].rain).toEqual({ v: null, full: false })
+  })
+})
+
+describe('work against the forecast', () => {
+  const day = '2026-03-12'
+  const wet = forecastDays(grid({ probabilityOfPrecipitation: flat('wmoUnit:percent', 70) }), new Date('2026-03-10T12:00:00Z'), ZONE, roofLimits.hours)[2]
+  const dry = forecastDays(grid(), new Date('2026-03-10T12:00:00Z'), ZONE, roofLimits.hours)[2]
+  const run = (f: typeof wet | null, rows: ReturnType<typeof trade>[] | null) => dayOutlook(day, '2026-03-10', f, rows ? workByDay([day], rows, []) : null, roofLimits, label)
+
+  it('"2 roofs on Thursday, 70% rain", two crews on one job counting once', () => {
+    const o = run(wet, [trade('a', day), trade('b', day), trade('c', day, { job_id: 'job-b' })])
+    expect(o.warnings[0].line).toBe('2 roofs on Thursday, 70% rain')
+    expect(o.warnings[0].refs).toEqual(['wo:a', 'wo:b', 'wo:c'])
+    expect(o.jobs).toBe(2)
+    expect(topWarning([o])?.warning.short).toBe('70% rain')
+  })
+
+  it('good, open, blank: never good on a missing reading', () => {
+    expect(run(dry, [trade('a', day)]).status).toBe('good')
+    expect(run(dry, []).status).toBe('open')
+    expect(run(null, [trade('a', day)]).status).toBe('unknown')
+    expect(run({ ...dry, gust: { v: null, full: false } }, [trade('a', day)]).status).toBe('unknown')
+    expect(run(dry, null)).toMatchObject({ status: 'unknown', jobs: null })
+    // Work no rule covers is good in any weather; finished work never warns.
+    expect(run(wet, [trade('a', day, { trade: 'other' })]).status).toBe('good')
+    expect(run(wet, [trade('a', day, { status: 'completed' })]).warnings).toEqual([])
+  })
+
+  it('cold is yellow under 50 and stronger under 40', () => {
+    const at = (v: number) => run({ ...dry, cold: { v, full: true } }, [trade('a', day)]).warnings[0]
+    expect(at(50)).toBeUndefined()
+    expect(at(49)).toMatchObject({ strong: false, short: '49°F' })
+    expect(at(39)).toMatchObject({ strong: true })
+  })
+
+  it('cancelled and skipped work is left out; a two-day crew is on both days', () => {
+    const rows = workByDay(['2026-03-12', '2026-03-13'], [trade('a', '2026-03-12', { install_days: 2 }), trade('x', day, { status: 'cancelled' })], [{ id: 'v', status: 'skipped', scheduledDate: day }])
+    expect(rows.map((r) => `${r.ref}@${r.day}`)).toEqual(['wo:a@2026-03-12', 'wo:a@2026-03-13'])
+  })
+
+  it('a lawn company never reads roofing words', () => {
+    const lawn = [{ slug: 'lawn_care', label: 'Lawn care' }]
+    const o = dayOutlook(day, '2026-03-10', wet, workByDay([day], [trade('a', day, { trade: 'lawn_care' })], []), defaultLimits(false, lawn), () => 'Lawn care')
+    expect(o.warnings[0].line).toBe('1 lawn care job on Thursday, 70% rain')
+  })
+
+  it('the Week header map only holds forecast days, and the link carries the cards', () => {
+    const map = weekWeather({ days: [wet], today: '2026-03-10', limits: roofLimits, trades: ROOFING }, { scheduled: [trade('a', day)], visits: [] }, ['2026-03-09', day])
+    expect(Array.from(map.keys())).toEqual([day])
+    expect(scheduleDayHref(day, { refs: ['wo:a@2026-03-12'], short: '70% rain' })).toBe('/ops/schedule?view=week&day=2026-03-12&fix=spot&at=wo%3Aa%402026-03-12&why=70%25+rain')
+  })
+})

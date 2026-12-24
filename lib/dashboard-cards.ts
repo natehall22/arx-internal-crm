@@ -56,6 +56,8 @@ export type LoaderName =
   | 'goals' | 'needsYou' | 'jobsBoard' | 'deals' | 'profit'
   // Today's panels (2026-12-22, from Evan's demo): drawn whole on Today, never as a number tile or on the dashboard.
   | 'performance' | 'pulse'
+  // Weather and work (components/weather/WeatherCard.tsx): no server numbers, the card loads itself after the page.
+  | 'weather'
 
 export type CardSource =
   | { kind: 'classic'; section: ClassicSection }
@@ -96,6 +98,8 @@ export type DashboardCard = {
   todayOnly?: boolean
   /** A Today card drawn as a whole panel (a chart, a list), not as one number tile. The owner picks it per role like any Today card. */
   todayPanel?: boolean
+  /** On the Dashboard only: Today already shows it beside its own schedule. */
+  dashboardOnly?: boolean
   /** Only on the role dashboards (a person's own layout); never on the company's card list or in its editor. */
   roleOnly?: boolean
   source: CardSource
@@ -155,6 +159,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
 
   // Today's office cards (2026-12-22): work nobody is on yet — sold jobs with no date (the "Jobs to schedule" list) or, for a
   // service company, visits this week with no crew (the "Visits with no crew" list). Counted from those same lists.
+  L({ key: 'weather-work', label: 'Weather and work', description: 'Seven days of forecast beside the booked work, with a warning when rain, wind or cold could affect it. Limits: Settings → Crews & subcontractors.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', dashboardOnly: true, loader: 'weather', measure: 'week' }),
   L({ key: 'office-not-assigned', label: 'Not assigned', description: 'Sold jobs with no date yet, or (service companies) visits this week with no crew: the same lists as on Today, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'count', loader: 'office', measure: 'notAssigned' }),
 
   // ── SALES · My numbers ───────────────────────────────────────────────────────────────────────────────────────
@@ -504,7 +509,9 @@ export type ChartData = {
   filterNote?: string
 }
 export type { PerformanceData }
-export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData | PulseData | PerformanceData | ChartData
+/** Weather and work: drawn whole by its own component, which loads its own data. */
+export type WeatherData = { kind: 'weather'; key: string; label: string; group?: CardGroup; filterNote?: string }
+export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData | PulseData | PerformanceData | ChartData | WeatherData
 
 export function formatCardValue(display: TileData['display'], value: number | null): string {
   if (value === null) return '—'
@@ -566,7 +573,7 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
     if (c.kind === 'chart') return { ...c, label: say(c.label), sub: say(c.sub), empty: say(c.empty), center: { ...c.center, text: say(c.center.text) }, segments: c.segments.map((x) => ({ ...x, label: say(x.label) })) }
-    if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse') return { ...c, label: say(c.label) }
+    if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse' || c.kind === 'weather') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
 }
@@ -580,7 +587,7 @@ export function loneHalves(cards: readonly CardData[]): Set<string> {
   let run: string[] = []
   const end = () => { if (run.length % 2) lone.add(run[run.length - 1]); run = [] }
   for (const c of cards) {
-    const half = c.kind === 'chart' || c.kind === 'list' || c.kind === 'goal' || c.kind === 'performance' || (c.kind === 'tile' && !!c.parts) || (c.kind === 'leaderboard' && (c.bars === true || c.key === 'ar-aging'))
+    const half = c.kind === 'weather' || c.kind === 'chart' || c.kind === 'list' || c.kind === 'goal' || c.kind === 'performance' || (c.kind === 'tile' && !!c.parts) || (c.kind === 'leaderboard' && (c.bars === true || c.key === 'ar-aging'))
     if (half) run.push(c.key)
     else end()
   }

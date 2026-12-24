@@ -10,6 +10,8 @@
 import * as React from 'react'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
+import { DayWeather, WeekWeatherNote } from '@/components/weather/WeatherBits'
+import { useForecast } from '@/components/weather/useForecast'
 import {
   CustomerNoticeSheet,
   CLAMP,
@@ -55,6 +57,7 @@ import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
 import { addDaysYmd } from '@/lib/service-plans'
+import { weekWeather } from '@/lib/weather-work'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
 export type WeekBoardProps = {
@@ -248,6 +251,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     setTarget({ crew: row.id, day, preview: h.resize ? resizePreview(h.cards[0], day) : heldPreview(h, { day, crew: row.id }, cellCardsOn, shown?.crews ?? [], today, dayHours, trades) })
   }
 
+  // Weather: this board's own rows against the forecast (no second read of the schedule).
+  const forecast = useForecast()
+  const weather = React.useMemo(() => weekWeather(forecast, shown, days), [forecast, shown, days])
+
   bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours })
   const holidays = shown?.holidays ?? {}
   /** While one card is held: each crew-day's answer (gold good, red full / refused) and the tray's Best crew-day. */
@@ -386,6 +393,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         </div>
       ) : null}
       {!shown && !error ? <p className="text-ui-sm text-ink">Loading…</p> : null}
+      <WeekWeatherNote forecast={forecast} outlooks={weather} />
       {shown?.visitsFailed ? <p role="status" className="text-ui-sm font-semibold text-ink">Visits couldn’t load, so hours here are job crews only.</p> : null}
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits this week’s view. See the Visits tab for the full list.</p> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
@@ -409,6 +417,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   <p key={d} aria-label={dayLabel(d)} className={`flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui border border-surface-line bg-surface px-3 py-1 text-ui-sm text-ink ${offWord ? 'sched-cell-off' : ''}`}>
                     <span className="font-bold">{dayLabel(d)}</span>
                     <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{holidays[d] ? `${holidays[d]} · Holiday` : offWord ?? (open.length ? `${open.length} crew${open.length === 1 ? '' : 's'} open` : 'Nothing booked')}</span>
+                    <DayWeather outlook={weather.get(d)} className="ml-auto" />
                   </p>
                 )
               return (
@@ -417,6 +426,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                     {dayLabel(d)}
                     {d === today ? <span /* ui-ok: today marker */ className="rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">Today</span> : null}
                     {holidays[d] ? <span className="min-w-0 text-ui-sm font-semibold text-ink [overflow-wrap:anywhere]">{holidays[d]}</span> : null}
+                    <DayWeather outlook={weather.get(d)} className="ml-auto" />
                   </h3>
                   <div className="flex flex-col gap-3 p-3">
                     {withWork.map((r) => {
@@ -427,7 +437,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                             <span title={r.name} className={`${CLAMP} text-ui-sm font-bold text-ink`}>{r.name}</span>
                             {r.id === UNASSIGNED ? null : <span className={`sched-num whitespace-nowrap text-ui-sm font-semibold ${load.over > 0 ? 'text-danger' : 'text-ink'}`}>{load.freeLabel}</span>}
                           </div>
-                          {r.byDay[di].map((c) => <div key={c.key}>{cardFor(c, d, { desktop: false })}</div>)}
+                          {r.byDay[di].map((c) => <div key={c.key} data-fix={`${c.key}@${d}`}>{cardFor(c, d, { desktop: false })}</div>)}
                         </div>
                       )
                     })}
@@ -456,6 +466,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         {ymdFmt(d, { day: 'numeric' })}
                       </span>
                       {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
+                      <DayWeather outlook={weather.get(d)} className="px-1" />
                     </div>
                   ))}
                 </div>
@@ -543,7 +554,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                           })
                         : null}
                       {row.bars.map((bar) => (
-                        <div key={bar.card.key} data-bar={bar.card.key} className="relative z-10 min-w-0 px-1.5 py-1" style={{ gridColumn: `${bar.col + 2} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
+                        <div key={bar.card.key} data-bar={bar.card.key} data-fix={days.slice(bar.col, bar.col + bar.span).map((d) => `${bar.card.key}@${d}`).join(' ')} className="relative z-10 min-w-0 px-1.5 py-1" style={{ gridColumn: `${bar.col + 2} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
                           {cardFor(bar.card, days[bar.col], { clippedStart: bar.clippedStart, clippedEnd: bar.clippedEnd, desktop: true })}
                           {canEdit && row.droppable && bar.card.kind === 'trade' && !bar.card.locked && !moves.saving(bar.card.key) && !bar.clippedStart && !bar.clippedEnd ? (
                             <ResizeHandle

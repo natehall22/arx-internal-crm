@@ -30,7 +30,7 @@ function unmark(el: HTMLElement) {
 }
 
 type State = { open: string[]; checked: string[]; /** Job spots with exact records behind them (a crew line, an invoice). */ items?: Record<string, string[]> }
-type Ask = { asked: string[]; url: string; label: (token: string) => string; job: boolean }
+type Ask = { asked: string[]; /** null = a plain pointer (`?fix=spot`): nothing to re-check. */ url: string | null; label: (token: string) => string; job: boolean }
 
 /** What the address asks for: a job's own spot (`?fix=<issue>`, on the job page) or a Needs you row's (`?fix=row`). */
 function readAsk(search: string, jobId: string | undefined): Ask | null {
@@ -42,6 +42,8 @@ function readAsk(search: string, jobId: string | undefined): Ask | null {
   }
   const row = q.get('row')
   const at = (q.get('at') ?? '').split(' ').filter(Boolean)
+  // Point at things with a reason (a weather warning's jobs, lib/weather-work.ts): no rule to pass, so never "Fixed" by a re-check.
+  if (fix === 'spot') return at.length ? { asked: at, url: null, label: () => (q.get('why') ?? '').slice(0, 40), job: false } : null
   if (fix !== 'row' || !row || at.length === 0) return null
   return { asked: at, url: `/api/needs-you/fix?row=${encodeURIComponent(row)}&at=${encodeURIComponent(at.join(' '))}`, label: () => rowSpotLabel(row), job: false }
 }
@@ -118,12 +120,13 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
           if (done.has(el)) continue
           done.add(el)
           mark(el, 'open', ask.label(token))
-          el.setAttribute('aria-description', `Needs work: ${ask.label(token)}`)
+          el.setAttribute('aria-description', ask.url ? `Needs work: ${ask.label(token)}` : ask.label(token))
         }
       }
       // A ring whose rule now passes says so and goes.
       document.querySelectorAll<HTMLElement>('[data-fix-on="open"]').forEach((el) => {
         if (done.has(el)) return
+        if (!ask.url) return unmark(el)
         mark(el, 'fixed', 'Fixed')
         later(() => unmark(el), FIXED_FADE_MS)
       })
@@ -159,7 +162,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
 
     const check = async () => {
       let next: State
-      try {
+      if (!ask.url) next = { open: ask.asked, checked: ask.asked }
+      else try {
         const res = await window.fetch(ask.url, { cache: 'no-store' })
         if (!res.ok) {
           giveUp()
@@ -226,7 +230,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       }
       return res
     }
-    window.fetch = watching
+    if (ask.url) window.fetch = watching
     go()
     void check()
 
