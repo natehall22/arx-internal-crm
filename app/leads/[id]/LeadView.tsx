@@ -812,7 +812,7 @@ export default async function LeadView({
           </p>
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 [&>div:empty]:hidden">
             <ContactActions dealId={opportunity?.id ?? null} phone={lead.phone} email={email} surface="sales" showLog={false} />
             <details className="relative">
               <summary className={`${buttonVariants({ variant: 'secondary' })} cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden`}>
