@@ -487,7 +487,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
           <>
             {onShown || server ? null : <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>}
             <Button variant="secondary" className="hidden sm:inline-flex" onClick={reset}>
-              <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              <X aria-hidden="true" className="h-[18px] w-[18px] max-[1399px]:hidden" strokeWidth={1.75} />
               {/* Shorter below a wide screen, so a filtered row stays one line. */}
               <span>Reset<span className="max-[1399px]:hidden"> filters</span></span>
             </Button>
