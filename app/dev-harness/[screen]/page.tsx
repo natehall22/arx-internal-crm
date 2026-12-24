@@ -17,6 +17,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
+import CrewGutterBlock from '@/components/crew/CrewGutterBlock'
+import GutterMeasureClient from '@/components/area-measure/GutterMeasureClient'
 import ExteriorMeasureClient from '@/app/ops/jobs/[id]/measure/ExteriorMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import { HARNESS_JOB_LAWN, HARNESS_YARD_ROWS } from '@/e2e/fixtures'
@@ -597,6 +599,17 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
 /** The menu marks the page you are on: tell it this harness screen is /ops. */
 const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.Provider value="/ops">{children}</PathnameContext.Provider>
 
+/** A house with a cornered run, a run across the back and a typed side. */
+const HARNESS_GUTTERS = {
+  soldFeet: 110,
+  totals: { feet: 122, corners: 1, downspouts: 5 },
+  runs: [
+    { points: [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], typed: false, feet: 82, downspouts: 3, note: 'Back left corner, downspout into the drain' },
+    { points: [{ lat: 30.17599, lng: -84.3751 }, { lat: 30.17599, lng: -84.37505 }], typed: false, feet: 16, downspouts: 1, note: null },
+    { points: [], typed: true, feet: 24, downspouts: 1, note: 'Back porch' },
+  ],
+}
+
 export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
@@ -952,7 +965,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false }} />
         </div>
       )
     case 'org-features-plan': {
@@ -1593,6 +1606,11 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const fleet = params.screen === 'crew-day-typical' ? null : { ...HARNESS_CREW_FLEET, checkedAt: params.screen === 'crew-day-typical-ready' ? '2026-11-10T12:02:00Z' : null }
       return <CrewDayList runSheets={HARNESS_CREW_FLOW.runSheets} token="harness-token-harness-token-harness-f" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} fleet={fleet as CrewFleetView | null} />
     }
+    case 'crew-day-gutters': {
+      // The real crew page, with a gutter job among the day's stops.
+      const sheets = Object.fromEntries(Object.entries(HARNESS_CREW_FLOW.runSheets).map(([id, sheet]) => [id, { ...sheet, gutters: HARNESS_GUTTERS }]))
+      return <CrewDayList runSheets={sheets} token="harness-token-harness-token-harness-g" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={[]} projects={HARNESS_CREW_FLOW_PROJECTS} pallets={HARNESS_CREW_FLOW.pallets} afterTags={HARNESS_CREW_FLOW.afterTags} clock={HARNESS_CLOCK_STATE_FLOW_IN as unknown as ClockState} palletsLoaded={{ ready: true, value: 30 }} />
+    }
     case 'crew-day':
       return <CrewDayList token="harness-token-harness-token-harness-1" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} />
     case 'crew-day-note':
@@ -1792,6 +1810,38 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           backHref="/dev-harness/yard-card"
           mapsApiKey="harness-key"
         />
+      )
+    case 'gutter-measure':
+    case 'gutter-measure-saved': {
+      const run = (id: string, feet: number, downspouts: number, points: Array<{ lat: number; lng: number }>, note: string | null = null) => ({ id, type: 'gutter' as const, points, typed: points.length === 0, feet, downspouts, downspoutsSet: false, note })
+      return (
+        <GutterMeasureClient
+          address="1 Harness Way, Crawfordville, FL"
+          lat={30.176}
+          lng={-84.375}
+          refs={{ customerId: 'cust-1', propertyId: null, opportunityId: 'opp-1', leadId: null }}
+          forLabel="Pat Lee"
+          canQuote
+          canSave
+          cannotSaveReason={null}
+          settings={{ priceItemId: 'gut', downspoutSpacingFt: 35 }}
+          items={[{ id: 'gut', name: '6 inch seamless gutter', price: 12 }]}
+          canEditSettings
+          roofWords
+          initial={params.screen === 'gutter-measure' ? null : { cornersSet: null, runs: [run('r1', 71, 3, [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], 'Back left corner'), run('r2', 24, 1, [])] }}
+          backHref="/dev-harness/yard-card"
+          mapsApiKey="harness-key"
+        />
+      )
+    }
+    case 'crew-gutters':
+      return (
+        <div className="crew-skin mx-auto max-w-xl bg-surface-subtle p-3">
+          <CrewGutterBlock
+            mapsApiKey="harness-key"
+            gutters={HARNESS_GUTTERS}
+          />
+        </div>
       )
     case 'yard-card':
       return (

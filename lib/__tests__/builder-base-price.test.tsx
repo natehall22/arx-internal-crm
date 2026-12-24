@@ -372,3 +372,36 @@ describe('typed quantities: adding and editing agree', () => {
     expect((await saveDraft()).map((l) => l.quantity)).toEqual([3])
   })
 })
+
+describe('opened by Measure gutters ("Put on quote")', () => {
+  const answer = () => {
+    const usual = global.fetch as jest.Mock
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) =>
+      String(url).includes('/api/gutter-measure/quote') ? { ok: true, status: 200, json: async () => ({ measurement: { feet: 159 }, item: { id: 'g1', name: 'Seamless Gutters' } }) } : usual(url, init)
+    ) as never
+  }
+  const roofing = { roofingTypes: [ARCH], pricebookItems: [SHINGLES, LABOR, GUTTER], adders: [GUTTER], measurement: MEASURED }
+
+  it('gutters only: one gutter line at the measured feet, no roof line and no squares saved', async () => {
+    search = 'opportunity_id=o1&gutters=only'
+    answer()
+    data = { ...base, ...roofing }
+    render(<Builder />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Review / }))
+    const lines = await saveDraft()
+    expect(names(lines)).toEqual(['Seamless Gutters'])
+    expect(lines[0]).toMatchObject({ quantity: 159, line_total: 1590 })
+    expect(saves[0].proposal).toMatchObject({ measured_squares: null, sold_squares: null, title: 'Gutters' })
+  })
+
+  it('with the roof: the roof line as usual and the gutter line beside it', async () => {
+    search = 'opportunity_id=o1&gutters=roof'
+    answer()
+    await open(roofing)
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/gutter-measure/quote'), expect.anything()))
+    await act(async () => {})
+    const lines = await walk()
+    expect(names(lines).sort()).toEqual(['Architectural Installation', 'Seamless Gutters'])
+    expect(lines.find((l) => l.name === 'Seamless Gutters')!.quantity).toBe(159)
+  })
+})

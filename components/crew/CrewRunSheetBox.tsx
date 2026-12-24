@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import CrewGutterBlock from '@/components/crew/CrewGutterBlock'
 import type { CrewRunSheet } from '@/lib/job-run-sheet'
 
 /**
@@ -26,6 +27,7 @@ export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = fals
           </ul>
         </section>
       ) : null}
+      {part !== 'read' && sheet.gutters ? <CrewGutterBlock gutters={sheet.gutters} /> : null}
       {part !== 'read' && count > 0 ? (
         <section aria-label={scopeLabel} className="crew-panel rounded-ui border border-surface-line bg-white">
           <button type="button" aria-expanded={open} className="look-btn-secondary flex min-h-[52px] w-full items-center justify-between rounded-ui px-3 text-left text-lg font-bold" onClick={() => setOpen((o) => !o)}>

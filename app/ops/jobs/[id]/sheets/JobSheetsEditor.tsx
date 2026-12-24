@@ -1,5 +1,6 @@
 'use client'
 
+import CrewGutterBlock from '@/components/crew/CrewGutterBlock'
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -190,6 +191,13 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
             </div>
 
             <SignedContractPanel contracts={sheet.signedContracts} />
+
+            {/* The same runs the crew sees on its phone (Measure gutters). */}
+            {sheet.gutters ? (
+              <div className="mb-4">
+                <CrewGutterBlock gutters={sheet.gutters} />
+              </div>
+            ) : null}
 
             <div className="space-y-4">
               {RUN_SHEET_FIELD_KEYS.map((key) => {

@@ -38,6 +38,18 @@ Switch `areaMeasure` (`ORG_FEATURE_DEFS`, **default OFF**; lawn_landscape profil
 
 - **Not built:** adding / removing a point on a finished shape (drag only), per-lawn cut-out overlap, a Measure yard entry in the main menu (it opens from the customer or lead).
 
+## Measure gutters — runs, corners, downspouts (2026-12-24)
+- Screen `/tools/gutter-measure` behind the company switch `gutterMeasure` (off by default for everyone). It uses the Measure yard map engine (`components/area-measure/map-engine.ts`), table (`area_measurements`) and access rules (`resolveAreaMeasureTarget`). No roof measuring code, and it never starts from roof eaves.
+- A gutter row is one with `totals->gutter`; its yard columns stay 0. Every reader picks a kind inside the query (`loadAreaMeasurements(..., kind)`, default yard), so a gutter save never replaces the latest yard measurement or the other way round.
+- The server measures each run from its points (whole feet; total = sum of rounded runs; no waste). A typed run is marked typed. Corner = bend of 45 degrees or more; a corrected count is kept beside the counted one. Downspouts start at feet / spacing rounded up (company setting, default 35); a changed number stays.
+- The house never moves under the thumb: the drawing panel is one height from the first tap to Done, and when the panel does change height the map keeps the ground where it was (`keepGround`). Tapping the first point closes the loop and finishes the run.
+- The screen opens ready to draw and a tap starts the next run. While drawing, a phone shows only the map, the feet and one row (Undo, Add point, Done); a mouse gets no target and no "Add point".
+- A lead's map pin is used only when the deal's address is the lead's (`lib/address-key.ts`); otherwise the deal's own address is looked up (yard and gutters).
+- Company settings `orgs.settings.gutterMeasure` (price book item, spacing), owners only. Corners and downspouts are included in the per-foot price: they are never charges.
+- Put on quote: only THIS deal's rows (they always win), or its lead's rows with no deal id measured at the same address. Field roles (`resolveSalesDocAccessBarred`) are not offered it and the route answers 403. Always asks "Gutters only" or "With the roof", and names the draft it would update (number and total) or says "New quote". "Gutters only" updates only a draft whose lines are all gutters. One line with the company's by-the-foot item, drafts only; two gutter lines = say so and change neither. No item chosen = say so, never a $0 line.
+- Crew view (`lib/gutter-crew.ts`): only when gutters were sold (the gutter item on the accepted quote, or a signed change order that says gutter). No money; warns when sold feet differ from measured feet. Change orders are free text, so `gutterScope` reads plain wording only (feet numbers add or subtract; a removal hides the block; an addition with no number gives no warning).
+- This screen is the source of gutter feet for quotes (KR-141).
+
 ## In-house roof measure from USGS lidar (2026-09-26)
 
 Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover reports.** "Load roof"
