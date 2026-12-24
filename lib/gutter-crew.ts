@@ -6,7 +6,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { loadDealGutter, loadGutterSettings } from '@/lib/gutter-measure-load'
 import type { GutterRun, GutterTotals } from '@/lib/gutter-measure'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type CrewGutters = {
@@ -36,9 +38,7 @@ export async function loadCrewGutters(
   input: { proposalId: string | null; projectOpportunityId: string | null; soldLines: readonly SoldLine[]; changeOrderTexts: readonly string[] }
 ): Promise<CrewGutters | null> {
   try {
-    // Both loaded only when needed: the run sheet is imported by plain libraries that must not pull in the request layer.
-    const { isOrgFeatureOn } = await import('@/lib/org-features-server')
-    if (!(await isOrgFeatureOn(orgId, 'gutterMeasure'))) return null
+    if (!(await loadOrgFeatures(admin, orgId)).gutterMeasure) return null
     const db = orgDb(admin, orgId)
     let dealId = input.projectOpportunityId
     if (input.proposalId) {
@@ -46,7 +46,6 @@ export async function loadCrewGutters(
       dealId = (data as { opportunity_id: string | null } | null)?.opportunity_id ?? dealId
     }
     if (!dealId) return null
-    const { loadDealGutter, loadGutterSettings } = await import('@/lib/area-measure-db')
     const { priceItemId } = await loadGutterSettings(admin, orgId)
     let itemName: string | null = null
     if (priceItemId) {

@@ -29,7 +29,7 @@ const item = (id: string, over: Record<string, unknown> = {}) => ({ id, org_id: 
 function seed(extra: Record<string, Array<Record<string, unknown>>> = {}) {
   db = createFakeDb(
     {
-      orgs: [{ id: ORG, settings: { gutterMeasure: { priceItemId: 'gut' } } }, { id: 'org-2', settings: {} }],
+      orgs: [{ id: ORG, settings: { features: { gutterMeasure: true }, gutterMeasure: { priceItemId: 'gut' } } }, { id: 'org-2', settings: {} }],
       customers: [{ id: 'c1', org_id: ORG, name: 'Ann', address_text: '5 Elm St' }, { id: 'cx', org_id: 'org-2', name: 'Theirs' }],
       leads: [{ id: 'l-1', org_id: ORG, owner_user_id: 'u-me', customer_id: 'c1', address_text: '5 Elm St' }],
       opportunities: [
@@ -154,7 +154,7 @@ describe('put on quote: only this deal', () => {
     await save({ opportunityId: 'd1', runs: [run(159)] })
     expect((await quote('d1')).item).toEqual({ id: 'gut', name: 'Seamless Gutters' })
     for (const id of [null, 'free', 'sized', 'each', 'theirs']) {
-      db.tables.orgs[0].settings = { gutterMeasure: { priceItemId: id } }
+      db.tables.orgs[0].settings = { features: { gutterMeasure: true }, gutterMeasure: { priceItemId: id } }
       expect((await quote('d1')).item).toBeNull()
     }
   })
@@ -203,7 +203,7 @@ describe('what a crew is shown', () => {
   it("the proposal's deal wins; nothing for a deal with no measurement, or with the switch off", async () => {
     db.tables.proposals.push({ id: 'p9', org_id: ORG, opportunity_id: 'd2' })
     expect(await crew({ proposalId: 'p9' })).toBeNull()
-    featureOn = false
+    db.tables.orgs[0].settings = { features: { gutterMeasure: false } }
     expect(await crew()).toBeNull()
   })
 })

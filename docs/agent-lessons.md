@@ -393,4 +393,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: never start a dev server inside `flock`: it inherits the lock and blocks every other builder. Use `flock -o`, start servers outside, stop them after.
 - 2026-12-24: a shared "which ones" rule can also decide who gets an EMAIL. Check: before widening any shared list rule, grep its callers for customer messages, pay and automatic jobs.
 - 2026-12-24: a menu that opens a dialog must sit under it: menus z-40 to 49, dialogs z-50. Check: open every dialog from every menu on a phone and test what is on top.
-- 2026-12-24: a library that `lib/job-run-sheet.ts` imports must not statically import a module that pulls `next/server` (`org-features-server`, `threads/api`): tsc passes, but jsdom suites fail to load. Run the `job-run-sheet*` tests after touching it.
+- 2026-12-24: `lib/job-run-sheet.ts` is in a browser bundle (JobSheetsEditor imports a constant from it). Anything it imports must not reach `lib/auth` or `next/server`: tsc passes, but `next build` and jsdom suites fail. Check: load the job sheets screen on the dev server.

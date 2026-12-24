@@ -17,6 +17,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
+import CrewGutterBlock from '@/components/crew/CrewGutterBlock'
+import GutterMeasureClient from '@/components/area-measure/GutterMeasureClient'
 import ExteriorMeasureClient from '@/app/ops/jobs/[id]/measure/ExteriorMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import { HARNESS_JOB_LAWN, HARNESS_YARD_ROWS } from '@/e2e/fixtures'
@@ -1792,6 +1794,44 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           backHref="/dev-harness/yard-card"
           mapsApiKey="harness-key"
         />
+      )
+    case 'gutter-measure':
+    case 'gutter-measure-saved': {
+      const run = (id: string, feet: number, downspouts: number, points: Array<{ lat: number; lng: number }>, note: string | null = null) => ({ id, type: 'gutter' as const, points, typed: points.length === 0, feet, downspouts, downspoutsSet: false, note })
+      return (
+        <GutterMeasureClient
+          address="1 Harness Way, Crawfordville, FL"
+          lat={30.176}
+          lng={-84.375}
+          refs={{ customerId: 'cust-1', propertyId: null, opportunityId: 'opp-1', leadId: null }}
+          forLabel="Pat Lee"
+          canSave
+          cannotSaveReason={null}
+          settings={{ priceItemId: 'gut', downspoutSpacingFt: 35 }}
+          items={[{ id: 'gut', name: '6 inch seamless gutter', price: 12 }]}
+          canEditSettings
+          roofWords
+          initial={params.screen === 'gutter-measure' ? null : { cornersSet: null, runs: [run('r1', 71, 3, [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], 'Back left corner'), run('r2', 24, 1, [])] }}
+          backHref="/dev-harness/yard-card"
+          mapsApiKey="harness-key"
+        />
+      )
+    }
+    case 'crew-gutters':
+      return (
+        <div className="mx-auto max-w-xl bg-[#f5f4f0] p-3">
+          <CrewGutterBlock
+            mapsApiKey="harness-key"
+            gutters={{
+              soldFeet: 110,
+              totals: { feet: 95, corners: 1, downspouts: 4 },
+              runs: [
+                { points: [{ lat: 30.17585, lng: -84.3751 }, { lat: 30.17585, lng: -84.37492 }, { lat: 30.17592, lng: -84.37492 }], typed: false, feet: 71, downspouts: 3, note: 'Back left corner, downspout into the drain' },
+                { points: [], typed: true, feet: 24, downspouts: 1, note: null },
+              ],
+            }}
+          />
+        </div>
       )
     case 'yard-card':
       return (

@@ -224,6 +224,12 @@ async function captureYardSave(page: Page) {
   return sent
 }
 
+async function gutterScreenMock(page: Page) {
+  await mockYardMaps(page)
+  await page.route('**/api/gutter-measure', (route) => route.fulfill(json({ measurement: { id: 'g1' } }, 201)))
+  await page.route('**/api/gutter-measure/quote**', (route) => route.fulfill(json({ measurement: { id: 'g1', feet: 52 }, item: { id: 'gut', name: '6 inch seamless gutter' }, draft: { withOther: null, gutterOnly: null } })))
+}
+
 const SIDING_WALLS_REPORT = {
   id: 'rep-1', updated_at: '2026-12-21T10:00:00Z', measure_kind: 'siding', status: 'draft', report_title: 'Exterior Measure Report', waste_percent: 10,
   notes: 'Field note\n[Order reference] Measured 18.3 sq · Ordered 20 sq · POs 26-0141-A=20 · 2026-12-21',
@@ -2597,6 +2603,28 @@ const SCREENS: Screen[] = [
     ] },
   
   { name: 'dormer-controls', path: '/dev-harness/dormer-controls', ready: '[data-testid=dormer-banner]', states: [] },
+  { name: 'gutter-measure', path: '/dev-harness/gutter-measure', ready: '[data-testid=yard-map]', mock: gutterScreenMock,
+    states: [
+      { name: 'draw-type-save-quote', run: async (p) => {
+        await p.getByRole('button', { name: 'Add a run', exact: true }).click()
+        const box = (await p.getByTestId('yard-map').boundingBox())!
+        for (const dx of [40, 140]) await p.getByTestId('yard-map').click({ position: { x: dx, y: box.height / 2 } })
+        await p.getByRole('button', { name: 'Undo point', exact: true }).click()
+        await p.getByTestId('yard-map').click({ position: { x: 180, y: box.height / 2 } })
+        await p.getByRole('button', { name: 'Done', exact: true }).click()
+        await p.getByRole('button', { name: 'Type a length', exact: true }).click()
+        await p.getByLabel('Length in feet').fill('24')
+        await p.getByRole('button', { name: 'Add', exact: true }).click()
+        const total = await p.getByTestId('gutter-total').innerText()
+        if (!/^\d+ ft, 0 corners, \d+ downspouts$/.test(total)) throw new Error(`total: ${total}`)
+        await p.getByRole('button', { name: 'Put on quote', exact: true }).click()
+        await p.getByTestId('gutter-choice').waitFor()
+        await p.getByRole('button', { name: 'Gutters only', exact: true }).waitFor()
+        await p.getByRole('button', { name: 'With the roof', exact: true }).waitFor()
+      } },
+    ] },
+  { name: 'gutter-measure-saved', path: '/dev-harness/gutter-measure-saved', ready: '[data-testid=gutter-total]', mock: gutterScreenMock },
+  { name: 'crew-gutters', path: '/dev-harness/crew-gutters', ready: '[data-testid=crew-gutter-warning]', mock: mockYardMaps },
   { name: 'area-measure-readonly', path: '/dev-harness/area-measure-readonly', ready: 'text=Open this from a customer or lead to save it.', mock: yardScreenMock },
   { name: 'yard-card', path: '/dev-harness/yard-card', ready: '[data-testid=yard-card]',
     states: [

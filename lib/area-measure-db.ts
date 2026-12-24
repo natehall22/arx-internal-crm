@@ -16,9 +16,10 @@ import {
   type AreaShape,
   type AreaTotals,
 } from '@/lib/area-measure'
-import { GUTTER_SETTINGS_KEY, gutterFromRow, resolveGutterSettings, type GutterMeasurement, type GutterRun, type GutterSettings, type GutterTotals } from '@/lib/gutter-measure'
+import { GUTTER_SETTINGS_KEY, type GutterRun, type GutterSettings, type GutterTotals } from '@/lib/gutter-measure'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { mergeOrgSettings } from '@/lib/org-settings'
+import { isAreaMeasureNotReady, ofKind, type MeasurementKind } from '@/lib/gutter-measure-load'
 import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadDeal } from '@/lib/threads/get-thread'
@@ -183,23 +184,11 @@ function asRow(r: Record<string, unknown>): AreaMeasurementRow {
 }
 
 /** Is the "table not there yet" error (migration not applied)? Then screens show nothing and the save says so. */
-export function isAreaMeasureNotReady(error: { code?: string; message?: string } | null | undefined): boolean {
-  if (!error) return false
-  const message = error.message ?? ''
-  return error.code === '42P01' || error.code === 'PGRST205' || (/area_measurements/.test(message) && /does not exist|schema cache/.test(message))
-}
+export { isAreaMeasureNotReady, loadDealGutter, loadGutterSettings, type MeasurementKind } from '@/lib/gutter-measure-load'
 
 export const AREA_MEASURE_NOT_READY = 'Measure yard needs a database update first. Nothing was saved.'
 
 /** What a row holds. Yard and gutter shapes never share a row (lib/gutter-measure.ts). */
-export type MeasurementKind = 'yard' | 'gutter'
-
-/** The kind filter, applied INSIDE the query: a caller that asks for one row must get the newest of its own kind. */
-function ofKind<Q>(query: Q, kind: MeasurementKind): Q {
-  const q = query as unknown as { is(c: string, v: null): Q; not(c: string, op: string, v: null): Q }
-  return kind === 'yard' ? q.is('totals->gutter', null) : q.not('totals->gutter', 'is', null)
-}
-
 /**
  * THE loader: every measurement of a property / customer / deal / lead, newest first (history included). Pass the refs that
  * `resolveAreaMeasureTarget` returned.
@@ -254,30 +243,6 @@ export async function loadAreaMeasurements(
   }
   const rows = Array.from(byId.values()).sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : x.id < y.id ? 1 : -1))
   return { ready: true, rows: rows.slice(0, cap) }
-}
-
-/**
- * The gutter measurement that belongs to ONE deal: saved on this deal, or on its lead before the deal existed (no deal id).
- * Never a row saved on another deal that shares the lead or the customer. The quote, the deal page and the crew view all read this.
- */
-export async function loadDealGutter(admin: SupabaseClient, orgId: string, dealId: string, leadId: string | null): Promise<GutterMeasurement | null> {
-  const db = orgDb(admin, orgId)
-  const base = () => ofKind(db.from('area_measurements').select(COLUMNS), 'gutter')
-  const newest = { ascending: false }
-  const results = await Promise.all([
-    base().eq('opportunity_id', dealId).order('created_at', newest).limit(1),
-    ...(leadId ? [base().eq('lead_id', leadId).is('opportunity_id', null).order('created_at', newest).limit(1)] : []),
-  ])
-  const found: AreaMeasurementRow[] = []
-  for (const { data, error } of results) {
-    if (error) {
-      if (isAreaMeasureNotReady(error)) return null
-      throw new Error(error.message)
-    }
-    found.push(...((data ?? []) as Array<Record<string, unknown>>).map(asRow))
-  }
-  found.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-  return found[0] ? gutterFromRow(found[0]) : null
 }
 
 /**
@@ -379,12 +344,7 @@ export async function saveGutterMeasurement(
   })
 }
 
-// ---- gutter company settings: the price book item the quote uses and the downspout spacing ----
-export async function loadGutterSettings(admin: SupabaseClient, orgId: string): Promise<GutterSettings> {
-  const { data } = await admin.from('orgs').select(`stored:settings->${GUTTER_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
-  return resolveGutterSettings((data as { stored?: unknown } | null)?.stored)
-}
-
+// ---- gutter company settings (read: lib/gutter-measure-load.ts) ----
 /** The ONE writer of the gutter settings (owners only — the route checks): a per-key merge at path ['gutterMeasure']. */
 export async function saveGutterSettings(admin: SupabaseClient, orgId: string, patch: Partial<GutterSettings>): Promise<{ error: string | null }> {
   return mergeOrgSettings(admin, orgId, { ...patch }, { path: [GUTTER_SETTINGS_KEY] })
