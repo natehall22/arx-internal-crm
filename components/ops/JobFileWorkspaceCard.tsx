@@ -1036,7 +1036,7 @@ export default function JobFileWorkspaceCard({
                 disabled={uploadingPhoto || tableUnavailable}
                 className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
               >
-                {uploadingPhoto ? 'Uploading…' : compact ? 'Add photos' : 'Upload Photos'}
+                {uploadingPhoto ? 'Uploading…' : 'Add photos'}
               </button>
               <input
                 ref={photoInputRef}
@@ -1078,7 +1078,7 @@ export default function JobFileWorkspaceCard({
             ) : photos.length === 0 ? (
               <div className="p-4 text-sm text-gray-600">
                 <p className="mb-1">No photos yet.</p>
-                <p>Use &quot;Upload Photos&quot; or drag image files here (HEIC, JPEG, PNG, etc.).</p>
+                <p>Use &quot;Add photos&quot; or drag image files here (HEIC, JPEG, PNG, etc.).</p>
               </div>
             ) : compact ? (
               <ul className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2 p-2">
@@ -1266,25 +1266,25 @@ export default function JobFileWorkspaceCard({
               </div>
             </div>
           )}
-          {pendingDocumentFiles.length === 0 && (
+          {pendingDocumentFiles.length === 0 && !compact && (
             <div className="mb-3 rounded-lg border border-dashed border-gray-300 p-3 text-sm text-gray-600">
               Upload files, set category and role, then save. Drag-and-drop supported.
             </div>
           )}
           <div
             id="completion-certificate-tools"
-            className="mb-3 scroll-mt-28 rounded-lg border border-emerald-200 bg-emerald-50 p-3"
+            className={compact ? 'mb-3 scroll-mt-28 border-b border-gray-200 pb-3' : 'mb-3 scroll-mt-28 rounded-lg border border-emerald-200 bg-emerald-50 p-3'}
           >
             <div className="flex flex-col gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-emerald-950">Certificate of Completion</p>
-                <p className="text-xs text-emerald-800">
+                <p className="text-sm font-semibold text-gray-900">Certificate of Completion</p>
+                <p className="text-xs text-gray-900">
                   {completionCertificate
                     ? 'Attached in documents for this customer/job.'
                     : 'A simple proof-of-completion PDF for the customer’s records.'}
                 </p>
                 <div className="mt-2">
-                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+                  <label className="block text-sm text-gray-900">
                     Work type on certificate
                   </label>
                   <input
